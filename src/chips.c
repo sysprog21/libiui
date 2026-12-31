@@ -2,24 +2,16 @@
 
 #include "internal.h"
 
-/* Chip style variants */
-typedef enum {
-    CHIP_STYLE_ASSIST,     /* Contextual action with optional icon */
-    CHIP_STYLE_FILTER,     /* Toggleable selection with checkmark */
-    CHIP_STYLE_INPUT,      /* Removable user input with trailing X */
-    CHIP_STYLE_SUGGESTION, /* Dynamic suggestion (text only) */
-} chip_style;
-
 /* MD3 Chips
  *
  * Chips are compact elements that represent an attribute, text, entity, or
  * action.
  *
  * Four types per MD3:
- * - Assist: Contextual action (icon + label)
+ * - Assist: Contextual action (optional icon + label)
  * - Filter: Toggleable selection (checkmark + label)
  * - Input: User-entered data with remove action (label + close)
- * - Suggestion: Dynamic suggestion (label only)
+ * - Suggestion: Dynamic suggestion (optional icon + label)
  *
  * Dimensions:
  * - Height: 32dp
@@ -28,332 +20,163 @@ typedef enum {
  * - Touch target: 48dp minimum
  */
 
-static bool iui_chip_internal(iui_context *ctx,
-                              const char *label,
-                              const char *icon,
-                              chip_style style,
-                              bool *selected,
-                              bool *removed)
+/* Chip colors (outline only for outlined chips) */
+typedef struct {
+    uint32_t container, outline, text, icon;
+} chip_style;
+
+static chip_style chip_resolve_style(const iui_context *ctx,
+                                     iui_chip_type_t type,
+                                     bool selected)
 {
-    if (!ctx || !label)
+    const iui_theme_t *c = &ctx->colors;
+    switch (type) {
+    case IUI_CHIP_FILTER:
+        /* Selected: secondary container fill; unselected: outline only */
+        if (selected)
+            return (chip_style) {.container = c->secondary_container,
+                                 .text = c->on_secondary_container,
+                                 .icon = c->on_secondary_container};
+        return (chip_style) {
+            .outline = c->outline, .text = c->on_surface, .icon = c->primary};
+    case IUI_CHIP_INPUT:
+        return (chip_style) {.container = c->surface_container_low,
+                             .outline = c->outline,
+                             .text = c->on_surface_variant,
+                             .icon = c->on_surface_variant};
+    case IUI_CHIP_SUGGESTION:
+        return (chip_style) {.container = c->surface_container_low,
+                             .text = c->on_surface_variant,
+                             .icon = c->primary};
+    case IUI_CHIP_ASSIST:
+    default:
+        return (chip_style) {.container = c->surface_container_low,
+                             .text = c->on_surface,
+                             .icon = c->primary};
+    }
+}
+
+/* Place a chip of @width: left-aligned in a box slot or the layout (which then
+ * advances), or centered in a grid cell
+ */
+static iui_rect_t chip_place(iui_context *ctx, float width)
+{
+    float h = IUI_CHIP_HEIGHT;
+    iui_rect_t rect = {ctx->layout.x, ctx->layout.y, width, h};
+    if (ctx->box_depth > 0 || ctx->in_grid) {
+        rect.y += (ctx->layout.height - h) * 0.5f;
+        if (ctx->box_depth == 0)
+            rect.x += (ctx->layout.width - width) * 0.5f;
+    } else {
+        ctx->layout.y += h + ctx->padding;
+    }
+    return rect;
+}
+
+bool iui_chip(iui_context *ctx,
+              const char *label,
+              iui_chip_type_t type,
+              const char *icon,
+              bool *value)
+{
+    /* @value is the filter chip's selection or the input chip's removed flag;
+     * the latter reports only this frame's remove click.
+     */
+    bool *selected = type == IUI_CHIP_FILTER ? value : NULL;
+    bool *removed = type == IUI_CHIP_INPUT ? value : NULL;
+    if (removed)
+        *removed = false;
+
+    if (!ctx || !label || !ctx->current_window)
         return false;
-    if (!ctx->current_window)
-        return false;
 
-    /* Calculate chip dimensions */
-    float chip_height = IUI_CHIP_HEIGHT;
-    float corner_radius = IUI_CHIP_CORNER_RADIUS;
-    float icon_size = IUI_CHIP_ICON_SIZE;
+    float corner = IUI_CHIP_CORNER_RADIUS;
+    float icon_size = IUI_CHIP_ICON_SIZE, gap = IUI_CHIP_ICON_LABEL_GAP;
+    bool is_selected = selected && *selected;
 
-    /* Determine if a leading icon exists */
-    bool has_leading_icon =
-        icon || (style == CHIP_STYLE_FILTER && selected && *selected);
-
-    /* Determine if a trailing icon exists (input chips have close icon) */
-    bool has_trailing_icon = (style == CHIP_STYLE_INPUT);
-
-    /* Calculate content width */
-    float text_width = iui_get_text_width(ctx, label);
-    float content_width = text_width;
-
-    /* Add space for leading icon */
+    /* A selected filter chip leads with a checkmark; input chips trail with a
+     * close icon. Each icon narrows its side's padding.
+     */
+    bool has_leading_icon = icon || is_selected;
+    bool has_trailing_icon = type == IUI_CHIP_INPUT;
     float padding_start =
         has_leading_icon ? IUI_CHIP_PADDING_H_ICON : IUI_CHIP_PADDING_H;
     float padding_end =
         has_trailing_icon ? IUI_CHIP_PADDING_H_ICON : IUI_CHIP_PADDING_H;
 
+    float text_width = iui_get_text_width(ctx, label);
+    float content_width = text_width;
     if (has_leading_icon)
-        content_width += icon_size + IUI_CHIP_ICON_LABEL_GAP;
+        content_width += icon_size + gap;
     if (has_trailing_icon)
-        content_width += icon_size + IUI_CHIP_ICON_LABEL_GAP;
-
-    float chip_width = padding_start + content_width + padding_end;
-
-    /* Compute chip rect from layout */
-    iui_rect_t chip_rect;
-
-    if (ctx->box_depth > 0) {
-        /* Box takes priority: left-aligned within box slot */
-        chip_rect = (iui_rect_t) {
-            .x = ctx->layout.x,
-            .y = ctx->layout.y + (ctx->layout.height - chip_height) * 0.5f,
-            .width = chip_width,
-            .height = chip_height,
-        };
-    } else if (ctx->in_grid) {
-        /* Grid without box: center chip in cell */
-        chip_rect = (iui_rect_t) {
-            .x = ctx->layout.x + (ctx->layout.width - chip_width) * 0.5f,
-            .y = ctx->layout.y + (ctx->layout.height - chip_height) * 0.5f,
-            .width = chip_width,
-            .height = chip_height,
-        };
-    } else {
-        /* Default: left-aligned in current layout position */
-        chip_rect = (iui_rect_t) {
-            .x = ctx->layout.x,
-            .y = ctx->layout.y,
-            .width = chip_width,
-            .height = chip_height,
-        };
-        /* Advance layout cursor */
-        ctx->layout.y += chip_height + ctx->padding;
-    }
+        content_width += icon_size + gap;
+    iui_rect_t chip_rect =
+        chip_place(ctx, padding_start + content_width + padding_end);
+    float center_y = chip_rect.y + chip_rect.height * 0.5f;
 
     /* Expand touch target for accessibility (48dp minimum) */
     iui_rect_t touch_rect = chip_rect;
     iui_expand_touch_target_h(&touch_rect, IUI_CHIP_TOUCH_TARGET);
 
-    /* Trailing icon hit area (for input chips) */
-    iui_rect_t trailing_icon_rect = {0};
-    if (has_trailing_icon) {
-        trailing_icon_rect = (iui_rect_t) {
-            .x = chip_rect.x + chip_rect.width - padding_end - icon_size,
-            .y = chip_rect.y + (chip_height - icon_size) * 0.5f,
-            .width = icon_size,
-            .height = icon_size,
-        };
-    }
+    /* The remove icon of an input chip is its own target. Use the component
+     * state so an overlay above the chip blocks the remove action.
+     */
+    iui_rect_t trailing_rect = {
+        chip_rect.x + chip_rect.width - padding_end - icon_size,
+        chip_rect.y + (chip_rect.height - icon_size) * 0.5f, icon_size,
+        icon_size};
+    bool trailing_clicked =
+        has_trailing_icon &&
+        iui_get_component_state(ctx, trailing_rect, false) == IUI_STATE_PRESSED;
+    if (trailing_clicked && removed)
+        *removed = true;
 
-    /* Check if trailing icon was clicked (for input chips) */
-    bool trailing_clicked = false;
-    if (has_trailing_icon && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&trailing_icon_rect, ctx->mouse_pos)) {
-        trailing_clicked = true;
-        if (removed)
-            *removed = true;
-    }
-
-    /* Get component state using touch target for interaction */
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
-    /* Determine colors based on style and selected state */
-    uint32_t container_color = 0;
-    uint32_t text_color = 0;
-    uint32_t outline_color = 0;
-    uint32_t icon_color = 0;
-    bool draw_container = false;
-    bool draw_outline = false;
+    /* Only an unselected filter chip has no container; it and input chips are
+     * outlined.
+     */
+    chip_style style = chip_resolve_style(ctx, type, is_selected);
+    bool bare = type == IUI_CHIP_FILTER && !is_selected;
+    bool outlined = bare || type == IUI_CHIP_INPUT;
+    uint32_t fill = bare ? 0 : style.container;
 
-    bool is_selected = (style == CHIP_STYLE_FILTER && selected && *selected);
-
-    switch (style) {
-    case CHIP_STYLE_ASSIST:
-        /* Assist: surface_container_low background */
-        draw_container = true;
-        container_color = ctx->colors.surface_container_low;
-        text_color = ctx->colors.on_surface;
-        icon_color = ctx->colors.primary;
-        break;
-
-    case CHIP_STYLE_FILTER:
-        if (is_selected) {
-            /* Selected: secondary_container fill */
-            draw_container = true;
-            container_color = ctx->colors.secondary_container;
-            text_color = ctx->colors.on_secondary_container;
-            icon_color = ctx->colors.on_secondary_container;
-        } else {
-            /* Unselected: outline only, no fill */
-            draw_outline = true;
-            outline_color = ctx->colors.outline;
-            text_color = ctx->colors.on_surface;
-        }
-        break;
-
-    case CHIP_STYLE_INPUT:
-        /* Input: surface_container_low + outline */
-        draw_container = true;
-        draw_outline = true;
-        container_color = ctx->colors.surface_container_low;
-        outline_color = ctx->colors.outline;
-        text_color = ctx->colors.on_surface_variant;
-        icon_color = ctx->colors.on_surface_variant;
-        break;
-
-    case CHIP_STYLE_SUGGESTION:
-        /* Suggestion: surface_container_low background */
-        draw_container = true;
-        container_color = ctx->colors.surface_container_low;
-        text_color = ctx->colors.on_surface_variant;
-        break;
-    }
-
-    /* Draw chip container */
-    if (draw_container) {
-        iui_emit_box(ctx, chip_rect, corner_radius, container_color);
-    }
-
-    /* Draw outline */
-    if (draw_outline) {
-        float outline_width = 1.f;
-
-        if (ctx->renderer.draw_arc) {
-            /* Best quality: use arcs for smooth rounded corners.
-             * Track ink-bounds for the full chip outline once.
-             * Expand by outline_width to include arc stroke thickness
-             * so dirty-region redraw does not miss corner pixels.
-             */
-            iui_ink_bounds_extend(ctx, chip_rect.x - outline_width,
-                                  chip_rect.y - outline_width,
-                                  chip_rect.width + 2 * outline_width,
-                                  chip_rect.height + 2 * outline_width);
-            /* Top edge */
-            iui_rect_t top_edge = {chip_rect.x + corner_radius, chip_rect.y,
-                                   chip_rect.width - 2 * corner_radius,
-                                   outline_width};
-            iui_emit_box(ctx, top_edge, 0.f, outline_color);
-            /* Bottom edge */
-            iui_rect_t bottom_edge = {
-                chip_rect.x + corner_radius,
-                chip_rect.y + chip_rect.height - outline_width,
-                chip_rect.width - 2 * corner_radius, outline_width};
-            iui_emit_box(ctx, bottom_edge, 0.f, outline_color);
-            /* Left edge */
-            iui_rect_t left_edge = {chip_rect.x, chip_rect.y + corner_radius,
-                                    outline_width,
-                                    chip_rect.height - 2 * corner_radius};
-            iui_emit_box(ctx, left_edge, 0.f, outline_color);
-            /* Right edge */
-            iui_rect_t right_edge = {
-                chip_rect.x + chip_rect.width - outline_width,
-                chip_rect.y + corner_radius, outline_width,
-                chip_rect.height - 2 * corner_radius};
-            iui_emit_box(ctx, right_edge, 0.f, outline_color);
-            /* Top-left corner arc */
-            iui_draw_arc_soft(ctx, chip_rect.x + corner_radius,
-                              chip_rect.y + corner_radius, corner_radius,
-                              IUI_PI, 1.5f * IUI_PI, outline_width,
-                              outline_color);
-            /* Top-right corner arc */
-            iui_draw_arc_soft(
-                ctx, chip_rect.x + chip_rect.width - corner_radius,
-                chip_rect.y + corner_radius, corner_radius, 1.5f * IUI_PI,
-                2.f * IUI_PI, outline_width, outline_color);
-            /* Bottom-right corner arc */
-            iui_draw_arc_soft(
-                ctx, chip_rect.x + chip_rect.width - corner_radius,
-                chip_rect.y + chip_rect.height - corner_radius, corner_radius,
-                0.f, 0.5f * IUI_PI, outline_width, outline_color);
-            /* Bottom-left corner arc */
-            iui_draw_arc_soft(ctx, chip_rect.x + corner_radius,
-                              chip_rect.y + chip_rect.height - corner_radius,
-                              corner_radius, 0.5f * IUI_PI, IUI_PI,
-                              outline_width, outline_color);
-        } else if (draw_container) {
-            /* Fallback with container: overlay approach creates outline
-             * by drawing outer rect with outline color and inner rect with
-             * container color to simulate border
-             */
-            iui_emit_box(ctx, chip_rect, corner_radius, outline_color);
-            /* Inner rounded rect (container color) to create outline effect */
-            iui_rect_t inner_rect = {chip_rect.x + outline_width,
-                                     chip_rect.y + outline_width,
-                                     chip_rect.width - 2 * outline_width,
-                                     chip_rect.height - 2 * outline_width};
-            float inner_corner = corner_radius > outline_width
-                                     ? corner_radius - outline_width
-                                     : 0.f;
-            iui_emit_box(ctx, inner_rect, inner_corner, container_color);
-        } else {
-            /* Fallback without container: draw edges only (corners have small
-             * gaps)
-             * Acceptable degraded quality for renderers without draw_arc.
-             * Top edge (full width, small corner overlap is acceptable)
-             */
-            iui_rect_t top_edge_full = {chip_rect.x, chip_rect.y,
-                                        chip_rect.width, outline_width};
-            iui_emit_box(ctx, top_edge_full, 0.f, outline_color);
-            /* Bottom edge */
-            iui_rect_t bottom_edge_full = {
-                chip_rect.x, chip_rect.y + chip_rect.height - outline_width,
-                chip_rect.width, outline_width};
-            iui_emit_box(ctx, bottom_edge_full, 0.f, outline_color);
-            /* Left edge */
-            iui_rect_t left_edge_full = {chip_rect.x, chip_rect.y,
-                                         outline_width, chip_rect.height};
-            iui_emit_box(ctx, left_edge_full, 0.f, outline_color);
-            /* Right edge */
-            iui_rect_t right_edge_full = {
-                chip_rect.x + chip_rect.width - outline_width, chip_rect.y,
-                outline_width, chip_rect.height};
-            iui_emit_box(ctx, right_edge_full, 0.f, outline_color);
-        }
-    }
-
-    /* Draw state layer for hover/press feedback */
+    /* Without arcs the outline paints an opaque outline-colored shape over the
+     * whole chip and insets the fill, which would hide the container.
+     */
+    bool outline_fills = outlined && fill && !ctx->renderer.draw_arc &&
+                         (style.outline >> 24) == 0xFF;
+    if (!bare && !outline_fills)
+        iui_emit_box(ctx, chip_rect, corner, style.container);
+    if (outlined)
+        iui_draw_round_outline(ctx, chip_rect, corner, 1.f, style.outline,
+                               fill);
     if (!trailing_clicked)
-        iui_draw_state_layer(ctx, chip_rect, corner_radius, text_color, state);
+        iui_draw_hover_layer(ctx, chip_rect, corner, style.text, state);
 
-    /* Draw content */
+    /* Leading icon, label, trailing close icon */
     float content_x = chip_rect.x + padding_start;
-    float center_y = chip_rect.y + chip_height * 0.5f;
-
-    /* Draw leading icon */
     if (has_leading_icon) {
         float icon_cx = content_x + icon_size * 0.5f;
-        float icon_cy = center_y;
-
-        if (style == CHIP_STYLE_FILTER && is_selected) {
-            /* Draw checkmark for selected filter chip */
-            iui_draw_icon_check(ctx, icon_cx, icon_cy, icon_size, icon_color);
-        } else if (icon) {
-            /* Draw custom icon */
-            iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icon,
-                              icon_color);
-        }
-        content_x += icon_size + IUI_CHIP_ICON_LABEL_GAP;
+        if (is_selected)
+            iui_draw_icon(ctx, icon_cx, center_y, icon_size, "check",
+                          style.icon);
+        else
+            iui_draw_icon(ctx, icon_cx, center_y, icon_size, icon, style.icon);
+        content_x += icon_size + gap;
     }
+    iui_internal_draw_text_w(ctx, content_x, center_y - ctx->font_height * 0.5f,
+                             label, text_width, style.text);
+    if (has_trailing_icon)
+        iui_draw_icon(ctx, trailing_rect.x + icon_size * 0.5f, center_y,
+                      icon_size, "close", style.icon);
 
-    /* Draw label */
-    float text_y = center_y - ctx->font_height * 0.5f;
-    iui_internal_draw_text(ctx, content_x, text_y, label, text_color);
-
-    /* Draw trailing icon (close X for input chips) */
-    if (has_trailing_icon) {
-        float trailing_cx = trailing_icon_rect.x + icon_size * 0.5f;
-        float trailing_cy = center_y;
-        iui_draw_fab_icon(ctx, trailing_cx, trailing_cy, icon_size, "close",
-                          icon_color);
-    }
-
-    /* Handle click */
-    bool clicked = (state == IUI_STATE_PRESSED && !trailing_clicked);
-
-    /* Toggle state on click for filter chips */
-    if (clicked && style == CHIP_STYLE_FILTER && selected)
+    /* A click outside the remove icon toggles a filter chip */
+    bool clicked = state == IUI_STATE_PRESSED && !trailing_clicked;
+    if (clicked && selected)
         *selected = !*selected;
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
-    IUI_MD3_TRACK_CHIP(touch_rect, corner_radius);
-
+    iui_md3_track(ctx, IUI_MD3_COMP_CHIP, touch_rect, corner);
     return clicked;
-}
-
-/* Assist Chip - Contextual action */
-bool iui_chip_assist(iui_context *ctx, const char *label, const char *icon)
-{
-    return iui_chip_internal(ctx, label, icon, CHIP_STYLE_ASSIST, NULL, NULL);
-}
-
-/* Filter Chip - Toggleable selection */
-bool iui_chip_filter(iui_context *ctx, const char *label, bool *selected)
-{
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_FILTER, selected,
-                             NULL);
-}
-
-/* Input Chip - User-entered information with remove action */
-bool iui_chip_input(iui_context *ctx, const char *label, bool *removed)
-{
-    if (removed)
-        *removed = false; /* Reset removed flag */
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_INPUT, NULL, removed);
-}
-
-/* Suggestion Chip - Dynamic suggestion */
-bool iui_chip_suggestion(iui_context *ctx, const char *label)
-{
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_SUGGESTION, NULL,
-                             NULL);
 }

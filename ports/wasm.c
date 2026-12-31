@@ -10,7 +10,7 @@
  *
  * JavaScript Integration:
  * - IuiCanvas.init(width, height) - Initialize canvas
- * - IuiCanvas.updateCanvas() - Render framebuffer to canvas
+ * - IuiCanvas.getContext() - Canvas 2D context targeted by each draw call
  * - iui_wasm_mouse_*() - Inject mouse events from JS
  * - iui_wasm_key() - Inject keyboard events from JS
  */
@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "port-sw.h"
 #include "port.h"
 
 /* WebAssembly port context */
@@ -37,17 +36,12 @@ struct iui_port_ctx {
     double last_frame_time;
     float delta_time;
 
-    /* Queued input (from JavaScript event handlers) */
-    iui_port_input queued_input;
-
-    /* DPI scale (for reporting only - rendering uses logical coordinates) */
-    float scale;
-
-    /* Rasterizer context (shared with port-sw.h) */
-    iui_raster_ctx_t raster;
-
-    /* Vector path state (shared with port-sw.h) */
-    iui_path_state_t path;
+    /* Input queued by JavaScript event handlers, and this frame's input taken
+     * from it by poll_events
+     */
+    iui_port_input queued_input, frame_input;
+    iui_port_key_queue keys; /* keys and text not handed out yet */
+    uint8_t buttons_down;    /* iui_mouse_button_t pressed on the canvas */
 
     /* Callbacks */
     iui_renderer_t render_ops;
@@ -55,6 +49,7 @@ struct iui_port_ctx {
 };
 
 /* Global context for JavaScript callbacks
+ *
  * WebAssembly is single-threaded, so this is safe.
  */
 static iui_port_ctx *g_wasm_ctx = NULL;
@@ -219,23 +214,14 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
 
     ctx->width = width;
     ctx->height = height;
-    ctx->scale = 1.0f;
     ctx->running = true;
     ctx->exit_requested = false;
-
-
-
-    /* Initialize path state */
-    iui_path_reset(&ctx->path);
-
-    /* Get device pixel ratio from JavaScript */
-    ctx->scale =
-        (float) EM_ASM_DOUBLE({ return window.devicePixelRatio || 1.0; });
 
     /* Store global context for JavaScript callbacks */
     g_wasm_ctx = ctx;
 
     /* Initialize Canvas via JavaScript
+     *
      * IuiCanvas is defined in assets/web/iui-wasm.js which must be loaded
      * before the WASM module. This avoids complex EM_ASM with object literals.
      */
@@ -288,12 +274,12 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    /* Re-establish global context each frame.
-     * After emscripten_set_main_loop_arg() exits main() via throw "unwind"
-     * with -sASYNCIFY, the g_wasm_ctx global (BSS-resident, initialized to
-     * NULL) is lost across the main-loop unwind transition. The ctx passed
-     * through the port function table remains valid (heap-allocated), so we
-     * restore the global here before JS event callbacks reference it.
+    /* Re-establish global context each frame. After
+     * emscripten_set_main_loop_arg() exits main() via throw "unwind" with
+     * -sASYNCIFY, the g_wasm_ctx global (BSS-resident, initialized to NULL) is
+     * lost across the main-loop unwind transition. The ctx passed through the
+     * port function table remains valid (heap-allocated), so we restore the
+     * global here before JS event callbacks reference it.
      */
     g_wasm_ctx = ctx;
 
@@ -306,7 +292,11 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
     if (ctx->delta_time > 0.1f)
         ctx->delta_time = IUI_PORT_FRAME_DT;
 
-    /* Events are injected via exported functions, no polling needed */
+    /* Events were injected through the exported functions since the last frame:
+     * take them, with one queued key or code point, for this frame
+     */
+    iui_port_take_frame_input(&ctx->frame_input, &ctx->queued_input,
+                              &ctx->keys);
     return ctx->running;
 }
 
@@ -325,7 +315,7 @@ static void wasm_get_input(iui_port_ctx *ctx, iui_port_input *input)
 {
     if (!ctx || !input)
         return;
-    iui_port_consume_input(input, &ctx->queued_input);
+    *input = ctx->frame_input;
 }
 
 static void wasm_begin_frame(iui_port_ctx *ctx)
@@ -335,7 +325,9 @@ static void wasm_begin_frame(iui_port_ctx *ctx)
 
 
     /* clang-format off */
-    /* Reset canvas transform, clear with background color, and prepare clip stack */
+    /* Reset canvas transform, clear with background color, and prepare clip
+     * stack
+     */
     EM_ASM({
             const context = IuiCanvas.getContext();
             if (context) {
@@ -353,6 +345,17 @@ static void wasm_end_frame(iui_port_ctx *ctx)
 {
     if (!ctx)
         return;
+
+    /* clang-format off */
+    /* Pop the state begin_frame saved (set_clip_rect swaps it in place), so the
+     * canvas state stack does not grow by one entry per frame
+     */
+    EM_ASM({
+            const context = IuiCanvas.getContext();
+            if (context)
+                context.restore();
+    });
+    /* clang-format on */
 }
 
 static iui_renderer_t wasm_get_renderer_callbacks(iui_port_ctx *ctx)
@@ -386,52 +389,6 @@ static void wasm_get_window_size(iui_port_ctx *ctx, int *width, int *height)
         *height = ctx->height;
 }
 
-static void wasm_set_window_size(iui_port_ctx *ctx, int width, int height)
-{
-    /* Resizing requires framebuffer reallocation - not implemented yet */
-    (void) ctx;
-    (void) width;
-    (void) height;
-}
-
-static float wasm_get_dpi_scale(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->scale : 1.0f;
-}
-
-static bool wasm_is_window_focused(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* Browser context is always "focused" if running */
-    return EM_ASM_INT({ return document.hasFocus() ? 1 : 0; }) != 0;
-}
-
-static bool wasm_is_window_visible(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* clang-format off */
-    return EM_ASM_INT({
-               return document.visibilityState === 'visible' ? 1 : 0;
-           }) != 0;
-    /* clang-format on */
-}
-
-static const char *wasm_get_clipboard_text(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* Clipboard access in browser requires async API - not implemented */
-    return NULL;
-}
-
-static void wasm_set_clipboard_text(iui_port_ctx *ctx, const char *text)
-{
-    (void) ctx;
-    (void) text;
-    /* Clipboard access in browser requires async API - not implemented */
-}
-
-
-
 /* Exported Functions for JavaScript Event Injection */
 
 EMSCRIPTEN_KEEPALIVE
@@ -443,8 +400,17 @@ void iui_wasm_mouse_motion(int x, int y, int buttons)
     g_wasm_ctx->queued_input.mouse_x = (float) x;
     g_wasm_ctx->queued_input.mouse_y = (float) y;
 
-    /* Convert browser button state to iui format */
-    (void) buttons; /* Track for drag operations if needed */
+    /* MouseEvent.buttons uses the iui_mouse_button_t bits (1 left, 2 right, 4
+     * middle). A button pressed on the canvas but no longer down was released
+     * where no mouseup reached the page (outside the browser window): release
+     * it here so a drag does not stick.
+     */
+    uint8_t up = (uint8_t) (g_wasm_ctx->buttons_down & ~buttons);
+    if (up) {
+        g_wasm_ctx->buttons_down &= (uint8_t) ~up;
+        iui_port_queue_button(&g_wasm_ctx->queued_input, up, false, (float) x,
+                              (float) y);
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -453,12 +419,9 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
     if (!g_wasm_ctx)
         return;
 
-    g_wasm_ctx->queued_input.mouse_x = (float) x;
-    g_wasm_ctx->queued_input.mouse_y = (float) y;
-
     /* Map browser button to iui_mouse_button enum:
-     * Browser: 0=left, 1=middle, 2=right
-     * iui: IUI_MOUSE_LEFT=1, IUI_MOUSE_RIGHT=2, IUI_MOUSE_MIDDLE=4
+     * - Browser: 0=left, 1=middle, 2=right
+     * - iui: IUI_MOUSE_LEFT=1, IUI_MOUSE_RIGHT=2, IUI_MOUSE_MIDDLE=4
      */
     uint8_t iui_button = 0;
     switch (button) {
@@ -473,10 +436,22 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
         break;
     }
 
-    if (down)
-        g_wasm_ctx->queued_input.mouse_pressed |= iui_button;
-    else
-        g_wasm_ctx->queued_input.mouse_released |= iui_button;
+    /* Releases arrive from the whole page: only those of a button pressed on
+     * the canvas count
+     */
+    if (down) {
+        g_wasm_ctx->buttons_down |= iui_button;
+    } else {
+        iui_button &= g_wasm_ctx->buttons_down;
+        if (!iui_button)
+            return;
+        g_wasm_ctx->buttons_down &= (uint8_t) ~iui_button;
+    }
+
+    g_wasm_ctx->queued_input.mouse_x = (float) x;
+    g_wasm_ctx->queued_input.mouse_y = (float) y;
+    iui_port_queue_button_after(&g_wasm_ctx->queued_input, &g_wasm_ctx->keys,
+                                iui_button, down != 0, (float) x, (float) y);
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -490,28 +465,21 @@ void iui_wasm_scroll(float dx, float dy)
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_key(int keycode, int down, int shift)
+void iui_wasm_key(int keycode, int modifiers)
 {
     if (!g_wasm_ctx)
         return;
-
-    g_wasm_ctx->queued_input.shift_down = (shift != 0);
-
-    if (down && g_wasm_ctx->queued_input.key == 0) {
-        /* Only store first key event per frame */
-        g_wasm_ctx->queued_input.key = keycode;
-    }
+    iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
+                            (uint8_t) modifiers, 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_char(int codepoint)
 {
-    if (!g_wasm_ctx)
+    if (!g_wasm_ctx || codepoint <= 0)
         return;
-
-    if (g_wasm_ctx->queued_input.text == 0) {
-        g_wasm_ctx->queued_input.text = (uint32_t) codepoint;
-    }
+    iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
+                            (uint32_t) codepoint);
 }
 
 
@@ -533,8 +501,7 @@ void iui_wasm_shutdown(void)
 {
     if (!g_wasm_ctx)
         return;
-    g_wasm_ctx->running = false;
-    g_wasm_ctx->exit_requested = true;
+    iui_port_request_exit(&g_wasm_ctx->running, &g_wasm_ctx->exit_requested);
 }
 
 /* Global Backend Instance */
@@ -553,11 +520,4 @@ const iui_port_t g_iui_port = {
     .get_vector_callbacks = wasm_get_vector_callbacks,
     .get_delta_time = wasm_get_delta_time,
     .get_window_size = wasm_get_window_size,
-    .set_window_size = wasm_set_window_size,
-    .get_dpi_scale = wasm_get_dpi_scale,
-    .is_window_focused = wasm_is_window_focused,
-    .is_window_visible = wasm_is_window_visible,
-    .get_clipboard_text = wasm_get_clipboard_text,
-    .set_clipboard_text = wasm_set_clipboard_text,
-    .get_native_renderer = NULL,
 };

@@ -3,7 +3,7 @@
 /* Segmented control */
 
 void iui_segmented(iui_context *ctx,
-                   const char **entries,
+                   const char *const *entries,
                    uint32_t num_entries,
                    uint32_t *selected)
 {
@@ -13,15 +13,16 @@ void iui_segmented(iui_context *ctx,
         num_entries > IUI_SEGMENTED_MAX_SEGMENTS)
         return;
 
-    /* Use font-based height for better integration, pill shape */
-    float seg_height = ctx->font_height + ctx->padding * 2,
-          pill_radius = seg_height / 2.f,
+    /* MD3 fixes the pill at 40dp; hit areas grow to the 48dp touch target
+     * inside the row's surrounding padding.
+     */
+    float seg_height = IUI_SEGMENTED_HEIGHT, pill_radius = seg_height / 2.f,
           seg_width = ctx->layout.width / (float) num_entries,
           seg_y = ctx->layout.y + ctx->padding, seg_x_start = ctx->layout.x;
 
-    /* Report required width for auto-sizing windows.
-     * Segments have uniform width, so find max content width needed.
-     * Selected state shows: icon (18px) + gap (8px) + text + padding.
+    /* Report required width for auto-sizing windows. Segments have uniform
+     * width, so find max content width needed. Selected state shows: icon
+     * (18px) + gap (8px) + text + padding.
      */
     float max_segment_width = 0.f;
     for (uint32_t i = 0; i < num_entries; ++i) {
@@ -45,27 +46,25 @@ void iui_segmented(iui_context *ctx,
         ctx, (iui_rect_t) {seg_x_start, seg_y, ctx->layout.width, seg_height},
         pill_radius, ctx->colors.surface_container_highest);
 
-    /* Track component for MD3 validation */
-    IUI_MD3_TRACK_SEGMENTED(
-        ((iui_rect_t) {seg_x_start, seg_y, ctx->layout.width, seg_height}),
-        pill_radius);
+    /* Track the touch area for MD3 validation */
+    iui_rect_t touch_band = {seg_x_start, seg_y, ctx->layout.width, seg_height};
+    iui_expand_touch_target_h(&touch_band, IUI_SEGMENTED_TOUCH_TARGET);
+    iui_md3_track(ctx, IUI_MD3_COMP_SEGMENTED, touch_band, pill_radius);
 
-    /* Selected segment highlight with animation */
-    if (*selected < num_entries) {
-        float sel_x = (ctx->animation.widget == selected)
-                          ? lerp_float(ctx->animation.value_key0,
-                                       ctx->animation.value_key1,
-                                       ease_out_back(ctx->animation.t))
-                          : seg_x_start + seg_width * (*selected);
+    /* Selected segment highlight with animation (*selected is in range) */
+    float sel_x =
+        (ctx->animation.widget == selected)
+            ? lerp_float(ctx->animation.value_key0, ctx->animation.value_key1,
+                         ease_out_back(ctx->animation.t))
+            : seg_x_start + seg_width * (*selected);
 
-        /* Corner radius only for first/last segments */
-        float corner = 0.f;
-        if (*selected == 0 || *selected == num_entries - 1)
-            corner = pill_radius;
+    /* Corner radius only for first/last segments */
+    float corner = 0.f;
+    if (*selected == 0 || *selected == num_entries - 1)
+        corner = pill_radius;
 
-        iui_emit_box(ctx, (iui_rect_t) {sel_x, seg_y, seg_width, seg_height},
-                     corner, ctx->colors.secondary_container);
-    }
+    iui_emit_box(ctx, (iui_rect_t) {sel_x, seg_y, seg_width, seg_height},
+                 corner, ctx->colors.secondary_container);
 
     /* Draw each segment */
     float seg_x = seg_x_start;
@@ -83,17 +82,15 @@ void iui_segmented(iui_context *ctx,
             .width = seg_width,
             .height = seg_height,
         };
-        iui_state_t seg_state =
-            iui_get_component_state(ctx, button_rect, false);
+        iui_rect_t touch_rect = button_rect;
+        iui_expand_touch_target_h(&touch_rect, IUI_SEGMENTED_TOUCH_TARGET);
+        iui_state_t seg_state = iui_get_component_state(ctx, touch_rect, false);
 
         /* Handle hover state layer for unselected segments */
-        if (!is_selected && iui_state_is_interactive(seg_state)) {
-            uint32_t hover_color = iui_state_layer(
-                ctx->colors.on_surface, iui_state_get_alpha(seg_state));
+        if (!is_selected) {
             float corner = (i == 0 || i == num_entries - 1) ? pill_radius : 0.f;
-            iui_emit_box(ctx,
-                         (iui_rect_t) {seg_x, seg_y, seg_width, seg_height},
-                         corner, hover_color);
+            iui_draw_hover_layer(ctx, button_rect, corner,
+                                 ctx->colors.on_surface, seg_state);
         }
 
         /* Handle selection change */
@@ -108,7 +105,8 @@ void iui_segmented(iui_context *ctx,
         }
 
         /* Text colors: selected uses on_secondary_container, unselected uses
-         * on_surface */
+         * on_surface
+         */
         uint32_t text_color = is_selected ? ctx->colors.on_secondary_container
                                           : ctx->colors.on_surface;
 
@@ -122,12 +120,14 @@ void iui_segmented(iui_context *ctx,
                   icon_cy = seg_y + seg_height / 2.f;
 
             /* Draw checkmark */
-            iui_draw_icon_check(ctx, icon_cx, icon_cy, icon_size, text_color);
+            iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, "check",
+                          text_color);
 
             /* Draw text after checkmark */
             float text_x = content_x + icon_size + gap,
                   text_y = seg_y + (seg_height - ctx->font_height) / 2.f;
-            iui_internal_draw_text(ctx, text_x, text_y, entries[i], text_color);
+            iui_internal_draw_text_w(ctx, text_x, text_y, entries[i], text_w,
+                                     text_color);
         } else {
             /* Unselected: just center the text */
             draw_align_text(ctx, &button_rect, entries[i], text_color,
@@ -143,25 +143,205 @@ void iui_segmented(iui_context *ctx,
 
 /* Sliders */
 
-void iui_slider(iui_context *ctx,
-                const char *label,
-                float min_value,
-                float max_value,
-                float step,
-                float *value,
-                const char *fmt)
-{
-    /* Use extended slider for consistent implementation */
-    iui_slider_options options = {
-        .start_text = label,
-        .value_format = fmt,
-    }; /* Use label as start text */
+/* Resolved slider colors (options override theme, disabled overrides all) */
+typedef struct {
+    uint32_t active, inactive, handle;
+} slider_colors;
 
-    /* Draw extended slider (returns float, but also updates pointer) */
-    *value = iui_slider_ex(ctx, *value, min_value, max_value, step, &options);
+static slider_colors slider_resolve_colors(const iui_context *ctx,
+                                           const iui_slider_options *options,
+                                           bool disabled)
+{
+    /* Disabled: track at 12% (same as press/focus), handle at 38% (MD3) */
+    if (disabled) {
+        uint32_t track =
+            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
+        return (slider_colors) {
+            .active = track,
+            .inactive = track,
+            .handle = iui_dimmed(ctx->colors.on_surface),
+        };
+    }
+    return (slider_colors) {
+        .active = (options && options->active_track_color)
+                      ? options->active_track_color
+                      : ctx->colors.primary,
+        .inactive = (options && options->inactive_track_color)
+                        ? options->inactive_track_color
+                        : ctx->colors.surface_container_highest,
+        .handle = (options && options->handle_color) ? options->handle_color
+                                                     : ctx->colors.primary,
+    };
 }
 
-/* Extended slider with customizable appearance and behavior.
+/* Draw the optional start/end labels on their own row above the track */
+static void slider_draw_labels(iui_context *ctx,
+                               const iui_slider_options *options,
+                               bool disabled)
+{
+    if (!options || (!options->start_text && !options->end_text))
+        return;
+
+    uint32_t color = iui_dim_if_disabled(ctx->colors.on_surface, disabled);
+    if (options->start_text)
+        draw_align_text(ctx, &ctx->layout, options->start_text, color,
+                        IUI_ALIGN_LEFT);
+    if (options->end_text)
+        draw_align_text(ctx, &ctx->layout, options->end_text, color,
+                        IUI_ALIGN_RIGHT);
+    iui_newline(ctx);
+}
+
+/* Track rect for the current row: centered vertically, 5% side margins */
+static iui_rect_t slider_track_rect(const iui_context *ctx, float center_y)
+{
+    float margin = ctx->layout.width * 0.05f;
+    return (iui_rect_t) {
+        .x = ctx->layout.x + margin,
+        .y = center_y - IUI_SLIDER_TRACK_HEIGHT * .5f,
+        .width = ctx->layout.width - margin * 2.f,
+        .height = IUI_SLIDER_TRACK_HEIGHT,
+    };
+}
+
+/* True if the slider thumb @id is being dragged (not animating) */
+static bool slider_is_dragging(const iui_context *ctx, uint32_t id)
+{
+    return (ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id &&
+           !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
+}
+
+/* MD3 halo around a hovered or dragged thumb */
+static void slider_draw_halo(iui_context *ctx,
+                             float x,
+                             float center_y,
+                             float thumb_size,
+                             uint32_t color,
+                             bool dragging)
+{
+    float size = thumb_size * 1.5f;
+    uint8_t alpha = dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
+    iui_emit_box(
+        ctx, (iui_rect_t) {x - size * 0.5f, center_y - size * 0.5f, size, size},
+        size * 0.5f, iui_state_layer(color, alpha));
+}
+
+/* X position of @value on @track */
+static float slider_x(iui_rect_t track, float min, float max, float value)
+{
+    return (value - min) / (max - min) * track.width + track.x;
+}
+
+/* Value at @x on @track, quantized to steps counted from @min and clamped to
+ * [min, max]
+ */
+static float slider_value_at(iui_rect_t track,
+                             float min,
+                             float max,
+                             float step,
+                             float x)
+{
+    float norm = track.width > 0.f ? (x - track.x) / track.width : 0.f;
+    float value = norm * (max - min) + min;
+    if (step > 0.f)
+        value = min + roundf((value - min) / step) * step;
+    return clamp_float(min, max, value);
+}
+
+/* Inactive track, then the active part from @from_x to @to_x over it */
+static void slider_draw_track(iui_context *ctx,
+                              iui_rect_t track,
+                              float from_x,
+                              float to_x,
+                              const slider_colors *colors)
+{
+    float radius = track.height * .5f;
+    iui_emit_box(ctx, track, radius, colors->inactive);
+    if (to_x - from_x > 0.f)
+        iui_emit_box(
+            ctx, (iui_rect_t) {from_x, track.y, to_x - from_x, track.height},
+            radius, colors->active);
+}
+
+/* Square of half-size @half centered at (@x, @center_y): a thumb's box */
+static iui_rect_t slider_thumb_box(float x, float center_y, float half)
+{
+    return (iui_rect_t) {x - half, center_y - half, half * 2.f, half * 2.f};
+}
+
+/* Hit area of a thumb of half-size @half, expanded to the 48dp touch target */
+static iui_rect_t slider_thumb_touch(float x, float center_y, float half)
+{
+    iui_rect_t rect = slider_thumb_box(x, center_y, half);
+    iui_expand_touch_target(&rect, IUI_SLIDER_TOUCH_TARGET);
+    return rect;
+}
+
+/* Round thumb of radius @half centered at (@x, @center_y) */
+static void slider_draw_thumb(iui_context *ctx,
+                              float x,
+                              float center_y,
+                              float half,
+                              uint32_t color)
+{
+    iui_emit_box(ctx, slider_thumb_box(x, center_y, half), half, color);
+}
+
+/* Value bubble centered above @x with its bottom 8dp above @thumb_top */
+static void slider_draw_indicator(iui_context *ctx,
+                                  const char *fmt,
+                                  float value,
+                                  float x,
+                                  float thumb_top,
+                                  uint32_t color)
+{
+    int written =
+        snprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, value);
+    if (written >= IUI_STRING_BUFFER_SIZE)
+        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
+
+    float text_w = iui_get_text_width(ctx, ctx->string_buffer);
+    float h = IUI_SLIDER_VALUE_INDICATOR;
+    float w = fmaxf(IUI_SLIDER_VALUE_INDICATOR, text_w + ctx->padding);
+    iui_rect_t bubble = {x - w * 0.5f, thumb_top - h - 8.f, w, h};
+
+    /* Temporarily extend the clip upward so the indicator isn't cut off near
+     * the window top
+     */
+    bool expanded_clip = false;
+    if (ctx->clip.depth > 0) {
+        iui_rect_t clip = ctx->clip.stack[ctx->clip.depth - 1];
+        float top = fmaxf(0.f, bubble.y);
+        if (top < clip.y) {
+            clip.height += clip.y - top;
+            clip.y = top;
+            expanded_clip = iui_push_clip_unbounded(ctx, clip);
+        }
+    }
+
+    /* Pill in the active track color with the value centered in it */
+    iui_emit_box(ctx, bubble, h * 0.5f, color);
+    iui_rect_t text_rect = {bubble.x, bubble.y + (h - ctx->font_height) * 0.5f,
+                            w, ctx->font_height};
+    draw_align_text(ctx, &text_rect, ctx->string_buffer, ctx->colors.on_primary,
+                    IUI_ALIGN_CENTER);
+
+    if (expanded_clip)
+        iui_pop_clip(ctx);
+}
+
+/* Identity of a slider of kind @kind at the layout position, in the window and
+ * the iui_push_id() scope drawing now, so sliders at the same place in stacked
+ * windows do not share a drag or an animation.
+ */
+static uint32_t slider_base_id(const iui_context *ctx, uint32_t kind)
+{
+    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+    uint32_t scope = iui_hash_u32(iui_hash_u32(iui_id_seed(ctx), kind), window);
+    return iui_hash_u32(scope, iui_hash_pos(ctx->layout.x, ctx->layout.y));
+}
+
+/* Slider with customizable appearance and behavior.
  *
  * Animation State Encoding:
  *   ctx->slider.active_id uses a bitmask to distinguish drag vs animation:
@@ -170,158 +350,66 @@ void iui_slider(iui_context *ctx,
  *     - Set (1): animating to clicked position on track
  *     - Clear (0): user is actively dragging the thumb
  *
- * Both drag and animation store masked IDs to prevent hash collisions
- * when slider_id naturally has bit 31 set (~50% of hashes).
+ * Both drag and animation store masked IDs to prevent hash collisions when
+ * slider_id naturally has bit 31 set (~50% of hashes).
  */
-float iui_slider_ex(iui_context *ctx,
-                    float value,
-                    float min,
-                    float max,
-                    float step,
-                    const iui_slider_options *options)
+float iui_slider(iui_context *ctx,
+                 float value,
+                 float min,
+                 float max,
+                 float step,
+                 const iui_slider_options *options)
 {
-    if (!ctx->current_window || max <= min)
+    if (!ctx || !ctx->current_window || max <= min)
         return value;
 
-    /* Generate unique ID for this slider based on layout position.
-     * Use iui_slider_masked_id() to ensure consistent 31-bit IDs for tracking
-     * and to handle the zero-ID edge case.
+    /* ID from the layout position, masked to 31 bits for the drag/animation
+     * encoding above (iui_slider_masked_id also avoids a zero ID).
      */
-    uint32_t slider_id = iui_slider_masked_id(
-        iui_hash("slider_ex", 9) ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
-
-    /* Register this slider for per-frame tracking */
+    uint32_t slider_id =
+        iui_slider_masked_id(slider_base_id(ctx, IUI_HASH_SLIDER));
     iui_register_slider(ctx, slider_id);
 
-    /* Clamp input value */
     value = clamp_float(min, max, value);
 
-    /* Get colors (use options if provided, otherwise theme defaults) */
-    uint32_t active_color = (options && options->active_track_color)
-                                ? options->active_track_color
-                                : ctx->colors.primary;
-    uint32_t inactive_color = (options && options->inactive_track_color)
-                                  ? options->inactive_track_color
-                                  : ctx->colors.surface_container_highest;
-    uint32_t handle_color = (options && options->handle_color)
-                                ? options->handle_color
-                                : ctx->colors.primary;
-
     bool disabled = options && options->disabled;
-    const char *fmt =
-        (options && options->value_format) ? options->value_format : "%.0f";
-
-    /* Disabled state: track at 12% (same as press/focus), handle at 38% (MD3
-     * spec)
-     */
-    if (disabled) {
-        active_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        inactive_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        handle_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA);
-    }
-
-    /* Draw start/end text labels if provided */
-    if (options && options->start_text) {
-        uint32_t label_color = disabled
-                                   ? iui_state_layer(ctx->colors.on_surface,
-                                                     IUI_STATE_DISABLE_ALPHA)
-                                   : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->start_text, label_color,
-                        IUI_ALIGN_LEFT);
-    }
-    if (options && options->end_text) {
-        uint32_t label_color = disabled
-                                   ? iui_state_layer(ctx->colors.on_surface,
-                                                     IUI_STATE_DISABLE_ALPHA)
-                                   : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->end_text, label_color,
-                        IUI_ALIGN_RIGHT);
-    }
-    if (options && (options->start_text || options->end_text))
-        iui_newline(ctx);
+    slider_colors colors = slider_resolve_colors(ctx, options, disabled);
+    slider_draw_labels(ctx, options, disabled);
 
     float center_y = ctx->layout.y + .5f * ctx->layout.height;
+    iui_rect_t track_rect = slider_track_rect(ctx, center_y);
+    float track_end = track_rect.x + track_rect.width;
+    float thumb_x = slider_x(track_rect, min, max, value);
 
-    /* MD3 Slider: Use defined track height constant */
-    float track_height = IUI_SLIDER_TRACK_HEIGHT;
-    float track_margin = ctx->layout.width * 0.05f; /* 5% margin on each side */
-    iui_rect_t track_rect = {
-        .x = ctx->layout.x + track_margin,
-        .y = center_y - track_height * .5f,
-        .width = ctx->layout.width - track_margin * 2.f,
-        .height = track_height,
-    };
+    /* MD3 thumb sizes: idle=20dp, pressed=28dp */
+    bool is_dragging = slider_is_dragging(ctx, slider_id);
+    float half_size =
+        (is_dragging ? IUI_SLIDER_THUMB_PRESSED : IUI_SLIDER_THUMB_IDLE) * .5f;
 
-    /* Normalized value and thumb position */
-    float norm_value = (value - min) / (max - min);
-    float thumb_x = norm_value * track_rect.width + track_rect.x;
-
-    /* MD3 thumb sizes: idle=20dp, pressed=28dp.
-     * slider_id is already masked via iui_slider_masked_id().
-     * Drag check: ID match in lower 31 bits AND animation flag clear. */
-    bool is_dragging =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == slider_id) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
-    float thumb_size =
-              is_dragging ? IUI_SLIDER_THUMB_PRESSED : IUI_SLIDER_THUMB_IDLE,
-          half_size = thumb_size * .5f;
-
-    /* Get component state for track and thumb */
-    iui_rect_t thumb_rect = {
-        .x = thumb_x - half_size,
-        .y = center_y - half_size,
-        .width = thumb_size,
-        .height = thumb_size,
-    };
-
-    /* Expand hit area for touch target (48dp minimum) */
-    iui_rect_t touch_rect = thumb_rect;
-    iui_expand_touch_target(&touch_rect, IUI_SLIDER_TOUCH_TARGET);
+    iui_rect_t touch_rect = slider_thumb_touch(thumb_x, center_y, half_size);
 
     iui_state_t track_state =
         iui_get_component_state(ctx, track_rect, disabled);
     iui_state_t thumb_state =
         iui_get_component_state(ctx, touch_rect, disabled);
 
-    /* Draw inactive track (full width, behind active track) */
-    iui_emit_box(ctx, track_rect, track_rect.height * .5f, inactive_color);
-
-    /* Draw active track (left side up to thumb) */
-    float active_width = thumb_x - track_rect.x;
-    if (active_width > 0) {
-        iui_emit_box(ctx,
-                     (iui_rect_t) {track_rect.x, track_rect.y, active_width,
-                                   track_rect.height},
-                     track_rect.height * .5f, active_color);
-    }
-
-    /* Handle thumb interaction */
-    bool thumb_hovered = (thumb_state == IUI_STATE_HOVERED);
-    bool thumb_pressed = (thumb_state == IUI_STATE_PRESSED);
-
     if (!disabled) {
-        if (thumb_pressed && !is_dragging) {
+        if (thumb_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Start dragging: store ID without animation flag */
             ctx->slider.active_id = slider_id;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - thumb_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - thumb_x;
             is_dragging = true;
         } else if (track_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Click on track: animate thumb to click position */
             ctx->slider.anim_start_x = thumb_x;
             ctx->slider.anim_target_x =
-                clamp_float(track_rect.x, track_rect.x + track_rect.width,
-                            ctx->mouse_pos.x);
+                clamp_float(track_rect.x, track_end, iui_hit_pos(ctx).x);
             ctx->slider.anim_t = 0.f;
-            /* Store ID with animation flag set */
             ctx->slider.active_id = slider_id | IUI_SLIDER_ANIM_FLAG;
         }
 
-        /* Update animation: check ID match AND animation flag set */
-        if ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == slider_id &&
-            (ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG)) {
+        /* Advance this slider's track-click animation */
+        if (ctx->slider.active_id == (slider_id | IUI_SLIDER_ANIM_FLAG)) {
             ctx->slider.anim_t += ctx->delta_time / IUI_DURATION_SHORT_4;
             if (ctx->slider.anim_t >= 1.f) {
                 ctx->slider.anim_t = 1.f;
@@ -332,119 +420,64 @@ float iui_slider_ex(iui_context *ctx,
                            ease_out_back(ctx->slider.anim_t));
         }
 
-        /* Update drag position */
-        if (is_dragging && (ctx->mouse_held & IUI_MOUSE_LEFT)) {
+        /* Follow the pointer while held; release the drag otherwise */
+        if (is_dragging && iui_drag_held(ctx)) {
             thumb_x = ctx->mouse_pos.x - ctx->slider.drag_offset;
         } else if (is_dragging) {
-            /* Release drag */
             ctx->slider.active_id = 0;
             is_dragging = false;
         }
     }
 
-    /* Clamp thumb position to track bounds */
-    thumb_x =
-        clamp_float(track_rect.x, track_rect.x + track_rect.width, thumb_x);
+    /* Value from the thumb position, then the thumb snapped to that value */
+    thumb_x = clamp_float(track_rect.x, track_end, thumb_x);
+    value = slider_value_at(track_rect, min, max, step, thumb_x);
+    thumb_x = slider_x(track_rect, min, max, value);
 
-    /* Calculate value from thumb position */
-    if (track_rect.width > 0.f) {
-        norm_value = (thumb_x - track_rect.x) / track_rect.width;
-    } else {
-        norm_value = 0.f;
-    }
-    value = norm_value * (max - min) + min;
-    if (step > 0.f)
-        value = roundf(value / step) * step;
-    value = clamp_float(min, max, value);
+    /* MD3 validation uses the final thumb's touch target */
+    touch_rect = slider_thumb_touch(thumb_x, center_y, half_size);
+    iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_rect,
+                  touch_rect.height * .5f);
 
-    /* Recalculate thumb_x after step quantization */
-    norm_value = (value - min) / (max - min);
-    thumb_x = norm_value * track_rect.width + track_rect.x;
-
-    /* Update thumb rect with final position */
-    thumb_rect.x = thumb_x - half_size;
-
-    /* Track component for MD3 validation using final thumb/touch bounds */
-    touch_rect = thumb_rect;
-    iui_expand_touch_target(&touch_rect, IUI_SLIDER_TOUCH_TARGET);
-    IUI_MD3_TRACK_SLIDER(touch_rect, touch_rect.height * .5f);
-
-    /* MD3: State layer on hover/press/drag */
-    if ((thumb_hovered || is_dragging) && !disabled) {
-        float state_size = thumb_size * 1.5f;
-        float state_x = thumb_x - state_size * 0.5f,
-              state_y = center_y - state_size * 0.5f;
-        uint8_t alpha =
-            is_dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
-        uint32_t state_color = iui_state_layer(handle_color, alpha);
-        iui_emit_box(ctx,
-                     (iui_rect_t) {state_x, state_y, state_size, state_size},
-                     state_size * 0.5f, state_color);
+    slider_draw_track(ctx, track_rect, track_rect.x, thumb_x, &colors);
+    if (!disabled) {
+        if (thumb_state == IUI_STATE_HOVERED || is_dragging)
+            slider_draw_halo(ctx, thumb_x, center_y, half_size * 2.f,
+                             colors.handle, is_dragging);
+        if (options && options->show_value_indicator && is_dragging)
+            slider_draw_indicator(
+                ctx, options->value_format ? options->value_format : "%.0f",
+                value, thumb_x, center_y - half_size, colors.active);
     }
 
-    /* Draw value indicator bubble during drag */
-    if (options && options->show_value_indicator && is_dragging && !disabled) {
-        /* Format the value */
-        int written =
-            snprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, value);
-        if (written >= IUI_STRING_BUFFER_SIZE)
-            ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
-
-        float text_width = iui_get_text_width(ctx, ctx->string_buffer),
-              indicator_width =
-                  fmaxf(IUI_SLIDER_VALUE_INDICATOR, text_width + ctx->padding),
-              indicator_height = IUI_SLIDER_VALUE_INDICATOR,
-              indicator_x = thumb_x - indicator_width * 0.5f,
-              indicator_y = thumb_rect.y - indicator_height -
-                            8.f; /* 8dp gap above thumb */
-
-        /* Temporarily expand clip upward so the indicator isn't cut off near
-         * window top
-         */
-        iui_clip_rect prev_clip = ctx->current_clip;
-        bool expanded_clip = false;
-        if (indicator_y < (float) prev_clip.miny) {
-            uint16_t new_miny = (uint16_t) fmaxf(0.f, indicator_y);
-            ctx->renderer.set_clip_rect(prev_clip.minx, new_miny,
-                                        prev_clip.maxx, prev_clip.maxy,
-                                        ctx->renderer.user);
-            ctx->current_clip.miny = new_miny;
-            expanded_clip = true;
-        }
-
-        /* Draw indicator background (pill shape with primary color) */
-        iui_emit_box(ctx,
-                     (iui_rect_t) {indicator_x, indicator_y, indicator_width,
-                                   indicator_height},
-                     indicator_height * 0.5f, active_color);
-
-        /* Draw value text centered in indicator */
-        iui_rect_t indicator_text_rect = {
-            .x = indicator_x,
-            .y = indicator_y + (indicator_height - ctx->font_height) * 0.5f,
-            .width = indicator_width,
-            .height = ctx->font_height,
-        };
-        draw_align_text(ctx, &indicator_text_rect, ctx->string_buffer,
-                        ctx->colors.on_primary, IUI_ALIGN_CENTER);
-
-        if (expanded_clip) {
-            ctx->current_clip = prev_clip;
-            ctx->renderer.set_clip_rect(prev_clip.minx, prev_clip.miny,
-                                        prev_clip.maxx, prev_clip.maxy,
-                                        ctx->renderer.user);
-        }
-    }
-
-    /* Draw thumb (circle) */
-    iui_emit_box(ctx, thumb_rect, half_size, handle_color);
-
+    slider_draw_thumb(ctx, thumb_x, center_y, half_size, colors.handle);
     iui_newline(ctx);
-
     return value;
 }
 
 /* Range Slider - two-thumb variant for selecting a value range */
+
+/* Pick which of two overlapping pressed thumbs takes the press: the closer one,
+ * or on a tie (stacked thumbs) one that can move. At the track's end only the
+ * low thumb can move (left), at its start only the high one (right); elsewhere
+ * the pointer's side decides, so a press right of the thumbs takes the high
+ * thumb, which can move right.
+ */
+static bool range_slider_pick_high(float mouse_x,
+                                   float low_x,
+                                   float high_x,
+                                   iui_rect_t track)
+{
+    float dist_low = fabsf(mouse_x - low_x);
+    float dist_high = fabsf(mouse_x - high_x);
+    if (dist_high != dist_low)
+        return dist_high < dist_low;
+    if (high_x >= track.x + track.width)
+        return false;
+    if (low_x <= track.x)
+        return true;
+    return mouse_x >= high_x;
+}
 
 bool iui_range_slider(iui_context *ctx,
                       iui_range_slider_state *state,
@@ -453,7 +486,7 @@ bool iui_range_slider(iui_context *ctx,
                       float step,
                       const iui_slider_options *options)
 {
-    if (!ctx->current_window || !state || max <= min)
+    if (!ctx || !ctx->current_window || !state || max <= min)
         return false;
 
     /* Clamp inputs and enforce low <= high */
@@ -467,105 +500,40 @@ bool iui_range_slider(iui_context *ctx,
     float orig_low = low, orig_high = high;
 
     bool disabled = options && options->disabled;
-
-    /* Get colors */
-    uint32_t active_color = (options && options->active_track_color)
-                                ? options->active_track_color
-                                : ctx->colors.primary;
-    uint32_t inactive_color = (options && options->inactive_track_color)
-                                  ? options->inactive_track_color
-                                  : ctx->colors.surface_container_highest;
-    uint32_t handle_color = (options && options->handle_color)
-                                ? options->handle_color
-                                : ctx->colors.primary;
-
-    if (disabled) {
-        active_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        inactive_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        handle_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA);
-    }
-
-    /* Draw labels */
-    if (options && options->start_text) {
-        uint32_t lc = disabled ? iui_state_layer(ctx->colors.on_surface,
-                                                 IUI_STATE_DISABLE_ALPHA)
-                               : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->start_text, lc,
-                        IUI_ALIGN_LEFT);
-    }
-    if (options && options->end_text) {
-        uint32_t lc = disabled ? iui_state_layer(ctx->colors.on_surface,
-                                                 IUI_STATE_DISABLE_ALPHA)
-                               : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->end_text, lc,
-                        IUI_ALIGN_RIGHT);
-    }
-    if (options && (options->start_text || options->end_text))
-        iui_newline(ctx);
+    slider_colors colors = slider_resolve_colors(ctx, options, disabled);
+    slider_draw_labels(ctx, options, disabled);
 
     float center_y = ctx->layout.y + 0.5f * ctx->layout.height;
-    float track_height = IUI_SLIDER_TRACK_HEIGHT;
-    float track_margin = ctx->layout.width * 0.05f;
-    iui_rect_t track_rect = {
-        .x = ctx->layout.x + track_margin,
-        .y = center_y - track_height * 0.5f,
-        .width = ctx->layout.width - track_margin * 2.f,
-        .height = track_height,
-    };
+    iui_rect_t track_rect = slider_track_rect(ctx, center_y);
+    float low_x = slider_x(track_rect, min, max, low);
+    float high_x = slider_x(track_rect, min, max, high);
 
-    float range = max - min;
-    float norm_low = (low - min) / range;
-    float norm_high = (high - min) / range;
-    float thumb_low_x = norm_low * track_rect.width + track_rect.x;
-    float thumb_high_x = norm_high * track_rect.width + track_rect.x;
-
-    /* Generate unique IDs for the two thumbs */
-    uint32_t base_id = iui_hash("range_slider", 12) ^
-                       iui_hash_pos(ctx->layout.x, ctx->layout.y);
+    /* IDs of the two thumbs */
+    uint32_t base_id = slider_base_id(ctx, IUI_HASH_RANGE_SLIDER);
     uint32_t id_low = iui_slider_masked_id(base_id);
     uint32_t id_high = iui_slider_masked_id(base_id ^ 0x12345678u);
-
     iui_register_slider(ctx, id_low);
     iui_register_slider(ctx, id_high);
 
-    /* Determine which thumb is being dragged */
-    bool dragging_low =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id_low) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
-    bool dragging_high =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id_high) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
+    bool dragging_low = slider_is_dragging(ctx, id_low);
+    bool dragging_high = slider_is_dragging(ctx, id_high);
 
-    float thumb_size = IUI_SLIDER_THUMB_IDLE;
-    float half = thumb_size * 0.5f;
-    float pressed_half = IUI_SLIDER_THUMB_PRESSED * 0.5f;
-
-    /* Touch rects for both thumbs */
-    iui_rect_t touch_low = {thumb_low_x - half, center_y - half, thumb_size,
-                            thumb_size};
-    iui_rect_t touch_high = {thumb_high_x - half, center_y - half, thumb_size,
-                             thumb_size};
-    iui_expand_touch_target(&touch_low, IUI_SLIDER_TOUCH_TARGET);
-    iui_expand_touch_target(&touch_high, IUI_SLIDER_TOUCH_TARGET);
+    /* Touch targets around the idle-size thumbs */
+    float half = IUI_SLIDER_THUMB_IDLE * 0.5f;
+    iui_rect_t touch_low = slider_thumb_touch(low_x, center_y, half);
+    iui_rect_t touch_high = slider_thumb_touch(high_x, center_y, half);
 
     iui_state_t state_low = iui_get_component_state(ctx, touch_low, disabled);
     iui_state_t state_high = iui_get_component_state(ctx, touch_high, disabled);
 
     if (!disabled) {
-        /* Start drag on press - pick closer thumb when both are pressed */
-        bool low_pressed =
-            (state_low == IUI_STATE_PRESSED) && !dragging_low && !dragging_high;
-        bool high_pressed = (state_high == IUI_STATE_PRESSED) &&
-                            !dragging_low && !dragging_high;
-
+        /* A press starts a drag unless one is already in progress */
+        bool idle = !dragging_low && !dragging_high;
+        bool low_pressed = idle && state_low == IUI_STATE_PRESSED;
+        bool high_pressed = idle && state_high == IUI_STATE_PRESSED;
         if (low_pressed && high_pressed) {
-            /* Both pressed (overlapping targets): pick closer thumb */
-            float dist_low = fabsf(ctx->mouse_pos.x - thumb_low_x);
-            float dist_high = fabsf(ctx->mouse_pos.x - thumb_high_x);
-            if (dist_high < dist_low)
+            if (range_slider_pick_high(iui_hit_pos(ctx).x, low_x, high_x,
+                                       track_rect))
                 low_pressed = false;
             else
                 high_pressed = false;
@@ -573,50 +541,30 @@ bool iui_range_slider(iui_context *ctx,
 
         if (low_pressed) {
             ctx->slider.active_id = id_low;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - thumb_low_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - low_x;
             dragging_low = true;
         } else if (high_pressed) {
             ctx->slider.active_id = id_high;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - thumb_high_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - high_x;
             dragging_high = true;
         }
 
-        /* Update drag */
-        if (dragging_low && (ctx->mouse_held & IUI_MOUSE_LEFT)) {
-            thumb_low_x = ctx->mouse_pos.x - ctx->slider.drag_offset;
-            thumb_low_x = clamp_float(track_rect.x, thumb_high_x, thumb_low_x);
-        } else if (dragging_low) {
+        /* Follow the pointer while held, never past the other thumb */
+        bool held = iui_drag_held(ctx);
+        if (dragging_low && held)
+            low_x = clamp_float(track_rect.x, high_x,
+                                ctx->mouse_pos.x - ctx->slider.drag_offset);
+        if (dragging_high && held)
+            high_x = clamp_float(low_x, track_rect.x + track_rect.width,
+                                 ctx->mouse_pos.x - ctx->slider.drag_offset);
+        if ((dragging_low || dragging_high) && !held) {
             ctx->slider.active_id = 0;
-            dragging_low = false;
-        }
-
-        if (dragging_high && (ctx->mouse_held & IUI_MOUSE_LEFT)) {
-            thumb_high_x = ctx->mouse_pos.x - ctx->slider.drag_offset;
-            thumb_high_x = clamp_float(
-                thumb_low_x, track_rect.x + track_rect.width, thumb_high_x);
-        } else if (dragging_high) {
-            ctx->slider.active_id = 0;
-            dragging_high = false;
+            dragging_low = dragging_high = false;
         }
     }
 
-    /* Calculate values from thumb positions */
-    if (track_rect.width > 0.f) {
-        norm_low = (thumb_low_x - track_rect.x) / track_rect.width;
-        norm_high = (thumb_high_x - track_rect.x) / track_rect.width;
-    } else {
-        norm_low = 0.f;
-        norm_high = 0.f;
-    }
-    low = norm_low * range + min;
-    high = norm_high * range + min;
-
-    if (step > 0.f) {
-        low = roundf(low / step) * step;
-        high = roundf(high / step) * step;
-    }
-    low = clamp_float(min, max, low);
-    high = clamp_float(min, max, high);
+    low = slider_value_at(track_rect, min, max, step, low_x);
+    high = slider_value_at(track_rect, min, max, step, high_x);
 
     /* Resolve crossing after quantization: clamp the non-dragged thumb */
     if (low > high) {
@@ -626,68 +574,36 @@ bool iui_range_slider(iui_context *ctx,
             low = high;
     }
 
-    /* Recalculate thumb positions after quantization */
-    norm_low = (low - min) / range;
-    norm_high = (high - min) / range;
-    thumb_low_x = norm_low * track_rect.width + track_rect.x;
-    thumb_high_x = norm_high * track_rect.width + track_rect.x;
+    /* Snap the thumbs to the quantized values */
+    low_x = slider_x(track_rect, min, max, low);
+    high_x = slider_x(track_rect, min, max, high);
 
-    /* Draw inactive track (full width) */
-    iui_emit_box(ctx, track_rect, track_height * 0.5f, inactive_color);
-
-    /* Draw active track (between thumbs) */
-    float active_x = thumb_low_x;
-    float active_w = thumb_high_x - thumb_low_x;
-    if (active_w > 0.f) {
-        iui_emit_box(
-            ctx, (iui_rect_t) {active_x, track_rect.y, active_w, track_height},
-            track_height * 0.5f, active_color);
-    }
+    slider_draw_track(ctx, track_rect, low_x, high_x, &colors);
 
     /* State layers on hover/drag */
-    for (int i = 0; i < 2; i++) {
-        float tx = (i == 0) ? thumb_low_x : thumb_high_x;
-        bool hovered = (i == 0) ? (state_low == IUI_STATE_HOVERED)
-                                : (state_high == IUI_STATE_HOVERED);
-        bool dragging = (i == 0) ? dragging_low : dragging_high;
-
-        if ((hovered || dragging) && !disabled) {
-            float ss = thumb_size * 1.5f;
-            uint8_t alpha =
-                dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
-            uint32_t sc = iui_state_layer(handle_color, alpha);
-            iui_emit_box(
-                ctx,
-                (iui_rect_t) {tx - ss * 0.5f, center_y - ss * 0.5f, ss, ss},
-                ss * 0.5f, sc);
-        }
+    if (!disabled) {
+        if (state_low == IUI_STATE_HOVERED || dragging_low)
+            slider_draw_halo(ctx, low_x, center_y, IUI_SLIDER_THUMB_IDLE,
+                             colors.handle, dragging_low);
+        if (state_high == IUI_STATE_HOVERED || dragging_high)
+            slider_draw_halo(ctx, high_x, center_y, IUI_SLIDER_THUMB_IDLE,
+                             colors.handle, dragging_high);
     }
 
-    /* Draw both thumbs */
-    float draw_half_low = dragging_low ? pressed_half : half;
-    float draw_half_high = dragging_high ? pressed_half : half;
-    float draw_size_low = draw_half_low * 2.f;
-    float draw_size_high = draw_half_high * 2.f;
+    float pressed_half = IUI_SLIDER_THUMB_PRESSED * 0.5f;
+    slider_draw_thumb(ctx, low_x, center_y, dragging_low ? pressed_half : half,
+                      colors.handle);
+    slider_draw_thumb(ctx, high_x, center_y,
+                      dragging_high ? pressed_half : half, colors.handle);
 
-    iui_emit_box(
-        ctx,
-        (iui_rect_t) {thumb_low_x - draw_half_low, center_y - draw_half_low,
-                      draw_size_low, draw_size_low},
-        draw_half_low, handle_color);
-    iui_emit_box(
-        ctx,
-        (iui_rect_t) {thumb_high_x - draw_half_high, center_y - draw_half_high,
-                      draw_size_high, draw_size_high},
-        draw_half_high, handle_color);
-
-    /* MD3 validation */
-    IUI_MD3_TRACK_SLIDER(touch_low, touch_low.height * 0.5f);
-
+    /* MD3 validation uses the final low thumb's touch target */
+    touch_low =
+        slider_thumb_touch(low_x, center_y, dragging_low ? pressed_half : half);
+    iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_low, touch_low.height * 0.5f);
     iui_newline(ctx);
 
     state->value_low = low;
     state->value_high = high;
-
     return (low != orig_low) || (high != orig_high);
 }
 
@@ -701,16 +617,64 @@ bool iui_button(iui_context *ctx,
     return iui_button_styled(ctx, label, alignment, IUI_BUTTON_TONAL);
 }
 
-/* MD3 styled button with configurable appearance.
- *
- * Button Layout:
- *   1. Compute button rect based on mode (grid vs flow layout)
- *   2. Apply MD3 dimensions: 40dp height, pill-shaped corners
- *   3. Register for focus navigation with unique widget ID
- *   4. Expand touch target to 48dp minimum for accessibility
- *   5. Apply style-specific colors (filled/tonal/outlined/text)
- *   6. Draw state layer overlay for hover/focus/press feedback
- *   7. Render centered label text
+/* Button colors per style; a zero background means none (outlined, text) */
+typedef struct {
+    uint32_t bg, text, hover;
+} button_colors;
+
+static button_colors button_resolve_colors(const iui_context *ctx,
+                                           iui_button_style_t style)
+{
+    const iui_theme_t *c = &ctx->colors;
+    switch (style) {
+    case IUI_BUTTON_FILLED:
+        return (button_colors) {
+            c->primary, c->on_primary,
+            iui_state_layer(c->on_primary, IUI_STATE_HOVER_ALPHA)};
+    case IUI_BUTTON_OUTLINED:
+    case IUI_BUTTON_TEXT:
+        return (button_colors) {
+            0, c->primary,
+            iui_state_layer(c->primary, IUI_STATE_HOVER_ALPHA / 2)};
+    case IUI_BUTTON_ELEVATED:
+        return (button_colors) {
+            c->surface_container_high, c->primary,
+            iui_state_layer(c->primary, IUI_STATE_HOVER_ALPHA / 3)};
+    case IUI_BUTTON_TONAL:
+    default:
+        return (button_colors) {
+            c->surface_container, c->on_surface,
+            iui_state_layer(c->on_surface, IUI_STATE_HOVER_ALPHA)};
+    }
+}
+
+/* Button rect: the whole cell in a grid, otherwise a 40dp pill (shorter in
+ * short rows) as wide as the label plus padding, aligned in the row. *@corner
+ * receives the pill radius.
+ */
+static iui_rect_t button_place(const iui_context *ctx,
+                               float text_width,
+                               iui_text_alignment_t alignment,
+                               float *corner)
+{
+    if (ctx->in_grid) {
+        *corner = ctx->layout.height * 0.5f;
+        return ctx->layout;
+    }
+
+    float h = fminf(IUI_BUTTON_HEIGHT, ctx->row_height);
+    float w = text_width + 2.f * ctx->padding;
+    float x = ctx->layout.x;
+    if (alignment == IUI_ALIGN_CENTER)
+        x = ctx->layout.x + ctx->layout.width * .5f - w * .5f;
+    else if (alignment != IUI_ALIGN_LEFT)
+        x = ctx->layout.x + ctx->layout.width - w;
+    *corner = h * 0.5f;
+    return (iui_rect_t) {x, ctx->layout.y + (ctx->row_height - h) * 0.5f, w, h};
+}
+
+/* MD3 styled button: a focusable pill with a 48dp touch target, colored by
+ * @style, with hover/focus state layers and a press animation.
  *
  * Returns true if button was clicked this frame.
  */
@@ -719,187 +683,84 @@ bool iui_button_styled(iui_context *ctx,
                        iui_text_alignment_t alignment,
                        iui_button_style_t style)
 {
-    if (!ctx->current_window || !label)
+    if (!ctx || !ctx->current_window || !label)
         return false;
 
-    /* Modal blocking is handled centrally by iui_get_component_state() which
-     * returns IUI_STATE_DEFAULT when modal is active and rendering=false.
-     */
-
-    bool clicked = false;
     float text_width = iui_get_text_width(ctx, label);
-
-    iui_rect_t button_rect;
     float corner;
+    iui_rect_t button_rect = button_place(ctx, text_width, alignment, &corner);
 
-    /* In grid mode, use full cell dimensions */
-    if (ctx->in_grid) {
-        button_rect = (iui_rect_t) {
-            .x = ctx->layout.x,
-            .y = ctx->layout.y,
-            .width = ctx->layout.width,
-            .height = ctx->layout.height,
-        };
-        corner =
-            ctx->layout.height * 0.5f; /* Use layout height for grid mode */
-    } else {
-        /* MD3 spec: button height = 40dp, scale down for smaller rows */
-        float btn_height = fminf(IUI_BUTTON_HEIGHT, ctx->row_height);
-        /* MD3: Use pill-shaped corners (height/2) for buttons */
-        corner = btn_height * 0.5f;
-        button_rect = (iui_rect_t) {
-            .y = ctx->layout.y + (ctx->row_height - btn_height) * 0.5f,
-            .height = btn_height,
-            .width = text_width + 2.f * ctx->padding,
-        };
-
-        switch (alignment) {
-        case IUI_ALIGN_LEFT:
-            button_rect.x = ctx->layout.x;
-            break;
-        case IUI_ALIGN_CENTER:
-            button_rect.x = ctx->layout.x + ctx->layout.width * .5f -
-                            button_rect.width * .5f;
-            break;
-        default:
-            button_rect.x =
-                ctx->layout.x + ctx->layout.width - button_rect.width;
-            break;
-        }
-    }
-
-    /* Register as focusable widget for keyboard navigation.
-     * Combine label hash with layout position to avoid ID collision
-     * when multiple buttons share the same label.
-     */
-    uint32_t widget_id = iui_widget_id(label, button_rect);
-    iui_register_focusable(ctx, widget_id, button_rect, corner);
+    /* Register as focusable widget for keyboard navigation */
+    uint32_t widget_id = iui_widget_register(ctx, label, button_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
-    /* Center text in button */
+    /* Label centered in the button before any press animation shrinks it */
     iui_vec2 text_pos = {
         button_rect.x + (button_rect.width - text_width) * .5f,
         button_rect.y + (button_rect.height - ctx->font_height) * .5f,
     };
 
-    /* Expand touch target for accessibility (48dp minimum per MD3) */
     iui_rect_t touch_rect = button_rect;
     iui_expand_touch_target_h(&touch_rect, IUI_BUTTON_MIN_TOUCH_TARGET);
-
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
-    /* Handle Enter key when focused to activate button */
-    if (is_focused && (ctx->key_pressed == IUI_KEY_ENTER)) {
-        clicked = true;
-        ctx->key_pressed = IUI_KEY_NONE; /* Consume key */
-        ctx->animation = (iui_animation) {
-            .widget = (void *) label,
-        };
-    }
+    /* A click or Enter on the focused button; a new press can restart an
+     * animation already in progress.
+     */
+    bool enter = is_focused && ctx->key_pressed == IUI_KEY_ENTER;
+    bool clicked = state == IUI_STATE_PRESSED || enter;
+    if (clicked)
+        ctx->animation = (iui_animation) {.button_id = widget_id};
+    if (enter)
+        ctx->key_pressed = IUI_KEY_NONE;
 
-    /* Determine colors based on button style */
-    uint32_t bg_color = 0;
-    uint32_t text_color = 0;
-    uint32_t border_color = 0;
-    float border_width = 0.f;
-    uint32_t hover_layer = 0;
+    button_colors colors = button_resolve_colors(ctx, style);
+    uint32_t bg_color = colors.bg;
+    bool animating = ctx->animation.button_id == widget_id;
 
-    switch (style) {
-    case IUI_BUTTON_FILLED:
-        bg_color = ctx->colors.primary;
-        text_color = ctx->colors.on_primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.on_primary, IUI_STATE_HOVER_ALPHA);
-        break;
-    case IUI_BUTTON_OUTLINED:
-        bg_color = 0; /* transparent background */
-        text_color = ctx->colors.primary;
-        border_color = ctx->colors.outline;
-        border_width = 1.f;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 2);
-        break;
-    case IUI_BUTTON_TEXT:
-        bg_color = 0; /* transparent background */
-        text_color = ctx->colors.primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 2);
-        break;
-    case IUI_BUTTON_ELEVATED:
-        bg_color = ctx->colors.surface_container_high;
-        text_color = ctx->colors.primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 3);
-        break;
-    case IUI_BUTTON_TONAL:
-    default:
-        bg_color = ctx->colors.surface_container;
-        text_color = ctx->colors.on_surface;
-        hover_layer =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_HOVER_ALPHA);
-        break;
-    }
-
-    if (ctx->animation.widget == label) {
-        /* Press animation: flash appropriate color then fade */
-        bg_color = lerp_color(
-            (style == IUI_BUTTON_FILLED)
-                ? ctx->colors.primary
-                : ((style == IUI_BUTTON_OUTLINED || style == IUI_BUTTON_TEXT)
-                       ? 0
-                       : (style == IUI_BUTTON_ELEVATED
-                              ? ctx->colors.surface_container_high
-                              : ctx->colors.surface_container)),
-            bg_color, ease_in_expo(ctx->animation.t));
+    if (animating) {
+        /* Press animation: the button briefly shrinks */
         expand_rect(&button_rect, -ease_impulse(ctx->animation.t) * 2.f);
-    } else if (state == IUI_STATE_PRESSED) {
-        clicked = true;
-        ctx->animation = (iui_animation) {.widget = (void *) label};
     } else if (state == IUI_STATE_HOVERED) {
-        /* Apply hover state layer for the button style */
-        if (ctx->hover.widget == label) {
-            /* Blend hover state layer */
+        /* Blend the hover layer from the second hovered frame on */
+        if (ctx->hovered_button_id == widget_id) {
             if (bg_color != 0)
-                bg_color = iui_blend_color(bg_color, hover_layer);
+                bg_color = iui_blend_color(bg_color, colors.hover);
         } else {
-            ctx->hover = (iui_hover) {.widget = (void *) label};
+            ctx->hovered_button_id = widget_id;
         }
-    } else if (ctx->hover.widget == label) {
-        ctx->hover.widget = NULL;
+    } else if (ctx->hovered_button_id == widget_id) {
+        ctx->hovered_button_id = 0;
     }
 
-    /* Apply focus state layer (12% opacity per MD3) */
+    /* Focus state layer (12% opacity per MD3) */
     uint32_t focus_layer = 0;
-    if (is_focused && ctx->animation.widget != label) {
+    if (is_focused && !animating) {
         focus_layer =
             iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA);
         if (bg_color != 0)
             bg_color = iui_blend_color(bg_color, focus_layer);
     }
 
-    /* Draw focus ring when focused (before button background) */
     if (is_focused)
         iui_draw_focus_ring(ctx, button_rect, corner);
 
-    if (bg_color != 0) {
+    /* Buttons without a background still show the focus or hover layer */
+    if (bg_color != 0)
         iui_emit_box(ctx, button_rect, corner, bg_color);
-    } else if (is_focused && focus_layer != 0) {
-        /* MD3: Show focus state layer for text/outlined buttons (no bg) */
+    else if (focus_layer != 0)
         iui_emit_box(ctx, button_rect, corner, focus_layer);
-    } else if (state == IUI_STATE_HOVERED && hover_layer != 0) {
-        /* MD3: Text buttons show state layer on hover (no bg, but visible
-         * hover) */
-        iui_emit_box(ctx, button_rect, corner, hover_layer);
-    }
+    else if (state == IUI_STATE_HOVERED && colors.hover != 0)
+        iui_emit_box(ctx, button_rect, corner, colors.hover);
 
-    /* Draw border if specified (for outlined buttons) */
-    if (border_width > 0.f)
-        iui_draw_rect_outline(ctx, button_rect, border_width, border_color);
+    if (style == IUI_BUTTON_OUTLINED)
+        iui_draw_round_outline(ctx, button_rect, corner, 1.f,
+                               ctx->colors.outline, 0);
 
-    iui_internal_draw_text(ctx, text_pos.x, text_pos.y, label, text_color);
+    iui_internal_draw_text_w(ctx, text_pos.x, text_pos.y, label, text_width,
+                             colors.text);
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
-    IUI_MD3_TRACK_BUTTON(touch_rect, corner);
-
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, touch_rect, corner);
     return clicked;
 }

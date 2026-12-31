@@ -5,7 +5,6 @@
 #   height MIN <dp>           - minimum height in dp
 #   height EXACT <dp> [±tol]  - exact height with optional pixel tolerance
 #   size EXACT <dp> [±tol]    - exact width=height (square components)
-#   width MIN <dp>            - minimum width in dp
 #   width EXACT <dp>          - exact width in dp
 #   touch_target <dp>         - minimum touch target in dp
 #   corner_radius <dp>        - corner radius in dp (or @shape.xxx token)
@@ -215,7 +214,7 @@ COMPONENT search_view {
 
 COMPONENT dialog {
     min_width 280
-    max_width 480
+    max_width 560
     padding 24
     corner_radius @shape.extra_large
     button_height 36
@@ -301,8 +300,8 @@ COMPONENT bottom_app_bar {
 # === Menu Components ===
 
 COMPONENT menu {
-    min_width 200
-    max_width 400
+    min_width 112
+    max_width 280
     corner_radius @shape.extra_small
     padding_v 8
     padding_h 12

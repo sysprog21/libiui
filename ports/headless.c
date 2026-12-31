@@ -20,6 +20,10 @@
 
 /* Enable POSIX features (clock_gettime, ftruncate, struct timespec) */
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+/* macOS may hide mkstemp() and other non-base symbols under strict POSIX */
+#define _DARWIN_C_SOURCE
+#endif
 
 #include "headless.h"
 #include <math.h>
@@ -33,6 +37,9 @@
 
 /* Platform-specific includes for shared memory */
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <stdint.h>
 #include <windows.h>
 #else
 #include <errno.h>
@@ -48,7 +55,6 @@
 /* Headless port context - state for testing and framebuffer rendering. */
 struct iui_port_ctx {
     int width, height;
-    float font_height;
 
     /* Timing (fixed for deterministic testing) */
     float delta_time;
@@ -64,14 +70,12 @@ struct iui_port_ctx {
     /* Simulated input for testing */
     iui_port_input queued_input;
     iui_port_input pending_input; /* Set by test harness */
-    bool has_pending_mouse; /* True if mouse position was explicitly set */
+    iui_port_key_queue keys;      /* SHM keys and text not handed out yet */
 
     /* Callbacks (stored for get_renderer_callbacks) */
     iui_renderer_t render_ops;
     iui_vector_t vector_ops;
 
-    /* Clipboard simulation */
-    char *clipboard_text;
 
 #if HEADLESS_ENABLE_FRAMEBUFFER
     /* Framebuffer for software rendering (ARGB32) */
@@ -99,15 +103,24 @@ struct iui_port_ctx {
     /* Shared memory state (HEAD3) */
     struct {
         bool enabled;
-        char name[64];         /* SHM name (e.g., "/libiui_shm") */
-        void *base;            /* Mapped memory base pointer */
-        size_t size;           /* Total mapped size */
-        int fd;                /* File descriptor (POSIX) */
+        char name[64]; /* SHM name (e.g., "/libiui_shm") */
+        void *base;    /* Mapped memory base pointer */
+        size_t size;   /* Total mapped size */
+#ifdef _WIN32
+        HANDLE mapping;
+#else
+        int fd;
+#endif
         uint32_t last_cmd_seq; /* Last processed command sequence */
+        /* Directory screenshots requested through SHM are saved in, empty when
+         * that command is refused
+         */
+        char screenshot_dir[256];
     } shm;
 };
 
 /* Color manipulation - map to public API from headless.h
+ *
  * Note: These macros bridge headless.h API to port-common.h implementation
  */
 #define get_alpha(c) iui_color_alpha(c)
@@ -332,10 +345,12 @@ static iui_port_ctx *headless_init(int width, int height, const char *title)
     ctx->frame_count = 0;
     ctx->max_frames = 0;                 /* Unlimited by default */
     ctx->delta_time = IUI_PORT_FRAME_DT; /* Fixed ~60fps */
-    ctx->clipboard_text = NULL;
 
 #if HEADLESS_ENABLE_FRAMEBUFFER
-    /* Allocate framebuffer */
+    if ((size_t) ctx->width > SIZE_MAX / sizeof(uint32_t) / ctx->height) {
+        free(ctx);
+        return NULL;
+    }
     ctx->fb_size = (size_t) ctx->width * (size_t) ctx->height;
     ctx->framebuffer = (uint32_t *) calloc(ctx->fb_size, sizeof(uint32_t));
     if (!ctx->framebuffer) {
@@ -358,10 +373,7 @@ static void headless_shutdown(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-    if (ctx->clipboard_text) {
-        free(ctx->clipboard_text);
-        ctx->clipboard_text = NULL;
-    }
+    iui_headless_disable_shm(ctx);
 
 #if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer) {
@@ -377,10 +389,6 @@ static void headless_configure(iui_port_ctx *ctx)
 {
     if (!ctx)
         return;
-
-    /* Set default font height */
-    float logical_font_size = 14.0f;
-    ctx->font_height = logical_font_size * 1.5f;
 
     /* Initialize renderer callbacks with port context as user data */
     ctx->render_ops.draw_box = headless_draw_box;
@@ -404,38 +412,15 @@ static bool headless_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    /*
-     * Preserve mouse position across frames (like SDL2).
-     * Only update position if explicitly set via inject functions.
-     */
-    if (ctx->has_pending_mouse) {
-        ctx->queued_input.mouse_x = ctx->pending_input.mouse_x;
-        ctx->queued_input.mouse_y = ctx->pending_input.mouse_y;
-        ctx->has_pending_mouse = false;
-    }
-
-    /* Copy per-event fields from pending input */
-    ctx->queued_input.mouse_pressed = ctx->pending_input.mouse_pressed;
-    ctx->queued_input.mouse_released = ctx->pending_input.mouse_released;
-    ctx->queued_input.key = ctx->pending_input.key;
-    ctx->queued_input.text = ctx->pending_input.text;
-    ctx->queued_input.scroll_x = ctx->pending_input.scroll_x;
-    ctx->queued_input.scroll_y = ctx->pending_input.scroll_y;
-    ctx->queued_input.shift_down = ctx->pending_input.shift_down;
-
-    /* Reset per-event fields for next frame (keep mouse position) */
-    ctx->pending_input.mouse_pressed = 0;
-    ctx->pending_input.mouse_released = 0;
-    ctx->pending_input.key = 0;
-    ctx->pending_input.text = 0;
-    ctx->pending_input.scroll_x = 0;
-    ctx->pending_input.scroll_y = 0;
-    ctx->pending_input.shift_down = false;
+    /* One SHM key or code point per frame, oldest first */
+    iui_port_take_frame_input(&ctx->queued_input, &ctx->pending_input,
+                              &ctx->keys);
 
     /* Update delta time.
-     * Note: clock() measures CPU time, not wall time. For headless testing,
-     * a fixed frame time ensures consistent, deterministic behavior regardless
-     * of actual elapsed time. This matches expected 60fps.
+     *
+     * Note: clock() measures CPU time, not wall time. For headless testing, a
+     * fixed frame time ensures consistent, deterministic behavior regardless of
+     * actual elapsed time. This matches expected 60fps.
      */
     ctx->delta_time =
         IUI_PORT_FRAME_DT; /* Fixed ~60fps for deterministic testing */
@@ -539,88 +524,6 @@ static void headless_get_window_size(iui_port_ctx *ctx, int *width, int *height)
         *height = ctx->height;
 }
 
-static void headless_set_window_size(iui_port_ctx *ctx, int width, int height)
-{
-    if (!ctx)
-        return;
-
-    int new_width = width > 0 ? width : ctx->width;
-    int new_height = height > 0 ? height : ctx->height;
-
-    if (new_width == ctx->width && new_height == ctx->height)
-        return;
-
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    /* Reallocate framebuffer for new size */
-    size_t new_size = (size_t) new_width * (size_t) new_height;
-    uint32_t *new_fb = (uint32_t *) calloc(new_size, sizeof(uint32_t));
-    if (!new_fb)
-        return;
-
-    if (ctx->framebuffer)
-        free(ctx->framebuffer);
-
-    ctx->framebuffer = new_fb;
-    ctx->fb_size = new_size;
-
-    /* Reinitialize raster context with new framebuffer */
-    iui_raster_init(&ctx->raster, ctx->framebuffer, new_width, new_height);
-#endif
-
-    ctx->width = new_width;
-    ctx->height = new_height;
-}
-
-static float headless_get_dpi_scale(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return 1.0f; /* No HiDPI in headless mode */
-}
-
-static bool headless_is_window_focused(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return true; /* Always focused in headless mode */
-}
-
-static bool headless_is_window_visible(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return true; /* Always visible in headless mode */
-}
-
-static const char *headless_get_clipboard_text(iui_port_ctx *ctx)
-{
-    if (!ctx)
-        return NULL;
-    return ctx->clipboard_text;
-}
-
-static void headless_set_clipboard_text(iui_port_ctx *ctx, const char *text)
-{
-    if (!ctx)
-        return;
-
-    if (ctx->clipboard_text) {
-        free(ctx->clipboard_text);
-        ctx->clipboard_text = NULL;
-    }
-
-    if (text) {
-        size_t len = strlen(text);
-        ctx->clipboard_text = (char *) malloc(len + 1);
-        if (ctx->clipboard_text) {
-            memcpy(ctx->clipboard_text, text, len + 1);
-        }
-    }
-}
-
-static void *headless_get_native_renderer(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return NULL; /* No native renderer in headless mode */
-}
-
 /* Global Backend Instance */
 const iui_port_t g_iui_port = {
     .init = headless_init,
@@ -636,17 +539,10 @@ const iui_port_t g_iui_port = {
     .get_vector_callbacks = headless_get_vector_callbacks,
     .get_delta_time = headless_get_delta_time,
     .get_window_size = headless_get_window_size,
-    .set_window_size = headless_set_window_size,
-    .get_dpi_scale = headless_get_dpi_scale,
-    .is_window_focused = headless_is_window_focused,
-    .is_window_visible = headless_is_window_visible,
-    .get_clipboard_text = headless_get_clipboard_text,
-    .set_clipboard_text = headless_set_clipboard_text,
-    .get_native_renderer = headless_get_native_renderer,
 };
 
-/* Test Harness API - Additional functions for automated testing.
- * These are not part of the standard port interface.
+/* Test Harness API - Additional functions for automated testing. These are not
+ * part of the standard port interface.
  */
 
 /* Set max frames before auto-exit (0 = unlimited) */
@@ -667,7 +563,6 @@ void iui_headless_inject_input(iui_port_ctx *ctx, const iui_port_input *input)
     if (!ctx || !input)
         return;
     ctx->pending_input = *input;
-    ctx->has_pending_mouse = true;
 }
 
 /* Inject left-click at position */
@@ -677,9 +572,9 @@ void iui_headless_inject_click(iui_port_ctx *ctx, float x, float y)
         return;
     ctx->pending_input.mouse_x = x;
     ctx->pending_input.mouse_y = y;
-    ctx->pending_input.mouse_pressed = IUI_MOUSE_LEFT;
-    ctx->pending_input.mouse_released = IUI_MOUSE_LEFT;
-    ctx->has_pending_mouse = true;
+    iui_port_queue_button_after(&ctx->pending_input, &ctx->keys, IUI_MOUSE_LEFT,
+                                true, x, y);
+    iui_port_queue_button(&ctx->pending_input, IUI_MOUSE_LEFT, false, x, y);
 }
 
 void iui_headless_inject_key(iui_port_ctx *ctx, int key)
@@ -707,9 +602,7 @@ const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx)
 #endif
 }
 
-/*
- * Get framebuffer dimensions.
- */
+/* Get framebuffer dimensions. */
 void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
                                        int *width,
                                        int *height)
@@ -747,10 +640,7 @@ void iui_headless_reset_stats(iui_port_ctx *ctx)
 /* Minimal PNG encoder - uncompressed DEFLATE (store mode) */
 
 /* CRC-32 table for PNG */
-static uint32_t crc_table[256];
-static bool crc_table_computed = false;
-
-static void make_crc_table(void)
+static void make_crc_table(uint32_t crc_table[256])
 {
     for (uint32_t n = 0; n < 256; n++) {
         uint32_t c = n;
@@ -762,20 +652,16 @@ static void make_crc_table(void)
         }
         crc_table[n] = c;
     }
-    crc_table_computed = true;
 }
 
-static uint32_t update_crc(uint32_t crc, const uint8_t *buf, size_t len)
+static uint32_t png_crc(const uint32_t crc_table[256],
+                        const uint8_t *buf,
+                        size_t len)
 {
-    uint32_t c = crc;
+    uint32_t c = UINT32_MAX;
     for (size_t n = 0; n < len; n++)
         c = crc_table[(c ^ buf[n]) & 0xFF] ^ (c >> 8);
-    return c;
-}
-
-static uint32_t png_crc(const uint8_t *buf, size_t len)
-{
-    return update_crc(0xFFFFFFFF, buf, len) ^ 0xFFFFFFFF;
+    return c ^ UINT32_MAX;
 }
 
 /* Adler-32 checksum for zlib */
@@ -805,22 +691,150 @@ static void write_le16(uint8_t *p, uint16_t v)
     p[1] = (v >> 8) & 0xFF;
 }
 
-/* Save framebuffer as PNG (uncompressed). Returns true on success. */
-bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
+/* A screenshot being written. A confined path is one a peer named: it must not
+ * lead outside the directory it is in, so the image goes to a new file made
+ * under a unique name next to it, then is renamed onto the name. A rename
+ * replaces a symlink, hard link or reparse point planted under that name
+ * instead of writing through it.
+ */
+typedef struct {
+    FILE *fp;
+    char *tmp; /* Temporary file of a confined write, NULL otherwise */
+} screenshot_file;
+
+/* Open @path for writing a screenshot into @out.
+ *
+ * Returns false on failure.
+ */
+static bool open_screenshot(screenshot_file *out,
+                            const char *path,
+                            bool confined)
+{
+    out->fp = NULL;
+    out->tmp = NULL;
+    if (!confined) {
+        out->fp = fopen(path, "wb");
+        return out->fp != NULL;
+    }
+
+    size_t len = strlen(path);
+    char *tmp = (char *) malloc(len + 32);
+    if (!tmp)
+        return false;
+#ifndef _WIN32
+    /* mkstemp() creates the file with O_EXCL and mode 0600, so a link already
+     * under the name makes it pick another one.
+     */
+    snprintf(tmp, len + 32, "%s.XXXXXX", path);
+    int fd = mkstemp(tmp);
+    if (fd < 0) {
+        free(tmp);
+        return false;
+    }
+    out->fp = fdopen(fd, "wb");
+    if (!out->fp) {
+        close(fd);
+        remove(tmp);
+        free(tmp);
+        return false;
+    }
+#else
+    /* CREATE_NEW fails on any name that exists, a reparse point included */
+    static unsigned long counter;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (int tries = 0; tries < 100 && h == INVALID_HANDLE_VALUE; tries++) {
+        snprintf(tmp, len + 32, "%s.%lx.%lx", path,
+                 (unsigned long) GetCurrentProcessId(), ++counter);
+        h = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
+            break;
+    }
+    if (h == INVALID_HANDLE_VALUE) {
+        free(tmp);
+        return false;
+    }
+    int fd = _open_osfhandle((intptr_t) h, _O_WRONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        DeleteFileA(tmp);
+        free(tmp);
+        return false;
+    }
+    out->fp = _fdopen(fd, "wb");
+    if (!out->fp) {
+        _close(fd);
+        DeleteFileA(tmp);
+        free(tmp);
+        return false;
+    }
+#endif
+    out->tmp = tmp;
+    return true;
+}
+
+/* Close a screenshot opened by open_screenshot(). A confined write that
+ * succeeded (@ok) is renamed onto @path; one that failed is removed.
+ *
+ * Returns true if the screenshot is in place.
+ */
+static bool close_screenshot(screenshot_file *out, const char *path, bool ok)
+{
+    ok = !ferror(out->fp) && ok;
+    if (fclose(out->fp) != 0)
+        ok = false;
+    if (out->tmp) {
+#ifndef _WIN32
+        if (ok && rename(out->tmp, path) != 0)
+            ok = false;
+        if (!ok)
+            remove(out->tmp);
+#else
+        if (ok && !MoveFileExA(out->tmp, path, MOVEFILE_REPLACE_EXISTING))
+            ok = false;
+        if (!ok)
+            DeleteFileA(out->tmp);
+#endif
+        free(out->tmp);
+    }
+    out->fp = NULL;
+    out->tmp = NULL;
+    return ok;
+}
+
+/* Save framebuffer as PNG (uncompressed) to @path, opened as open_screenshot()
+ * does.
+ *
+ * Returns true on success.
+ */
+static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
 {
 #if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer || !path)
         return false;
 
-    if (!crc_table_computed)
-        make_crc_table();
+    int width = ctx->width, height = ctx->height;
+    if (width <= 0 || height <= 0)
+        return false;
+    size_t max_block_size = UINT16_MAX;
 
-    FILE *fp = fopen(path, "wb");
-    if (!fp)
+    /* Fit row filters and deflate overhead within a single IDAT chunk. */
+    uint64_t size = (1 + (uint64_t) width * 4) * (uint64_t) height;
+    if (size > INT32_MAX)
+        return false;
+    size_t raw_size = (size_t) size;
+    size_t num_blocks = (raw_size - 1) / max_block_size + 1;
+    size_t zlib_size = raw_size + 5 * num_blocks + 6;
+    if (zlib_size > INT32_MAX)
         return false;
 
-    int width = ctx->width;
-    int height = ctx->height;
+    screenshot_file out;
+    if (!open_screenshot(&out, path, confined))
+        return false;
+    FILE *fp = out.fp;
+
+    uint32_t crc_table[256];
+    make_crc_table(crc_table);
 
     /* PNG signature */
     static const uint8_t png_sig[8] = {
@@ -842,17 +856,14 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     ihdr[18] = 0; /* Compression */
     ihdr[19] = 0; /* Filter */
     ihdr[20] = 0; /* Interlace */
-    write_be32(ihdr + 21, png_crc(ihdr + 4, 17));
+    write_be32(ihdr + 21, png_crc(crc_table, ihdr + 4, 17));
     fwrite(ihdr, 1, 25, fp);
 
     /* Prepare raw image data (filter byte + RGBA per row) */
     size_t row_bytes = 1 + (size_t) width * 4;
-    size_t raw_size = row_bytes * (size_t) height;
     uint8_t *raw_data = (uint8_t *) malloc(raw_size);
-    if (!raw_data) {
-        fclose(fp);
-        return false;
-    }
+    if (!raw_data)
+        return close_screenshot(&out, path, false);
 
     /* Convert ARGB to RGBA with filter byte */
     for (int y = 0; y < height; y++) {
@@ -869,6 +880,7 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     }
 
     /* Create uncompressed zlib stream (DEFLATE store mode).
+     *
      * Format: zlib header (2 bytes) + deflate blocks + adler32 (4 bytes)
      *
      * Each deflate store block:
@@ -879,25 +891,10 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
      *
      * Max block size is 65535 bytes, so we split into multiple blocks.
      */
-    size_t max_block_size = 65535;
-    size_t num_blocks = (raw_size + max_block_size - 1) / max_block_size;
-
-    /* Calculate zlib stream size */
-    size_t zlib_size = 2; /* zlib header */
-    for (size_t i = 0; i < num_blocks; i++) {
-        size_t block_start = i * max_block_size;
-        size_t block_len = (block_start + max_block_size <= raw_size)
-                               ? max_block_size
-                               : (raw_size - block_start);
-        zlib_size += 5 + block_len; /* header + data */
-    }
-    zlib_size += 4; /* adler32 */
-
     uint8_t *zlib_data = (uint8_t *) malloc(zlib_size);
     if (!zlib_data) {
         free(raw_data);
-        fclose(fp);
-        return false;
+        return close_screenshot(&out, path, false);
     }
 
     size_t zlib_pos = 0;
@@ -937,8 +934,7 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     uint8_t *idat = (uint8_t *) malloc(4 + idat_chunk_size);
     if (!idat) {
         free(zlib_data);
-        fclose(fp);
-        return false;
+        return close_screenshot(&out, path, false);
     }
 
     write_be32(idat, (uint32_t) zlib_size);
@@ -947,7 +943,8 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     idat[6] = 'A';
     idat[7] = 'T';
     memcpy(idat + 8, zlib_data, zlib_size);
-    write_be32(idat + 8 + zlib_size, png_crc(idat + 4, 4 + zlib_size));
+    write_be32(idat + 8 + zlib_size,
+               png_crc(crc_table, idat + 4, 4 + zlib_size));
     fwrite(idat, 1, 4 + idat_chunk_size, fp);
 
     free(zlib_data);
@@ -960,16 +957,21 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     iend[5] = 'E';
     iend[6] = 'N';
     iend[7] = 'D';
-    write_be32(iend + 8, png_crc(iend + 4, 4));
+    write_be32(iend + 8, png_crc(crc_table, iend + 4, 4));
     fwrite(iend, 1, 12, fp);
 
-    fclose(fp);
-    return true;
+    return close_screenshot(&out, path, true);
 #else
     (void) ctx;
     (void) path;
+    (void) confined;
     return false;
 #endif
+}
+
+bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
+{
+    return save_png(ctx, path, false);
 }
 
 /* Get pixel color at specified position.
@@ -1005,6 +1007,7 @@ void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color)
 }
 
 /* Shared Memory API Implementation (HEAD3)
+ *
  * Enables external tools to interact with the headless backend via IPC.
  */
 
@@ -1015,7 +1018,13 @@ static uint64_t get_timestamp_ns(void)
     LARGE_INTEGER freq, count;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&count);
-    return (uint64_t) (count.QuadPart * 1000000000ULL / freq.QuadPart);
+
+    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
+     * about 30 minutes at a 10 MHz counter
+     */
+    uint64_t ticks = (uint64_t) count.QuadPart;
+    uint64_t hz = (uint64_t) freq.QuadPart;
+    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -1023,8 +1032,8 @@ static uint64_t get_timestamp_ns(void)
 #endif
 }
 
-/* Enable shared memory mode.
- * Creates a shared memory region that external tools can access.
+/* Enable shared memory mode. Creates a shared memory region that external tools
+ * can access.
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 {
@@ -1032,22 +1041,35 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     if (!ctx || !shm_name || ctx->shm.enabled)
         return false;
 
-    /* Store SHM name */
+    /* A portable name: '/' then at least one more character, and no other '/'
+     * (Windows uses what follows the '/')
+     */
     size_t name_len = strlen(shm_name);
-    if (name_len >= sizeof(ctx->shm.name))
+    if (name_len < 2 || name_len >= sizeof(ctx->shm.name) ||
+        shm_name[0] != '/' || strchr(shm_name + 1, '/'))
         return false;
     memcpy(ctx->shm.name, shm_name, name_len + 1);
 
-    /* Calculate total size */
     ctx->shm.size = iui_shm_total_size(ctx->width, ctx->height);
+    if (ctx->shm.size == 0)
+        return false;
 
 #ifdef _WIN32
     /* Windows: CreateFileMapping */
-    HANDLE hMapFile =
-        CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
-                           (DWORD) ctx->shm.size, shm_name + 1);
+    uint64_t mapping_size = ctx->shm.size;
+    HANDLE hMapFile = CreateFileMappingA(
+        INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
+        (DWORD) (mapping_size >> 32), (DWORD) mapping_size, shm_name + 1);
     if (!hMapFile)
         return false;
+
+    /* A mapping someone else already created under this name may be open to
+     * them: refuse it rather than publish the framebuffer in it.
+     */
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(hMapFile);
+        return false;
+    }
 
     ctx->shm.base =
         MapViewOfFile(hMapFile, FILE_MAP_ALL_ACCESS, 0, 0, ctx->shm.size);
@@ -1055,14 +1077,27 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
         CloseHandle(hMapFile);
         return false;
     }
-    ctx->shm.fd = (int) (intptr_t) hMapFile;
+    ctx->shm.mapping = hMapFile;
 #else
-    /* POSIX: shm_open + mmap */
-    int fd = shm_open(shm_name, O_CREAT | O_RDWR, 0666);
+    /* A narrow off_t may be unable to represent the mapping size. */
+    off_t mapping_size = (off_t) ctx->shm.size;
+    if (mapping_size < 0 || (uintmax_t) mapping_size != ctx->shm.size)
+        return false;
+
+    /* Create a fresh object only this user can open. An object left by a crash
+     * is replaced; one another user created (to read the framebuffer or send
+     * commands) cannot be unlinked, so that fails rather than being adopted.
+     */
+    int fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0 && errno == EEXIST && shm_unlink(shm_name) == 0)
+        fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
     if (fd < 0)
         return false;
 
-    if (ftruncate(fd, (off_t) ctx->shm.size) < 0) {
+    struct stat st;
+    if (fstat(fd, &st) < 0 || st.st_uid != geteuid() ||
+        (st.st_mode & 077) != 0 || st.st_size != 0 ||
+        ftruncate(fd, mapping_size) < 0) {
         close(fd);
         shm_unlink(shm_name);
         return false;
@@ -1104,6 +1139,41 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 #endif
 }
 
+#if HEADLESS_ENABLE_FRAMEBUFFER && !defined(_WIN32)
+/* Whether the object under our SHM name is still the one we mapped. Inode
+ * numbers do not tell shared memory objects apart everywhere (macOS reports the
+ * same one for all of them), so write two values into our own header and look
+ * for both through the name.
+ */
+static bool shm_name_is_ours(iui_port_ctx *ctx)
+{
+    if (!ctx->shm.base || ctx->shm.base == MAP_FAILED)
+        return false;
+    int fd = shm_open(ctx->shm.name, O_RDONLY, 0);
+    if (fd < 0)
+        return false;
+    bool ours = false;
+    struct stat st;
+    if (fstat(fd, &st) == 0 &&
+        (uint64_t) st.st_size >= sizeof(iui_shm_header_t)) {
+        void *map =
+            mmap(NULL, sizeof(iui_shm_header_t), PROT_READ, MAP_SHARED, fd, 0);
+        if (map != MAP_FAILED) {
+            const volatile iui_shm_header_t *named = map;
+            volatile iui_shm_header_t *hdr = ctx->shm.base;
+            uint64_t saved = hdr->timestamp_ns;
+            hdr->timestamp_ns = ~saved;
+            ours = named->timestamp_ns == ~saved;
+            hdr->timestamp_ns = saved;
+            ours = ours && named->timestamp_ns == saved;
+            munmap(map, sizeof(iui_shm_header_t));
+        }
+    }
+    close(fd);
+    return ours;
+}
+#endif
+
 /* Disable shared memory mode. */
 void iui_headless_disable_shm(iui_port_ctx *ctx)
 {
@@ -1120,22 +1190,40 @@ void iui_headless_disable_shm(iui_port_ctx *ctx)
 #ifdef _WIN32
     if (ctx->shm.base)
         UnmapViewOfFile(ctx->shm.base);
-    if (ctx->shm.fd)
-        CloseHandle((HANDLE) (intptr_t) ctx->shm.fd);
+    CloseHandle(ctx->shm.mapping);
+    ctx->shm.mapping = NULL;
 #else
+    /* Another host enabled later under the name may have replaced this object
+     * as stale: leave its name alone, unlink only our own.
+     */
+    if (ctx->shm.fd >= 0 && shm_name_is_ours(ctx))
+        shm_unlink(ctx->shm.name);
     if (ctx->shm.base && ctx->shm.base != MAP_FAILED)
         munmap(ctx->shm.base, ctx->shm.size);
     if (ctx->shm.fd >= 0)
         close(ctx->shm.fd);
-    shm_unlink(ctx->shm.name);
+    ctx->shm.fd = -1;
 #endif
 
     ctx->shm.base = NULL;
-    ctx->shm.fd = -1;
     ctx->shm.enabled = false;
 #else
     (void) ctx;
 #endif
+}
+
+/* Set the directory for screenshots requested through SHM. */
+bool iui_headless_set_shm_screenshot_dir(iui_port_ctx *ctx, const char *dir)
+{
+    if (!ctx)
+        return false;
+    size_t len = dir ? strlen(dir) : 0;
+    if (len >= sizeof(ctx->shm.screenshot_dir))
+        return false;
+    if (len)
+        memcpy(ctx->shm.screenshot_dir, dir, len);
+    ctx->shm.screenshot_dir[len] = '\0';
+    return true;
 }
 
 /* Check if shared memory mode is enabled. */
@@ -1152,6 +1240,20 @@ iui_shm_header_t *iui_headless_get_shm_header(iui_port_ctx *ctx)
     return (iui_shm_header_t *) ctx->shm.base;
 }
 
+/* Take a pointer coordinate or scroll delta @v from the peer into @out. A value
+ * that is not finite is refused; one more than @extent past the range [0,
+ * @extent] is clamped, so a window dragged by it stays within reach of the
+ * framebuffer.
+ */
+static bool shm_coord(float v, int extent, float *out)
+{
+    if (!isfinite(v))
+        return false;
+    float e = (float) extent;
+    *out = v < -e ? -e : v > 2.f * e ? 2.f * e : v;
+    return true;
+}
+
 /* Process pending events from the shared memory ring buffer. */
 void iui_headless_process_shm_events(iui_port_ctx *ctx)
 {
@@ -1160,53 +1262,64 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         return;
 
     iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
-    iui_shm_event_t *events = iui_shm_get_events(ctx->shm.base);
+    const iui_shm_event_t *events = iui_shm_get_events(ctx->shm.base);
 
-    /* Process all pending events */
-    while (hdr->event_read_idx != hdr->event_write_idx) {
-        uint32_t idx = hdr->event_read_idx % IUI_SHM_EVENT_RING_SIZE;
-        const iui_shm_event_t *ev = &events[idx];
+    /* The peer owns the indices: read them once, and treat more pending events
+     * than the ring holds as a broken writer whose events are dropped.
+     */
+    uint32_t read = hdr->event_read_idx, write = hdr->event_write_idx;
+    uint32_t pending = write - read;
+    if (pending > IUI_SHM_EVENT_RING_SIZE) {
+        hdr->event_read_idx = write;
+        return;
+    }
+
+    for (; pending > 0; pending--) {
+        /* A copy, so the peer cannot change an event while it is handled */
+        iui_shm_event_t copy = events[read % IUI_SHM_EVENT_RING_SIZE];
+        const iui_shm_event_t *ev = &copy;
+
+        /* A pointer or scroll event whose coordinates are not finite is dropped
+         */
+        bool coords = copy.type >= IUI_SHM_EVENT_MOUSE_MOVE &&
+                      copy.type <= IUI_SHM_EVENT_MOUSE_UP;
+        if ((coords || copy.type == IUI_SHM_EVENT_SCROLL) &&
+            (!shm_coord(copy.x, ctx->width, &copy.x) ||
+             !shm_coord(copy.y, ctx->height, &copy.y)))
+            copy.type = IUI_SHM_EVENT_NONE;
 
         switch (ev->type) {
         case IUI_SHM_EVENT_MOUSE_MOVE:
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
-            ctx->has_pending_mouse = true;
             break;
 
         case IUI_SHM_EVENT_MOUSE_CLICK:
-            ctx->pending_input.mouse_x = ev->x;
-            ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_pressed = ev->key;
-            ctx->pending_input.mouse_released = ev->key;
-            ctx->has_pending_mouse = true;
-            break;
-
         case IUI_SHM_EVENT_MOUSE_DOWN:
-            ctx->pending_input.mouse_x = ev->x;
-            ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_pressed = ev->key;
-            ctx->has_pending_mouse = true;
-            break;
-
         case IUI_SHM_EVENT_MOUSE_UP:
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_released = ev->key;
-            ctx->has_pending_mouse = true;
+            if (ev->type != IUI_SHM_EVENT_MOUSE_UP)
+                iui_port_queue_button_after(&ctx->pending_input, &ctx->keys,
+                                            (uint8_t) ev->key, true, ev->x,
+                                            ev->y);
+            if (ev->type != IUI_SHM_EVENT_MOUSE_DOWN)
+                iui_port_queue_button(&ctx->pending_input, (uint8_t) ev->key,
+                                      false, ev->x, ev->y);
             break;
 
+        /* Keys and text queue up and are handed out one per frame */
         case IUI_SHM_EVENT_KEY_PRESS:
-            ctx->pending_input.key = (int) ev->key;
+            iui_port_key_queue_push(&ctx->keys, (iui_key_code_t) ev->key, 0, 0);
             break;
 
         case IUI_SHM_EVENT_TEXT_INPUT:
-            ctx->pending_input.text = ev->text;
+            iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0, ev->text);
             break;
 
         case IUI_SHM_EVENT_SCROLL:
-            ctx->pending_input.scroll_x = ev->x;
-            ctx->pending_input.scroll_y = ev->y;
+            ctx->pending_input.scroll_x += ev->x;
+            ctx->pending_input.scroll_y += ev->y;
             break;
 
         default:
@@ -1214,7 +1327,7 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         }
 
         /* Advance read index */
-        hdr->event_read_idx++;
+        hdr->event_read_idx = ++read;
     }
 #else
     (void) ctx;
@@ -1238,12 +1351,26 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
     hdr->response_status = IUI_SHM_STATUS_PENDING;
 
     switch (hdr->command) {
-    case IUI_SHM_CMD_SCREENSHOT:
-        if (iui_headless_save_screenshot(ctx, hdr->command_path))
-            hdr->response_status = IUI_SHM_STATUS_OK;
-        else
-            hdr->response_status = IUI_SHM_STATUS_ERROR;
+    case IUI_SHM_CMD_SCREENSHOT: {
+        /* The peer names a file, not a path: it lands in the screenshot
+         * directory the host chose. Copy it first, so it cannot change between
+         * the check and the use.
+         */
+        char name[sizeof(hdr->command_path)];
+        memcpy(name, hdr->command_path, sizeof(name));
+        char path[sizeof(ctx->shm.screenshot_dir) + sizeof(name) + 1];
+        bool ok = ctx->shm.screenshot_dir[0] != '\0' &&
+                  memchr(name, '\0', sizeof(name)) && name[0] != '\0' &&
+                  !strchr(name, '/') && !strchr(name, '\\') &&
+                  strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+        if (ok) {
+            snprintf(path, sizeof(path), "%s/%s", ctx->shm.screenshot_dir,
+                     name);
+            ok = save_png(ctx, path, true);
+        }
+        hdr->response_status = ok ? IUI_SHM_STATUS_OK : IUI_SHM_STATUS_ERROR;
         break;
+    }
 
     case IUI_SHM_CMD_RESET_STATS:
         iui_headless_reset_stats(ctx);

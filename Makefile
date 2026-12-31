@@ -8,7 +8,10 @@
 # Configuration validation
 
 # Targets that don't require .config
-CONFIG_TARGETS := config defconfig oldconfig savedefconfig clean distclean indent check libiui_test
+# The test targets generate their own configuration under .build/test.
+CONFIG_TARGETS := config defconfig oldconfig savedefconfig clean distclean indent \
+                  check check-unit check-headless libiui_test .build/test/libiui.a \
+                  bench
 
 # Targets that generate .config (skip validation if these are in goals)
 CONFIG_GENERATORS := config defconfig oldconfig
@@ -43,9 +46,10 @@ ifeq ($(wildcard src/iui_config.h),)
 endif
 
 # Include build framework
+# test.mk comes first: its test-mode overrides decide the toolchain.
+include mk/test.mk
 include mk/toolchain.mk
 include mk/deps.mk
-include mk/test.mk
 
 # Core Library
 
@@ -56,12 +60,19 @@ libiui.a_cflags-y :=
 libiui.a_depends-y := $(MD3_GENERATED)
 
 # Core modules (always included)
+# icons.c is shared by nearly every widget module; unused objects are not
+# pulled from the static archive at link time, so it costs nothing to keep.
+# modal.c holds the modal owner stack that the frame hooks in layout.c and
+# every overlay (menus, dialogs, sheets, drawers, pickers) rely on.
 libiui.a_files-y := \
     src/core.c \
     src/event.c \
     src/layout.c \
     src/draw.c \
-    src/font.c
+    src/edit.c \
+    src/font.c \
+    src/icons.c \
+    src/modal.c
 
 # Optional modules based on config
 libiui.a_files-$(CONFIG_MODULE_BASIC)     += src/basic.c
@@ -75,8 +86,6 @@ libiui.a_files-$(CONFIG_MODULE_SELECTION)  += src/chips.c
 libiui.a_files-$(CONFIG_MODULE_PICKER)     += src/pickers.c
 libiui.a_files-$(CONFIG_MODULE_SEARCH)     += src/searchbar.c
 libiui.a_files-$(CONFIG_MODULE_ACTION)     += src/fab.c
-libiui.a_files-$(CONFIG_MODULE_MODAL)     += src/modal.c
-libiui.a_files-$(CONFIG_FEATURE_ICONS)    += src/icons.c
 
 # Backend Selection
 
@@ -132,9 +141,21 @@ MD3_GENERATED := $(MD3_GEN_FLAGS) $(MD3_GEN_HEADER) $(MD3_GEN_TESTS)
 .PHONY: gen-md3
 gen-md3: $(MD3_GENERATED)
 
+define md3-gen
+@echo "  GEN     MD3 validation (from DSL)"
+@python3 $(MD3_GEN_SCRIPT)
+endef
+
+# One generator run writes all three files. GNU Make 4.3 and later know that
+# from a grouped target; older ones run the recipe once per stale file, which
+# is safe because the generator replaces each file atomically.
+ifneq ($(filter grouped-target,$(.FEATURES)),)
+$(MD3_GENERATED) &: $(MD3_DSL) $(MD3_GEN_SCRIPT)
+	$(md3-gen)
+else
 $(MD3_GENERATED): $(MD3_DSL) $(MD3_GEN_SCRIPT)
-	@echo "  GEN     MD3 validation (from DSL)"
-	@python3 $(MD3_GEN_SCRIPT)
+	$(md3-gen)
+endif
 
 ifeq ($(CONFIG_DEMO_EXAMPLE),y)
     target-y += libiui_example
@@ -156,7 +177,6 @@ ifeq ($(CONFIG_DEMO_EXAMPLE),y)
         libiui_example_cflags-y += -Oz
         libiui_example_ldflags-y += \
             -sEXPORTED_FUNCTIONS='["_main","_iui_wasm_mouse_motion","_iui_wasm_mouse_button","_iui_wasm_scroll","_iui_wasm_key","_iui_wasm_char","_iui_wasm_get_width","_iui_wasm_get_height","_iui_wasm_shutdown"]' \
-            -sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPU8","HEAPU32","wasmMemory"]' \
             -sALLOW_MEMORY_GROWTH=1 \
             -sASYNCIFY
     endif
@@ -250,16 +270,27 @@ endif
 
 $(eval $(TEST_RULES))
 
+# Prefer clang-format-20, the version CI checks with
+CLANG_FORMAT ?= $(shell command -v clang-format-20 2>/dev/null || \
+	echo clang-format)
+
 indent:
 	@echo "Formatting C source files..."
-	@clang-format -i include/*.h
-	@clang-format -i src/*.c src/*.h
-	@clang-format -i ports/*.c ports/*.h
-	@clang-format -i tests/*.c tests/*.h
+	@$(CLANG_FORMAT) -i include/*.h
+	@$(CLANG_FORMAT) -i src/*.c src/*.h
+	@$(CLANG_FORMAT) -i ports/*.c ports/*.h
+	@$(CLANG_FORMAT) -i tests/*.c tests/*.h
+	@echo "Formatting Python scripts..."
+	@case "$$(black --version 2>/dev/null)" in \
+		"black, 26."* | "black 26."*) ;; \
+		*) echo "black 26.x required for Python scripts" >&2; exit 1 ;; \
+	esac
+	@black -q $$(git ls-files '*.py')
 	@echo "Done."
 
 clean: clean-build
-	rm -rf .build/test
+	rm -rf .build/test .build/bench
+	rm -f libiui_test
 	rm -f src/*.o tests/*.o ports/*.o
 
 distclean: clean
@@ -299,4 +330,4 @@ wasm-install: $(target-y)
 all: wasm-install
 endif
 
-.PHONY: all config defconfig oldconfig savedefconfig check check-unit check-headless indent clean distclean wasm-install
+.PHONY: all config defconfig oldconfig savedefconfig check check-unit check-headless bench indent clean distclean wasm-install

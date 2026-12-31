@@ -1,9 +1,9 @@
 /*
  * md3-validate.h - MD3 Specification Validation
  *
- * Stateless validation functions for Material Design 3 compliance.
- * These functions are used by tests (test-md3-gen.inc) to verify
- * that component dimensions meet MD3 specifications.
+ * Stateless validation functions for Material Design 3 compliance. These
+ * functions are used by tests (test-md3-gen.inc) to verify that component
+ * dimensions meet MD3 specifications.
  *
  * Usage:
  *   #include "md3-validate.h"
@@ -15,26 +15,30 @@
 #ifndef IUI_MD3_VALIDATE_H
 #define IUI_MD3_VALIDATE_H
 
+#include <limits.h>
+
 #include "iui-spec.h"
 
 /* Violation flags enum - generated from scripts/gen-md3-validate.py */
 #include "md3-flags-gen.inc"
 
-/* Helper: dp to px with scale factor */
-static inline int md3_dp_to_px(float scale, float dp)
+/* Round positive dimensions without casting NaN or overflowing an int. */
+static inline int md3_round_px(double px)
 {
-    if (scale <= 0.f || dp <= 0.f)
+    if (!(px > 0.0))
         return 0;
-    int px = (int) (dp * scale + 0.5f);
-    return (px < 1) ? 1 : px;
+    if (px + 0.5 >= INT_MAX)
+        return INT_MAX;
+    return (int) (px + 0.5);
 }
 
-/* Helper: round pixel dimension to nearest int */
-static inline int md3_round_px(float px)
+static inline int md3_dp_to_px(float scale, float dp)
 {
-    if (px <= 0.f)
+    double px = (double) dp * scale;
+    if (!(scale > 0.f) || !(dp > 0.f))
         return 0;
-    return (int) (px + 0.5f);
+    int rounded = md3_round_px(px);
+    return rounded > 0 ? rounded : 1;
 }
 
 /* Helper: check 4dp grid alignment */
@@ -71,6 +75,8 @@ static inline md3_violation_t md3_check_fab(int size_px, float scale)
 {
     int expected = md3_dp_to_px(scale, IUI_FAB_SIZE);
     /* Allow 1px tolerance for rounding */
+    if (size_px < 0)
+        return MD3_SIZE_MISMATCH;
     int diff = size_px - expected;
     if (diff < -1 || diff > 1)
         return MD3_SIZE_MISMATCH;
@@ -81,6 +87,8 @@ static inline md3_violation_t md3_check_fab(int size_px, float scale)
 static inline md3_violation_t md3_check_fab_large(int size_px, float scale)
 {
     int expected = md3_dp_to_px(scale, IUI_FAB_LARGE_SIZE);
+    if (size_px < 0)
+        return MD3_SIZE_MISMATCH;
     int diff = size_px - expected;
     if (diff < -1 || diff > 1)
         return MD3_SIZE_MISMATCH;
@@ -128,44 +136,6 @@ static inline md3_violation_t md3_check_state_alpha(uint8_t alpha,
     }
     return (alpha != expected) ? MD3_STATE_OPACITY : MD3_OK;
 }
-#endif
-
-/* Debug reporting - enable with MD3_VALIDATION_VERBOSE for test diagnostics */
-#ifdef MD3_VALIDATION_VERBOSE
-#include <stdio.h>
-static inline void md3_report(const char *component, md3_violation_t v)
-{
-    if (v == MD3_OK)
-        return;
-    fprintf(stderr, "[MD3] %s:", component);
-    if (v & MD3_HEIGHT_LOW)
-        fprintf(stderr, " HEIGHT_LOW");
-    if (v & MD3_SIZE_MISMATCH)
-        fprintf(stderr, " SIZE_MISMATCH");
-    if (v & MD3_TOUCH_TARGET)
-        fprintf(stderr, " TOUCH_TARGET");
-    if (v & MD3_GRID_ALIGN)
-        fprintf(stderr, " GRID_ALIGN");
-    if (v & MD3_STATE_OPACITY)
-        fprintf(stderr, " STATE_OPACITY");
-    if (v & MD3_CORNER_RADIUS)
-        fprintf(stderr, " CORNER_RADIUS");
-    if (v & MD3_THUMB_SIZE)
-        fprintf(stderr, " THUMB_SIZE");
-    if (v & MD3_ICON_SIZE)
-        fprintf(stderr, " ICON_SIZE");
-    if (v & MD3_PADDING)
-        fprintf(stderr, " PADDING");
-    if (v & MD3_GAP)
-        fprintf(stderr, " GAP");
-    if (v & MD3_INDICATOR)
-        fprintf(stderr, " INDICATOR");
-    if (v & MD3_WIDTH_LOW)
-        fprintf(stderr, " WIDTH_LOW");
-    fprintf(stderr, "\n");
-}
-#else
-#define md3_report(component, v) ((void) 0)
 #endif
 
 /* Include extended validators generated from DSL */

@@ -82,6 +82,7 @@ static void test_extended_color_scheme(void)
     const iui_theme_t *dark = iui_theme_dark();
 
     /* Verify all new color tokens exist and are non-zero (alpha channel set)
+     *
      * Secondary container group
      */
     ASSERT_TRUE((light->secondary_container & 0xFF000000) != 0);
@@ -132,7 +133,8 @@ static void test_extended_color_scheme(void)
     ASSERT_TRUE((dark->inverse_primary & 0xFF000000) != 0);
 
     /* Verify surface container elevation hierarchy (light: decreasing
-     * luminance) */
+     * luminance)
+     */
     uint32_t light_lowest_r = (light->surface_container_lowest >> 16) & 0xFF;
     uint32_t light_low_r = (light->surface_container_low >> 16) & 0xFF;
     uint32_t light_mid_r = (light->surface_container >> 16) & 0xFF;

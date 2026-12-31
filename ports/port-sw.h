@@ -35,6 +35,7 @@
 #define IUI_PORT_SW_H
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -43,6 +44,17 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Calculate adaptive segment count for Bezier curves based on Manhattan
+ * distance
+ */
+#define IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y)    \
+    ((int) fminf(fmaxf((fabsf((p1x) - (p0x)) + fabsf((p1y) - (p0y)) +  \
+                        fabsf((p2x) - (p1x)) + fabsf((p2y) - (p1y)) +  \
+                        fabsf((p3x) - (p2x)) + fabsf((p3y) - (p2y))) * \
+                           0.15f,                                      \
+                       4.f),                                           \
+                 12.f))
 
 /* Color Manipulation (ARGB32 format) */
 
@@ -105,14 +117,14 @@ static inline uint32_t iui_blend_aa(uint32_t dst,
                                     uint32_t color,
                                     float brightness)
 {
-    if (brightness <= 0.0f)
+    if (!(brightness > 0.0f))
         return dst;
     if (brightness > 1.0f)
         brightness = 1.0f;
 
     uint8_t base_alpha = iui_color_alpha(color);
     uint8_t new_alpha = (uint8_t) (base_alpha * brightness);
-    uint32_t aa_color = (new_alpha << 24) | (color & 0x00FFFFFF);
+    uint32_t aa_color = ((uint32_t) new_alpha << 24) | (color & 0x00FFFFFF);
     return iui_blend_pixel(dst, aa_color);
 }
 
@@ -126,6 +138,32 @@ typedef struct {
     int clip_max_x, clip_max_y;
     uint64_t pixels_drawn; /* Optional counter for profiling */
 } iui_raster_ctx_t;
+
+/* Coordinates beyond this many pixels from the origin are clamped or skipped
+ * before they are converted to int, which would be undefined for NaN, infinite
+ * or huge values.
+ */
+#define IUI_RASTER_COORD_LIMIT 1048576.f
+
+/* The pixel span [*lo, *hi) covering @a to @b, clipped to [@min, @max) before
+ * it is converted to int.
+ *
+ * Returns false when it is empty or not a number.
+ */
+static inline bool iui_raster_span(float a,
+                                   float b,
+                                   int min,
+                                   int max,
+                                   int *lo,
+                                   int *hi)
+{
+    float fa = floorf(a), fb = ceilf(b);
+    if (!(fa < (float) max) || !(fb > (float) min))
+        return false;
+    *lo = fa > (float) min ? (int) fa : min;
+    *hi = fb < (float) max ? (int) fb : max;
+    return *lo < *hi;
+}
 
 /* Initialize raster context with full-screen clipping */
 static inline void iui_raster_init(iui_raster_ctx_t *r,
@@ -245,8 +283,10 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
                                         int h,
                                         uint32_t color)
 {
-    for (int row = 0; row < h; row++)
-        iui_raster_hline(r, x, x + w - 1, y + row, color);
+    int first = y < r->clip_min_y ? r->clip_min_y : y;
+    int end = y + h > r->clip_max_y ? r->clip_max_y : y + h;
+    for (int line_y = first; line_y < end; line_y++)
+        iui_raster_hline(r, x, x + w - 1, line_y, color);
 }
 
 /* Fill rounded rectangle with anti-aliased corners */
@@ -258,13 +298,23 @@ static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
                                            float radius,
                                            uint32_t color)
 {
-    int x = (int) floorf(fx), y = (int) floorf(fy);
-    int w = (int) ceilf(fx + fw) - x, h = (int) ceilf(fy + fh) - y;
-
-    if (w <= 0 || h <= 0)
+    /* A NaN skips the box. An edge far off the framebuffer is pulled in, which
+     * leaves the visible pixels as they were.
+     */
+    float left = floorf(fx), top = floorf(fy);
+    float right = ceilf(fx + fw), bottom = ceilf(fy + fh);
+    if (!(left < right) || !(top < bottom))
         return;
+    left = fmaxf(left, -IUI_RASTER_COORD_LIMIT);
+    top = fmaxf(top, -IUI_RASTER_COORD_LIMIT);
+    right = fminf(right, IUI_RASTER_COORD_LIMIT);
+    bottom = fminf(bottom, IUI_RASTER_COORD_LIMIT);
+    if (!(left < right) || !(top < bottom))
+        return;
+    int x = (int) left, y = (int) top;
+    int w = (int) right - x, h = (int) bottom - y;
 
-    if (radius <= 0.5f) {
+    if (!(radius > 0.5f)) {
         iui_raster_fill_rect(r, x, y, w, h, color);
         return;
     }
@@ -278,7 +328,10 @@ static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
     float r2 = radius * radius;
     int ir = (int) ceilf(radius);
 
-    for (int row = 0; row < h; row++) {
+    /* Only the rows inside the clip are walked */
+    int first = r->clip_min_y > y ? r->clip_min_y - y : 0;
+    int end = r->clip_max_y < y + h ? r->clip_max_y - y : h;
+    for (int row = first; row < end; row++) {
         int line_y = y + row;
         int x_start = x;
         int x_end = x + w - 1;
@@ -354,9 +407,9 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     if (radius <= 0.0f)
         return;
 
-    /* Adaptive AA fringe: tighter for thin lines to improve crispness.
-     * Smoothly interpolate between 0.35 (crisp) and 0.5 (SDL2-compatible)
-     * over the radius range [0.4, 0.6] to avoid sudden width jumps.
+    /* Adaptive AA fringe: tighter for thin lines to improve crispness. Smoothly
+     * interpolate between 0.35 (crisp) and 0.5 (SDL2-compatible) over the
+     * radius range [0.4, 0.6] to avoid sudden width jumps.
      */
     float aa_half;
     if (radius <= 0.4f)
@@ -380,22 +433,12 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     float min_yf = fminf(y0, y1) - margin;
     float max_yf = fmaxf(y0, y1) + margin;
 
-    int min_x = (int) floorf(min_xf);
-    int max_x = (int) ceilf(max_xf);
-    int min_y = (int) floorf(min_yf);
-    int max_y = (int) ceilf(max_yf);
-
     /* Clip to framebuffer - after this, no per-pixel bounds check needed */
-    if (min_x < r->clip_min_x)
-        min_x = r->clip_min_x;
-    if (max_x > r->clip_max_x)
-        max_x = r->clip_max_x;
-    if (min_y < r->clip_min_y)
-        min_y = r->clip_min_y;
-    if (max_y > r->clip_max_y)
-        max_y = r->clip_max_y;
-
-    if (min_x >= max_x || min_y >= max_y)
+    int min_x, max_x, min_y, max_y;
+    if (!iui_raster_span(min_xf, max_xf, r->clip_min_x, r->clip_max_x, &min_x,
+                         &max_x) ||
+        !iui_raster_span(min_yf, max_yf, r->clip_min_y, r->clip_max_y, &min_y,
+                         &max_y))
         return;
 
     float dx = x1 - x0;
@@ -465,9 +508,9 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     }
 }
 
-/* Draw line with thickness using capsule SDF.
- * Uses the same rendering approach as path_stroke for consistency.
- * Minimum stroke width is enforced at 1.0px to match SDL2 behavior.
+/* Draw line with thickness using capsule SDF. Uses the same rendering approach
+ * as path_stroke for consistency. Minimum stroke width is enforced at 1.0px to
+ * match SDL2 behavior.
  */
 static inline void iui_raster_line(iui_raster_ctx_t *r,
                                    float x0,
@@ -492,13 +535,17 @@ static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
                                           float radius,
                                           uint32_t color)
 {
-    if (radius <= 0.5f)
+    if (!(radius > 0.5f) || !(radius < IUI_RASTER_COORD_LIMIT) ||
+        !(fabsf(cx) < IUI_RASTER_COORD_LIMIT) ||
+        !(fabsf(cy) < IUI_RASTER_COORD_LIMIT))
         return;
 
     float r2 = radius * radius;
     int ir = (int) ceilf(radius);
 
-    for (int y = -ir; y <= ir; y++) {
+    /* Only the rows inside the clip are walked */
+    int first = r->clip_min_y - (int) cy, last = r->clip_max_y - 1 - (int) cy;
+    for (int y = first > -ir ? first : -ir; y <= ir && y <= last; y++) {
         float fy = (float) y;
         float dy2 = fy * fy;
 
@@ -533,8 +580,8 @@ static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
 }
 
 /* Stroke circle outline using SDF (signed distance field) for perfect AA.
- * Renders an annulus (ring) by computing distance to the circle center
- * and checking if it falls within the stroke band.
+ * Renders an annulus (ring) by computing distance to the circle center and
+ * checking if it falls within the stroke band.
  */
 static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
                                             float cx,
@@ -552,21 +599,13 @@ static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
 
     float outer_r = radius + half_w + 1.0f;
 
-    /* Bounding box */
-    int min_x = (int) floorf(cx - outer_r);
-    int max_x = (int) ceilf(cx + outer_r);
-    int min_y = (int) floorf(cy - outer_r);
-    int max_y = (int) ceilf(cy + outer_r);
-
-    /* Clip to framebuffer */
-    if (min_x < r->clip_min_x)
-        min_x = r->clip_min_x;
-    if (max_x > r->clip_max_x)
-        max_x = r->clip_max_x;
-    if (min_y < r->clip_min_y)
-        min_y = r->clip_min_y;
-    if (max_y > r->clip_max_y)
-        max_y = r->clip_max_y;
+    /* Bounding box, clipped to framebuffer */
+    int min_x, max_x, min_y, max_y;
+    if (!iui_raster_span(cx - outer_r, cx + outer_r, r->clip_min_x,
+                         r->clip_max_x, &min_x, &max_x) ||
+        !iui_raster_span(cy - outer_r, cy + outer_r, r->clip_min_y,
+                         r->clip_max_y, &min_y, &max_y))
+        return;
 
     for (int py = min_y; py < max_y; py++) {
         float fy = (float) py + 0.5f - cy;
@@ -620,8 +659,8 @@ static inline int iui_angle_in_arc(float angle, float start, float end)
     }
 }
 
-/* Draw arc using SDF for perfect AA.
- * Combines radial distance check with angular bounds check.
+/* Draw arc using SDF for perfect AA. Combines radial distance check with
+ * angular bounds check.
  */
 static inline void iui_raster_arc(iui_raster_ctx_t *r,
                                   float cx,
@@ -641,21 +680,13 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 
     float outer_r = radius + half_w + 1.0f;
 
-    /* Bounding box */
-    int min_x = (int) floorf(cx - outer_r);
-    int max_x = (int) ceilf(cx + outer_r);
-    int min_y = (int) floorf(cy - outer_r);
-    int max_y = (int) ceilf(cy + outer_r);
-
-    /* Clip to framebuffer */
-    if (min_x < r->clip_min_x)
-        min_x = r->clip_min_x;
-    if (max_x > r->clip_max_x)
-        max_x = r->clip_max_x;
-    if (min_y < r->clip_min_y)
-        min_y = r->clip_min_y;
-    if (max_y > r->clip_max_y)
-        max_y = r->clip_max_y;
+    /* Bounding box, clipped to framebuffer */
+    int min_x, max_x, min_y, max_y;
+    if (!iui_raster_span(cx - outer_r, cx + outer_r, r->clip_min_x,
+                         r->clip_max_x, &min_x, &max_x) ||
+        !iui_raster_span(cy - outer_r, cy + outer_r, r->clip_min_y,
+                         r->clip_max_y, &min_y, &max_y))
+        return;
 
     /* Precompute arc endpoint positions for cap rendering */
     float start_x = cx + cosf(start_angle) * radius;
@@ -765,6 +796,7 @@ static inline void iui_path_line_to(iui_path_state_t *p, float x, float y)
 }
 
 /* Add cubic Bezier curve using adaptive tessellation
+ *
  * Control points: p0 (current pen), p1 (x1,y1), p2 (x2,y2), p3 (x3,y3)
  */
 static inline void iui_path_curve_to(iui_path_state_t *p,
@@ -840,8 +872,8 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
                                             float y3,
                                             float scale)
 {
-    /* Scale control points but use unscaled pen position
-     * (pen is already in scaled coordinates from previous move/line/curve)
+    /* Scale control points but use unscaled pen position (pen is already in
+     * scaled coordinates from previous move/line/curve)
      */
     float p0x = p->pen_x, p0y = p->pen_y;
     float p1x = x1 * scale, p1y = y1 * scale;
@@ -878,6 +910,7 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
 }
 
 /* Stroke path with round caps - matches SDL2's geometry-based rendering.
+ *
  * Key behaviors to match SDL2:
  * - Minimum stroke width of 1.0px
  * - Consistent 0.5px AA fringe
@@ -898,9 +931,9 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 
     float radius = width * 0.5f;
 
-    /* Draw all segments using capsule SDF for consistent AA.
-     * Capsule geometry inherently provides round caps at endpoints,
-     * so no explicit cap drawing is needed.
+    /* Draw all segments using capsule SDF for consistent AA. Capsule geometry
+     * inherently provides round caps at endpoints, so no explicit cap drawing
+     * is needed.
      */
     for (int i = 0; i < p->count - 1; i++) {
         float x0 = p->points_x[i], y0 = p->points_y[i];

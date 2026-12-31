@@ -2,22 +2,14 @@
 
 #include "internal.h"
 
-/* Tab style variants */
-typedef enum {
-    TAB_STYLE_PRIMARY,   /* Primary tabs with full indicator */
-    TAB_STYLE_SECONDARY, /* Secondary tabs with simpler styling */
-} tab_style;
-
-static int iui_tabs_internal(iui_context *ctx,
-                             int selected,
-                             int count,
-                             const char **labels,
-                             const char **icons,
-                             tab_style style)
+int iui_tabs(iui_context *ctx,
+             int selected,
+             int count,
+             const char *const *labels,
+             const char *const *icons,
+             iui_tab_style_t style)
 {
-    if (!ctx || !labels || count <= 0)
-        return selected;
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window || !labels || count <= 0)
         return selected;
 
     /* Clamp selected to valid range */
@@ -29,13 +21,15 @@ static int iui_tabs_internal(iui_context *ctx,
     /* Calculate tab dimensions */
     float tab_height = IUI_TAB_HEIGHT;
     float container_width = ctx->layout.width;
+
+    /* Tabs share the container width. Below the minimum tab width they are
+     * squeezed to fit, not pushed past the container, and each tab clips its
+     * content so labels do not run into their neighbors.
+     */
     float tab_width = container_width / (float) count;
+    bool squeezed = tab_width < IUI_TAB_MIN_WIDTH;
 
-    /* Enforce minimum tab width */
-    if (tab_width < IUI_TAB_MIN_WIDTH)
-        tab_width = IUI_TAB_MIN_WIDTH;
-
-    /* Report required width for auto-sizing windows */
+    /* Ask auto-sizing windows for the minimum width */
     float required_width = (float) count * IUI_TAB_MIN_WIDTH;
     iui_require_content_width(ctx, required_width);
 
@@ -46,9 +40,10 @@ static int iui_tabs_internal(iui_context *ctx,
     iui_emit_box(ctx, container_rect, 0.f, ctx->colors.surface);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_TAB(container_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_TAB, container_rect, 0.f);
 
     /* Animation state for indicator sliding
+     *
      * Use a unique ID based on the labels pointer address for animation
      * tracking
      */
@@ -67,6 +62,7 @@ static int iui_tabs_internal(iui_context *ctx,
     /* Draw each tab */
     int new_selected = selected;
     float tab_x = tabs_x;
+    float selected_label_w = 0.f; /* for the primary indicator */
 
     for (int i = 0; i < count; i++) {
         if (!labels[i]) {
@@ -88,18 +84,18 @@ static int iui_tabs_internal(iui_context *ctx,
         /* Draw state layer for hover/press (only for non-selected tabs in
          * primary style)
          */
-        if (!is_selected && iui_state_is_interactive(state)) {
-            uint32_t layer_color = iui_state_layer(ctx->colors.on_surface,
-                                                   iui_state_get_alpha(state));
-            iui_emit_box(ctx, tab_rect, 0.f, layer_color);
-        }
+        if (!is_selected)
+            iui_draw_hover_layer(ctx, tab_rect, 0.f, ctx->colors.on_surface,
+                                 state);
+
+        bool clipped = squeezed && iui_push_clip(ctx, tab_rect);
 
         /* Determine text/icon colors based on selection state */
         uint32_t content_color =
             is_selected ? ctx->colors.primary : ctx->colors.on_surface_variant;
-
-        /* Calculate content position (centered) */
-        float text_width = iui_get_text_width(ctx, labels[i]);
+        float label_w = iui_get_text_width(ctx, labels[i]);
+        if (is_selected)
+            selected_label_w = label_w;
 
         if (icons && icons[i]) {
             /* Tab with icon + label (stacked vertically) */
@@ -111,23 +107,22 @@ static int iui_tabs_internal(iui_context *ctx,
             /* Draw icon */
             float icon_cx = tab_x + tab_width * 0.5f,
                   icon_cy = content_start_y + icon_size * 0.5f;
-            iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icons[i],
-                              content_color);
+            iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, icons[i],
+                          content_color);
 
             /* Draw label below icon */
-            float label_x = tab_x + (tab_width - text_width) * 0.5f,
-                  label_y =
-                      content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP;
-            iui_internal_draw_text(ctx, label_x, label_y, labels[i],
-                                   content_color);
+            iui_rect_t label_rect = {
+                tab_x, content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP,
+                tab_width, ctx->font_height};
+            iui_draw_text_centered_w(ctx, label_rect, labels[i], label_w,
+                                     content_color);
         } else {
-            /* Label only (centered vertically) */
-            float content_y = tabs_y + tab_height * 0.5f;
-            float label_x = tab_x + (tab_width - text_width) * 0.5f,
-                  label_y = content_y - ctx->font_height * 0.5f;
-            iui_internal_draw_text(ctx, label_x, label_y, labels[i],
-                                   content_color);
+            /* Label only (centered in the tab) */
+            iui_draw_text_centered_w(ctx, tab_rect, labels[i], label_w,
+                                     content_color);
         }
+        if (clipped)
+            iui_pop_clip(ctx);
 
         /* Handle click to change selection */
         if (state == IUI_STATE_PRESSED && !is_selected) {
@@ -144,64 +139,42 @@ static int iui_tabs_internal(iui_context *ctx,
         tab_x += tab_width;
     }
 
-    /* Draw active indicator (3dp height, primary color) */
-    float indicator_width = tab_width;
-    float indicator_height = IUI_TAB_INDICATOR_HEIGHT;
-    float indicator_y = tabs_y + tab_height - indicator_height;
-
-    if (style == TAB_STYLE_PRIMARY) {
-        /* Primary tabs: full-width indicator with rounded corners */
-        iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
-                                     indicator_height};
-        iui_emit_box(ctx, indicator_rect, indicator_height * 0.5f,
-                     ctx->colors.primary);
-    } else {
-        /* Secondary tabs: shorter indicator centered under tab */
-        float short_indicator_width = indicator_width * 0.6f;
-        float short_indicator_x =
-            indicator_x + (indicator_width - short_indicator_width) * 0.5f;
-        iui_rect_t short_indicator_rect = {short_indicator_x, indicator_y,
-                                           short_indicator_width,
-                                           indicator_height};
-        iui_emit_box(ctx, short_indicator_rect, indicator_height * 0.5f,
-                     ctx->colors.primary);
-    }
-
-    /* Draw bottom divider line (outline_variant color) */
+    /* Bottom divider (outline_variant) first, so the indicator lies on it */
     iui_rect_t divider_rect = {tabs_x, tabs_y + tab_height - 1.f,
                                container_width, 1.f};
     iui_emit_box(ctx, divider_rect, 0.f, ctx->colors.outline_variant);
+
+    /* MD3 active indicator, in primary. Primary tabs: as wide as the selected
+     * tab's content (at least IUI_TAB_INDICATOR_MIN_WIDTH), 3dp, rounded top
+     * corners. Secondary tabs: the full tab width, 2dp, square.
+     */
+    bool primary = style == IUI_TAB_PRIMARY;
+    float indicator_width = tab_width;
+    float indicator_height = IUI_TAB_SECONDARY_INDICATOR_HEIGHT;
+    if (primary) {
+        float content_w = selected_label_w;
+        if (icons && icons[selected])
+            content_w = fmaxf(content_w, IUI_TAB_ICON_SIZE);
+        indicator_width =
+            fminf(tab_width, fmaxf(content_w, IUI_TAB_INDICATOR_MIN_WIDTH));
+        indicator_x += (tab_width - indicator_width) * 0.5f;
+        indicator_height = IUI_TAB_INDICATOR_HEIGHT;
+    }
+    float indicator_y = tabs_y + tab_height - indicator_height;
+    iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
+                                 indicator_height};
+    if (primary && iui_push_clip(ctx, indicator_rect)) {
+        /* Round only the top: draw twice as tall and cut off the bottom */
+        iui_rect_t rounded = indicator_rect;
+        rounded.height *= 2.f;
+        iui_emit_box(ctx, rounded, indicator_height, ctx->colors.primary);
+        iui_pop_clip(ctx);
+    } else {
+        iui_emit_box(ctx, indicator_rect, 0.f, ctx->colors.primary);
+    }
 
     /* Advance layout cursor */
     ctx->layout.y += tab_height + ctx->padding;
 
     return new_selected;
-}
-
-/* Primary Tabs (label only) */
-int iui_tabs(iui_context *ctx, int selected, int count, const char **labels)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, NULL,
-                             TAB_STYLE_PRIMARY);
-}
-
-/* Primary Tabs with Icons */
-int iui_tabs_with_icons(iui_context *ctx,
-                        int selected,
-                        int count,
-                        const char **labels,
-                        const char **icons)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, icons,
-                             TAB_STYLE_PRIMARY);
-}
-
-/* Secondary Tabs */
-int iui_tabs_secondary(iui_context *ctx,
-                       int selected,
-                       int count,
-                       const char **labels)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, NULL,
-                             TAB_STYLE_SECONDARY);
 }

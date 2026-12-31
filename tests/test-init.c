@@ -1,8 +1,8 @@
 /*
  * Initialization & Configuration Tests
  *
- * Tests for iui_init(), iui_config_t validation, memory requirements,
- * and bounds/limit enforcement.
+ * Tests for iui_init(), iui_config_t validation, memory requirements, and
+ * bounds/limit enforcement.
  */
 
 #include "common.h"
@@ -23,7 +23,7 @@ static void test_init_null_buffer(void)
                 .text_width = mock_text_width,
             },
     };
-    ASSERT_FALSE(iui_config_is_valid(&config));
+    ASSERT_NULL(iui_init(&config));
     PASS();
 }
 
@@ -33,6 +33,7 @@ static void test_init_zero_font_height(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
         .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = 0.0f,
         .renderer =
             {
@@ -42,9 +43,7 @@ static void test_init_zero_font_height(void)
                 .text_width = mock_text_width,
             },
     };
-    ASSERT_FALSE(iui_config_is_valid(&config));
-    const iui_context *ctx = iui_init(&config);
-    ASSERT_NULL(ctx);
+    ASSERT_NULL(iui_init(&config));
     free(buffer);
     PASS();
 }
@@ -55,6 +54,7 @@ static void test_init_negative_font_height(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
         .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = -10.0f,
         .renderer =
             {
@@ -64,9 +64,7 @@ static void test_init_negative_font_height(void)
                 .text_width = mock_text_width,
             },
     };
-    ASSERT_FALSE(iui_config_is_valid(&config));
-    const iui_context *ctx = iui_init(&config);
-    ASSERT_NULL(ctx);
+    ASSERT_NULL(iui_init(&config));
     free(buffer);
     PASS();
 }
@@ -77,6 +75,7 @@ static void test_init_missing_draw_box(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
         .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = 16.0f,
         .renderer =
             {
@@ -86,9 +85,7 @@ static void test_init_missing_draw_box(void)
                 .text_width = mock_text_width,
             },
     };
-    ASSERT_FALSE(iui_config_is_valid(&config));
-    const iui_context *ctx = iui_init(&config);
-    ASSERT_NULL(ctx);
+    ASSERT_NULL(iui_init(&config));
     free(buffer);
     PASS();
 }
@@ -99,6 +96,7 @@ static void test_init_missing_set_clip(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
         .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = 16.0f,
         .renderer =
             {
@@ -108,9 +106,7 @@ static void test_init_missing_set_clip(void)
                 .text_width = mock_text_width,
             },
     };
-    ASSERT_FALSE(iui_config_is_valid(&config));
-    const iui_context *ctx = iui_init(&config);
-    ASSERT_NULL(ctx);
+    ASSERT_NULL(iui_init(&config));
     free(buffer);
     PASS();
 }
@@ -120,29 +116,36 @@ static void test_def_is_valid(void)
     TEST(def_is_valid);
     void *buffer = malloc(iui_min_memory_size());
 
-    iui_config_t valid_config =
-        iui_make_config(buffer,
-                        (iui_renderer_t) {
-                            .draw_box = mock_draw_box,
-                            .draw_text = mock_draw_text,
-                            .set_clip_rect = mock_set_clip,
-                            .text_width = mock_text_width,
-                        },
-                        16.0f, NULL);
-    ASSERT_TRUE(iui_config_is_valid(&valid_config));
+    iui_config_t config = {
+        .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
+        .font_height = 16.f,
+        .renderer =
+            {
+                .draw_box = mock_draw_box,
+                .draw_text = mock_draw_text,
+                .set_clip_rect = mock_set_clip,
+                .text_width = mock_text_width,
+            },
+    };
+    ASSERT_NOT_NULL(iui_init(&config));
+    ASSERT_NULL(iui_init(NULL));
 
-    /* NULL def pointer */
-    ASSERT_FALSE(iui_config_is_valid(NULL));
+    config.buffer_size--;
+    ASSERT_NULL(iui_init(&config));
+    config.buffer_size++;
 
-    /* Zero font height */
-    iui_config_t zero_font_config = valid_config;
-    zero_font_config.font_height = 0.0f;
-    ASSERT_FALSE(iui_config_is_valid(&zero_font_config));
+    config.font_height = NAN;
+    ASSERT_NULL(iui_init(&config));
+    config.font_height = 16.f;
 
-    /* Missing draw_text without vector_callbacks */
-    iui_config_t no_text_config = valid_config;
-    no_text_config.renderer.draw_text = NULL;
-    ASSERT_FALSE(iui_config_is_valid(&no_text_config));
+    const iui_vector_t incomplete_vector = {0};
+    config.vector = &incomplete_vector;
+    ASSERT_NULL(iui_init(&config));
+    config.vector = NULL;
+
+    config.renderer.draw_text = NULL;
+    ASSERT_NULL(iui_init(&config));
 
     free(buffer);
     PASS();
@@ -216,9 +219,9 @@ static void test_box_children_limit(void)
     iui_begin_window(ctx, "Test", 0, 0, 800, 600, 0);
 
     /* child_count > IUI_MAX_BOX_CHILDREN should be rejected */
-    iui_rect_t r = iui_box_begin(
-        ctx, &(iui_box_config_t) {.child_count = 32, .cross = 30.0f});
-    ASSERT_NEAR(r.width, 0.0f, 0.001f);
+    ASSERT_FALSE(iui_box_begin(
+        ctx, &(iui_box_config_t) {.child_count = 32, .cross = 30.0f}));
+    ASSERT_EQ(ctx->box_depth, 0);
 
     /* Valid count should work */
     iui_box_begin(ctx, &(iui_box_config_t) {.child_count = IUI_MAX_BOX_CHILDREN,
@@ -276,7 +279,10 @@ static void test_slider_format_overflow(void)
     long_fmt[sizeof(long_fmt) - 1] = '\0';
 
     float value = 50.0f;
-    iui_slider(ctx, "Test", 0.0f, 100.0f, 1.0f, &value, long_fmt);
+    value = iui_slider(
+        ctx, value, 0.0f, 100.0f, 1.0f,
+        &(iui_slider_options) {.start_text = "Test", .value_format = long_fmt});
+    ASSERT_NEAR(value, 50.0f, 0.001f);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -300,6 +306,10 @@ static void test_text_width_vec_edge_cases(void)
 
     w = iui_text_width_vec("A", 0.001f);
     ASSERT_TRUE(w >= 0.0f);
+
+    ASSERT_NEAR(iui_text_width_vec(NULL, 16.f), 0.f, 0.001f);
+    ASSERT_NEAR(iui_text_width_vec("\xc3\xa9", 16.f),
+                iui_text_width_vec("\x01", 16.f), 0.001f);
 
     PASS();
 }

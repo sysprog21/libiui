@@ -1,0 +1,620 @@
+/*
+ * Port Tests
+ *
+ * Regression tests for the headless port's shared memory interface and the
+ * input helpers of port.h.
+ */
+
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+/* macOS hides mkdtemp() under strict POSIX */
+#define _DARWIN_C_SOURCE
+#endif
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include "common.h"
+#include "headless-shm.h"
+#include "headless.h"
+#include "port-sw.h"
+#include "port.h"
+
+#ifndef _WIN32
+/* A per-process SHM name with @tag, with no object left under it */
+static void port_shm_name(char *buf, size_t size, const char *tag)
+{
+    snprintf(buf, size, "/libiui_test_%s_%ld", tag, (long) getpid());
+    shm_unlink(buf);
+}
+
+/* A 64x48 headless port with SHM enabled under the name port_shm_name() gives
+ * for @tag, stored in @name.
+ *
+ * Returns NULL on failure.
+ */
+static iui_port_ctx *port_shm_open(char *name, size_t size, const char *tag)
+{
+    port_shm_name(name, size, tag);
+    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    if (port && !iui_headless_enable_shm(port, name)) {
+        g_iui_port.shutdown(port);
+        return NULL;
+    }
+    return port;
+}
+
+/* An object another party created first is not adopted, and the one created
+ * instead is private to this user.
+ */
+static void test_shm_private_object(void)
+{
+    TEST(shm_private_object);
+    char name[64];
+    port_shm_name(name, sizeof(name), "own");
+
+    /* Planted with open permissions before the backend starts */
+    int planted = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0666);
+    ASSERT_TRUE(planted >= 0);
+    fchmod(planted, 0666);
+    size_t size = iui_shm_total_size(64, 48);
+    ASSERT_TRUE(ftruncate(planted, (off_t) size) == 0);
+    uint32_t *view =
+        mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, planted, 0);
+    ASSERT_TRUE(view != MAP_FAILED);
+
+    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    ASSERT_NOT_NULL(port);
+    bool enabled = iui_headless_enable_shm(port, name);
+    uint32_t planted_magic = view[0];
+    struct stat st = {0};
+    int fd = shm_open(name, O_RDONLY, 0);
+    bool private_mode = fd >= 0 && fstat(fd, &st) == 0 &&
+                        (st.st_mode & 0777) == 0600 && st.st_uid == geteuid();
+    if (fd >= 0)
+        close(fd);
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+    munmap(view, size);
+    close(planted);
+    shm_unlink(name);
+
+    ASSERT_TRUE(enabled);
+    ASSERT_TRUE(planted_magic != IUI_SHM_MAGIC);
+    ASSERT_TRUE(private_mode);
+
+    /* Names other than '/' plus a plain name are refused */
+    port = g_iui_port.init(64, 48, "shm");
+    ASSERT_NOT_NULL(port);
+    ASSERT_FALSE(iui_headless_enable_shm(port, ""));
+    ASSERT_FALSE(iui_headless_enable_shm(port, "/"));
+    ASSERT_FALSE(iui_headless_enable_shm(port, "noslash"));
+    ASSERT_FALSE(iui_headless_enable_shm(port, "/a/b"));
+    g_iui_port.shutdown(port);
+    PASS();
+}
+
+/* A second host enabled under the name of a live one takes the name over;
+ * shutting down the first then leaves the second's name in place.
+ */
+static void test_shm_second_host_keeps_name(void)
+{
+    TEST(shm_second_host_keeps_name);
+    char name[64];
+    iui_port_ctx *first = port_shm_open(name, sizeof(name), "two");
+    ASSERT_NOT_NULL(first);
+    iui_port_ctx *second = g_iui_port.init(64, 48, "shm");
+    ASSERT_NOT_NULL(second);
+    bool enabled = iui_headless_enable_shm(second, name);
+    iui_headless_disable_shm(first);
+    g_iui_port.shutdown(first);
+
+    int fd = shm_open(name, O_RDONLY, 0);
+    bool survives = fd >= 0;
+    if (fd >= 0)
+        close(fd);
+    iui_headless_disable_shm(second);
+    g_iui_port.shutdown(second);
+    fd = shm_open(name, O_RDONLY, 0);
+    bool removed = fd < 0;
+    if (fd >= 0)
+        close(fd);
+    shm_unlink(name);
+
+    ASSERT_TRUE(enabled);
+    ASSERT_TRUE(survives);
+    ASSERT_TRUE(removed);
+    PASS();
+}
+
+/* Send screenshot command @file and return the response status */
+static uint32_t port_shm_screenshot(iui_port_ctx *port, const char *file)
+{
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    memset(hdr->command_path, 0, sizeof(hdr->command_path));
+    snprintf(hdr->command_path, sizeof(hdr->command_path), "%s", file);
+    hdr->command = IUI_SHM_CMD_SCREENSHOT;
+    hdr->command_seq++;
+    iui_headless_process_shm_commands(port);
+    return hdr->response_status;
+}
+
+/* The peer names a screenshot file in the directory the host chose; it cannot
+ * pick another path. The screenshot directory sits in a fresh one of the test's
+ * own, so a path that escapes it lands where nothing else lives.
+ */
+static void test_shm_screenshot_confined(void)
+{
+    TEST(shm_screenshot_confined);
+    char name[64], top[] = "/tmp/libiui_test_shotXXXXXX";
+    ASSERT_NOT_NULL(mkdtemp(top));
+    char dir[sizeof(top) + 16], outside[sizeof(top) + 32];
+    char inside[sizeof(top) + 32];
+    snprintf(dir, sizeof(dir), "%s/shots", top);
+    snprintf(outside, sizeof(outside), "%s/../escape.png", dir);
+    snprintf(inside, sizeof(inside), "%s/ok.png", dir);
+    bool made = mkdir(dir, 0700) == 0;
+
+    iui_port_ctx *port =
+        made ? port_shm_open(name, sizeof(name), "shot") : NULL;
+    uint32_t no_dir = IUI_SHM_STATUS_OK, absolute = IUI_SHM_STATUS_OK;
+    uint32_t dotdot = IUI_SHM_STATUS_OK, parent = IUI_SHM_STATUS_OK;
+    uint32_t plain = IUI_SHM_STATUS_ERROR;
+    if (port) {
+        /* No directory set: refused */
+        no_dir = port_shm_screenshot(port, "ok.png");
+        iui_headless_set_shm_screenshot_dir(port, dir);
+        absolute = port_shm_screenshot(port, outside);
+        dotdot = port_shm_screenshot(port, "../escape.png");
+        parent = port_shm_screenshot(port, "..");
+        plain = port_shm_screenshot(port, "ok.png");
+        iui_headless_disable_shm(port);
+        g_iui_port.shutdown(port);
+    }
+
+    /* Everything under @top was made by this test */
+    bool saved = access(inside, F_OK) == 0;
+    remove(inside);
+    bool escaped = access(outside, F_OK) == 0;
+    remove(outside);
+    rmdir(dir);
+    rmdir(top);
+
+    ASSERT_TRUE(made);
+    ASSERT_NOT_NULL(port);
+    ASSERT_EQ(no_dir, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(absolute, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(dotdot, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(parent, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(plain, IUI_SHM_STATUS_OK);
+    ASSERT_TRUE(saved);
+    ASSERT_FALSE(escaped);
+    PASS();
+}
+
+/* Count the entries of @dir other than . and .., or -1 if it cannot be read */
+static int port_dir_entries(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return -1;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)))
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0)
+            n++;
+    closedir(d);
+    return n;
+}
+
+/* A symlink or hard link planted under the requested name in the screenshot
+ * directory is replaced, not written through: the file it leads to stays
+ * untouched and the name holds a regular file of its own. A write that fails,
+ * here onto a directory, leaves no temporary file behind either.
+ */
+static void test_shm_screenshot_no_links(void)
+{
+    TEST(shm_screenshot_no_links);
+    char name[64], dir[] = "/tmp/libiui_test_linkXXXXXX";
+    ASSERT_NOT_NULL(mkdtemp(dir));
+    char target[sizeof(dir) + 16], sym[sizeof(dir) + 16];
+    char hard[sizeof(dir) + 16], sub[sizeof(dir) + 16];
+    snprintf(target, sizeof(target), "%s.target", dir);
+    snprintf(sub, sizeof(sub), "%s/sub.png", dir);
+    snprintf(sym, sizeof(sym), "%s/sym.png", dir);
+    snprintf(hard, sizeof(hard), "%s/hard.png", dir);
+    FILE *fp = fopen(target, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("keep", fp);
+    fclose(fp);
+    bool planted = symlink(target, sym) == 0 && link(target, hard) == 0 &&
+                   mkdir(sub, 0700) == 0;
+
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "link");
+    uint32_t via_sym = IUI_SHM_STATUS_ERROR, via_hard = IUI_SHM_STATUS_ERROR;
+    uint32_t onto_dir = IUI_SHM_STATUS_OK;
+    if (port) {
+        iui_headless_set_shm_screenshot_dir(port, dir);
+        via_sym = port_shm_screenshot(port, "sym.png");
+        via_hard = port_shm_screenshot(port, "hard.png");
+        onto_dir = port_shm_screenshot(port, "sub.png");
+        iui_headless_disable_shm(port);
+        g_iui_port.shutdown(port);
+    }
+
+    struct stat st = {0}, st_sym = {0}, st_hard = {0};
+    bool kept = stat(target, &st) == 0 && st.st_size == 4 && st.st_nlink == 1;
+    bool sym_own = lstat(sym, &st_sym) == 0 && S_ISREG(st_sym.st_mode) &&
+                   st_sym.st_size > 4;
+    bool hard_own = lstat(hard, &st_hard) == 0 && S_ISREG(st_hard.st_mode) &&
+                    st_hard.st_nlink == 1 && st_hard.st_size > 4;
+    int entries = port_dir_entries(dir);
+    remove(sym);
+    remove(hard);
+    rmdir(sub);
+    remove(target);
+    rmdir(dir);
+
+    ASSERT_TRUE(planted);
+    ASSERT_NOT_NULL(port);
+    ASSERT_EQ(via_sym, IUI_SHM_STATUS_OK);
+    ASSERT_EQ(via_hard, IUI_SHM_STATUS_OK);
+    ASSERT_TRUE(kept);
+    ASSERT_TRUE(sym_own);
+    ASSERT_TRUE(hard_own);
+    ASSERT_EQ(onto_dir, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(entries, 3);
+    PASS();
+}
+
+/* Ring indices the peer sets far apart are not walked one by one */
+static void test_shm_event_indices_bounded(void)
+{
+    TEST(shm_event_indices_bounded);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "ring");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    events[9 % IUI_SHM_EVENT_RING_SIZE] = (iui_shm_event_t) {
+        .type = IUI_SHM_EVENT_MOUSE_MOVE, .x = 5.f, .y = 6.f};
+
+    /* write = read - 1 claims about 4e9 pending events: all are dropped */
+    hdr->event_read_idx = 10;
+    hdr->event_write_idx = 9;
+    iui_headless_process_shm_events(port);
+    uint32_t read = hdr->event_read_idx;
+    iui_port_input in = {0};
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    float dropped_x = in.mouse_x;
+
+    /* A sane batch is still taken whole */
+    hdr->event_read_idx = 9;
+    hdr->event_write_idx = 10;
+    iui_headless_process_shm_events(port);
+    uint32_t read2 = hdr->event_read_idx;
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    float taken_x = in.mouse_x;
+
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+    ASSERT_EQ(read, 9u);
+    ASSERT_NEAR(dropped_x, 0.f, 0.001f);
+    ASSERT_EQ(read2, 10u);
+    ASSERT_NEAR(taken_x, 5.f, 0.001f);
+    PASS();
+}
+
+/* Keys and text sent in one SHM batch arrive one per frame in order, none lost;
+ * scroll deltas add up.
+ */
+static void test_shm_input_queues(void)
+{
+    TEST(shm_input_queues);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "keys");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'a'},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'b'},
+        {.type = IUI_SHM_EVENT_KEY_PRESS, .key = IUI_KEY_BACKSPACE},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'c'},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = 1.f},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = 2.f},
+    };
+    for (unsigned i = 0; i < 6; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 6;
+
+    /* The batch is read during the first poll and applies from the next */
+    iui_port_input in;
+    g_iui_port.poll_events(port);
+    uint32_t text[4];
+    int key[4];
+    float scroll = 0.f;
+    for (int f = 0; f < 4; f++) {
+        g_iui_port.poll_events(port);
+        g_iui_port.get_input(port, &in);
+        text[f] = in.text;
+        key[f] = in.key;
+        scroll += in.scroll_y;
+    }
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(key[2], IUI_KEY_BACKSPACE);
+    ASSERT_EQ(text[2], 0u);
+    ASSERT_EQ(text[3], (uint32_t) 'c');
+    ASSERT_EQ(in.text, 0u);
+    ASSERT_EQ(in.key, IUI_KEY_NONE);
+    ASSERT_NEAR(scroll, 3.f, 0.001f);
+    PASS();
+}
+
+/* A click the peer sends after text arrives once the text has been handed out
+ */
+static void test_shm_click_after_text(void)
+{
+    TEST(shm_click_after_text);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "order");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'a'},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'b'},
+        {.type = IUI_SHM_EVENT_MOUSE_CLICK, .x = 5.f, .y = 6.f, .key = 1},
+    };
+    for (unsigned i = 0; i < 3; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 3;
+
+    iui_port_input in;
+    g_iui_port.poll_events(port);
+    uint32_t text[3];
+    uint8_t pressed[3];
+    for (int f = 0; f < 3; f++) {
+        g_iui_port.poll_events(port);
+        g_iui_port.get_input(port, &in);
+        text[f] = in.text;
+        pressed[f] = in.mouse_pressed;
+    }
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(pressed[1], 0);
+    ASSERT_EQ(pressed[2], IUI_MOUSE_LEFT);
+    ASSERT_NEAR(in.press_x, 5.f, 0.001f);
+    PASS();
+}
+
+/* Pointer coordinates the peer sends are finite and near the framebuffer: an
+ * infinite or NaN one is dropped, a huge one clamped.
+ */
+static void test_shm_pointer_bounded(void)
+{
+    TEST(shm_pointer_bounded);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "ptr");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_MOUSE_MOVE, .x = 10.f, .y = 20.f},
+        {.type = IUI_SHM_EVENT_MOUSE_MOVE, .x = INFINITY, .y = 5.f},
+        {.type = IUI_SHM_EVENT_MOUSE_DOWN, .x = NAN, .y = 5.f, .key = 1},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = -INFINITY},
+    };
+    for (unsigned i = 0; i < 4; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 4;
+    iui_port_input in = {0};
+    g_iui_port.poll_events(port);
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    float kept_x = in.mouse_x, kept_y = in.mouse_y, scroll = in.scroll_y;
+    uint8_t pressed = in.mouse_pressed;
+
+    events[4] = (iui_shm_event_t) {
+        .type = IUI_SHM_EVENT_MOUSE_MOVE, .x = 1e30f, .y = -1e30f};
+    hdr->event_write_idx = 5;
+    g_iui_port.poll_events(port);
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_NEAR(kept_x, 10.f, 0.001f);
+    ASSERT_NEAR(kept_y, 20.f, 0.001f);
+    ASSERT_NEAR(scroll, 0.f, 0.001f);
+    ASSERT_EQ(pressed, 0);
+    ASSERT_NEAR(in.mouse_x, 128.f, 0.001f);
+    ASSERT_NEAR(in.mouse_y, -48.f, 0.001f);
+    PASS();
+}
+#endif /* !_WIN32 */
+
+/* The rasterizer clips far-off or NaN shapes before converting them to pixels:
+ * a box spanning the framebuffer from far outside still fills it, and a NaN one
+ * draws nothing.
+ */
+static void test_raster_far_coords(void)
+{
+    TEST(raster_far_coords);
+    static uint32_t fb[16 * 16];
+    memset(fb, 0, sizeof(fb));
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+    iui_raster_rounded_rect(&r, NAN, 0.f, 16.f, 16.f, 0.f, 0xFF00FF00);
+    iui_raster_rounded_rect(&r, 0.f, 0.f, 16.f, NAN, 4.f, 0xFF00FF00);
+    iui_raster_circle_fill(&r, 8.f, 8.f, NAN, 0xFF00FF00);
+    iui_raster_circle_stroke(&r, NAN, 8.f, 4.f, 1.f, 0xFF00FF00);
+    uint32_t after_nan = fb[8 * 16 + 8];
+    iui_raster_rounded_rect(&r, -1e30f, -1e30f, 2e30f, 2e30f, 4.f, 0xFF0000FF);
+    uint32_t far_box = fb[8 * 16 + 8];
+    iui_raster_capsule(&r, -1e30f, 4.f, 1e30f, 4.f, INFINITY, 0xFF0000FF);
+    iui_raster_circle_fill(&r, 8.f, 8.f, 1e30f, 0xFF0000FF);
+    iui_raster_arc(&r, 8.f, 8.f, 1e30f, 0.f, 1.f, 2.f, 0xFF0000FF);
+
+    ASSERT_EQ(after_nan, 0u);
+    ASSERT_EQ(far_box, 0xFF0000FFu);
+    PASS();
+}
+
+/* The port key queue keeps order and drops only on overflow */
+static void test_port_key_queue(void)
+{
+    TEST(port_key_queue);
+    static iui_port_key_queue q;
+    memset(&q, 0, sizeof(q));
+    for (unsigned i = 0; i < IUI_PORT_KEY_QUEUE_SIZE; i++)
+        ASSERT_TRUE(iui_port_key_queue_push(&q, IUI_KEY_NONE, 0, 'a' + i % 26));
+    ASSERT_FALSE(iui_port_key_queue_push(&q, IUI_KEY_ENTER, 0, 0));
+    ASSERT_FALSE(iui_port_key_queue_push(&q, IUI_KEY_NONE, 0, 0));
+
+    iui_port_input in = {0};
+    for (unsigned i = 0; i < IUI_PORT_KEY_QUEUE_SIZE; i++) {
+        /* Nothing is taken while the frame already holds input */
+        iui_port_key_queue_pop(&q, &in);
+        ASSERT_EQ(in.text, (uint32_t) ('a' + i % 26));
+        iui_port_key_queue_pop(&q, &in);
+        ASSERT_EQ(q.count, IUI_PORT_KEY_QUEUE_SIZE - i - 1);
+        iui_port_reset_input(&in);
+    }
+    ASSERT_TRUE(iui_port_key_queue_push(&q, IUI_KEY_TAB, IUI_MOD_SHIFT, 0));
+    iui_port_key_queue_pop(&q, &in);
+    ASSERT_EQ(in.key, IUI_KEY_TAB);
+    ASSERT_EQ(in.modifiers, IUI_MOD_SHIFT);
+    PASS();
+}
+
+/* Queued edges of other buttons leave the left button's press and release
+ * positions alone, and a release filled in by hand lands at the pointer.
+ */
+static void test_port_left_edge_positions(void)
+{
+    TEST(port_left_edge_positions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Left down over A, right down over B */
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 10.f, 10.f);
+    iui_port_queue_button(&in, IUI_MOUSE_RIGHT, true, 90.f, 90.f);
+    in.mouse_x = in.mouse_y = 90.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 press = ctx->left_press_pos;
+    iui_end_frame(ctx);
+
+    /* Left up over A, right up over B */
+    in = (iui_port_input) {.mouse_x = 90.f, .mouse_y = 90.f};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_RIGHT, false, 90.f, 90.f);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 release = ctx->left_release_pos;
+    iui_end_frame(ctx);
+
+    /* A press and a release filled in by hand */
+    in = (iui_port_input) {.mouse_x = 30.f, .mouse_y = 30.f};
+    in.mouse_pressed = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {.mouse_x = 70.f, .mouse_y = 60.f};
+    in.mouse_released = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 by_hand = ctx->left_release_pos;
+    iui_end_frame(ctx);
+    free(buffer);
+
+    ASSERT_NEAR(press.x, 10.f, 0.01f);
+    ASSERT_NEAR(release.x, 20.f, 0.01f);
+    ASSERT_NEAR(by_hand.x, 70.f, 0.01f);
+    ASSERT_NEAR(by_hand.y, 60.f, 0.01f);
+    PASS();
+}
+
+/* A left press queued after text waits until that text has been handed out: the
+ * last of it comes a frame ahead of the press, and text typed after the press
+ * is not held back.
+ */
+static void test_port_press_after_text(void)
+{
+    TEST(port_press_after_text);
+    static iui_port_key_queue keys;
+    memset(&keys, 0, sizeof(keys));
+    iui_port_input queued = {0}, frame;
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'a');
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'b');
+    queued.mouse_x = queued.mouse_y = 40.f;
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, true, 40.f,
+                                40.f);
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, false, 40.f,
+                                40.f);
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'c');
+
+    uint32_t text[4];
+    uint8_t pressed[4], released[4];
+    for (int f = 0; f < 4; f++) {
+        iui_port_take_frame_input(&frame, &queued, &keys);
+        text[f] = frame.text;
+        pressed[f] = frame.mouse_pressed;
+        released[f] = frame.mouse_released;
+    }
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(pressed[0], 0);
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(pressed[1], 0);
+    ASSERT_EQ(released[1], 0);
+    ASSERT_EQ(pressed[2], IUI_MOUSE_LEFT);
+    ASSERT_EQ(released[2], IUI_MOUSE_LEFT);
+    ASSERT_EQ(text[2], (uint32_t) 'c');
+    ASSERT_EQ(pressed[3], 0);
+    ASSERT_NEAR(frame.mouse_x, 40.f, 0.001f);
+
+    /* With nothing queued ahead, the press is handed out at once */
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, true, 5.f, 5.f);
+    iui_port_take_frame_input(&frame, &queued, &keys);
+    ASSERT_EQ(frame.mouse_pressed, IUI_MOUSE_LEFT);
+    PASS();
+}
+
+void run_port_tests(void)
+{
+    SECTION_BEGIN("Ports");
+#ifndef _WIN32
+    test_shm_private_object();
+    test_shm_second_host_keeps_name();
+    test_shm_screenshot_confined();
+    test_shm_screenshot_no_links();
+    test_shm_event_indices_bounded();
+    test_shm_input_queues();
+    test_shm_pointer_bounded();
+    test_shm_click_after_text();
+#endif
+    test_raster_far_coords();
+    test_port_key_queue();
+    test_port_left_edge_positions();
+    test_port_press_after_text();
+    SECTION_END();
+}

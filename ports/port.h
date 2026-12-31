@@ -23,6 +23,7 @@ extern "C" {
 #endif
 
 /* Shared constants for port implementations
+ *
  * These eliminate duplication across sdl2.c, wasm.c, etc.
  */
 #ifndef IUI_PORT_PI
@@ -33,18 +34,9 @@ extern "C" {
 #define IUI_PORT_MAX_PATH_POINTS 256
 #endif
 
-/* Calculate adaptive segment count for Bezier curves based on Manhattan
- * distance */
-#define IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y)    \
-    ((int) fminf(fmaxf((fabsf((p1x) - (p0x)) + fabsf((p1y) - (p0y)) +  \
-                        fabsf((p2x) - (p1x)) + fabsf((p2y) - (p1y)) +  \
-                        fabsf((p3x) - (p2x)) + fabsf((p3y) - (p2y))) * \
-                           0.15f,                                      \
-                       4.f),                                           \
-                 12.f))
-
 /* Calculate arc segment count based on radius and arc angle (clamped to [8,
- * 128]) */
+ * 128])
+ */
 #define IUI_ARC_SEGMENTS(radius, arc_angle)                      \
     ((int) fmaxf(8.f, fminf(128.f, (radius) * fabsf(arc_angle) / \
                                        (float) IUI_PORT_PI * 16.f)))
@@ -53,84 +45,8 @@ extern "C" {
 #define IUI_CIRCLE_SEGMENTS(radius) \
     ((int) fmaxf(16.f, fminf(128.f, (radius) * 2.f)))
 
-/* No-op callback generator macros for headless/testing ports
- * Usage: IUI_PORT_NOOP_1(func_name, type1, arg1)
- *        IUI_PORT_NOOP_2(func_name, type1, arg1, type2, arg2)
- *        etc.
- */
-#define IUI_PORT_NOOP_1(name, t1, a1)   \
-    static void name(t1 a1, void *user) \
-    {                                   \
-        (void) a1;                      \
-        (void) user;                    \
-    }
-
-#define IUI_PORT_NOOP_2(name, t1, a1, t2, a2)  \
-    static void name(t1 a1, t2 a2, void *user) \
-    {                                          \
-        (void) a1;                             \
-        (void) a2;                             \
-        (void) user;                           \
-    }
-
-#define IUI_PORT_NOOP_3(name, t1, a1, t2, a2, t3, a3) \
-    static void name(t1 a1, t2 a2, t3 a3, void *user) \
-    {                                                 \
-        (void) a1;                                    \
-        (void) a2;                                    \
-        (void) a3;                                    \
-        (void) user;                                  \
-    }
-
-#define IUI_PORT_NOOP_4(name, t1, a1, t2, a2, t3, a3, t4, a4) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, void *user)  \
-    {                                                         \
-        (void) a1;                                            \
-        (void) a2;                                            \
-        (void) a3;                                            \
-        (void) a4;                                            \
-        (void) user;                                          \
-    }
-
-#define IUI_PORT_NOOP_5(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, void *user)   \
-    {                                                                 \
-        (void) a1;                                                    \
-        (void) a2;                                                    \
-        (void) a3;                                                    \
-        (void) a4;                                                    \
-        (void) a5;                                                    \
-        (void) user;                                                  \
-    }
-
-#define IUI_PORT_NOOP_6(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5, t6, a6) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, void *user)    \
-    {                                                                         \
-        (void) a1;                                                            \
-        (void) a2;                                                            \
-        (void) a3;                                                            \
-        (void) a4;                                                            \
-        (void) a5;                                                            \
-        (void) a6;                                                            \
-        (void) user;                                                          \
-    }
-
-#define IUI_PORT_NOOP_7(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5, t6, a6, \
-                        t7, a7)                                               \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, t7 a7,         \
-                     void *user)                                              \
-    {                                                                         \
-        (void) a1;                                                            \
-        (void) a2;                                                            \
-        (void) a3;                                                            \
-        (void) a4;                                                            \
-        (void) a5;                                                            \
-        (void) a6;                                                            \
-        (void) a7;                                                            \
-        (void) user;                                                          \
-    }
-
 /* Default frame timing constant (~60fps)
+ *
  * Used by headless and WASM ports for consistent timing behavior
  */
 #ifndef IUI_PORT_FRAME_DT
@@ -150,27 +66,206 @@ typedef struct {
     iui_key_code_t key;       /* Key code or IUI_KEY_NONE (0) */
     uint32_t text;            /* Unicode codepoint for text input or 0 */
     float scroll_x, scroll_y; /* Horizontal/Vertical scroll delta */
-    bool shift_down;          /* For Tab navigation */
+    uint8_t modifiers;        /* iui_modifier_t flags for the queued key */
+    /* Set by iui_port_queue_button(): */
+    uint8_t released_first; /* released before mouse_pressed (earlier click) */
+    uint8_t pressed_again;  /* pressed again after mouse_released: held */
+    bool has_press_pos;     /* press_x/press_y hold the first press */
+    float press_x, press_y;
+    float again_x, again_y; /* position of the pressed_again press */
+    /* Positions of the mouse_released and released_first releases */
+    bool has_release_pos, has_first_release_pos;
+    float release_x, release_y, first_release_x, first_release_y;
+
+    /* Set by iui_port_queue_button_after(): the button edges wait until the key
+     * queue has handed out press_after entries in all
+     */
+    bool press_waits;
+    unsigned press_after;
 } iui_port_input;
 
-/* Port lifecycle helper: consume queued input and clear per-frame fields.
- * Call in get_input() to copy input to destination and reset source.
+/* Queue a mouse button edge at (@x, @y) in event order. A release followed by a
+ * new press of the same button in one batch belongs to an earlier click; it is
+ * kept in released_first so iui_port_apply_input() reports the edges in their
+ * real order. Press and release positions are kept even if the pointer moves on
+ * before the frame. They are those of the left button, the only one the library
+ * records positions for, so another button cannot overwrite them. The caller
+ * updates mouse_x/mouse_y.
  */
-static inline void iui_port_consume_input(iui_port_input *dst,
-                                          iui_port_input *src)
+static inline void iui_port_queue_button(iui_port_input *input,
+                                         uint8_t buttons,
+                                         bool down,
+                                         float x,
+                                         float y)
 {
-    *dst = *src;
-    /* Clear per-frame fields, preserve mouse position */
-    src->mouse_pressed = 0;
-    src->mouse_released = 0;
-    src->key = IUI_KEY_NONE;
-    src->text = 0;
-    src->scroll_x = 0.f;
-    src->scroll_y = 0.f;
+    if (!buttons)
+        return;
+    bool left = buttons & IUI_MOUSE_LEFT;
+    if (!down) {
+        input->mouse_released |= buttons;
+        input->pressed_again &= ~buttons;
+        if (left) {
+            input->has_release_pos = true;
+            input->release_x = x;
+            input->release_y = y;
+        }
+        return;
+    }
+
+    /* A press after a click already queued in this batch (press, release,
+     * press) leaves the button held once the batch is applied. It keeps its own
+     * position, so the queued click keeps the position it was pressed at.
+     */
+    uint8_t again = buttons & input->mouse_pressed & input->mouse_released;
+    if (again) {
+        input->pressed_again |= again;
+        if (again & IUI_MOUSE_LEFT) {
+            input->again_x = x;
+            input->again_y = y;
+        }
+        buttons &= ~again;
+        if (!buttons)
+            return;
+    }
+    uint8_t earlier = buttons & input->mouse_released & ~input->mouse_pressed;
+    if (earlier & IUI_MOUSE_LEFT) {
+        input->has_first_release_pos = input->has_release_pos;
+        input->first_release_x = input->release_x;
+        input->first_release_y = input->release_y;
+        input->has_release_pos = false;
+    }
+    input->released_first |= earlier;
+    input->mouse_released &= ~earlier;
+    input->mouse_pressed |= buttons;
+    if (buttons & IUI_MOUSE_LEFT) {
+        input->has_press_pos = true;
+        input->press_x = x;
+        input->press_y = y;
+    }
 }
 
-/* Port lifecycle helper: request exit from application.
- * Sets both running and exit_requested flags consistently.
+/* Keys and typed code points in arrival order. iui.h takes one key and one code
+ * point per frame, so a port pushes every key and code point it receives here
+ * and hands out one per frame with iui_port_take_frame_input(): fast typing and
+ * multi-character IME commits are spread over frames instead of dropped, and a
+ * key keeps its order against text. Only overflow drops input.
+ */
+#ifndef IUI_PORT_KEY_QUEUE_SIZE
+#define IUI_PORT_KEY_QUEUE_SIZE 64
+#endif
+
+typedef struct {
+    struct {
+        iui_key_code_t key; /* IUI_KEY_NONE for a code point */
+        uint32_t text;      /* code point, 0 for a key */
+        uint8_t modifiers;  /* iui_modifier_t flags of the key */
+    } entries[IUI_PORT_KEY_QUEUE_SIZE];
+    unsigned head, count;
+    unsigned pushed, taken; /* entries ever queued and handed out */
+} iui_port_key_queue;
+
+/* Append a key (@text 0) or a code point (@key IUI_KEY_NONE).
+ *
+ * Returns false, dropping it, if the queue is full or there is nothing to
+ * queue.
+ */
+static inline bool iui_port_key_queue_push(iui_port_key_queue *q,
+                                           iui_key_code_t key,
+                                           uint8_t modifiers,
+                                           uint32_t text)
+{
+    if ((key == IUI_KEY_NONE && text == 0) ||
+        q->count >= IUI_PORT_KEY_QUEUE_SIZE)
+        return false;
+    unsigned tail = (q->head + q->count++) % IUI_PORT_KEY_QUEUE_SIZE;
+    q->entries[tail].key = key;
+    q->entries[tail].text = key == IUI_KEY_NONE ? text : 0;
+    q->entries[tail].modifiers = modifiers;
+    q->pushed++;
+    return true;
+}
+
+/* Move the oldest queued entry into @input for this frame, unless @input
+ * already holds a key or code point.
+ */
+static inline void iui_port_key_queue_pop(iui_port_key_queue *q,
+                                          iui_port_input *input)
+{
+    if (q->count == 0 || input->key != IUI_KEY_NONE || input->text != 0)
+        return;
+    input->key = q->entries[q->head].key;
+    input->text = q->entries[q->head].text;
+    input->modifiers = q->entries[q->head].modifiers;
+    q->head = (q->head + 1) % IUI_PORT_KEY_QUEUE_SIZE;
+    q->count--;
+    q->taken++;
+}
+
+/* Queue a mouse button edge as iui_port_queue_button() does, ordered after the
+ * keys and code points already in @keys: a left press with input queued ahead
+ * of it, and the edges queued with it, are held back from the frames until that
+ * input has been handed out. A click therefore cannot move focus before the
+ * text typed ahead of it lands in the field it was typed into.
+ */
+static inline void iui_port_queue_button_after(iui_port_input *input,
+                                               const iui_port_key_queue *keys,
+                                               uint8_t buttons,
+                                               bool down,
+                                               float x,
+                                               float y)
+{
+    if (down && (buttons & IUI_MOUSE_LEFT) && !input->press_waits &&
+        keys->count > 0) {
+        input->press_waits = true;
+        input->press_after = keys->pushed;
+    }
+    iui_port_queue_button(input, buttons, down, x, y);
+}
+
+/* Clear event data while preserving the last mouse position. */
+static inline void iui_port_reset_input(iui_port_input *input)
+{
+    const iui_port_input reset = {
+        .mouse_x = input->mouse_x,
+        .mouse_y = input->mouse_y,
+    };
+    *input = reset;
+}
+
+/* Hand this frame its input: move the events queued since the last frame from
+ * @queued, with the oldest key or code point from @keys, into @frame. @queued
+ * keeps only the mouse position for the events of the next frame, and the
+ * button edges while they wait for input queued ahead of them (handed out in an
+ * earlier frame, so the press comes a frame after the last of it).
+ */
+static inline void iui_port_take_frame_input(iui_port_input *frame,
+                                             iui_port_input *queued,
+                                             iui_port_key_queue *keys)
+{
+    bool hold =
+        queued->press_waits && (int) (queued->press_after - keys->taken) > 0;
+    iui_port_key_queue_pop(keys, queued);
+    *frame = *queued;
+    iui_port_reset_input(queued);
+    if (!hold) {
+        frame->press_waits = false;
+        return;
+    }
+
+    /* @queued keeps the edges, @frame everything else */
+    *queued = *frame;
+    queued->key = IUI_KEY_NONE;
+    queued->text = 0;
+    queued->modifiers = 0;
+    queued->scroll_x = queued->scroll_y = 0.f;
+    frame->mouse_pressed = frame->mouse_released = 0;
+    frame->released_first = frame->pressed_again = 0;
+    frame->has_press_pos = frame->has_release_pos = false;
+    frame->has_first_release_pos = frame->press_waits = false;
+}
+
+/* Port lifecycle helper: request exit from application. Sets both running and
+ * exit_requested flags consistently.
  */
 static inline void iui_port_request_exit(bool *running, bool *exit_requested)
 {
@@ -180,8 +275,8 @@ static inline void iui_port_request_exit(bool *running, bool *exit_requested)
 
 /* Backend interface - function pointers for platform abstraction.
  *
- * All coordinates are in logical (window) units. Backends handle HiDPI
- * scaling internally and transparently.
+ * All coordinates are in logical (window) units. Backends handle HiDPI scaling
+ * internally and transparently.
  */
 typedef struct {
     /* Initialize the backend and create a window.
@@ -192,14 +287,14 @@ typedef struct {
     /* Shutdown the backend and release all resources. */
     void (*shutdown)(iui_port_ctx *ctx);
 
-    /* Perform platform-specific configuration after init.
-     * Called once after init() to set up DPI scaling, color format, etc.
+    /* Perform platform-specific configuration after init. Called once after
+     * init() to set up DPI scaling, color format, etc.
      */
     void (*configure)(iui_port_ctx *ctx);
 
     /* Poll and process platform events.
-     * Returns false when the application should exit (window closed).
-     * Queues input events internally for retrieval via get_input().
+     * Returns false when the application should exit (window closed). Queues
+     * input events internally for retrieval via get_input().
      */
     bool (*poll_events)(iui_port_ctx *ctx);
 
@@ -212,7 +307,8 @@ typedef struct {
     /* Get queued input state since last poll_events().
      * - Mouse position: latest value
      * - Mouse buttons: bitfields of presses/releases this frame
-     * - Key/text: first event (to avoid losing fast input)
+     * - Key/text: the oldest queued key or code point, one per frame; the
+     *   rest wait in arrival order (iui_port_key_queue)
      * - Scroll: accumulated deltas
      */
     void (*get_input)(iui_port_ctx *ctx, iui_port_input *input);
@@ -223,12 +319,12 @@ typedef struct {
     /* Present the rendered frame to the display */
     void (*end_frame)(iui_port_ctx *ctx);
 
-    /* Get renderer callbacks for iui_def initialization.
-     * These callbacks handle HiDPI scaling internally.
+    /* Get renderer callbacks for iui_config_t initialization. These callbacks
+     * handle HiDPI scaling internally.
      */
     iui_renderer_t (*get_renderer_callbacks)(iui_port_ctx *ctx);
 
-    /* Get vector font callbacks for iui_def initialization.
+    /* Get vector font callbacks for iui_config_t initialization.
      * Returns NULL if vector font is not supported.
      */
     const iui_vector_t *(*get_vector_callbacks)(iui_port_ctx *ctx);
@@ -239,46 +335,18 @@ typedef struct {
     /* Get window dimensions in logical (pre-DPI-scaled) units */
     void (*get_window_size)(iui_port_ctx *ctx, int *width, int *height);
 
-    /* Set window dimensions in logical units */
-    void (*set_window_size)(iui_port_ctx *ctx, int width, int height);
-
-    /* Get HiDPI scale factor (physical pixels / logical pixels).
-     * Returns 1.0 on non-HiDPI displays, 2.0 on Retina, etc.
-     */
-    float (*get_dpi_scale)(iui_port_ctx *ctx);
-
-    /* Check if window currently has keyboard focus */
-    bool (*is_window_focused)(iui_port_ctx *ctx);
-
-    /* Check if window is visible (not minimized) */
-    bool (*is_window_visible)(iui_port_ctx *ctx);
-
-    /* Get clipboard text (platform-specific).
-     * Returns NULL if clipboard is empty or unavailable.
-     * Returned string is valid until next clipboard operation.
-     */
-    const char *(*get_clipboard_text)(iui_port_ctx *ctx);
-
-    /* Set clipboard text (platform-specific) */
-    void (*set_clipboard_text)(iui_port_ctx *ctx, const char *text);
-
-    /* Get the backend's SDL_Renderer (or equivalent) for direct drawing.
-     * Used by demos that need raw rendering access (nyancat, etc.).
-     * Returns NULL if not applicable to the backend.
-     */
-    void *(*get_native_renderer)(iui_port_ctx *ctx);
 } iui_port_t;
 
 /* Global backend instance - selected at compile-time.
  *
- * Each backend (sdl2.c, wasm.c, etc.) defines this symbol.
- * Only one backend is linked into each build.
+ * Each backend (sdl2.c, wasm.c, etc.) defines this symbol. Only one backend is
+ * linked into each build.
  */
 extern const iui_port_t g_iui_port;
 
-/* Helper: Apply queued input to an iui_context.
- * This is a convenience function that can be called by applications
- * after poll_events() to update the UI context.
+/* Helper: Apply queued input to an iui_context. This is a convenience function
+ * that can be called by applications after poll_events() to update the UI
+ * context.
  */
 static inline void iui_port_apply_input(iui_context *ui,
                                         const iui_port_input *input)
@@ -286,23 +354,49 @@ static inline void iui_port_apply_input(iui_context *ui,
     if (!ui || !input)
         return;
 
+    /* Edges in event order: an earlier click's release, the press at its own
+     * position, then the release that followed it.
+     */
+    if (input->released_first) {
+        if (input->has_first_release_pos)
+            iui_update_mouse_pos(ui, input->first_release_x,
+                                 input->first_release_y);
+        iui_update_mouse_buttons(ui, 0, input->released_first);
+    }
+    if (input->mouse_pressed) {
+        /* A press filled in by hand, not queued, is at the pointer */
+        iui_update_mouse_pos(
+            ui, input->has_press_pos ? input->press_x : input->mouse_x,
+            input->has_press_pos ? input->press_y : input->mouse_y);
+    }
+    iui_update_mouse_buttons(ui, input->mouse_pressed, 0);
+
+    /* The release lands where it happened (at the pointer if filled in by
+     * hand), then the pointer moves on
+     */
+    if (input->mouse_released)
+        iui_update_mouse_pos(
+            ui, input->has_release_pos ? input->release_x : input->mouse_x,
+            input->has_release_pos ? input->release_y : input->mouse_y);
+    iui_update_mouse_buttons(ui, 0, input->mouse_released);
     iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
+    /* A new press after that release keeps the button down */
+    if (input->pressed_again) {
+        iui_update_mouse_pos(ui, input->again_x, input->again_y);
+        iui_update_mouse_buttons(ui, input->pressed_again, 0);
+        iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
+    }
 
-    iui_update_mouse_buttons(ui, input->mouse_pressed, input->mouse_released);
-
-    if (input->key != IUI_KEY_NONE) {
-        /* Handle focus navigation (Tab/Shift+Tab) at port layer */
-        if (input->key == IUI_KEY_TAB) {
-            if (input->shift_down) {
-                iui_focus_prev(ui);
-            } else {
-                iui_focus_next(ui);
-            }
-        } else if (input->key == IUI_KEY_ESCAPE) {
+    iui_update_modifiers(ui, input->modifiers);
+    if (input->key == IUI_KEY_TAB) {
+        if (input->modifiers & IUI_MOD_SHIFT)
+            iui_focus_prev(ui);
+        else
+            iui_focus_next(ui);
+    } else if (input->key != IUI_KEY_NONE) {
+        if (input->key == IUI_KEY_ESCAPE)
             iui_clear_focus(ui);
-        } else {
-            iui_update_key(ui, input->key);
-        }
+        iui_update_key(ui, input->key);
     }
 
     if (input->text != 0)

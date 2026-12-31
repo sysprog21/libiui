@@ -1,20 +1,24 @@
-/* MD3 Component Specifications
+/*
+ * MD3 Component Specifications
+ *
  * Reference: Material Design 3 (MD3)
  *            https://m3.material.io/
  *
- * This header contains all MD3 dimension constants (in dp).
- * Include before iui.h to override defaults with custom values.
+ * This header contains all MD3 dimension constants (in dp). Include before
+ * iui.h to override defaults with custom values.
  *
  * Usage:
- * #define IUI_FAB_SIZE 64.f   // Override before including
- * #include "iui.h"
+ *   #define IUI_FAB_SIZE 64.f   // Override before including
+ *   #include "iui.h"
  */
 
 #ifndef IUI_SPEC_H_
 #define IUI_SPEC_H_
 
 /* MD3 Motion System - Duration Tokens
+ *
  * Reference: https://m3.material.io/styles/motion
+ *
  * All durations in seconds (multiply by 1000 for milliseconds)
  */
 
@@ -54,6 +58,16 @@
 #define IUI_DURATION_LONG_2 0.500f /* 500ms - Full-screen */
 #endif
 
+/* Indeterminate progress indicators: one cycle of the linear bar sweep and one
+ * rotation of the circular arc, in seconds
+ */
+#ifndef IUI_PROGRESS_LINEAR_PERIOD
+#define IUI_PROGRESS_LINEAR_PERIOD 2.0f
+#endif
+#ifndef IUI_PROGRESS_CIRCULAR_PERIOD
+#define IUI_PROGRESS_CIRCULAR_PERIOD 1.5f
+#endif
+
 /* MD3 Component Dimensions (dp) */
 
 /* Slider - https://m3.material.io/components/sliders/specs */
@@ -83,6 +97,9 @@
 #endif
 #ifndef IUI_SEGMENTED_MAX_SEGMENTS
 #define IUI_SEGMENTED_MAX_SEGMENTS 5
+#endif
+#ifndef IUI_SEGMENTED_TOUCH_TARGET
+#define IUI_SEGMENTED_TOUCH_TARGET 48.f
 #endif
 #ifndef IUI_SEGMENTED_ICON_SIZE
 #define IUI_SEGMENTED_ICON_SIZE 18.f
@@ -150,7 +167,13 @@
 #define IUI_TAB_MIN_WIDTH 90.f
 #endif
 #ifndef IUI_TAB_INDICATOR_HEIGHT
-#define IUI_TAB_INDICATOR_HEIGHT 3.f
+#define IUI_TAB_INDICATOR_HEIGHT 3.f /* primary tabs */
+#endif
+#ifndef IUI_TAB_SECONDARY_INDICATOR_HEIGHT
+#define IUI_TAB_SECONDARY_INDICATOR_HEIGHT 2.f
+#endif
+#ifndef IUI_TAB_INDICATOR_MIN_WIDTH
+#define IUI_TAB_INDICATOR_MIN_WIDTH 24.f /* primary indicator, content wide */
 #endif
 #ifndef IUI_TAB_ICON_SIZE
 #define IUI_TAB_ICON_SIZE 24.f
@@ -158,25 +181,21 @@
 #ifndef IUI_TAB_ICON_LABEL_GAP
 #define IUI_TAB_ICON_LABEL_GAP 4.f
 #endif
-#ifndef IUI_TAB_HORIZONTAL_PADDING
-#define IUI_TAB_HORIZONTAL_PADDING 16.f
-#endif
 
-/* Date Picker - material-components-android/datepicker/res/values/dimens.xml */
+/* Date Picker - m3.material.io date picker specs; the day is a 40dp circle in a
+ * 48dp touch cell (DatePickerModalTokens in Compose Material 3)
+ */
 #ifndef IUI_DATE_PICKER_DAY_WIDTH
-#define IUI_DATE_PICKER_DAY_WIDTH 36.f
+#define IUI_DATE_PICKER_DAY_WIDTH 40.f
 #endif
 #ifndef IUI_DATE_PICKER_DAY_HEIGHT
-#define IUI_DATE_PICKER_DAY_HEIGHT 32.f
+#define IUI_DATE_PICKER_DAY_HEIGHT 40.f
 #endif
 #ifndef IUI_DATE_PICKER_TOUCH_TARGET
 #define IUI_DATE_PICKER_TOUCH_TARGET 48.f /* MD3 minimum touch target */
 #endif
 #ifndef IUI_DATE_PICKER_DAY_CORNER
-#define IUI_DATE_PICKER_DAY_CORNER 15.f
-#endif
-#ifndef IUI_DATE_PICKER_HEADER_HEIGHT
-#define IUI_DATE_PICKER_HEADER_HEIGHT 64.f
+#define IUI_DATE_PICKER_DAY_CORNER 20.f /* full: half the day size */
 #endif
 #ifndef IUI_DATE_PICKER_WEEKDAY_HEIGHT
 #define IUI_DATE_PICKER_WEEKDAY_HEIGHT 24.f
@@ -295,10 +314,10 @@
 
 /* Menu - https://m3.material.io/components/menus/specs */
 #ifndef IUI_MENU_MIN_WIDTH
-#define IUI_MENU_MIN_WIDTH 200.f
+#define IUI_MENU_MIN_WIDTH 112.f
 #endif
 #ifndef IUI_MENU_MAX_WIDTH
-#define IUI_MENU_MAX_WIDTH 400.f
+#define IUI_MENU_MAX_WIDTH 280.f
 #endif
 #ifndef IUI_MENU_ITEM_HEIGHT
 #define IUI_MENU_ITEM_HEIGHT 40.f
@@ -411,9 +430,6 @@
 #ifndef IUI_NAV_DRAWER_WIDTH
 #define IUI_NAV_DRAWER_WIDTH 280.f /* standard width on mobile */
 #endif
-#ifndef IUI_NAV_DRAWER_WIDTH_TABLET
-#define IUI_NAV_DRAWER_WIDTH_TABLET 320.f /* width on tablet */
-#endif
 #ifndef IUI_NAV_DRAWER_ITEM_HEIGHT
 #define IUI_NAV_DRAWER_ITEM_HEIGHT 56.f
 #endif
@@ -455,12 +471,6 @@
 #endif
 #ifndef IUI_LIST_PADDING_H
 #define IUI_LIST_PADDING_H 16.f
-#endif
-#ifndef IUI_LIST_LEADING_PADDING
-#define IUI_LIST_LEADING_PADDING 16.f
-#endif
-#ifndef IUI_LIST_TRAILING_PADDING
-#define IUI_LIST_TRAILING_PADDING 24.f
 #endif
 #ifndef IUI_LIST_TEXT_INDENT
 #define IUI_LIST_TEXT_INDENT \
@@ -534,6 +544,7 @@
 #endif
 
 /* MD3 Shape Tokens - Named corner radii
+ *
  * Reference: https://m3.material.io/styles/shape
  */
 #ifndef IUI_SHAPE_FULL
@@ -544,6 +555,7 @@
 #endif
 
 /* MD3 State Layer Opacity
+ *
  * Reference: https://m3.material.io/foundations/interaction/states
  */
 #ifndef IUI_STATE_HOVER_ALPHA
@@ -566,6 +578,7 @@
 #endif
 
 /* MD3 Elevation/Shadow System
+ *
  * Reference: https://m3.material.io/styles/elevation
  */
 #ifndef IUI_SHADOW_KEY_LAYERS
@@ -582,6 +595,7 @@
 #endif
 
 /* MD3 Focus & Accessibility
+ *
  * Reference: https://m3.material.io/foundations/interaction/states
  */
 #ifndef IUI_FOCUS_RING_WIDTH
@@ -657,9 +671,6 @@
 #ifndef IUI_TOOLTIP_OFFSET
 #define IUI_TOOLTIP_OFFSET 8.f /* gap from anchor */
 #endif
-#ifndef IUI_TOOLTIP_DELAY
-#define IUI_TOOLTIP_DELAY 0.5f /* seconds before showing */
-#endif
 
 /* Badge - https://m3.material.io/components/badges/specs */
 #ifndef IUI_BADGE_DOT_SIZE
@@ -702,14 +713,12 @@
 #ifndef IUI_TABLE_CELL_PADDING
 #define IUI_TABLE_CELL_PADDING 16.f
 #endif
-#ifndef IUI_TABLE_CHECKBOX_COLUMN_WIDTH
-#define IUI_TABLE_CHECKBOX_COLUMN_WIDTH 66.f
-#endif
 #ifndef IUI_TABLE_DIVIDER_HEIGHT
 #define IUI_TABLE_DIVIDER_HEIGHT 1.f
 #endif
 
 /* WCAG 2.1 Contrast Ratios
+ *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum
  */
 #ifndef IUI_WCAG_AA_NORMAL
@@ -726,11 +735,9 @@
 #endif
 
 /* MD3 Window Size Class Breakpoints (dp)
+ *
  * Reference: https://m3.material.io/foundations/layout/applying-layout
  */
-#ifndef IUI_BREAKPOINT_COMPACT
-#define IUI_BREAKPOINT_COMPACT 0.f
-#endif
 #ifndef IUI_BREAKPOINT_MEDIUM
 #define IUI_BREAKPOINT_MEDIUM 600.f
 #endif

@@ -1,8 +1,8 @@
 /*
  * SDL2 Backend Implementation for libiui
  *
- * This file implements the iui_port_t interface using SDL2.
- * All HiDPI scaling is handled transparently.
+ * This file implements the iui_port_t interface using SDL2. All HiDPI scaling
+ * is handled transparently.
  *
  * Architecture:
  *   Unlike headless.c and wasm.c which use software rendering via port-sw.h's
@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "iui.h"
 #include "port-sw.h"
 #include "port.h"
 
@@ -25,10 +26,10 @@
 struct iui_port_ctx {
     SDL_Window *window;
     SDL_Renderer *renderer;
-    float scale;       /* HiDPI scale factor */
-    float font_height; /* Logical font height for libiui */
+    float scale; /* HiDPI scale factor */
 
     /* Vector path state for font rendering (uses shared state from port-sw.h)
+     *
      * Note: Path points are stored in physical (scaled) coordinates.
      */
     iui_path_state_t path;
@@ -41,8 +42,11 @@ struct iui_port_ctx {
     bool running;
     bool exit_requested;
 
-    /* Queued input (from poll_events) */
-    iui_port_input queued_input;
+    /* Input queued by the events of poll_events, and this frame's input taken
+     * from it at its end
+     */
+    iui_port_input queued_input, frame_input;
+    iui_port_key_queue keys; /* keys and text not handed out yet */
 
     /* Callbacks (stored for get_renderer_callbacks) */
     iui_renderer_t render_ops;
@@ -77,6 +81,9 @@ static void draw_rounded_rect_scaled(SDL_Renderer *r,
     int iw = (int) ceilf(x + w) - ix;
     int ih = (int) ceilf(y + h) - iy;
 
+    if (iw <= 0 || ih <= 0)
+        return;
+
     if (radius <= 0.5f) {
         SDL_Rect rect = {ix, iy, iw, ih};
         SDL_RenderFillRect(r, &rect);
@@ -93,35 +100,31 @@ static void draw_rounded_rect_scaled(SDL_Renderer *r,
 
     float r2 = (float) iradius * (float) iradius;
 
-    for (int row = 0; row < ih; row++) {
-        int line_y = iy + row;
-        int x_start = ix;
-        int x_end = ix + iw;
+    /* Rows between the corners span the full width: one fill */
+    if (ih > 2 * iradius) {
+        SDL_Rect band = {ix, iy + iradius, iw, ih - 2 * iradius};
+        SDL_RenderFillRect(r, &band);
+    }
 
-        if (row < iradius) {
-            float dy = (float) (iradius - row) - 0.5f;
-            if (dy > 0 && dy * dy < r2) {
-                float dx = sqrtf(r2 - dy * dy);
-                int inset = iradius - (int) floorf(dx);
-                if (inset > 0) {
-                    x_start = ix + inset;
-                    x_end = ix + iw - inset;
-                }
-            }
-        } else if (row >= ih - iradius) {
-            float dy = (float) (row - (ih - iradius - 1)) - 0.5f;
-            if (dy > 0 && dy * dy < r2) {
-                float dx = sqrtf(r2 - dy * dy);
-                int inset = iradius - (int) floorf(dx);
-                if (inset > 0) {
-                    x_start = ix + inset;
-                    x_end = ix + iw - inset;
-                }
-            }
-        }
+    /* Corner rows, inset by the circle: the top ones and their mirror */
+    for (int row = 0; row < iradius; row++) {
+        int inset = 0;
+        float dy = (float) (iradius - row) - 0.5f;
+        if (dy * dy < r2)
+            inset = iradius - (int) floorf(sqrtf(r2 - dy * dy));
+        if (inset < 0)
+            inset = 0;
+        int x_start = ix + inset, x_end = ix + iw - inset;
+        if (x_end <= x_start)
+            continue;
 
-        if (x_end > x_start)
-            SDL_RenderDrawLine(r, x_start, line_y, x_end - 1, line_y);
+        /* A box one pixel high has a single row: its mirror is itself, and
+         * drawing it twice would darken a translucent color
+         */
+        int top = iy + row, bottom = iy + ih - 1 - row;
+        SDL_RenderDrawLine(r, x_start, top, x_end - 1, top);
+        if (bottom != top)
+            SDL_RenderDrawLine(r, x_start, bottom, x_end - 1, bottom);
     }
 }
 
@@ -209,10 +212,15 @@ static void sdl2_draw_circle(float cx,
 
     if (fill_color != 0) {
         set_color(ctx->renderer, fill_color);
+
+        /* Rounding the radius can put the outer rows past it (sr = 2.6): clamp,
+         * so the square root is never of a negative number and the NaN never
+         * converted to int
+         */
         int ir = (int) (sr + 0.5f);
         for (int y = -ir; y <= ir; y++) {
             float fy = (float) y;
-            float half_width = sqrtf(sr * sr - fy * fy);
+            float half_width = sqrtf(fmaxf(0.f, sr * sr - fy * fy));
             int x_start = (int) (scx - half_width);
             int x_end = (int) (scx + half_width);
             SDL_RenderDrawLine(ctx->renderer, x_start, (int) scy + y, x_end,
@@ -317,9 +325,9 @@ static void sdl2_draw_arc(float cx,
 
 /* Vector Font Callbacks (iui_vector_t implementation)
  *
- * Uses shared path state and Bezier tessellation from port-sw.h.
- * Path points are stored in physical (scaled) coordinates for direct
- * rendering to SDL_Renderer without per-point scaling overhead.
+ * Uses shared path state and Bezier tessellation from port-sw.h. Path points
+ * are stored in physical (scaled) coordinates for direct rendering to
+ * SDL_Renderer without per-point scaling overhead.
  */
 
 static void sdl2_path_move(float x, float y, void *user)
@@ -397,8 +405,8 @@ static inline int clamp_segs(float radius, int lo, int hi)
     return (s < lo) ? lo : ((s > hi) ? hi : s);
 }
 
-/* Draw antialiased round cap at endpoint using geometry triangles.
- * Uses a center vertex + inner ring (solid) + outer ring (transparent fringe).
+/* Draw antialiased round cap at endpoint using geometry triangles. Uses a
+ * center vertex + inner ring (solid) + outer ring (transparent fringe).
  */
 static void draw_aa_cap(SDL_Renderer *r,
                         float cx,
@@ -464,8 +472,8 @@ static void sdl2_path_stroke(float width, uint32_t color, void *user)
     if (r_inner < 0.f)
         r_inner = 0.f;
 
-    /* Batched geometry: 8 vertices and 18 indices per segment.
-     * Max 255 segments per batch → 2040 verts, 4590 indices.
+    /* Batched geometry: 8 vertices and 18 indices per segment. Max 255 segments
+     * per batch → 2040 verts, 4590 indices.
      */
     SDL_Vertex verts[STROKE_MAX_VERTS];
     int indices[STROKE_MAX_INDICES];
@@ -610,20 +618,27 @@ static void sdl2_shutdown(iui_port_ctx *ctx)
     free(ctx);
 }
 
+/* HiDPI scale factor: physical over logical width, 1:1 if the sizes are
+ * unavailable. It changes when the window moves to a display with another pixel
+ * ratio.
+ */
+static void sdl2_update_scale(iui_port_ctx *ctx)
+{
+    ctx->scale = 1.f;
+    int window_w, render_w;
+    SDL_GetWindowSize(ctx->window, &window_w, NULL);
+    if (window_w > 0 &&
+        SDL_GetRendererOutputSize(ctx->renderer, &render_w, NULL) == 0 &&
+        render_w > 0)
+        ctx->scale = (float) render_w / (float) window_w;
+}
+
 static void sdl2_configure(iui_port_ctx *ctx)
 {
     if (!ctx)
         return;
 
-    /* Calculate HiDPI scale factor */
-    int window_w, window_h, render_w, render_h;
-    SDL_GetWindowSize(ctx->window, &window_w, &window_h);
-    SDL_GetRendererOutputSize(ctx->renderer, &render_w, &render_h);
-    ctx->scale = (float) render_w / (float) window_w;
-
-    /* Set default font height */
-    float logical_font_size = 14.0f;
-    ctx->font_height = logical_font_size * 1.5f;
+    sdl2_update_scale(ctx);
 
     /* Initialize renderer callbacks with port context as user data */
     ctx->render_ops.draw_box = sdl2_draw_box;
@@ -647,21 +662,25 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    /* Reset per-frame input state */
-    ctx->queued_input.mouse_pressed = 0;
-    ctx->queued_input.mouse_released = 0;
-    ctx->queued_input.key = 0;
-    ctx->queued_input.text = 0;
-    ctx->queued_input.scroll_x = 0;
-    ctx->queued_input.scroll_y = 0;
-    ctx->queued_input.shift_down = false;
-
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
         case SDL_QUIT:
-            ctx->running = false;
-            ctx->exit_requested = true;
+            iui_port_request_exit(&ctx->running, &ctx->exit_requested);
+            break;
+
+        case SDL_WINDOWEVENT:
+            /* Another display can have another pixel ratio */
+            switch (event.window.event) {
+            case SDL_WINDOWEVENT_SIZE_CHANGED:
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+            case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+#endif
+                sdl2_update_scale(ctx);
+                break;
+            default:
+                break;
+            }
             break;
 
         case SDL_MOUSEMOTION:
@@ -670,71 +689,82 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
 
         case SDL_MOUSEBUTTONDOWN:
-            ctx->queued_input.mouse_x = (float) event.button.x;
-            ctx->queued_input.mouse_y = (float) event.button.y;
-            if (event.button.button == SDL_BUTTON_LEFT) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_LEFT;
-            } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_RIGHT;
-            } else if (event.button.button == SDL_BUTTON_MIDDLE) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_MIDDLE;
-            }
-            break;
-
-        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEBUTTONUP: {
+            bool down = event.type == SDL_MOUSEBUTTONDOWN;
+            float x = (float) event.button.x, y = (float) event.button.y;
             /* Preserve click position on quick clicks (down+up same frame) */
-            if (ctx->queued_input.mouse_pressed == 0) {
-                ctx->queued_input.mouse_x = (float) event.button.x;
-                ctx->queued_input.mouse_y = (float) event.button.y;
+            if (down || ctx->queued_input.mouse_pressed == 0) {
+                ctx->queued_input.mouse_x = x;
+                ctx->queued_input.mouse_y = y;
             }
-            if (event.button.button == SDL_BUTTON_LEFT) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_LEFT;
-            } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_RIGHT;
-            } else if (event.button.button == SDL_BUTTON_MIDDLE) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_MIDDLE;
-            }
+            uint8_t button = 0;
+            if (event.button.button == SDL_BUTTON_LEFT)
+                button = IUI_MOUSE_LEFT;
+            else if (event.button.button == SDL_BUTTON_RIGHT)
+                button = IUI_MOUSE_RIGHT;
+            else if (event.button.button == SDL_BUTTON_MIDDLE)
+                button = IUI_MOUSE_MIDDLE;
+            iui_port_queue_button_after(&ctx->queued_input, &ctx->keys, button,
+                                        down, x, y);
             break;
+        }
 
         case SDL_KEYDOWN: {
             SDL_Keycode key = event.key.keysym.sym;
-            if (event.key.keysym.mod & KMOD_SHIFT)
-                ctx->queued_input.shift_down = true;
-
-            /* First key per frame only */
-            if (ctx->queued_input.key != 0)
+            iui_key_code_t code = IUI_KEY_NONE;
+            if (key == SDLK_BACKSPACE) {
+                code = IUI_KEY_BACKSPACE;
+            } else if (key == SDLK_DELETE) {
+                code = IUI_KEY_DELETE;
+            } else if (key == SDLK_LEFT) {
+                code = IUI_KEY_LEFT;
+            } else if (key == SDLK_RIGHT) {
+                code = IUI_KEY_RIGHT;
+            } else if (key == SDLK_HOME) {
+                code = IUI_KEY_HOME;
+            } else if (key == SDLK_END) {
+                code = IUI_KEY_END;
+            } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                code = IUI_KEY_ENTER;
+            } else if (key == SDLK_TAB) {
+                code = IUI_KEY_TAB;
+            } else if (key == SDLK_ESCAPE) {
+                code = IUI_KEY_ESCAPE;
+            } else if (key == SDLK_UP) {
+                code = IUI_KEY_UP;
+            } else if (key == SDLK_DOWN) {
+                code = IUI_KEY_DOWN;
+            }
+            if (code == IUI_KEY_NONE)
                 break;
 
-            if (key == SDLK_BACKSPACE) {
-                ctx->queued_input.key = IUI_KEY_BACKSPACE;
-            } else if (key == SDLK_DELETE) {
-                ctx->queued_input.key = IUI_KEY_DELETE;
-            } else if (key == SDLK_LEFT) {
-                ctx->queued_input.key = IUI_KEY_LEFT;
-            } else if (key == SDLK_RIGHT) {
-                ctx->queued_input.key = IUI_KEY_RIGHT;
-            } else if (key == SDLK_HOME) {
-                ctx->queued_input.key = IUI_KEY_HOME;
-            } else if (key == SDLK_END) {
-                ctx->queued_input.key = IUI_KEY_END;
-            } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
-                ctx->queued_input.key = IUI_KEY_ENTER;
-            } else if (key == SDLK_TAB) {
-                ctx->queued_input.key = IUI_KEY_TAB;
-            } else if (key == SDLK_ESCAPE) {
-                ctx->queued_input.key = IUI_KEY_ESCAPE;
-            } else if (key == SDLK_UP) {
-                ctx->queued_input.key = IUI_KEY_UP;
-            } else if (key == SDLK_DOWN) {
-                ctx->queued_input.key = IUI_KEY_DOWN;
-            }
+            uint8_t modifiers = 0;
+            Uint16 mod = event.key.keysym.mod;
+            if (mod & KMOD_CTRL)
+                modifiers |= IUI_MOD_CTRL;
+            if (mod & KMOD_SHIFT)
+                modifiers |= IUI_MOD_SHIFT;
+            if (mod & KMOD_ALT)
+                modifiers |= IUI_MOD_ALT;
+            iui_port_key_queue_push(&ctx->keys, code, modifiers, 0);
             break;
         }
 
         case SDL_TEXTINPUT:
-            /* First text event per frame only */
-            if (ctx->queued_input.text == 0 && event.text.text[0] != '\0')
-                ctx->queued_input.text = (uint32_t) event.text.text[0];
+            if (event.text.text[0] != '\0') {
+                /* Queue every code point, decoded with SDL's converter. "UCS-4"
+                 * is big-endian by definition, so swap it to host order.
+                 */
+                const char *text = event.text.text;
+                Uint32 *ucs4 = (Uint32 *) SDL_iconv_string(
+                    "UCS-4", "UTF-8", text, SDL_strlen(text) + 1);
+                if (ucs4) {
+                    for (size_t i = 0; ucs4[i] != 0; i++)
+                        iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0,
+                                                SDL_SwapBE32(ucs4[i]));
+                    SDL_free(ucs4);
+                }
+            }
             break;
 
         case SDL_MOUSEWHEEL:
@@ -744,6 +774,10 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
         }
     }
+
+    /* This frame's events, with one key or code point, oldest first */
+    iui_port_take_frame_input(&ctx->frame_input, &ctx->queued_input,
+                              &ctx->keys);
 
     /* Update delta time */
     Uint64 now = SDL_GetPerformanceCounter();
@@ -773,7 +807,7 @@ static void sdl2_get_input(iui_port_ctx *ctx, iui_port_input *input)
 {
     if (!ctx || !input)
         return;
-    *input = ctx->queued_input;
+    *input = ctx->frame_input;
 }
 
 static void sdl2_begin_frame(iui_port_ctx *ctx)
@@ -821,51 +855,6 @@ static void sdl2_get_window_size(iui_port_ctx *ctx, int *width, int *height)
     SDL_GetWindowSize(ctx->window, width, height);
 }
 
-static void sdl2_set_window_size(iui_port_ctx *ctx, int width, int height)
-{
-    if (!ctx)
-        return;
-    SDL_SetWindowSize(ctx->window, width, height);
-}
-
-static float sdl2_get_dpi_scale(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->scale : 1.0f;
-}
-
-static bool sdl2_is_window_focused(iui_port_ctx *ctx)
-{
-    if (!ctx)
-        return false;
-    Uint32 flags = SDL_GetWindowFlags(ctx->window);
-    return (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
-}
-
-static bool sdl2_is_window_visible(iui_port_ctx *ctx)
-{
-    if (!ctx)
-        return false;
-    Uint32 flags = SDL_GetWindowFlags(ctx->window);
-    return (flags & SDL_WINDOW_MINIMIZED) == 0;
-}
-
-static const char *sdl2_get_clipboard_text(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return SDL_GetClipboardText();
-}
-
-static void sdl2_set_clipboard_text(iui_port_ctx *ctx, const char *text)
-{
-    (void) ctx;
-    SDL_SetClipboardText(text);
-}
-
-static void *sdl2_get_native_renderer(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->renderer : NULL;
-}
-
 /* Global Backend Instance */
 const iui_port_t g_iui_port = {
     .init = sdl2_init,
@@ -881,11 +870,4 @@ const iui_port_t g_iui_port = {
     .get_vector_callbacks = sdl2_get_vector_callbacks,
     .get_delta_time = sdl2_get_delta_time,
     .get_window_size = sdl2_get_window_size,
-    .set_window_size = sdl2_set_window_size,
-    .get_dpi_scale = sdl2_get_dpi_scale,
-    .is_window_focused = sdl2_is_window_focused,
-    .is_window_visible = sdl2_is_window_visible,
-    .get_clipboard_text = sdl2_get_clipboard_text,
-    .set_clipboard_text = sdl2_set_clipboard_text,
-    .get_native_renderer = sdl2_get_native_renderer,
 };

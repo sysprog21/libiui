@@ -1,6 +1,6 @@
 /*
- * A Forth dialect compatible with Forth Salon (forthsalon.appspot.com)
- * used as a pixel shader.
+ * A Forth dialect compatible with Forth Salon (forthsalon.appspot.com) used as
+ * a pixel shader.
  */
 
 #pragma once
@@ -11,8 +11,9 @@
 #include "../include/iui.h"
 #include "../ports/port.h"
 
-/* Canvas resolution — 256x256 gives near-display-native detail at ~400px
- * output and avoids visible pixel grid artifacts. */
+/* Canvas resolution — 256x256 gives near-display-native detail at ~400px output
+ * and avoids visible pixel grid artifacts.
+ */
 #define FS_CANVAS_W 256
 #define FS_CANVAS_H 256
 

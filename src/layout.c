@@ -1,93 +1,6 @@
 #include <assert.h>
 #include "internal.h"
 
-/* Dirty rectangle tracking */
-
-static bool dirty_rects_intersect(const iui_rect_t *a, const iui_rect_t *b)
-{
-    return !(a->x + a->width < b->x || b->x + b->width < a->x ||
-             a->y + a->height < b->y || b->y + b->height < a->y);
-}
-
-static iui_rect_t dirty_rect_union(const iui_rect_t *a, const iui_rect_t *b)
-{
-    float min_x = fminf(a->x, b->x);
-    float min_y = fminf(a->y, b->y);
-    float max_x = fmaxf(a->x + a->width, b->x + b->width);
-    float max_y = fmaxf(a->y + a->height, b->y + b->height);
-    return (iui_rect_t) {min_x, min_y, max_x - min_x, max_y - min_y};
-}
-
-void iui_dirty_init(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-
-    ctx->dirty.count = 0;
-    ctx->dirty.full_redraw = true;
-    ctx->dirty.enabled = false;
-}
-
-void iui_dirty_enable(iui_context *ctx, bool enable)
-{
-    if (!ctx)
-        return;
-
-    ctx->dirty.enabled = enable;
-    if (enable)
-        ctx->dirty.full_redraw = true;
-}
-
-void iui_dirty_mark(iui_context *ctx, iui_rect_t region)
-{
-    if (!ctx || !ctx->dirty.enabled || ctx->dirty.full_redraw)
-        return;
-
-    /* Aggressive merging: consolidate ALL intersecting regions */
-    for (int i = 0; i < ctx->dirty.count; i++) {
-        if (dirty_rects_intersect(&ctx->dirty.regions[i], &region)) {
-            /* Union new region with intersecting one */
-            region = dirty_rect_union(&ctx->dirty.regions[i], &region);
-            /* Remove old region by swapping with last element */
-            ctx->dirty.regions[i] = ctx->dirty.regions[--ctx->dirty.count];
-            /* Re-check from start: the larger region may intersect others */
-            i = -1;
-        }
-    }
-
-    if (ctx->dirty.count < IUI_DIRTY_REGION_SIZE)
-        ctx->dirty.regions[ctx->dirty.count++] = region;
-    else
-        ctx->dirty.full_redraw = true;
-}
-
-bool iui_dirty_check(const iui_context *ctx, iui_rect_t region)
-{
-    if (!ctx || !ctx->dirty.enabled || ctx->dirty.full_redraw)
-        return true;
-    if (ctx->dirty.count == 0)
-        return false;
-
-    for (int i = 0; i < ctx->dirty.count; i++) {
-        if (dirty_rects_intersect(&ctx->dirty.regions[i], &region))
-            return true;
-    }
-    return false;
-}
-
-void iui_dirty_invalidate_all(iui_context *ctx)
-{
-    if (ctx)
-        ctx->dirty.full_redraw = true;
-}
-
-int iui_dirty_count(const iui_context *ctx)
-{
-    if (!ctx)
-        return 0;
-    return ctx->dirty.full_redraw ? -1 : ctx->dirty.count;
-}
-
 /* Box Container Layout */
 
 /* Resolve main-axis sizes for box children */
@@ -134,7 +47,7 @@ static void box_resolve_sizes(float container_main,
     }
 
     /* Pass 3: clamp to min/max, then redistribute surplus/deficit among
-     * unclamped GROW siblings.  Once a child is frozen at its constraint it
+     * unclamped GROW siblings. Once a child is frozen at its constraint it
      * stays frozen across iterations (like CSS flexbox freeze semantics).
      * Iterate until no new clamping occurs.
      */
@@ -215,14 +128,12 @@ float iui_spacing_snap(float value)
     return roundf(value / 4.f) * 4.f;
 }
 
-iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
+bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
 {
-    iui_rect_t empty = {0};
-    if (!ctx->current_window || !config || config->child_count <= 0 ||
-        config->child_count > IUI_MAX_BOX_CHILDREN)
-        return empty;
-    if (ctx->box_depth >= IUI_MAX_BOX_DEPTH)
-        return empty;
+    if (!ctx || !ctx->current_window || !config || config->child_count <= 0 ||
+        config->child_count > IUI_MAX_BOX_CHILDREN ||
+        ctx->box_depth >= IUI_MAX_BOX_DEPTH)
+        return false;
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth++];
     e->config = *config;
@@ -236,9 +147,9 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
     float pad_t = iui_spacing_snap(config->padding.top);
     float pad_b = iui_spacing_snap(config->padding.bottom);
 
-    /* Container bounds from current layout.
-     * cross is the cross-axis size: WIDTH for columns, HEIGHT for rows.
-     * box_depth was already incremented, so >1 means nested.
+    /* Container bounds from current layout. cross is the cross-axis size: WIDTH
+     * for columns, HEIGHT for rows. box_depth was already incremented, so >1
+     * means nested.
      */
     float cx = ctx->layout.x;
     float cy = ctx->layout.y;
@@ -274,9 +185,9 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
     box_resolve_sizes(container_main, config->child_count, config->sizes, gap,
                       e->computed);
 
-    /* Report required width for auto-sizing windows (row direction).
-     * Sum guaranteed minimum widths: FIXED values plus min constraints
-     * on GROW/PERCENT children that the solver cannot shrink below.
+    /* Report required width for auto-sizing windows (row direction). Sum
+     * guaranteed minimum widths: FIXED values plus min constraints on
+     * GROW/PERCENT children that the solver cannot shrink below.
      */
     if (config->direction == IUI_DIR_ROW) {
         float total_min = 0.f;
@@ -305,14 +216,13 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
         (config->direction == IUI_DIR_COLUMN) ? e->origin_y : e->origin_x;
     e->config.gap = gap; /* store snapped value */
 
-    /* Return the overall container rect */
-    return (iui_rect_t) {cx, cy, cw, ch};
+    return true;
 }
 
 iui_rect_t iui_box_next(iui_context *ctx)
 {
     iui_rect_t rect = {0};
-    if (ctx->box_depth <= 0)
+    if (!ctx || ctx->box_depth <= 0)
         return rect;
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth - 1];
@@ -335,11 +245,10 @@ iui_rect_t iui_box_next(iui_context *ctx)
 
     /* Apply cross-axis alignment.
      *
-     * In immediate-mode we do not know the child's intrinsic cross size,
-     * so START/CENTER/END reduce the cross dimension to the main-axis size
-     * (making the slot square-ish) and offset accordingly.  Widgets that
-     * know their own height can further refine; STRETCH gives the full
-     * cross extent.
+     * In immediate-mode we do not know the child's intrinsic cross size, so
+     * START/CENTER/END reduce the cross dimension to the main-axis size (making
+     * the slot square-ish) and offset accordingly. Widgets that know their own
+     * height can further refine; STRETCH gives the full cross extent.
      */
     switch (e->config.align) {
     case IUI_CROSS_START:
@@ -383,12 +292,11 @@ void iui_box_end(iui_context *ctx)
     bool is_col = (e->config.direction == IUI_DIR_COLUMN);
     float pad_t = iui_spacing_snap(e->config.padding.top);
     float pad_b = iui_spacing_snap(e->config.padding.bottom);
-    float pad_r = iui_spacing_snap(e->config.padding.right);
 
     if (is_col) {
-        /* origin_y already excludes top padding, so add it back.
-         * next_pos includes a trailing gap after the last child; subtract it.
-         * If no child was consumed, just advance by padding (no gap to remove).
+        /* origin_y already excludes top padding, so add it back. next_pos
+         * includes a trailing gap after the last child; subtract it. If no
+         * child was consumed, just advance by padding (no gap to remove).
          */
         float children_h = e->next_pos - e->origin_y;
         if (e->child_index > 0)
@@ -397,85 +305,73 @@ void iui_box_end(iui_context *ctx)
         ctx->layout.y += total_h;
     } else {
         ctx->layout.y += e->resolved_cross + ctx->padding;
-        (void) pad_r;
     }
 
     ctx->box_depth--;
 }
 
-int iui_box_depth(const iui_context *ctx)
+iui_layout_metrics_t iui_layout_metrics(float width)
 {
-    return ctx->box_depth;
-}
-
-/* MD3 Adaptive Layout Queries */
-
-iui_size_class_t iui_size_class(float width)
-{
+    if (width < IUI_BREAKPOINT_MEDIUM || isnan(width)) {
+        return (iui_layout_metrics_t) {
+            .size_class = IUI_SIZE_CLASS_COMPACT,
+            .columns = IUI_LAYOUT_COLUMNS_COMPACT,
+            .margin = IUI_LAYOUT_MARGIN_COMPACT,
+            .gutter = IUI_LAYOUT_GUTTER_COMPACT,
+        };
+    }
+    if (width < IUI_BREAKPOINT_EXPANDED) {
+        return (iui_layout_metrics_t) {
+            .size_class = IUI_SIZE_CLASS_MEDIUM,
+            .columns = IUI_LAYOUT_COLUMNS_MEDIUM,
+            .margin = IUI_LAYOUT_MARGIN_MEDIUM,
+            .gutter = IUI_LAYOUT_GUTTER_MEDIUM,
+        };
+    }
+    iui_size_class_t size_class = IUI_SIZE_CLASS_EXPANDED;
     if (width >= IUI_BREAKPOINT_XLARGE)
-        return IUI_SIZE_CLASS_XLARGE;
-    if (width >= IUI_BREAKPOINT_LARGE)
-        return IUI_SIZE_CLASS_LARGE;
-    if (width >= IUI_BREAKPOINT_EXPANDED)
-        return IUI_SIZE_CLASS_EXPANDED;
-    if (width >= IUI_BREAKPOINT_MEDIUM)
-        return IUI_SIZE_CLASS_MEDIUM;
-    return IUI_SIZE_CLASS_COMPACT;
-}
+        size_class = IUI_SIZE_CLASS_XLARGE;
+    else if (width >= IUI_BREAKPOINT_LARGE)
+        size_class = IUI_SIZE_CLASS_LARGE;
 
-int iui_layout_columns(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_COLUMNS_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_COLUMNS_MEDIUM;
-    default:
-        return IUI_LAYOUT_COLUMNS_EXPANDED;
-    }
-}
-
-float iui_layout_margin(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_MARGIN_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_MARGIN_MEDIUM;
-    default:
-        return IUI_LAYOUT_MARGIN_EXPANDED;
-    }
-}
-
-float iui_layout_gutter(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_GUTTER_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_GUTTER_MEDIUM;
-    default:
-        return IUI_LAYOUT_GUTTER_EXPANDED;
-    }
+    return (iui_layout_metrics_t) {
+        .size_class = size_class,
+        .columns = IUI_LAYOUT_COLUMNS_EXPANDED,
+        .margin = IUI_LAYOUT_MARGIN_EXPANDED,
+        .gutter = IUI_LAYOUT_GUTTER_EXPANDED,
+    };
 }
 
 /* Frame and Window Management */
 
+/* End the window move or resize and the scrollbar drag in progress */
+static void end_drag_captures(iui_context *ctx)
+{
+    ctx->resizing_window = NULL;
+    ctx->dragging_window = NULL;
+    ctx->scroll_dragging = NULL;
+}
+
 void iui_begin_frame(iui_context *ctx, float delta_time)
 {
+    if (!ctx)
+        return;
     ctx->current_window = NULL;
     /* Store for widget use (e.g., snackbar timer) */
+    delta_time = isfinite(delta_time) ? fmaxf(0.f, delta_time) : 0.f;
     ctx->delta_time = delta_time;
     ctx->animation.t =
         fminf(1.f, ctx->animation.t + delta_time / IUI_DURATION_SHORT_4);
-    ctx->hover.t = fminf(1.f, ctx->hover.t + delta_time / IUI_DURATION_SHORT_2);
-    ctx->cursor_blink += delta_time;
-    if (ctx->cursor_blink > 1.0f)
-        ctx->cursor_blink -= 1.0f;
+    ctx->cursor_blink += fmodf(delta_time, 1.f);
+    if (ctx->cursor_blink >= 1.f)
+        ctx->cursor_blink -= 1.f;
+    ctx->progress_clock += delta_time;
 
-    /* Per-frame modal state updates */
-    if (ctx->modal.active)
-        ctx->modal.frames_since_open++;
+    /* Age open modal owners and reset their per-click tracking */
+    iui_modal_frame_begin(ctx);
+
+    /* MD3 runtime validation checks each frame on its own */
+    iui_md3_frame_begin(ctx);
 
     /* Input layer system: swap double buffers for new frame */
     iui_input_layer_frame_begin(ctx);
@@ -483,23 +379,27 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     /* Per-frame field tracking: reset registration arrays */
     iui_field_tracking_frame_begin(ctx);
 
-    /* Only reset clicked_inside when no mouse buttons are held.
-     * This preserves click origin tracking across frames during drag
-     * operations.
-     */
-    if (ctx->mouse_held == 0)
-        ctx->modal.clicked_inside = false;
-
-    /* Reset focus tracking for new frame */
+    /* Reset focus tracking and widget IDs for new frame */
     ctx->focus_count = 0;
     ctx->focus_index = -1;
+    ctx->focus_seen = false;
+    ctx->focus_key_match = 0;
+    ctx->focus_key_ambiguous = false;
+    ctx->frame_id_count = 0;
+    memset(ctx->frame_ids, 0, sizeof(ctx->frame_ids));
 
     /* Reset app bar state for new frame */
     ctx->appbar_active = false;
 
+    /* A release delivered before this frame's press ends the drag of its own
+     * click now, before the new press can start one.
+     */
+    if (ctx->left_release_first && (ctx->mouse_pressed & IUI_MOUSE_LEFT))
+        end_drag_captures(ctx);
+
     /* Clear focus on mouse click (MD3: focus is keyboard-only) */
     if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
-        ctx->focused_widget_id = 0;
+        iui_clear_focus(ctx);
 
     /* NOTE: scroll_wheel_dx/dy are NOT reset here - they are accumulated from
      * events processed BEFORE iui_begin_frame() and consumed by
@@ -508,9 +408,6 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
 
     /* Reset box layout state for new frame */
     ctx->box_depth = 0;
-
-    /* Reset batch command buffer for new frame */
-    ctx->batch.count = 0;
 
     /* Reset ink-bounds for new frame */
     iui_ink_bounds_reset(ctx);
@@ -524,16 +421,21 @@ bool iui_begin_window(iui_context *ctx,
                       float height,
                       uint32_t options)
 {
-    /* Guard: nested window calls not supported */
-    if (ctx->current_window)
+    if (!ctx || !name || ctx->current_window ||
+        ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
         return false;
 
     uint32_t id = iui_hash_str(name);
+    float title_w = iui_get_text_width(ctx, name);
+    ctx->window_title_min_width = title_w + ctx->padding * 2.f;
 
     /* already created? */
-    for (uint32_t i = 0; i < ctx->num_windows; ++i)
-        if (ctx->windows[i].id == id)
+    for (uint32_t i = 0; i < ctx->num_windows; ++i) {
+        if (ctx->windows[i].id == id) {
             ctx->current_window = &ctx->windows[i];
+            break;
+        }
+    }
 
     /* not found, create one */
     if (!ctx->current_window) {
@@ -543,19 +445,23 @@ bool iui_begin_window(iui_context *ctx,
 
         ctx->current_window = &ctx->windows[ctx->num_windows++];
         *ctx->current_window = (iui_window) {
-            .name = name,
             .id = id,
             .pos = {.x = x, .y = y},
-            .min_width = iui_get_text_width(ctx, name) + ctx->padding * 2.f,
+            .min_width = ctx->window_title_min_width,
             .min_height = ctx->row_height * 2.f,
             .width = width,
             .height = height,
             .options = options,
-            .closed = false,
         };
     }
 
     iui_window *w = ctx->current_window;
+
+    /* Content of this window is its own input layer, so a window drawn later
+     * (on top) blocks this one where it covers it, title bar included.
+     */
+    if (!iui_push_layer(ctx, &w->layer_id))
+        w->layer_id = 0;
 
     /* Reset content width tracker for this frame */
     ctx->window_content_min_width = 0.f;
@@ -570,23 +476,34 @@ bool iui_begin_window(iui_context *ctx,
             w->height = w->min_height;
     }
 
-    /* resize */
+    /* resize. A move or resize grabs the window where it was pressed, so motion
+     * delivered with the press already moves it.
+     */
     iui_rect_t handle_rect = {
         w->pos.x + w->width - ctx->corner,
         w->pos.y + w->height - ctx->corner,
         ctx->corner,
         ctx->corner,
     };
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&handle_rect, ctx->mouse_pos) &&
-        (w->options & IUI_WINDOW_RESIZABLE)) {
+    if ((w->options & IUI_WINDOW_RESIZABLE) &&
+        iui_get_component_state(ctx, handle_rect, false) == IUI_STATE_PRESSED) {
         ctx->resizing_window = w;
         ctx->dragging_offset =
             iui_vec2_sub(iui_vec2_add(w->pos, (iui_vec2) {w->width, w->height}),
-                         ctx->mouse_pos);
+                         iui_hit_pos(ctx));
     }
 
-    if (ctx->mouse_held & IUI_MOUSE_LEFT && ctx->resizing_window == w) {
+    /* The move or resize ends with the button, or when a modal opens over this
+     * window
+     */
+    if (!iui_drag_held(ctx)) {
+        if (ctx->resizing_window == w)
+            ctx->resizing_window = NULL;
+        if (ctx->dragging_window == w)
+            ctx->dragging_window = NULL;
+    }
+
+    if (ctx->resizing_window == w) {
         w->width = fmaxf(ctx->mouse_pos.x + ctx->dragging_offset.x - w->pos.x,
                          w->min_width);
         w->height = fmaxf(ctx->mouse_pos.y + ctx->dragging_offset.y - w->pos.y,
@@ -600,25 +517,32 @@ bool iui_begin_window(iui_context *ctx,
         ctx->row_height,
     };
 
-    /* bring window to front and move if click on the title bar */
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&title_rect, ctx->mouse_pos) &&
-        !(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w) {
-        uint32_t idx = (uint32_t) (w - ctx->windows);
-        if (idx + 1u != ctx->num_windows) {
-            iui_window tmp = *w;
-            memmove(&ctx->windows[idx], &ctx->windows[idx + 1],
-                    (ctx->num_windows - idx - 1) * sizeof(iui_window));
-            ctx->windows[ctx->num_windows - 1] = tmp;
-            ctx->current_window = &ctx->windows[ctx->num_windows - 1];
-        }
-        ctx->dragging_object = ctx->current_window;
-        ctx->dragging_offset =
-            iui_vec2_sub(ctx->mouse_pos, ctx->current_window->pos);
+    if (!(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w &&
+        iui_get_component_state(ctx, title_rect, false) == IUI_STATE_PRESSED) {
+        ctx->dragging_window = w;
+        ctx->dragging_offset = iui_vec2_sub(iui_hit_pos(ctx), w->pos);
     }
 
-    if (ctx->mouse_held & IUI_MOUSE_LEFT && ctx->dragging_object == w)
+    if (ctx->dragging_window == w) {
         w->pos = iui_vec2_sub(ctx->mouse_pos, ctx->dragging_offset);
+        title_rect.x = w->pos.x + ctx->padding;
+        title_rect.y = w->pos.y + ctx->padding;
+    }
+
+    /* Use the updated window bounds for the visible resize handle. */
+    handle_rect.x = w->pos.x + w->width - ctx->corner;
+    handle_rect.y = w->pos.y + w->height - ctx->corner;
+
+    /* Windows drawn before this one take no input where it covers them. A
+     * window drawn as modal content is also part of that modal: a press on its
+     * empty background is a click inside, not a dismissal. Only the part an
+     * enclosing clip shows counts: what is clipped away covers nothing.
+     */
+    iui_register_region(
+        ctx,
+        iui_clip_visible(
+            ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height}),
+        true);
 
     /* MD3 Card/Dialog: unified surface_container_high background with outline
      */
@@ -639,16 +563,18 @@ bool iui_begin_window(iui_context *ctx,
     ctx->layout.x += ctx->padding;
     ctx->layout.width -= 2.f * ctx->padding;
 
-    /* MD3: Title uses on_surface (headline style) */
-    draw_align_text(ctx, &title_rect, w->name, ctx->colors.on_surface,
-                    IUI_ALIGN_CENTER);
+    /* MD3: Title uses on_surface (headline style), centered */
+    iui_internal_draw_text_w(
+        ctx, title_rect.x + title_rect.width * .5f - title_w * .5f,
+        title_rect.y, name, title_w, ctx->colors.on_surface);
 
     /* draw resize handle */
     if (w->options & IUI_WINDOW_RESIZABLE)
         iui_emit_box(ctx, handle_rect, 0.f, ctx->colors.outline_variant);
 
-    /* Push window content clip so nested clips (scroll, banners) intersect
-     * with window bounds instead of escaping when depth == 0. */
+    /* Push window content clip so nested clips (scroll, banners) intersect with
+     * window bounds instead of escaping when depth == 0.
+     */
     iui_rect_t win_clip = {
         .x = ctx->layout.x,
         .y = ctx->layout.y,
@@ -656,20 +582,23 @@ bool iui_begin_window(iui_context *ctx,
         .height = w->pos.y + w->height - ctx->padding - ctx->layout.y,
     };
     if (!iui_push_clip(ctx, win_clip)) {
-        ctx->current_window = NULL; /* clip overflow: abort window */
+        iui_remove_layer(ctx, w->layer_id);
+        ctx->current_window = NULL;
         return false;
     }
+    ctx->window_clip_depth = ctx->clip.depth;
     return true;
 }
 
 void iui_newline(iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
     ctx->layout.y += ctx->row_height;
     if (ctx->active_scroll) {
-        /* Preserve scroll-constrained width (view_w - scrollbar) and
-         * reset x to the scroll-offset-adjusted left boundary. */
+        /* Preserve scroll-constrained width (view_w - scrollbar) and reset x to
+         * the scroll-offset-adjusted left boundary.
+         */
         ctx->layout.x =
             ctx->scroll_content_start_x - ctx->active_scroll->scroll_x;
     } else {
@@ -686,7 +615,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
                           float cell_h,
                           float pad)
 {
-    if (!ctx->current_window || cols <= 0)
+    if (!ctx || !ctx->current_window || ctx->in_grid || cols <= 0)
         return (iui_rect_t) {0};
 
     /* Report required width for auto-sizing windows */
@@ -695,7 +624,8 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
 
 #ifndef NDEBUG
     /* Skip check for AUTO_SIZE windows: they legitimately start undersized and
-     * grow to fit after the first frame via iui_require_content_width. */
+     * grow to fit after the first frame via iui_require_content_width.
+     */
     if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE)) {
         assert(required_width <= ctx->layout.width + 0.5f &&
                "grid exceeds layout width; reduce cols/cell_w or widen window");
@@ -713,6 +643,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
         .current_col = 0,
         .saved_layout = ctx->layout,
         .saved_row_height = ctx->row_height,
+        .cell_draws = ctx->draw_count,
     };
     ctx->layout.width = cell_w;
     ctx->layout.height = cell_h;
@@ -722,7 +653,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
 
 iui_rect_t iui_grid_next(iui_context *ctx)
 {
-    if (!ctx->in_grid)
+    if (!ctx || !ctx->in_grid)
         return (iui_rect_t) {0};
 
     ctx->grid.current_col++;
@@ -730,6 +661,7 @@ iui_rect_t iui_grid_next(iui_context *ctx)
         ctx->grid.current_col = 0;
         ctx->grid.start_y += ctx->grid.cell_h + ctx->grid.pad;
     }
+    ctx->grid.cell_draws = ctx->draw_count;
     ctx->layout.x = ctx->grid.start_x +
                     ctx->grid.current_col * (ctx->grid.cell_w + ctx->grid.pad);
     ctx->layout.y = ctx->grid.start_y;
@@ -740,26 +672,36 @@ iui_rect_t iui_grid_next(iui_context *ctx)
 
 void iui_grid_end(iui_context *ctx)
 {
-    if (!ctx->in_grid || !ctx->current_window)
+    if (!ctx || !ctx->in_grid || !ctx->current_window)
         return;
 
     ctx->in_grid = false;
 
-    /* Restore saved layout and advance past the grid */
+    /* Restore saved layout and advance past the grid. A row that the last
+     * iui_grid_next() started, after the cell that filled the row before it,
+     * takes no space while nothing was drawn in its first cell: the grid is
+     * back in column 0 below its first row. (With rows of no height, skipping
+     * that row or not ends at the same y.)
+     */
+    bool empty_row = ctx->grid.current_col == 0 &&
+                     ctx->grid.start_y != ctx->grid.saved_layout.y &&
+                     ctx->draw_count == ctx->grid.cell_draws;
     ctx->layout = ctx->grid.saved_layout;
-    ctx->layout.y = ctx->grid.start_y + ctx->grid.cell_h + ctx->grid.pad;
+    ctx->layout.y = ctx->grid.start_y;
+    if (!empty_row)
+        ctx->layout.y += ctx->grid.cell_h + ctx->grid.pad;
     ctx->row_height = ctx->grid.saved_row_height;
 }
 
 
 iui_rect_t iui_get_layout_rect(const iui_context *ctx)
 {
-    return ctx->layout;
+    return ctx ? ctx->layout : (iui_rect_t) {0, 0, 0, 0};
 }
 
 iui_rect_t iui_get_window_rect(const iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return (iui_rect_t) {0, 0, 0, 0};
     return (iui_rect_t) {ctx->current_window->pos.x, ctx->current_window->pos.y,
                          ctx->current_window->width,
@@ -770,8 +712,7 @@ float iui_get_remaining_height(const iui_context *ctx)
 {
     if (!ctx || !ctx->current_window || ctx->clip.depth == 0)
         return 0.f;
-    /* stack[0] is always the window clip pushed by iui_begin_window */
-    const iui_rect_t *win_clip = &ctx->clip.stack[0];
+    const iui_rect_t *win_clip = &ctx->clip.stack[ctx->window_clip_depth - 1];
     float clip_bottom = win_clip->y + win_clip->height;
     float remaining = clip_bottom - ctx->layout.y;
     return remaining > 0.f ? remaining : 0.f;
@@ -789,7 +730,7 @@ void iui_require_content_width(iui_context *ctx, float width)
 
 void iui_end_window(iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
 
     ctx->current_window->min_height =
@@ -800,47 +741,53 @@ void iui_end_window(iui_context *ctx)
         (IUI_WINDOW_AUTO_WIDTH | IUI_WINDOW_AUTO_HEIGHT)) {
         float content_min_width =
             ctx->window_content_min_width + ctx->padding * 4.f;
-        float title_min_width =
-            iui_get_text_width(ctx, ctx->current_window->name) +
-            ctx->padding * 2.f;
         ctx->current_window->min_width =
-            fmaxf(title_min_width, content_min_width);
+            fmaxf(ctx->window_title_min_width, content_min_width);
     }
     ctx->window_content_min_width = 0.f;
 
-    /* Assert balanced clips and no abandoned scroll regions.
-     * Clear current_window BEFORE iui_pop_clip so the floor guard
-     * (depth >= 1 while inside a window) allows this final pop. */
+    /* Preserve any enclosing clip while discarding unbalanced child clips. */
     IUI_ASSERT(
         !ctx->active_scroll &&
         "abandoned scroll region: iui_scroll_end not called inside window");
-    IUI_ASSERT(ctx->clip.depth == 1 &&
+    IUI_ASSERT(ctx->clip.depth == ctx->window_clip_depth &&
                "unbalanced iui_push_clip/iui_pop_clip inside window");
-    ctx->clip.depth = 1;        /* safety: discard any leaked clips */
-    ctx->current_window = NULL; /* must precede pop for floor guard bypass */
+    ctx->active_scroll = NULL;
+    ctx->clip.depth = ctx->window_clip_depth;
+    ctx->window_clip_depth = 0;
+    iui_remove_layer(ctx, ctx->current_window->layer_id);
+    ctx->current_window = NULL;
     iui_pop_clip(ctx);
 
     /* Reset layout modes to prevent state leaking between windows */
-    ctx->in_grid = false;
+    if (ctx->in_grid) {
+        ctx->row_height = ctx->grid.saved_row_height;
+        ctx->in_grid = false;
+    }
     ctx->box_depth = 0;
 }
 
 void iui_end_frame(iui_context *ctx)
 {
+    if (!ctx)
+        return;
+
     /* Close any unclosed window to prevent state corruption */
     if (ctx->current_window)
         iui_end_window(ctx);
 
-    if (ctx->animation.t >= 1.f) {
-        ctx->animation.widget = NULL;
-        ctx->animation.t = 1.f;
-    }
+    if (ctx->animation.t >= 1.f)
+        ctx->animation = (iui_animation) {.t = 1.f};
 
-    if (ctx->mouse_released & IUI_MOUSE_LEFT) {
-        ctx->resizing_window = NULL;
-        ctx->dragging_object = NULL;
-        ctx->scroll_dragging = NULL;
-    }
+    /* The release ends the drag, unless a press after it holds the button
+     * again: that one ended at the frame start, and the drag started since
+     * belongs to the new press.
+     */
+    if ((ctx->mouse_released & IUI_MOUSE_LEFT) &&
+        !(ctx->mouse_held & IUI_MOUSE_LEFT))
+        end_drag_captures(ctx);
+
+    ctx->id_stack_index = 0;
 
     /* Process keyboard focus navigation (Tab/Shift+Tab) */
     iui_process_focus_navigation(ctx);
@@ -848,8 +795,11 @@ void iui_end_frame(iui_context *ctx)
     /* Clear stale field state for widgets not rendered this frame */
     iui_field_tracking_frame_end(ctx);
 
+    /* Release modal owners not drawn this frame (needs this frame's edges) */
+    iui_modal_frame_end(ctx);
+
     /* Reset per-frame input edges (event.c) */
-    iui_input_frame_begin(ctx);
+    iui_input_frame_end(ctx);
 
     /* Reset scroll state for next frame */
     ctx->scroll_wheel_dx = 0;
@@ -861,15 +811,19 @@ void iui_end_frame(iui_context *ctx)
                "leaked clip region across frame boundary");
     if (ctx->clip.depth != 0) {
         /* Release recovery: reset both logical and renderer clip state so the
-         * next frame starts clean rather than with stale clipping applied. */
+         * next frame starts clean rather than with stale clipping applied.
+         */
         ctx->clip.depth = 0;
-        ctx->current_clip = (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX};
-        ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,
-                                    ctx->renderer.user);
+        iui_apply_clip(ctx);
     }
 
-    /* Flush batched draw commands */
-    iui_batch_flush(ctx);
+    /* Every surface must remove the input layer it pushed. A leaked layer would
+     * make its stale ID current for all later content.
+     */
+    IUI_ASSERT(ctx->input_layer.layer_depth == 0 &&
+               "leaked input layer across frame boundary");
+    if (ctx->input_layer.layer_depth != 0)
+        ctx->input_layer.layer_depth = 0; /* Release recovery */
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);

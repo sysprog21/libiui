@@ -58,8 +58,8 @@ format)
 	setup_llvm_repo
 	sudo apt-get install -y -q=2 --no-install-recommends clang-format-20
 
-	# Install Python formatter (version-pinned for reproducibility)
-	pip3 install --break-system-packages --only-binary=:all: black==25.1.0
+	# Install Python formatter (black 26.x, the series the style is defined by)
+	pip3 install --break-system-packages --only-binary=:all: 'black>=26,<27'
 	;;
 analysis)
 	if [ "$OS_TYPE" != "Linux" ]; then

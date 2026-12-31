@@ -18,7 +18,6 @@ static void test_scroll_state_init(void)
     ASSERT_NEAR(scroll.scroll_y, 0.f, 0.001f);
     ASSERT_NEAR(scroll.content_w, 0.f, 0.001f);
     ASSERT_NEAR(scroll.content_h, 0.f, 0.001f);
-    ASSERT_NEAR(scroll.velocity_y, 0.f, 0.001f);
 
     PASS();
 }
@@ -338,6 +337,7 @@ static void test_scroll_horizontal(void)
     iui_end_frame(ctx);
 
     /* Horizontal scroll should be tracked
+     *
      * Note: actual horizontal scroll behavior depends on implementation
      */
 
@@ -345,7 +345,201 @@ static void test_scroll_horizontal(void)
     PASS();
 }
 
+/* A carousel restores the layout after it: items must not leave their height in
+ * the layout for the widgets that follow.
+ */
+static void test_carousel_keeps_layout_height(void)
+{
+    TEST(carousel_keeps_layout_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_carousel_state carousel = {0};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 600, 0);
+    float height_before = ctx->layout.height;
+    iui_carousel_begin(ctx, &carousel, 0.f, 200.f);
+    iui_carousel_item(ctx, &carousel, "img", "Title");
+    iui_carousel_item(ctx, &carousel, "img", "Title");
+    iui_carousel_end(ctx, &carousel);
+    ASSERT_NEAR(ctx->layout.height, height_before, 0.001f);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
+
+/* One frame of a 200x100 scroll region holding @rows rows; returns its viewport
+ */
+static iui_rect_t scroll_rows_frame(iui_context *ctx,
+                                    iui_scroll_state *scroll,
+                                    int rows)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
+    iui_rect_t view = iui_scroll_begin(ctx, scroll, 200.f, 100.f);
+    for (int i = 0; i < rows; i++)
+        iui_newline(ctx);
+    iui_scroll_end(ctx, scroll);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return view;
+}
+
+/* A thumb drag ends when the scrollbar goes away (the content shrank), even
+ * with the button still held, so content growing back during the same hold does
+ * not make the thumb jump to the pointer
+ */
+static void test_scroll_drag_ends_without_scrollbar(void)
+{
+    TEST(scroll_drag_ends_without_scrollbar);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    iui_rect_t view = scroll_rows_frame(ctx, &scroll, 10);
+    float thumb_x = view.x + view.width - IUI_SCROLLBAR_W * 0.5f;
+    iui_update_mouse_pos(ctx, thumb_x, view.y + 5.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    scroll_rows_frame(ctx, &scroll, 10);
+    ASSERT_TRUE(ctx->scroll_dragging == &scroll);
+
+    /* Content shrinks under the held drag: no scrollbar, no drag */
+    scroll_rows_frame(ctx, &scroll, 1);
+    ASSERT_NULL(ctx->scroll_dragging);
+
+    /* It grows back while the button is still held and the pointer moves */
+    iui_update_mouse_pos(ctx, thumb_x, view.y + 90.f);
+    scroll_rows_frame(ctx, &scroll, 10);
+    ASSERT_NULL(ctx->scroll_dragging);
+    ASSERT_NEAR(scroll.scroll_y, 0.f, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
+/* In a viewport shorter than the 20px minimum thumb, the thumb fills the track
+ * instead of running past it
+ */
+static void test_scroll_thumb_fits_short_track(void)
+{
+    TEST(scroll_thumb_fits_short_track);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    iui_rect_t view = {0};
+    for (int frame = 0; frame < 2; frame++) {
+        reset_counters();
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
+        view = iui_scroll_begin(ctx, &scroll, 200.f, 12.f);
+        for (int i = 0; i < 10; i++)
+            iui_newline(ctx);
+        iui_scroll_end(ctx, &scroll);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    /* The thumb is the last box the scroll region draws */
+    ASSERT_TRUE(g_last_box_h <= view.height + 0.01f);
+    ASSERT_TRUE(g_last_box_y >= view.y - 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
+/* Pressing a thumb that fills a short track (no travel) leaves the scroll
+ * position alone instead of jumping to the top.
+ */
+static void test_scroll_short_thumb_press_keeps_offset(void)
+{
+    TEST(scroll_short_thumb_press_keeps_offset);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    iui_rect_t view = {0};
+    for (int frame = 0; frame < 4; frame++) {
+        if (frame == 1)
+            iui_scroll_to(&scroll, 0.f, 30.f);
+        if (frame == 2) {
+            iui_update_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 6.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        if (frame == 3)
+            iui_update_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 2.f);
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
+        view = iui_scroll_begin(ctx, &scroll, 200.f, 12.f);
+        for (int i = 0; i < 10; i++)
+            iui_newline(ctx);
+        iui_scroll_end(ctx, &scroll);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    free(buffer);
+
+    ASSERT_NEAR(scroll.scroll_y, 30.f, 0.01f);
+    PASS();
+}
+
+/* Two scroll regions of 10 rows above each other; @a and @b receive their
+ * viewports.
+ */
+static void two_regions_frame(iui_context *ctx,
+                              iui_scroll_state *sa,
+                              iui_scroll_state *sb,
+                              iui_rect_t *a,
+                              iui_rect_t *b)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "test", 10, 10, 400, 400, 0);
+    iui_scroll_state *states[] = {sa, sb};
+    iui_rect_t *views[] = {a, b};
+    for (int r = 0; r < 2; r++) {
+        *views[r] = iui_scroll_begin(ctx, states[r], 200.f, 80.f);
+        for (int i = 0; i < 10; i++)
+            iui_newline(ctx);
+        iui_scroll_end(ctx, states[r]);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* The wheel scrolls the region under the pointer, even when a press elsewhere
+ * arrives in the same frame.
+ */
+static void test_scroll_wheel_at_pointer_not_press(void)
+{
+    TEST(scroll_wheel_at_pointer_not_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state sa = {0}, sb = {0};
+    iui_rect_t a, b;
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+
+    /* Pressed in A, moved into B, then the wheel */
+    iui_update_mouse_pos(ctx, a.x + 20.f, a.y + 20.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, b.x + 20.f, b.y + 20.f);
+    iui_update_scroll(ctx, 0.f, -30.f);
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+    free(buffer);
+
+    ASSERT_NEAR(sa.scroll_y, 0.f, 0.01f);
+    ASSERT_TRUE(sb.scroll_y > 0.f);
+    PASS();
+}
 
 void run_scroll_tests(void)
 {
@@ -363,5 +557,10 @@ void run_scroll_tests(void)
     test_scroll_wheel_interaction();
     test_scroll_negative_clamping();
     test_scroll_horizontal();
+    test_carousel_keeps_layout_height();
+    test_scroll_drag_ends_without_scrollbar();
+    test_scroll_thumb_fits_short_track();
+    test_scroll_wheel_at_pointer_not_press();
+    test_scroll_short_thumb_press_keeps_offset();
     SECTION_END();
 }

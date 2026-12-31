@@ -20,6 +20,9 @@
  * - Menus, dialogs, date/time pickers, snackbar
  */
 
+/* localtime_r() is POSIX: -std=c99 hides it unless the headers are asked */
+#define _POSIX_C_SOURCE 200809L
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,8 +120,8 @@ static bool nyancat_frames_initialized = false;
 #endif /* CONFIG_DEMO_NYANCAT */
 
 /* Standard demo window position: 10dp gap right of libIUI Demo (x=30+340=370).
- * y=30 keeps all windows top-aligned with the control panel.
- * These are used by all demo windows, not just calculator.
+ * y=30 keeps all windows top-aligned with the control panel. These are used by
+ * all demo windows, not just calculator.
  */
 #define DEMO_WIN_X 380
 #define DEMO_WIN_Y 30
@@ -314,60 +317,63 @@ static void draw_clock_window(iui_context *ui, iui_port_ctx *port)
 {
     iui_begin_window(ui, "Analog Clock", DEMO_WIN_X, DEMO_WIN_Y, 320,
                      get_demo_window_height(), IUI_WINDOW_RESIZABLE);
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = 200.f});
-    iui_rect_t rect = iui_box_next(ui);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 200.f})) {
+        iui_rect_t rect = iui_box_next(ui);
 
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    struct tm now_tm;
-    localtime_r(&tv.tv_sec, &now_tm);
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        struct tm now_tm;
+        localtime_r(&tv.tv_sec, &now_tm);
 
-    float size = fminf(rect.width, rect.height), radius = size * 0.45f,
-          cx = rect.x + rect.width * 0.5f, cy = rect.y + rect.height * 0.5f;
+        float size = fminf(rect.width, rect.height), radius = size * 0.45f,
+              cx = rect.x + rect.width * 0.5f, cy = rect.y + rect.height * 0.5f;
 
-    /* Draw clock face using libiui primitives */
-    iui_draw_circle(ui, cx, cy, radius + 4.f, CLOCK_BORDER, 0, 0);
-    iui_draw_circle(ui, cx, cy, radius, CLOCK_BACKGROUND, 0, 0);
+        /* Draw clock face using libiui primitives */
+        iui_draw_circle(ui, cx, cy, radius + 4.f, CLOCK_BORDER, 0, 0);
+        iui_draw_circle(ui, cx, cy, radius, CLOCK_BACKGROUND, 0, 0);
 
-    /* Tick marks */
-    for (int i = 0; i < 60; ++i) {
-        float a = ((float) M_PI * 2.f * (float) i) / 60.f - (float) M_PI / 2.f;
-        float inner = (i % 5 == 0) ? radius * 0.72f : radius * 0.82f,
-              outer = radius * 0.92f, x0 = cx + cosf(a) * inner,
-              y0 = cy + sinf(a) * inner, x1 = cx + cosf(a) * outer,
-              y1 = cy + sinf(a) * outer;
-        iui_draw_line(ui, x0, y0, x1, y1, 1.f,
-                      (i % 5 == 0) ? CLOCK_NUMBER : CLOCK_TICK);
+        /* Tick marks */
+        for (int i = 0; i < 60; ++i) {
+            float a =
+                ((float) M_PI * 2.f * (float) i) / 60.f - (float) M_PI / 2.f;
+            float inner = (i % 5 == 0) ? radius * 0.72f : radius * 0.82f,
+                  outer = radius * 0.92f, x0 = cx + cosf(a) * inner,
+                  y0 = cy + sinf(a) * inner, x1 = cx + cosf(a) * outer,
+                  y1 = cy + sinf(a) * outer;
+            iui_draw_line(ui, x0, y0, x1, y1, 1.f,
+                          (i % 5 == 0) ? CLOCK_NUMBER : CLOCK_TICK);
+        }
+
+        float seconds = (float) now_tm.tm_sec + (float) tv.tv_usec / 1000000.f;
+        float minutes = (float) now_tm.tm_min + seconds / 60.f;
+        float hours = (float) (now_tm.tm_hour % 12) + minutes / 60.f;
+
+        float second_angle = seconds * (float) M_PI / 30.f - (float) M_PI / 2.f;
+        float minute_angle = minutes * (float) M_PI / 30.f - (float) M_PI / 2.f;
+        float hour_angle = hours * (float) M_PI / 6.f - (float) M_PI / 2.f;
+
+        /* Hour hand */
+        float hx = cx + cosf(hour_angle) * radius * 0.55f;
+        float hy = cy + sinf(hour_angle) * radius * 0.55f;
+        iui_draw_line(ui, cx, cy, hx, hy, 6.f, CLOCK_HOUR);
+
+        /* Minute hand */
+        float mx = cx + cosf(minute_angle) * radius * 0.75f;
+        float my = cy + sinf(minute_angle) * radius * 0.75f;
+        iui_draw_line(ui, cx, cy, mx, my, 4.f, CLOCK_MINUTE);
+
+        /* Second hand */
+        float sx = cx + cosf(second_angle) * radius * 0.85f;
+        float sy = cy + sinf(second_angle) * radius * 0.85f;
+        iui_draw_line(ui, cx, cy, sx, sy, 2.f, CLOCK_SECOND);
+
+        /* Center pivot */
+        iui_draw_circle(ui, cx, cy, 6.f, CLOCK_BORDER, 0, 0);
+        iui_draw_circle(ui, cx, cy, 4.f, CLOCK_SECOND, 0, 0);
+
+        iui_box_end(ui);
     }
-
-    float seconds = (float) now_tm.tm_sec + (float) tv.tv_usec / 1000000.f;
-    float minutes = (float) now_tm.tm_min + seconds / 60.f;
-    float hours = (float) (now_tm.tm_hour % 12) + minutes / 60.f;
-
-    float second_angle = seconds * (float) M_PI / 30.f - (float) M_PI / 2.f;
-    float minute_angle = minutes * (float) M_PI / 30.f - (float) M_PI / 2.f;
-    float hour_angle = hours * (float) M_PI / 6.f - (float) M_PI / 2.f;
-
-    /* Hour hand */
-    float hx = cx + cosf(hour_angle) * radius * 0.55f;
-    float hy = cy + sinf(hour_angle) * radius * 0.55f;
-    iui_draw_line(ui, cx, cy, hx, hy, 6.f, CLOCK_HOUR);
-
-    /* Minute hand */
-    float mx = cx + cosf(minute_angle) * radius * 0.75f;
-    float my = cy + sinf(minute_angle) * radius * 0.75f;
-    iui_draw_line(ui, cx, cy, mx, my, 4.f, CLOCK_MINUTE);
-
-    /* Second hand */
-    float sx = cx + cosf(second_angle) * radius * 0.85f;
-    float sy = cy + sinf(second_angle) * radius * 0.85f;
-    iui_draw_line(ui, cx, cy, sx, sy, 2.f, CLOCK_SECOND);
-
-    /* Center pivot */
-    iui_draw_circle(ui, cx, cy, 6.f, CLOCK_BORDER, 0, 0);
-    iui_draw_circle(ui, cx, cy, 4.f, CLOCK_SECOND, 0, 0);
-
-    iui_box_end(ui);
     iui_end_window(ui);
     (void) port;
 }
@@ -390,158 +396,164 @@ static void draw_vector_demo_window(iui_context *ui, float progress_value)
     const uint32_t COLOR_GRAY = 0xFF455A64;
     const uint32_t COLOR_WHITE = 0xFFFFFFFF;
 
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = 220.f});
-    iui_rect_t area = iui_box_next(ui);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 220.f})) {
+        iui_rect_t area = iui_box_next(ui);
 
-    /* Multi-ring progress indicator */
-    float cx1 = area.x + 55.f;
-    float cy1 = area.y + 55.f;
+        /* Multi-ring progress indicator */
+        float cx1 = area.x + 55.f;
+        float cy1 = area.y + 55.f;
 
-    iui_draw_arc(ui, cx1, cy1, 45.f, 0, (float) M_PI * 2.f, 5.f, COLOR_GRAY);
-    iui_draw_arc(ui, cx1, cy1, 45.f, -(float) M_PI / 2.f,
-                 -(float) M_PI / 2.f + progress_value * (float) M_PI * 2.f, 5.f,
-                 COLOR_CYAN);
+        iui_draw_arc(ui, cx1, cy1, 45.f, 0, (float) M_PI * 2.f, 5.f,
+                     COLOR_GRAY);
+        iui_draw_arc(ui, cx1, cy1, 45.f, -(float) M_PI / 2.f,
+                     -(float) M_PI / 2.f + progress_value * (float) M_PI * 2.f,
+                     5.f, COLOR_CYAN);
 
-    float mid_progress = fmodf(progress_value + 0.33f, 1.f);
-    iui_draw_arc(ui, cx1, cy1, 35.f, 0, (float) M_PI * 2.f, 5.f, COLOR_GRAY);
-    iui_draw_arc(ui, cx1, cy1, 35.f, -(float) M_PI / 2.f,
-                 -(float) M_PI / 2.f + mid_progress * (float) M_PI * 2.f, 5.f,
-                 COLOR_PINK);
+        float mid_progress = fmodf(progress_value + 0.33f, 1.f);
+        iui_draw_arc(ui, cx1, cy1, 35.f, 0, (float) M_PI * 2.f, 5.f,
+                     COLOR_GRAY);
+        iui_draw_arc(ui, cx1, cy1, 35.f, -(float) M_PI / 2.f,
+                     -(float) M_PI / 2.f + mid_progress * (float) M_PI * 2.f,
+                     5.f, COLOR_PINK);
 
-    float inner_progress = fmodf(progress_value + 0.66f, 1.f);
-    iui_draw_arc(ui, cx1, cy1, 25.f, 0, (float) M_PI * 2.f, 5.f, COLOR_GRAY);
-    iui_draw_arc(ui, cx1, cy1, 25.f, -(float) M_PI / 2.f,
-                 -(float) M_PI / 2.f + inner_progress * (float) M_PI * 2.f, 5.f,
-                 COLOR_YELLOW);
-    iui_draw_circle(ui, cx1, cy1, 8.f, COLOR_WHITE, 0, 0);
+        float inner_progress = fmodf(progress_value + 0.66f, 1.f);
+        iui_draw_arc(ui, cx1, cy1, 25.f, 0, (float) M_PI * 2.f, 5.f,
+                     COLOR_GRAY);
+        iui_draw_arc(ui, cx1, cy1, 25.f, -(float) M_PI / 2.f,
+                     -(float) M_PI / 2.f + inner_progress * (float) M_PI * 2.f,
+                     5.f, COLOR_YELLOW);
+        iui_draw_circle(ui, cx1, cy1, 8.f, COLOR_WHITE, 0, 0);
 
-    /* Speedometer gauge */
-    float cx2 = area.x + 180.f;
-    float cy2 = area.y + 70.f;
-    float radius2 = 55.f;
+        /* Speedometer gauge */
+        float cx2 = area.x + 180.f;
+        float cy2 = area.y + 70.f;
+        float radius2 = 55.f;
 
-    iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI, (float) M_PI * 0.7f, 10.f,
-                 COLOR_GREEN);
-    iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.7f,
-                 (float) M_PI * 0.4f, 10.f, COLOR_YELLOW);
-    iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.4f,
-                 (float) M_PI * 0.15f, 10.f, COLOR_ORANGE);
-    iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.15f, 0, 10.f,
-                 COLOR_RED);
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI, (float) M_PI * 0.7f,
+                     10.f, COLOR_GREEN);
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.7f,
+                     (float) M_PI * 0.4f, 10.f, COLOR_YELLOW);
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.4f,
+                     (float) M_PI * 0.15f, 10.f, COLOR_ORANGE);
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.15f, 0, 10.f,
+                     COLOR_RED);
 
-    float needle_angle = (float) M_PI - progress_value * (float) M_PI;
-    float needle_x = cx2 + cosf(needle_angle) * (radius2 - 18.f);
-    float needle_y = cy2 + sinf(needle_angle) * (radius2 - 18.f);
-    iui_draw_line(ui, cx2, cy2, needle_x, needle_y, 3.f, COLOR_WHITE);
-    iui_draw_circle(ui, cx2, cy2, 8.f, COLOR_BLUE, COLOR_WHITE, 2.f);
+        float needle_angle = (float) M_PI - progress_value * (float) M_PI;
+        float needle_x = cx2 + cosf(needle_angle) * (radius2 - 18.f);
+        float needle_y = cy2 + sinf(needle_angle) * (radius2 - 18.f);
+        iui_draw_line(ui, cx2, cy2, needle_x, needle_y, 3.f, COLOR_WHITE);
+        iui_draw_circle(ui, cx2, cy2, 8.f, COLOR_BLUE, COLOR_WHITE, 2.f);
 
-    for (int i = 0; i <= 10; i++) {
-        float tick_angle = (float) M_PI - (float) i * (float) M_PI / 10.f;
-        float tick_inner = radius2 - 25.f;
-        float tick_outer = radius2 - 15.f;
-        float tx0 = cx2 + cosf(tick_angle) * tick_inner;
-        float ty0 = cy2 + sinf(tick_angle) * tick_inner;
-        float tx1 = cx2 + cosf(tick_angle) * tick_outer;
-        float ty1 = cy2 + sinf(tick_angle) * tick_outer;
-        iui_draw_line(ui, tx0, ty0, tx1, ty1, 2.f, COLOR_WHITE);
+        for (int i = 0; i <= 10; i++) {
+            float tick_angle = (float) M_PI - (float) i * (float) M_PI / 10.f;
+            float tick_inner = radius2 - 25.f;
+            float tick_outer = radius2 - 15.f;
+            float tx0 = cx2 + cosf(tick_angle) * tick_inner;
+            float ty0 = cy2 + sinf(tick_angle) * tick_inner;
+            float tx1 = cx2 + cosf(tick_angle) * tick_outer;
+            float ty1 = cy2 + sinf(tick_angle) * tick_outer;
+            iui_draw_line(ui, tx0, ty0, tx1, ty1, 2.f, COLOR_WHITE);
+        }
+
+        /* Concentric circles with rotating dots */
+        float cx3 = area.x + 310.f;
+        float cy3 = area.y + 55.f;
+        const uint32_t ring_colors[] = {COLOR_PURPLE, COLOR_BLUE, COLOR_CYAN};
+
+        for (int ring = 0; ring < 3; ring++) {
+            float r = 20.f + ring * 15.f;
+            iui_draw_circle(ui, cx3, cy3, r, 0, ring_colors[ring], 2.f);
+            float dot_angle =
+                progress_value * (float) M_PI * 2.f * (ring % 2 ? -1.f : 1.f) +
+                ring * (float) M_PI / 3.f;
+            float dot_x = cx3 + cosf(dot_angle) * r;
+            float dot_y = cy3 + sinf(dot_angle) * r;
+            iui_draw_circle(ui, dot_x, dot_y, 5.f, ring_colors[ring], 0, 0);
+        }
+
+        /* Multi-line chart */
+        float chart_x = area.x + 10.f;
+        float chart_y = area.y + 125.f;
+        float chart_w = 100.f;
+        float chart_h = 70.f;
+
+        for (int i = 0; i <= 4; i++) {
+            float gy = chart_y + (float) i * chart_h / 4.f;
+            iui_draw_line(ui, chart_x, gy, chart_x + chart_w, gy, 1.f,
+                          COLOR_GRAY);
+        }
+        iui_draw_line(ui, chart_x, chart_y, chart_x, chart_y + chart_h, 2.f,
+                      COLOR_WHITE);
+        iui_draw_line(ui, chart_x, chart_y + chart_h, chart_x + chart_w,
+                      chart_y + chart_h, 2.f, COLOR_WHITE);
+
+        float prev_x = chart_x;
+        float prev_y = chart_y + chart_h / 2.f;
+        for (int i = 1; i <= 10; i++) {
+            float t = (float) i / 10.f;
+            float x = chart_x + t * chart_w;
+            float y = chart_y + chart_h / 2.f -
+                      sinf((t + progress_value) * (float) M_PI * 2.f) *
+                          chart_h * 0.35f;
+            iui_draw_line(ui, prev_x, prev_y, x, y, 2.f, COLOR_CYAN);
+            prev_x = x;
+            prev_y = y;
+        }
+
+        prev_x = chart_x;
+        prev_y = chart_y + chart_h / 2.f;
+        for (int i = 1; i <= 10; i++) {
+            float t = (float) i / 10.f;
+            float x = chart_x + t * chart_w;
+            float y = chart_y + chart_h / 2.f -
+                      cosf((t + progress_value) * (float) M_PI * 2.f) *
+                          chart_h * 0.35f;
+            iui_draw_line(ui, prev_x, prev_y, x, y, 2.f, COLOR_PINK);
+            prev_x = x;
+            prev_y = y;
+        }
+
+        /* Starburst */
+        float cx5 = area.x + 180.f;
+        float cy5 = area.y + 160.f;
+        const uint32_t star_colors[] = {
+            COLOR_RED,  COLOR_ORANGE, COLOR_YELLOW, COLOR_GREEN,
+            COLOR_CYAN, COLOR_BLUE,   COLOR_PURPLE, COLOR_PINK};
+        for (int i = 0; i < 16; i++) {
+            float angle =
+                (float) i * (float) M_PI / 8.f + progress_value * (float) M_PI;
+            float len = 25.f + 15.f * sinf(progress_value * (float) M_PI * 4.f +
+                                           (float) i * 0.5f);
+            float ex = cx5 + cosf(angle) * len;
+            float ey = cy5 + sinf(angle) * len;
+            iui_draw_line(ui, cx5, cy5, ex, ey, 2.f, star_colors[i % 8]);
+        }
+        iui_draw_circle(ui, cx5, cy5, 8.f, COLOR_WHITE, 0, 0);
+
+        /* Bezier curve with dots */
+        float bx = area.x + 250.f, by = area.y + 125.f;
+        float bw = 100.f, bh = 70.f;
+
+        prev_x = bx;
+        prev_y = by + bh;
+        const uint32_t colors[] = {COLOR_PURPLE, COLOR_BLUE, COLOR_CYAN,
+                                   COLOR_GREEN};
+        for (int i = 1; i <= 12; i++) {
+            float t = (float) i / 12.f;
+            float x = bx + t * bw;
+            float ctrl_y =
+                by - 20.f + sinf(progress_value * (float) M_PI * 2.f) * 30.f;
+            float y = (1.f - t) * (1.f - t) * (by + bh) +
+                      2.f * (1.f - t) * t * ctrl_y + t * t * (by + bh * 0.3f);
+            iui_draw_line(ui, prev_x, prev_y, x, y, 3.f, colors[i % 4]);
+            iui_draw_circle(ui, x, y, 4.f, colors[i % 4], 0, 0);
+            prev_x = x;
+            prev_y = y;
+        }
+
+        iui_box_end(ui);
     }
-
-    /* Concentric circles with rotating dots */
-    float cx3 = area.x + 310.f;
-    float cy3 = area.y + 55.f;
-    const uint32_t ring_colors[] = {COLOR_PURPLE, COLOR_BLUE, COLOR_CYAN};
-
-    for (int ring = 0; ring < 3; ring++) {
-        float r = 20.f + ring * 15.f;
-        iui_draw_circle(ui, cx3, cy3, r, 0, ring_colors[ring], 2.f);
-        float dot_angle =
-            progress_value * (float) M_PI * 2.f * (ring % 2 ? -1.f : 1.f) +
-            ring * (float) M_PI / 3.f;
-        float dot_x = cx3 + cosf(dot_angle) * r;
-        float dot_y = cy3 + sinf(dot_angle) * r;
-        iui_draw_circle(ui, dot_x, dot_y, 5.f, ring_colors[ring], 0, 0);
-    }
-
-    /* Multi-line chart */
-    float chart_x = area.x + 10.f;
-    float chart_y = area.y + 125.f;
-    float chart_w = 100.f;
-    float chart_h = 70.f;
-
-    for (int i = 0; i <= 4; i++) {
-        float gy = chart_y + (float) i * chart_h / 4.f;
-        iui_draw_line(ui, chart_x, gy, chart_x + chart_w, gy, 1.f, COLOR_GRAY);
-    }
-    iui_draw_line(ui, chart_x, chart_y, chart_x, chart_y + chart_h, 2.f,
-                  COLOR_WHITE);
-    iui_draw_line(ui, chart_x, chart_y + chart_h, chart_x + chart_w,
-                  chart_y + chart_h, 2.f, COLOR_WHITE);
-
-    float prev_x = chart_x;
-    float prev_y = chart_y + chart_h / 2.f;
-    for (int i = 1; i <= 10; i++) {
-        float t = (float) i / 10.f;
-        float x = chart_x + t * chart_w;
-        float y =
-            chart_y + chart_h / 2.f -
-            sinf((t + progress_value) * (float) M_PI * 2.f) * chart_h * 0.35f;
-        iui_draw_line(ui, prev_x, prev_y, x, y, 2.f, COLOR_CYAN);
-        prev_x = x;
-        prev_y = y;
-    }
-
-    prev_x = chart_x;
-    prev_y = chart_y + chart_h / 2.f;
-    for (int i = 1; i <= 10; i++) {
-        float t = (float) i / 10.f;
-        float x = chart_x + t * chart_w;
-        float y =
-            chart_y + chart_h / 2.f -
-            cosf((t + progress_value) * (float) M_PI * 2.f) * chart_h * 0.35f;
-        iui_draw_line(ui, prev_x, prev_y, x, y, 2.f, COLOR_PINK);
-        prev_x = x;
-        prev_y = y;
-    }
-
-    /* Starburst */
-    float cx5 = area.x + 180.f;
-    float cy5 = area.y + 160.f;
-    const uint32_t star_colors[] = {COLOR_RED,    COLOR_ORANGE, COLOR_YELLOW,
-                                    COLOR_GREEN,  COLOR_CYAN,   COLOR_BLUE,
-                                    COLOR_PURPLE, COLOR_PINK};
-    for (int i = 0; i < 16; i++) {
-        float angle =
-            (float) i * (float) M_PI / 8.f + progress_value * (float) M_PI;
-        float len = 25.f + 15.f * sinf(progress_value * (float) M_PI * 4.f +
-                                       (float) i * 0.5f);
-        float ex = cx5 + cosf(angle) * len;
-        float ey = cy5 + sinf(angle) * len;
-        iui_draw_line(ui, cx5, cy5, ex, ey, 2.f, star_colors[i % 8]);
-    }
-    iui_draw_circle(ui, cx5, cy5, 8.f, COLOR_WHITE, 0, 0);
-
-    /* Bezier curve with dots */
-    float bx = area.x + 250.f, by = area.y + 125.f;
-    float bw = 100.f, bh = 70.f;
-
-    prev_x = bx;
-    prev_y = by + bh;
-    const uint32_t colors[] = {COLOR_PURPLE, COLOR_BLUE, COLOR_CYAN,
-                               COLOR_GREEN};
-    for (int i = 1; i <= 12; i++) {
-        float t = (float) i / 12.f;
-        float x = bx + t * bw;
-        float ctrl_y =
-            by - 20.f + sinf(progress_value * (float) M_PI * 2.f) * 30.f;
-        float y = (1.f - t) * (1.f - t) * (by + bh) +
-                  2.f * (1.f - t) * t * ctrl_y + t * t * (by + bh * 0.3f);
-        iui_draw_line(ui, prev_x, prev_y, x, y, 3.f, colors[i % 4]);
-        iui_draw_circle(ui, x, y, 4.f, colors[i % 4], 0, 0);
-        prev_x = x;
-        prev_y = y;
-    }
-
-    iui_box_end(ui);
     iui_end_window(ui);
 }
 #endif /* CONFIG_DEMO_VECTOR */
@@ -657,48 +669,51 @@ static void draw_nyancat_window(iui_context *ui, iui_port_ctx *port)
 
     iui_begin_window(ui, "Nyan Cat", DEMO_WIN_X, DEMO_WIN_Y, 390,
                      get_demo_window_height(), IUI_WINDOW_RESIZABLE);
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = 280.f});
-    iui_rect_t area = iui_box_next(ui);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 280.f})) {
+        iui_rect_t area = iui_box_next(ui);
 
-    float pixel_width = area.width / NYANCAT_FRAME_WIDTH;
-    float pixel_height = area.height / NYANCAT_FRAME_HEIGHT;
-    float pixel_size =
-        (pixel_width < pixel_height) ? pixel_width : pixel_height;
+        float pixel_width = area.width / NYANCAT_FRAME_WIDTH;
+        float pixel_height = area.height / NYANCAT_FRAME_HEIGHT;
+        float pixel_size =
+            (pixel_width < pixel_height) ? pixel_width : pixel_height;
 
-    float total_width = pixel_size * NYANCAT_FRAME_WIDTH;
-    float total_height = pixel_size * NYANCAT_FRAME_HEIGHT;
-    float start_x = area.x + (area.width - total_width) * 0.5f;
-    float start_y = area.y + (area.height - total_height) * 0.5f;
+        float total_width = pixel_size * NYANCAT_FRAME_WIDTH;
+        float total_height = pixel_size * NYANCAT_FRAME_HEIGHT;
+        float start_x = area.x + (area.width - total_width) * 0.5f;
+        float start_y = area.y + (area.height - total_height) * 0.5f;
 
-    const uint8_t *frame_pixels = nyancat_all_frames[nyancat_current_frame];
+        const uint8_t *frame_pixels = nyancat_all_frames[nyancat_current_frame];
 
-    /* Get renderer callbacks for portable rendering */
-    iui_renderer_t callbacks = g_iui_port.get_renderer_callbacks(port);
+        /* Get renderer callbacks for portable rendering */
+        iui_renderer_t callbacks = g_iui_port.get_renderer_callbacks(port);
 
-    /* Fill background using draw_box callback */
-    uint32_t bg_color = nyancat_palette_colors[0];
-    iui_rect_t bg_rect = {start_x, start_y, total_width, total_height};
-    callbacks.draw_box(bg_rect, 0, bg_color, callbacks.user);
+        /* Fill background using draw_box callback */
+        uint32_t bg_color = nyancat_palette_colors[0];
+        iui_rect_t bg_rect = {start_x, start_y, total_width, total_height};
+        callbacks.draw_box(bg_rect, 0, bg_color, callbacks.user);
 
-    /* Draw pixels using draw_box callback (portable across all backends) */
-    for (int row = 0; row < NYANCAT_FRAME_HEIGHT; row++) {
-        for (int col = 0; col < NYANCAT_FRAME_WIDTH; col++) {
-            uint8_t palette_idx = frame_pixels[row * NYANCAT_FRAME_WIDTH + col];
-            if (palette_idx >= NYANCAT_PALETTE_SIZE)
-                palette_idx = 0;
-            if (palette_idx == 0)
-                continue;
+        /* Draw pixels using draw_box callback (portable across all backends) */
+        for (int row = 0; row < NYANCAT_FRAME_HEIGHT; row++) {
+            for (int col = 0; col < NYANCAT_FRAME_WIDTH; col++) {
+                uint8_t palette_idx =
+                    frame_pixels[row * NYANCAT_FRAME_WIDTH + col];
+                if (palette_idx >= NYANCAT_PALETTE_SIZE)
+                    palette_idx = 0;
+                if (palette_idx == 0)
+                    continue;
 
-            uint32_t color = nyancat_palette_colors[palette_idx];
-            float px = start_x + col * pixel_size;
-            float py = start_y + row * pixel_size;
+                uint32_t color = nyancat_palette_colors[palette_idx];
+                float px = start_x + col * pixel_size;
+                float py = start_y + row * pixel_size;
 
-            iui_rect_t pixel_rect = {px, py, pixel_size, pixel_size};
-            callbacks.draw_box(pixel_rect, 0, color, callbacks.user);
+                iui_rect_t pixel_rect = {px, py, pixel_size, pixel_size};
+                callbacks.draw_box(pixel_rect, 0, color, callbacks.user);
+            }
         }
-    }
 
-    iui_box_end(ui);
+        iui_box_end(ui);
+    }
     (void) port; /* Suppress unused parameter warning */
     iui_end_window(ui);
 }
@@ -714,7 +729,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     const int sw = 65, sh = 32;
 
     /* Primary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Primary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Primary");
     iui_rect_t r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->primary);
     r = iui_grid_next(ui);
@@ -728,7 +743,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Secondary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Secondary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Secondary");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->secondary);
     r = iui_grid_next(ui);
@@ -742,7 +757,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Tertiary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Tertiary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Tertiary");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->tertiary);
     r = iui_grid_next(ui);
@@ -756,7 +771,8 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Surface elevation */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Surface Elevation");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "Surface Elevation");
     r = iui_grid_begin(ui, 5, 52, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0,
                           theme->surface_container_lowest);
@@ -775,7 +791,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Surface */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Surface");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Surface");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->surface);
     r = iui_grid_next(ui);
@@ -788,7 +804,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Error group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Error");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Error");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->error);
     r = iui_grid_next(ui);
@@ -801,7 +817,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Outline */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Outline");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Outline");
     r = iui_grid_begin(ui, 2, sw * 2, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->outline);
     r = iui_grid_next(ui);
@@ -809,7 +825,8 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Inverse & Utility */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Inverse & Utility");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "Inverse & Utility");
     r = iui_grid_begin(ui, 5, 52, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->inverse_surface);
     r = iui_grid_next(ui);
@@ -842,70 +859,75 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 #ifdef CONFIG_MODULE_NAVIGATION
     static const char *tab_labels[] = {"Buttons", "Widgets", "Elevation",
                                        "Progress", "Extras"};
-    tab_sel = iui_tabs(ui, tab_sel, 5, tab_labels);
+    tab_sel = iui_tabs(ui, tab_sel, 5, tab_labels, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 #endif
 
     if (tab_sel == 0) {
         /* Buttons Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BUTTON STYLES");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "BUTTON STYLES");
         iui_grid_begin(ui, 2, 170, 30, 4);
-        iui_filled_button(ui, "Filled", IUI_ALIGN_CENTER);
+        iui_button_styled(ui, "Filled", IUI_ALIGN_CENTER, IUI_BUTTON_FILLED);
         iui_grid_next(ui);
-        iui_tonal_button(ui, "Tonal", IUI_ALIGN_CENTER);
+        iui_button_styled(ui, "Tonal", IUI_ALIGN_CENTER, IUI_BUTTON_TONAL);
         iui_grid_next(ui);
-        iui_elevated_button(ui, "Elevated", IUI_ALIGN_CENTER);
+        iui_button_styled(ui, "Elevated", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_ELEVATED);
         iui_grid_next(ui);
-        iui_text_button(ui, "Text", IUI_ALIGN_CENTER);
+        iui_button_styled(ui, "Text", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT);
         iui_grid_end(ui);
 
 #ifdef CONFIG_MODULE_ACTION
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ICON BUTTONS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ICON BUTTONS");
         iui_grid_begin(ui, 6, 60, 44, 4);
-        iui_icon_button(ui, "settings");
+        iui_icon_button(ui, "settings", IUI_ICON_BUTTON_STANDARD, NULL);
         iui_grid_next(ui);
-        iui_icon_button(ui, "search");
+        iui_icon_button(ui, "search", IUI_ICON_BUTTON_STANDARD, NULL);
         iui_grid_next(ui);
-        iui_icon_button(ui, "menu");
+        iui_icon_button(ui, "menu", IUI_ICON_BUTTON_STANDARD, NULL);
         iui_grid_next(ui);
-        iui_icon_button_filled(ui, "favorite");
+        iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_FILLED, NULL);
         iui_grid_next(ui);
-        iui_icon_button_tonal(ui, "share");
+        iui_icon_button(ui, "share", IUI_ICON_BUTTON_TONAL, NULL);
         iui_grid_next(ui);
-        iui_icon_button_outlined(ui, "add");
+        iui_icon_button(ui, "add", IUI_ICON_BUTTON_OUTLINED, NULL);
         iui_grid_end(ui);
 
         static bool icon_toggle_1 = false;
         static bool icon_toggle_2 = true;
         iui_grid_begin(ui, 2, 60, 44, 4);
-        iui_icon_button_toggle(ui, "favorite", &icon_toggle_1);
+        iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_STANDARD,
+                        &icon_toggle_1);
         iui_grid_next(ui);
-        iui_icon_button_toggle_filled(ui, "bookmark", &icon_toggle_2);
+        iui_icon_button(ui, "bookmark", IUI_ICON_BUTTON_FILLED, &icon_toggle_2);
         iui_grid_end(ui);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "FAB");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "FAB");
         iui_rect_t win_rect = iui_get_window_rect(ui);
         iui_rect_t layout = iui_get_layout_rect(ui);
         float fab_y = layout.y + 8.f;
         float x = win_rect.x + 12.f;
 
-        iui_fab(ui, x, fab_y, "add");
+        iui_fab(ui, x, fab_y, "add", IUI_FAB_STANDARD);
         x += 64.f;
         iui_fab_extended(ui, x, fab_y, "compose", "New");
 
-        iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 64.f});
-        iui_box_next(ui);
-        iui_box_end(ui);
+        if (iui_box_begin(
+                ui, &(iui_box_config_t) {.child_count = 1, .cross = 64.f})) {
+            iui_box_next(ui);
+            iui_box_end(ui);
+        }
 #endif /* CONFIG_MODULE_ACTION */
 
     } else if (tab_sel == 1) {
         /* Widgets Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SELECTION");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SELECTION");
 
         static uint32_t seg_sel = 0;
         const char *seg_opts[] = {"Day", "Week", "Month"};
@@ -931,17 +953,17 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 #ifdef CONFIG_MODULE_SELECTION
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CHIPS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CHIPS");
 
         iui_box_begin(
             ui, &(iui_box_config_t) {
                     .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
         iui_box_next(ui);
-        iui_chip_assist(ui, "Add event", "add");
+        iui_chip(ui, "Add event", IUI_CHIP_ASSIST, "add", NULL);
         iui_box_next(ui);
-        iui_chip_assist(ui, "Settings", "settings");
+        iui_chip(ui, "Settings", IUI_CHIP_ASSIST, "settings", NULL);
         iui_box_next(ui);
-        iui_chip_assist(ui, "Search", "search");
+        iui_chip(ui, "Search", IUI_CHIP_ASSIST, "search", NULL);
         iui_box_end(ui);
 
         static bool filter1 = false, filter2 = true, filter3 = false;
@@ -949,11 +971,11 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             ui, &(iui_box_config_t) {
                     .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
         iui_box_next(ui);
-        iui_chip_filter(ui, "Active", &filter1);
+        iui_chip(ui, "Active", IUI_CHIP_FILTER, NULL, &filter1);
         iui_box_next(ui);
-        iui_chip_filter(ui, "Pending", &filter2);
+        iui_chip(ui, "Pending", IUI_CHIP_FILTER, NULL, &filter2);
         iui_box_next(ui);
-        iui_chip_filter(ui, "Archived", &filter3);
+        iui_chip(ui, "Archived", IUI_CHIP_FILTER, NULL, &filter3);
         iui_box_end(ui);
 
         static bool input1_vis = true, input2_vis = true;
@@ -963,13 +985,15 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
                     .child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
         iui_box_next(ui);
         if (input1_vis) {
-            iui_chip_input(ui, "user@mail.com", &input1_removed);
+            iui_chip(ui, "user@mail.com", IUI_CHIP_INPUT, NULL,
+                     &input1_removed);
             if (input1_removed)
                 input1_vis = false;
         }
         iui_box_next(ui);
         if (input2_vis) {
-            iui_chip_input(ui, "tag:important", &input2_removed);
+            iui_chip(ui, "tag:important", IUI_CHIP_INPUT, NULL,
+                     &input2_removed);
             if (input2_removed)
                 input2_vis = false;
         }
@@ -979,17 +1003,17 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             ui, &(iui_box_config_t) {
                     .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
         iui_box_next(ui);
-        iui_chip_suggestion(ui, "Try this");
+        iui_chip(ui, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
         iui_box_next(ui);
-        iui_chip_suggestion(ui, "Popular");
+        iui_chip(ui, "Popular", IUI_CHIP_SUGGESTION, NULL, NULL);
         iui_box_next(ui);
-        iui_chip_suggestion(ui, "Recent");
+        iui_chip(ui, "Recent", IUI_CHIP_SUGGESTION, NULL, NULL);
         iui_box_end(ui);
 #endif /* CONFIG_MODULE_SELECTION */
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SCROLLABLE");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SCROLLABLE");
 
         static iui_scroll_state widget_scroll = {0};
         iui_scroll_begin(ui, &widget_scroll, 0.f, 60.f);
@@ -1001,72 +1025,79 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
     } else if (tab_sel == 2) {
         /* Elevation Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ELEVATION LEVELS");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Shadow depth increases with level");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ELEVATION LEVELS");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Shadow depth increases with level");
 
         uint32_t panel_bg = 0xFFE8E4E0;
-        iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 200.f});
-        iui_rect_t panel = iui_box_next(ui);
-        iui_draw_elevated_box(ui, panel, 12.f, IUI_ELEVATION_0, panel_bg);
+        if (iui_box_begin(
+                ui, &(iui_box_config_t) {.child_count = 1, .cross = 200.f})) {
+            iui_rect_t panel = iui_box_next(ui);
+            iui_draw_elevated_box(ui, panel, 12.f, IUI_ELEVATION_0, panel_bg);
 
-        float gx = panel.x + 12.f;
-        float gy = panel.y + 12.f;
-        float cw = 165.f, ch = 48.f, gapx = 12.f, gapy = 12.f;
+            float gx = panel.x + 12.f;
+            float gy = panel.y + 12.f;
+            float cw = 165.f, ch = 48.f, gapx = 12.f, gapy = 12.f;
 
-        for (int i = 0; i <= 5; i++) {
-            int col = i % 2, row = i / 2;
-            iui_rect_t box = {.x = gx + col * (cw + gapx),
-                              .y = gy + row * (ch + gapy),
-                              .width = cw,
-                              .height = ch};
-            iui_draw_elevated_box(ui, box, 8.f, (enum iui_elevation) i,
-                                  0xFFFFFFFF);
+            for (int i = 0; i <= 5; i++) {
+                int col = i % 2, row = i / 2;
+                iui_rect_t box = {.x = gx + col * (cw + gapx),
+                                  .y = gy + row * (ch + gapy),
+                                  .width = cw,
+                                  .height = ch};
+                iui_draw_elevated_box(ui, box, 8.f, (enum iui_elevation) i,
+                                      0xFFFFFFFF);
+            }
+            iui_box_end(ui);
         }
-        iui_box_end(ui);
 
         iui_grid_begin(ui, 3, 115, 20, 4);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "0: Flat");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "0: Flat");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "1: Cards");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "1: Cards");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "2: Buttons");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "2: Buttons");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "3: Dialogs");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "3: Dialogs");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "4: Drawers");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "4: Drawers");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "5: Modals");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "5: Modals");
         iui_grid_end(ui);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CARD STYLES");
-        iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 80.f});
-        iui_rect_t cp = iui_box_next(ui);
-        iui_draw_elevated_box(ui, cp, 12.f, IUI_ELEVATION_0, panel_bg);
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CARD STYLES");
+        if (iui_box_begin(
+                ui, &(iui_box_config_t) {.child_count = 1, .cross = 80.f})) {
+            iui_rect_t cp = iui_box_next(ui);
+            iui_draw_elevated_box(ui, cp, 12.f, IUI_ELEVATION_0, panel_bg);
 
-        float cardw = 100.f, cardh = 45.f, gap = 12.f;
-        float sx = cp.x + 16.f, sy = cp.y + 10.f;
+            float cardw = 100.f, cardh = 45.f, gap = 12.f;
+            float sx = cp.x + 16.f, sy = cp.y + 10.f;
 
-        iui_rect_t c1 = {sx, sy, cardw, cardh};
-        iui_draw_elevated_box(ui, c1, 8.f, IUI_ELEVATION_2, 0xFFFFFFFF);
+            iui_rect_t c1 = {sx, sy, cardw, cardh};
+            iui_draw_elevated_box(ui, c1, 8.f, IUI_ELEVATION_2, 0xFFFFFFFF);
 
-        iui_rect_t c2 = {sx + cardw + gap, sy, cardw, cardh};
-        iui_draw_elevated_box(ui, c2, 8.f, IUI_ELEVATION_0, 0xFFD0D0D0);
+            iui_rect_t c2 = {sx + cardw + gap, sy, cardw, cardh};
+            iui_draw_elevated_box(ui, c2, 8.f, IUI_ELEVATION_0, 0xFFD0D0D0);
 
-        iui_rect_t c3 = {sx + 2 * (cardw + gap), sy, cardw, cardh};
-        iui_draw_elevated_box(ui, c3, 8.f, IUI_ELEVATION_0, 0xFFFFFFFF);
-        iui_box_end(ui);
+            iui_rect_t c3 = {sx + 2 * (cardw + gap), sy, cardw, cardh};
+            iui_draw_elevated_box(ui, c3, 8.f, IUI_ELEVATION_0, 0xFFFFFFFF);
+            iui_box_end(ui);
+        }
 
         iui_grid_begin(ui, 3, 115, 20, 4);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Elevated");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Elevated");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Filled");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Filled");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Outlined");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Outlined");
         iui_grid_end(ui);
 
     } else if (tab_sel == 3) {
@@ -1074,10 +1105,13 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         static float animated_progress = 0.f;
         animated_progress = fmodf(animated_progress + delta_time * 20.f, 100.f);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SLIDERS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SLIDERS");
 
         static float slider_val = 50.f;
-        iui_slider(ui, "Progress", 0, 100, 1, &slider_val, "%.0f%%");
+        slider_val =
+            iui_slider(ui, slider_val, 0, 100, 1,
+                       &(iui_slider_options) {.start_text = "Progress",
+                                              .value_format = "%.0f%%"});
 
         static float slider_ex1 = 70.f;
         iui_slider_options opts1 = {
@@ -1086,7 +1120,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             .show_value_indicator = true,
             .value_format = "%.0f%%",
         };
-        slider_ex1 = iui_slider_ex(ui, slider_ex1, 0.f, 100.f, 5.f, &opts1);
+        slider_ex1 = iui_slider(ui, slider_ex1, 0.f, 100.f, 5.f, &opts1);
 
         static float slider_ex2 = 30.f;
         iui_slider_options opts2 = {
@@ -1096,19 +1130,22 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             .show_value_indicator = true,
             .value_format = "%.1f",
         };
-        slider_ex2 = iui_slider_ex(ui, slider_ex2, 0.f, 100.f, 0.5f, &opts2);
+        slider_ex2 = iui_slider(ui, slider_ex2, 0.f, 100.f, 0.5f, &opts2);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LINEAR PROGRESS");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slider-controlled:");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LINEAR PROGRESS");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Slider-controlled:");
         iui_progress_linear(ui, slider_val, 100, false);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Animated:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Animated:");
         iui_progress_linear(ui, animated_progress, 100, false);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CIRCULAR PROGRESS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CIRCULAR PROGRESS");
         if (iui_has_vector_primitives(ui)) {
             iui_grid_begin(ui, 4, 85, 50, 4);
             iui_progress_circular(ui, slider_val, 100, 40, false);
@@ -1120,8 +1157,8 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             iui_progress_circular(ui, 0, 100, 40, true);
             iui_grid_end(ui);
         } else {
-            iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                                "Requires vector primitives");
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "Requires vector primitives");
         }
 
     } else if (tab_sel == 4) {
@@ -1129,13 +1166,15 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         static bool show_banner = true;
 
         /* Tooltip demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "TOOLTIPS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "TOOLTIPS");
         iui_grid_begin(ui, 2, 170, 36, 8);
-        if (iui_filled_button(ui, "Hover for tip", IUI_ALIGN_CENTER))
+        if (iui_button_styled(ui, "Hover for tip", IUI_ALIGN_CENTER,
+                              IUI_BUTTON_FILLED))
             (void) 0;
         iui_tooltip(ui, "This is a plain tooltip");
         iui_grid_next(ui);
-        if (iui_tonal_button(ui, "Rich tooltip", IUI_ALIGN_CENTER))
+        if (iui_button_styled(ui, "Rich tooltip", IUI_ALIGN_CENTER,
+                              IUI_BUTTON_TONAL))
             (void) 0;
         if (iui_tooltip_rich(ui, "Rich Tooltip", "Detailed explanation here",
                              "Learn more"))
@@ -1145,48 +1184,49 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_divider(ui);
 
         /* Badge demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BADGES");
-        iui_box_begin(ui, &(iui_box_config_t) {
-                              .child_count = 4, .cross = 50.f, .gap = 8});
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BADGES");
+        if (iui_box_begin(ui, &(iui_box_config_t) {
+                                  .child_count = 4, .cross = 50.f, .gap = 8})) {
+            /* Badge dot */
+            iui_rect_t notif_slot = iui_box_next(ui);
+            float notif_cx = notif_slot.x + notif_slot.width * 0.5f;
+            float notif_cy = notif_slot.y + notif_slot.height * 0.5f;
+            if (iui_icon_button(ui, "notifications", IUI_ICON_BUTTON_STANDARD,
+                                NULL))
+                (void) 0;
+            iui_badge_dot(ui, notif_cx + 12.f, notif_cy - 12.f);
 
-        /* Badge dot */
-        iui_rect_t notif_slot = iui_box_next(ui);
-        float notif_cx = notif_slot.x + notif_slot.width * 0.5f;
-        float notif_cy = notif_slot.y + notif_slot.height * 0.5f;
-        if (iui_icon_button(ui, "notifications"))
-            (void) 0;
-        iui_badge_dot(ui, notif_cx + 12.f, notif_cy - 12.f);
+            /* Badge with count */
+            iui_rect_t mail_slot = iui_box_next(ui);
+            float mail_cx = mail_slot.x + mail_slot.width * 0.5f;
+            float mail_cy = mail_slot.y + mail_slot.height * 0.5f;
+            if (iui_icon_button(ui, "mail", IUI_ICON_BUTTON_STANDARD, NULL))
+                (void) 0;
+            iui_badge_number(ui, mail_cx + 12.f, mail_cy - 12.f, 7, 99);
 
-        /* Badge with count */
-        iui_rect_t mail_slot = iui_box_next(ui);
-        float mail_cx = mail_slot.x + mail_slot.width * 0.5f;
-        float mail_cy = mail_slot.y + mail_slot.height * 0.5f;
-        if (iui_icon_button(ui, "mail"))
-            (void) 0;
-        iui_badge_number(ui, mail_cx + 12.f, mail_cy - 12.f, 7, 99);
+            /* Badge with large count (clamped) */
+            iui_rect_t chat_slot = iui_box_next(ui);
+            float chat_cx = chat_slot.x + chat_slot.width * 0.5f;
+            float chat_cy = chat_slot.y + chat_slot.height * 0.5f;
+            if (iui_icon_button(ui, "chat", IUI_ICON_BUTTON_STANDARD, NULL))
+                (void) 0;
+            iui_badge_number(ui, chat_cx + 12.f, chat_cy - 12.f, 150, 99);
 
-        /* Badge with large count (clamped) */
-        iui_rect_t chat_slot = iui_box_next(ui);
-        float chat_cx = chat_slot.x + chat_slot.width * 0.5f;
-        float chat_cy = chat_slot.y + chat_slot.height * 0.5f;
-        if (iui_icon_button(ui, "chat"))
-            (void) 0;
-        iui_badge_number(ui, chat_cx + 12.f, chat_cy - 12.f, 150, 99);
+            /* Badge with count 0 (hidden) */
+            iui_rect_t inbox_slot = iui_box_next(ui);
+            float inbox_cx = inbox_slot.x + inbox_slot.width * 0.5f;
+            float inbox_cy = inbox_slot.y + inbox_slot.height * 0.5f;
+            if (iui_icon_button(ui, "inbox", IUI_ICON_BUTTON_STANDARD, NULL))
+                (void) 0;
+            iui_badge_number(ui, inbox_cx + 12.f, inbox_cy - 12.f, 0, 99);
 
-        /* Badge with count 0 (hidden) */
-        iui_rect_t inbox_slot = iui_box_next(ui);
-        float inbox_cx = inbox_slot.x + inbox_slot.width * 0.5f;
-        float inbox_cy = inbox_slot.y + inbox_slot.height * 0.5f;
-        if (iui_icon_button(ui, "inbox"))
-            (void) 0;
-        iui_badge_number(ui, inbox_cx + 12.f, inbox_cy - 12.f, 0, 99);
-
-        iui_box_end(ui);
+            iui_box_end(ui);
+        }
 
         iui_divider(ui);
 
         /* Banner demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BANNER");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BANNER");
         if (show_banner) {
             iui_banner_options banner_opts = {
                 .message = "Network connection lost",
@@ -1201,7 +1241,8 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
                 show_banner = false;
             }
         } else {
-            if (iui_text_button(ui, "Show Banner", IUI_ALIGN_LEFT))
+            if (iui_button_styled(ui, "Show Banner", IUI_ALIGN_LEFT,
+                                  IUI_BUTTON_TEXT))
                 show_banner = true;
             iui_newline(ui); /* Advance layout to match banner height */
         }
@@ -1209,7 +1250,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_divider(ui);
 
         /* Data Table demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "DATA TABLE");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "DATA TABLE");
         static iui_table_state table = {0}; /* user-provided state */
         const float col_widths[] = {-1.f, 80.f, 60.f};
         iui_table_begin(ui, &table, 3, col_widths);
@@ -1251,36 +1292,41 @@ static void draw_accessibility_window(iui_context *ui)
 
     const iui_theme_t *theme = iui_get_theme(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "THEME CONTRAST (WCAG 2.1)");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "THEME CONTRAST (WCAG 2.1)");
     int failures = iui_theme_validate_contrast(theme);
     if (failures == 0) {
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT,
-                             "All color pairs pass WCAG AA");
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "All color pairs pass WCAG AA");
     } else {
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT,
-                             "Warning: %d pairs fail WCAG AA", failures);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "Warning: %d pairs fail WCAG AA", failures);
     }
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "KEY CONTRAST RATIOS");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "KEY CONTRAST RATIOS");
     float surface_ratio = iui_contrast_ratio(theme->on_surface, theme->surface);
     float primary_ratio = iui_contrast_ratio(theme->on_primary, theme->primary);
     float error_ratio = iui_contrast_ratio(theme->on_error, theme->error);
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Text/Surface: %.1f:1 %s",
-                        surface_ratio,
-                        surface_ratio >= 4.5f ? "(AA)" : "(FAIL)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Primary btn: %.1f:1 %s",
-                        primary_ratio,
-                        primary_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Error btn: %.1f:1 %s", error_ratio,
-                        error_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Text/Surface: %.1f:1 %s", surface_ratio,
+                    surface_ratio >= 4.5f ? "(AA)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Primary btn: %.1f:1 %s", primary_ratio,
+                    primary_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Error btn: %.1f:1 %s", error_ratio,
+                    error_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "KEYBOARD FOCUS (Tab/Shift+Tab)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Press Tab to cycle focus");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "KEYBOARD FOCUS (Tab/Shift+Tab)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Press Tab to cycle focus");
 
     static bool a11y_check = false;
     iui_checkbox(ui, "Checkbox (Enter to toggle)", &a11y_check);
@@ -1292,40 +1338,57 @@ static void draw_accessibility_window(iui_context *ui)
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "SCREEN READER HINTS");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                        "Semantic descriptions for widgets:");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "SCREEN READER HINTS");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Semantic descriptions for widgets:");
 
     static char desc_buf[256];
 
-    iui_a11y_hint cb_hint =
-        iui_a11y_make_hint("Enable notifications", IUI_A11Y_ROLE_CHECKBOX);
-    cb_hint.state = a11y_check ? IUI_A11Y_STATE_CHECKED : IUI_A11Y_STATE_NONE;
+    iui_a11y_hint cb_hint = {
+        .label = "Enable notifications",
+        .role = IUI_A11Y_ROLE_CHECKBOX,
+        .state = a11y_check ? IUI_A11Y_STATE_CHECKED : IUI_A11Y_STATE_NONE,
+    };
     iui_a11y_describe(&cb_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "CB: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "CB: \"%s\"",
+                    desc_buf);
 
-    iui_a11y_hint radio_hint =
-        iui_a11y_make_set_hint(a11y_radio == 0   ? "Option A"
-                               : a11y_radio == 1 ? "Option B"
-                                                 : "Option C",
-                               IUI_A11Y_ROLE_RADIO, a11y_radio + 1, 3);
-    radio_hint.state = IUI_A11Y_STATE_SELECTED;
+    const char *radio_labels[] = {"Option A", "Option B", "Option C"};
+    iui_a11y_hint radio_hint = {
+        .label = radio_labels[a11y_radio == 0   ? 0
+                              : a11y_radio == 1 ? 1
+                                                : 2],
+        .role = IUI_A11Y_ROLE_RADIO,
+        .position_in_set = a11y_radio + 1,
+        .set_size = 3,
+        .state = IUI_A11Y_STATE_SELECTED,
+    };
     iui_a11y_describe(&radio_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Radio: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Radio: \"%s\"",
+                    desc_buf);
 
     static float a11y_slider = 75.f;
-    iui_a11y_hint slider_hint =
-        iui_a11y_make_slider_hint("Volume", a11y_slider, 0.f, 100.f);
+    iui_a11y_hint slider_hint = {
+        .label = "Volume",
+        .role = IUI_A11Y_ROLE_SLIDER,
+        .value_now = a11y_slider,
+        .value_max = 100.f,
+    };
     iui_a11y_describe(&slider_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slider: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Slider: \"%s\"",
+                    desc_buf);
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "RELATIVE LUMINANCE");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "RELATIVE LUMINANCE");
     float surf_lum = iui_relative_luminance(theme->surface);
     float on_surf_lum = iui_relative_luminance(theme->on_surface);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Surface: %.3f", surf_lum);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "On-Surface: %.3f", on_surf_lum);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Surface: %.3f",
+                    surf_lum);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "On-Surface: %.3f",
+                    on_surf_lum);
 
     iui_end_window(ui);
 }
@@ -1466,9 +1529,9 @@ static void fe_pop_undo(fe_state_t *st)
     st->sel_last.pt_idx = -1;
 }
 
-/* Compute canvas origin: baseline sits so that the full glyph
- * (ascent above, descent below) is centered vertically in the canvas.
- * Horizontally, center the glyph width (left..right) in the canvas.
+/* Compute canvas origin: baseline sits so that the full glyph (ascent above,
+ * descent below) is centered vertically in the canvas. Horizontally, center the
+ * glyph width (left..right) in the canvas.
  */
 static void fe_canvas_origin(const fe_state_t *st, float *ox, float *oy)
 {
@@ -1729,8 +1792,8 @@ static void fe_draw_control_points(iui_context *ui, const fe_state_t *st)
     }
 }
 
-/* Draw clickable ASCII grid (0x20..0x7E).
- * Dynamically fits columns to window width for consistent layout.
+/* Draw clickable ASCII grid (0x20..0x7E). Dynamically fits columns to window
+ * width for consistent layout.
  */
 static void fe_draw_char_grid(iui_context *ui, fe_state_t *st)
 {
@@ -1754,42 +1817,45 @@ static void fe_draw_char_grid(iui_context *ui, fe_state_t *st)
     int rows = (total_chars + cols - 1) / cols;
     float total_h = (float) rows * cell_h;
 
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = total_h});
-    iui_rect_t area = iui_box_next(ui);
+    if (iui_box_begin(
+            ui, &(iui_box_config_t) {.child_count = 1, .cross = total_h})) {
+        iui_rect_t area = iui_box_next(ui);
 
-    /* Recompute cell_w to fill the allocated width evenly */
-    cell_w = area.width / (float) cols;
+        /* Recompute cell_w to fill the allocated width evenly */
+        cell_w = area.width / (float) cols;
 
-    for (int ch = start_char; ch <= end_char; ch++) {
-        int idx = ch - start_char;
-        int col = idx % cols;
-        int row = idx / cols;
-        iui_rect_t cell = {area.x + (float) col * cell_w,
-                           area.y + (float) row * cell_h, cell_w, cell_h};
+        for (int ch = start_char; ch <= end_char; ch++) {
+            int idx = ch - start_char;
+            int col = idx % cols;
+            int row = idx / cols;
+            iui_rect_t cell = {area.x + (float) col * cell_w,
+                               area.y + (float) row * cell_h, cell_w, cell_h};
 
-        /* Highlight selected character */
-        if (ch == st->selected_char)
-            ui->renderer.draw_box(cell, 2.0f, theme->primary_container,
-                                  ui->renderer.user);
+            /* Highlight selected character */
+            if (ch == st->selected_char)
+                ui->renderer.draw_box(cell, 2.0f, theme->primary_container,
+                                      ui->renderer.user);
 
-        /* Draw character label */
-        const char label[2] = {(char) ch, '\0'};
-        float tw = iui_text_width_vec(label, ui->font_height);
-        float tx = cell.x + (cell_w - tw) * 0.5f;
-        float ty = cell.y + (cell_h - ui->font_height) * 0.5f;
-        iui_draw_text_vec(ui, tx, ty, label,
-                          ch == st->selected_char ? theme->on_primary_container
-                                                  : theme->on_surface);
+            /* Draw character label */
+            const char label[2] = {(char) ch, '\0'};
+            float tw = iui_text_width_vec(label, ui->font_height);
+            float tx = cell.x + (cell_w - tw) * 0.5f;
+            float ty = cell.y + (cell_h - ui->font_height) * 0.5f;
+            iui_draw_text_vec(ui, tx, ty, label,
+                              ch == st->selected_char
+                                  ? theme->on_primary_container
+                                  : theme->on_surface);
 
-        /* Hit test for mouse click */
-        float mx = ui->mouse_pos.x, my = ui->mouse_pos.y;
-        if ((ui->mouse_pressed & IUI_MOUSE_LEFT) && mx >= cell.x &&
-            mx < cell.x + cell.width && my >= cell.y &&
-            my < cell.y + cell.height) {
-            st->selected_char = ch;
+            /* Hit test for mouse click */
+            float mx = ui->mouse_pos.x, my = ui->mouse_pos.y;
+            if ((ui->mouse_pressed & IUI_MOUSE_LEFT) && mx >= cell.x &&
+                mx < cell.x + cell.width && my >= cell.y &&
+                my < cell.y + cell.height) {
+                st->selected_char = ch;
+            }
         }
+        iui_box_end(ui);
     }
-    iui_box_end(ui);
 }
 
 /* Draw compact operation list -- show selected op's neighborhood */
@@ -1815,18 +1881,19 @@ static void fe_draw_op_list(iui_context *ui, const fe_state_t *st)
         const char *type_str = (unsigned) op->type < 3 ? tn[op->type] : "?";
 
         if (op->type == FE_OP_CURVE) {
-            iui_text_body_small(
-                ui, IUI_ALIGN_LEFT, "%s%d:%s(%.0f,%.0f %.0f,%.0f %.0f,%.0f)",
-                is_sel ? ">" : " ", i, type_str, pts[0].x, pts[0].y, pts[1].x,
-                pts[1].y, pts[2].x, pts[2].y);
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "%s%d:%s(%.0f,%.0f %.0f,%.0f %.0f,%.0f)",
+                            is_sel ? ">" : " ", i, type_str, pts[0].x, pts[0].y,
+                            pts[1].x, pts[1].y, pts[2].x, pts[2].y);
         } else {
-            iui_text_body_small(ui, IUI_ALIGN_LEFT, "%s%d:%s(%.0f,%.0f)",
-                                is_sel ? ">" : " ", i, type_str, pts[0].x,
-                                pts[0].y);
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "%s%d:%s(%.0f,%.0f)", is_sel ? ">" : " ", i,
+                            type_str, pts[0].x, pts[0].y);
         }
     }
     if (g->n_ops > max_show)
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "  [%d/%d ops]", end, g->n_ops);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "  [%d/%d ops]", end, g->n_ops);
 }
 
 /* Handle mouse clicks on the canvas for point selection */
@@ -1973,31 +2040,35 @@ static void draw_font_editor_window(iui_context *ui)
             st.selected_char = 0x20;
     }
     iui_grid_next(ui);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "'%c' 0x%02X L:%d R:%d",
-                        st.selected_char >= 32 && st.selected_char <= 126
-                            ? (char) st.selected_char
-                            : '?',
-                        st.selected_char, st.glyph.left, st.glyph.right);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "'%c' 0x%02X L:%d R:%d",
+                    st.selected_char >= 32 && st.selected_char <= 126
+                        ? (char) st.selected_char
+                        : '?',
+                    st.selected_char, st.glyph.left, st.glyph.right);
     iui_grid_end(ui);
 
     /* Row 2: ASCII character grid */
     fe_draw_char_grid(ui, &st);
 
     /* Row 3: Zoom slider */
-    iui_slider(ui, "Zoom", 2.0f, 12.0f, 0.5f, &st.zoom, "%.1f");
+    st.zoom = iui_slider(
+        ui, st.zoom, 2.0f, 12.0f, 0.5f,
+        &(iui_slider_options) {.start_text = "Zoom", .value_format = "%.1f"});
 
     /* Row 4: Canvas -- dominant element, fills remaining space */
     float canvas_h = 280.0f;
-    iui_box_begin(ui,
-                  &(iui_box_config_t) {.child_count = 1, .cross = canvas_h});
-    st.canvas_rect = iui_box_next(ui);
+    if (iui_box_begin(
+            ui, &(iui_box_config_t) {.child_count = 1, .cross = canvas_h})) {
+        st.canvas_rect = iui_box_next(ui);
 
-    iui_push_clip(ui, st.canvas_rect);
-    fe_draw_canvas_bg(ui, &st);
-    fe_draw_glyph_path(ui, &st);
-    fe_draw_control_points(ui, &st);
-    iui_pop_clip(ui);
-    iui_box_end(ui);
+        iui_push_clip(ui, st.canvas_rect);
+        fe_draw_canvas_bg(ui, &st);
+        fe_draw_glyph_path(ui, &st);
+        fe_draw_control_points(ui, &st);
+        iui_pop_clip(ui);
+        iui_box_end(ui);
+    }
 
     /* Handle mouse and keyboard interaction */
     fe_handle_mouse(ui, &st);
@@ -2006,9 +2077,9 @@ static void draw_font_editor_window(iui_context *ui)
     /* Row 5: Compact info bar */
     iui_divider(ui);
     fe_draw_op_list(ui, &st);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                        "A:%d D:%d  Click=sel  Arrows=move  U=undo",
-                        st.glyph.ascent, st.glyph.descent);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "A:%d D:%d  Click=sel  Arrows=move  U=undo",
+                    st.glyph.ascent, st.glyph.descent);
 
     iui_end_window(ui);
 }
@@ -2033,91 +2104,101 @@ static void draw_motion_window(iui_context *ui, float delta_time)
     }
 
     float t = motion_timer / duration;
+    static uint32_t easing_sel = 1;
 
     static const char *easing_names[] = {"Linear", "Standard", "Decel",
                                          "Accel"};
-    static uint32_t easing_sel = 1;
     iui_segmented(ui, easing_names, 4, &easing_sel);
-    iui_newline(ui);
-
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = 50.f});
-    iui_rect_t track_area = iui_box_next(ui);
-
-    float track_y = track_area.y + track_area.height * 0.5f;
-    float track_left = track_area.x + 24.f;
-    float track_right = track_area.x + track_area.width - 24.f;
-    float track_w = track_right - track_left;
-
     float eased = iui_ease(t, (enum iui_easing) easing_sel);
+    iui_newline(ui);
 
-    iui_draw_line(ui, track_left, track_y, track_left + track_w, track_y, 4.f,
-                  theme->surface_container_highest);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 50.f})) {
+        iui_rect_t track_area = iui_box_next(ui);
 
-    if (eased > 0.01f) {
-        iui_draw_line(ui, track_left, track_y, track_left + track_w * eased,
-                      track_y, 4.f, theme->primary);
+        float track_y = track_area.y + track_area.height * 0.5f;
+        float track_left = track_area.x + 24.f;
+        float track_right = track_area.x + track_area.width - 24.f;
+        float track_w = track_right - track_left;
+
+        iui_draw_line(ui, track_left, track_y, track_left + track_w, track_y,
+                      4.f, theme->surface_container_highest);
+
+        if (eased > 0.01f) {
+            iui_draw_line(ui, track_left, track_y, track_left + track_w * eased,
+                          track_y, 4.f, theme->primary);
+        }
+
+        float ball_x = track_left + eased * track_w;
+        iui_draw_circle(ui, ball_x, track_y, 12.f, theme->primary, 0, 0);
+        iui_draw_circle(ui, ball_x, track_y, 5.f, theme->on_primary, 0, 0);
+
+        iui_draw_circle(ui, track_left, track_y, 4.f, theme->outline, 0, 0);
+        iui_draw_circle(ui, track_right, track_y, 4.f, theme->outline, 0, 0);
+        iui_box_end(ui);
     }
 
-    float ball_x = track_left + eased * track_w;
-    iui_draw_circle(ui, ball_x, track_y, 12.f, theme->primary, 0, 0);
-    iui_draw_circle(ui, ball_x, track_y, 5.f, theme->on_primary, 0, 0);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 160.f})) {
+        iui_rect_t graph_area = iui_box_next(ui);
 
-    iui_draw_circle(ui, track_left, track_y, 4.f, theme->outline, 0, 0);
-    iui_draw_circle(ui, track_right, track_y, 4.f, theme->outline, 0, 0);
-    iui_box_end(ui);
+        float gx = graph_area.x + 20.f;
+        float gy = graph_area.y + graph_area.height - 20.f;
+        float gw = graph_area.width - 40.f;
+        float gh = graph_area.height - 40.f;
 
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = 160.f});
-    iui_rect_t graph_area = iui_box_next(ui);
+        iui_draw_line(ui, gx + gw * 0.5f, gy, gx + gw * 0.5f, gy - gh, 1.f,
+                      theme->surface_container_high);
+        iui_draw_line(ui, gx, gy - gh * 0.5f, gx + gw, gy - gh * 0.5f, 1.f,
+                      theme->surface_container_high);
 
-    float gx = graph_area.x + 20.f;
-    float gy = graph_area.y + graph_area.height - 20.f;
-    float gw = graph_area.width - 40.f;
-    float gh = graph_area.height - 40.f;
+        iui_draw_line(ui, gx, gy, gx + gw, gy, 1.f, theme->outline);
+        iui_draw_line(ui, gx, gy, gx, gy - gh, 1.f, theme->outline);
+        iui_draw_line(ui, gx, gy, gx + gw, gy - gh, 1.f,
+                      theme->outline_variant);
 
-    iui_draw_line(ui, gx + gw * 0.5f, gy, gx + gw * 0.5f, gy - gh, 1.f,
-                  theme->surface_container_high);
-    iui_draw_line(ui, gx, gy - gh * 0.5f, gx + gw, gy - gh * 0.5f, 1.f,
-                  theme->surface_container_high);
+        float px = gx, py = gy;
+        for (int i = 1; i <= 40; i++) {
+            float st = (float) i / 40.f;
+            float se = iui_ease(st, (enum iui_easing) easing_sel);
+            float nx = gx + st * gw;
+            float ny = gy - se * gh;
+            iui_draw_line(ui, px, py, nx, ny, 2.f, theme->primary);
+            px = nx;
+            py = ny;
+        }
 
-    iui_draw_line(ui, gx, gy, gx + gw, gy, 1.f, theme->outline);
-    iui_draw_line(ui, gx, gy, gx, gy - gh, 1.f, theme->outline);
-    iui_draw_line(ui, gx, gy, gx + gw, gy - gh, 1.f, theme->outline_variant);
-
-    float px = gx, py = gy;
-    for (int i = 1; i <= 40; i++) {
-        float st = (float) i / 40.f;
-        float se = iui_ease(st, (enum iui_easing) easing_sel);
-        float nx = gx + st * gw;
-        float ny = gy - se * gh;
-        iui_draw_line(ui, px, py, nx, ny, 2.f, theme->primary);
-        px = nx;
-        py = ny;
+        float dot_x = gx + t * gw;
+        float dot_y = gy - eased * gh;
+        iui_draw_circle(ui, dot_x, dot_y, 6.f, theme->tertiary, 0, 0);
+        iui_box_end(ui);
     }
 
-    float dot_x = gx + t * gw;
-    float dot_y = gy - eased * gh;
-    iui_draw_circle(ui, dot_x, dot_y, 6.f, theme->tertiary, 0, 0);
-    iui_box_end(ui);
-
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8});
-    iui_box_next(ui);
-    iui_text_body_medium(ui, IUI_ALIGN_CENTER, "t = %.2f", t);
-    iui_box_next(ui);
-    iui_text_body_medium(ui, IUI_ALIGN_CENTER, "y = %.2f", eased);
-    iui_box_end(ui);
+    if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
+        iui_box_next(ui);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "t = %.2f",
+                        t);
+        iui_box_next(ui);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "y = %.2f",
+                        eased);
+        iui_box_end(ui);
+    }
 
     iui_newline(ui);
 
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8});
-    iui_box_next(ui);
-    if (iui_filled_button(ui, playing ? "Pause" : "Play", IUI_ALIGN_CENTER)) {
-        playing = !playing;
+    if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
+        iui_box_next(ui);
+        if (iui_button_styled(ui, playing ? "Pause" : "Play", IUI_ALIGN_CENTER,
+                              IUI_BUTTON_FILLED)) {
+            playing = !playing;
+        }
+        iui_box_next(ui);
+        if (iui_button_styled(ui, "Reset", IUI_ALIGN_CENTER,
+                              IUI_BUTTON_OUTLINED)) {
+            motion_timer = 0.f;
+        }
+        iui_box_end(ui);
     }
-    iui_box_next(ui);
-    if (iui_outlined_button(ui, "Reset", IUI_ALIGN_CENTER)) {
-        motion_timer = 0.f;
-    }
-    iui_box_end(ui);
 
     iui_end_window(ui);
 }
@@ -2127,19 +2208,19 @@ static void draw_motion_window(iui_context *ui, float delta_time)
 static void draw_textfield_window(iui_context *ui)
 {
     static char basic_text[64] = "";
-    static size_t basic_cursor = 0;
+    static iui_edit_state basic_edit = {0};
     static char password_text[64] = "";
-    static size_t password_cursor = 0;
+    static iui_edit_state password_edit = {0};
     static bool password_visible = false;
     static char readonly_text[64] = "Read-only content";
-    static size_t readonly_cursor = 0;
+    static iui_edit_state readonly_edit = {0};
     static char disabled_text[64] = "Disabled field";
-    static size_t disabled_cursor = 0;
+    static iui_edit_state disabled_edit = {0};
     static char validated_text[64] = "";
-    static size_t validated_cursor = 0;
+    static iui_edit_state validated_edit = {0};
     /* Text selection demo state */
     static char selection_text[128] = "Select me with mouse drag";
-    static iui_edit_state selection_state = {0};
+    static iui_edit_state selection_edit = {0};
     /* Scroll state for the window content */
     static iui_scroll_state scroll = {0};
 
@@ -2149,35 +2230,35 @@ static void draw_textfield_window(iui_context *ui)
     /* Scrollable content area */
     iui_scroll_begin(ui, &scroll, 0.f, 360.f);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "BASIC (FILLED)");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BASIC (FILLED)");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_FILLED,
             .placeholder = "Enter text...",
         };
-        iui_textfield(ui, basic_text, sizeof(basic_text), &basic_cursor, &opts);
+        iui_textfield(ui, basic_text, sizeof(basic_text), &basic_edit, &opts);
     }
     iui_newline(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "WITH SELECTION");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SELECTION");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
             .placeholder = "Select with mouse or Shift+arrows",
         };
-        iui_textfield_with_selection(ui, selection_text, sizeof(selection_text),
-                                     &selection_state, &opts);
+        iui_textfield(ui, selection_text, sizeof(selection_text),
+                      &selection_edit, &opts);
     }
     iui_newline(ui);
 
 #ifdef CONFIG_MODULE_SEARCH
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "SEARCH BAR");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SEARCH BAR");
     {
         static char searchbar_text[256] = "";
         static size_t searchbar_cursor = 0;
-        iui_search_bar_result r = iui_search_bar_ex(
+        iui_search_bar_result r = iui_search_bar(
             ui, searchbar_text, sizeof(searchbar_text), &searchbar_cursor,
-            "Search anything...", NULL, NULL);
+            &(iui_search_bar_options) {.placeholder = "Search anything..."});
         if (r.submitted) {
             printf("Search submitted: %s\n", searchbar_text);
         }
@@ -2188,7 +2269,7 @@ static void draw_textfield_window(iui_context *ui)
     iui_newline(ui);
 #endif /* CONFIG_MODULE_SEARCH */
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "PASSWORD FIELD");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "PASSWORD FIELD");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
@@ -2199,14 +2280,15 @@ static void draw_textfield_window(iui_context *ui)
             .password_mode = !password_visible,
         };
         iui_textfield_result r = iui_textfield(
-            ui, password_text, sizeof(password_text), &password_cursor, &opts);
+            ui, password_text, sizeof(password_text), &password_edit, &opts);
         if (r.trailing_icon_clicked) {
             password_visible = !password_visible;
         }
     }
     iui_newline(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "VALIDATED FIELD");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "VALIDATED FIELD");
     {
         size_t len = strlen(validated_text);
         enum iui_textfield_icon trailing = IUI_TEXTFIELD_ICON_NONE;
@@ -2221,32 +2303,32 @@ static void draw_textfield_window(iui_context *ui)
             .trailing_icon = trailing,
         };
         iui_textfield(ui, validated_text, sizeof(validated_text),
-                      &validated_cursor, &opts);
+                      &validated_edit, &opts);
     }
     iui_newline(ui);
 
     iui_divider(ui);
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "STATES");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "STATES");
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Read-only:");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Read-only:");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
             .read_only = true,
         };
-        iui_textfield(ui, readonly_text, sizeof(readonly_text),
-                      &readonly_cursor, &opts);
+        iui_textfield(ui, readonly_text, sizeof(readonly_text), &readonly_edit,
+                      &opts);
     }
     iui_newline(ui);
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Disabled:");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Disabled:");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_FILLED,
             .disabled = true,
         };
-        iui_textfield(ui, disabled_text, sizeof(disabled_text),
-                      &disabled_cursor, &opts);
+        iui_textfield(ui, disabled_text, sizeof(disabled_text), &disabled_edit,
+                      &opts);
     }
 
     iui_scroll_end(ui, &scroll);
@@ -2262,7 +2344,8 @@ static void draw_appbar_demo_window(iui_context *ui)
 
     static int appbar_tab = 0;
     static const char *appbar_tabs[] = {"Small", "Center", "Medium", "Large"};
-    appbar_tab = iui_tabs(ui, appbar_tab, 4, appbar_tabs);
+    appbar_tab =
+        iui_tabs(ui, appbar_tab, 4, appbar_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     /* Scroll state for collapsible variants */
@@ -2273,8 +2356,10 @@ static void draw_appbar_demo_window(iui_context *ui)
 
     if (appbar_tab == 0) {
         /* Small App Bar (64dp, fixed) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SMALL APP BAR (64dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Fixed height, title on left");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "SMALL APP BAR (64dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Fixed height, title on left");
         iui_newline(ui);
 
         /* Draw app bar - returns true if nav icon clicked */
@@ -2287,13 +2372,15 @@ static void draw_appbar_demo_window(iui_context *ui)
             printf("Settings action clicked\n");
 
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Click hamburger menu or action icons");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Click hamburger menu or action icons");
 
     } else if (appbar_tab == 1) {
         /* Center-aligned App Bar (64dp, fixed) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CENTER-ALIGNED (64dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Fixed height, centered title");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CENTER-ALIGNED (64dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Fixed height, centered title");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Centered", IUI_APPBAR_CENTER, 0))
@@ -2302,13 +2389,15 @@ static void draw_appbar_demo_window(iui_context *ui)
             printf("Favorite action clicked\n");
 
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Title is centered in the bar");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Title is centered in the bar");
 
     } else if (appbar_tab == 2) {
         /* Medium App Bar (112dp -> 64dp on scroll) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "MEDIUM APP BAR (112dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Collapses to 64dp on scroll, title at bottom");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "MEDIUM APP BAR (112dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Collapses to 64dp on scroll, title at bottom");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Medium Bar", IUI_APPBAR_MEDIUM,
@@ -2320,7 +2409,8 @@ static void draw_appbar_demo_window(iui_context *ui)
         if (iui_top_app_bar_action(ui, "bookmark"))
             printf("Bookmark action clicked\n");
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll content below:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Scroll content below:");
         iui_scroll_begin(ui, &appbar_scroll, 0.f, 180.f);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
@@ -2331,9 +2421,10 @@ static void draw_appbar_demo_window(iui_context *ui)
 
     } else if (appbar_tab == 3) {
         /* Large App Bar (152dp -> 64dp on scroll) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LARGE APP BAR (152dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Collapses to 64dp, prominent title");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LARGE APP BAR (152dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Collapses to 64dp, prominent title");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Large Title", IUI_APPBAR_LARGE,
@@ -2347,7 +2438,8 @@ static void draw_appbar_demo_window(iui_context *ui)
         if (iui_top_app_bar_action(ui, "delete"))
             printf("Delete action clicked\n");
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll content below:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Scroll content below:");
         iui_scroll_begin(ui, &appbar_scroll, 0.f, 150.f);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
@@ -2358,8 +2450,8 @@ static void draw_appbar_demo_window(iui_context *ui)
     }
 
     iui_divider(ui);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll offset: %.0f px",
-                        scroll_offset);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Scroll offset: %.0f px", scroll_offset);
 
     iui_end_window(ui);
 }
@@ -2373,7 +2465,7 @@ static void draw_list_demo_window(iui_context *ui)
 
     static int list_tab = 0;
     static const char *list_tabs[] = {"Simple", "Two-line", "Controls"};
-    list_tab = iui_tabs(ui, list_tab, 3, list_tabs);
+    list_tab = iui_tabs(ui, list_tab, 3, list_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     static iui_scroll_state list_scroll = {0};
@@ -2381,44 +2473,55 @@ static void draw_list_demo_window(iui_context *ui)
 
     if (list_tab == 0) {
         /* Simple one-line lists */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ONE-LINE LISTS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ONE-LINE LISTS");
         iui_newline(ui);
 
-        if (iui_list_item_simple(ui, "Inbox", "mail"))
-            printf("Inbox clicked\n");
-        if (iui_list_item_simple(ui, "Starred", "star"))
-            printf("Starred clicked\n");
-        if (iui_list_item_simple(ui, "Sent", "send"))
-            printf("Sent clicked\n");
-        if (iui_list_item_simple(ui, "Drafts", "edit"))
-            printf("Drafts clicked\n");
-
-        iui_list_divider(ui);
-
-        if (iui_list_item_simple(ui, "Settings", "settings"))
-            printf("Settings clicked\n");
-        if (iui_list_item_simple(ui, "Help & Feedback", "help"))
-            printf("Help clicked\n");
+        static const char *const one_line[][2] = {
+            {"Inbox", "mail"},        {"Starred", "star"},
+            {"Sent", "send"},         {"Drafts", "edit"},
+            {"Settings", "settings"}, {"Help & Feedback", "help"},
+        };
+        for (int i = 0; i < 6; i++) {
+            if (i == 4)
+                iui_list_divider(ui);
+            iui_list_item_options item = {
+                .headline = one_line[i][0],
+                .leading_type = IUI_LIST_LEADING_ICON,
+                .leading_icon = one_line[i][1],
+            };
+            if (iui_list_item(ui, &item))
+                printf("%s clicked\n", one_line[i][0]);
+        }
 
     } else if (list_tab == 1) {
         /* Two-line lists with supporting text */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "TWO-LINE LISTS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "TWO-LINE LISTS");
         iui_newline(ui);
 
-        if (iui_list_item_two_line(ui, "John Doe", "Hey, are you free today?",
-                                   "person"))
-            printf("John clicked\n");
-        if (iui_list_item_two_line(ui, "Jane Smith",
-                                   "Meeting rescheduled to 3pm", "person"))
-            printf("Jane clicked\n");
-        if (iui_list_item_two_line(ui, "Project Update",
-                                   "Sprint review tomorrow", "folder"))
-            printf("Project clicked\n");
+        static const char *const two_line[][3] = {
+            {"John Doe", "Hey, are you free today?", "person"},
+            {"Jane Smith", "Meeting rescheduled to 3pm", "person"},
+            {"Project Update", "Sprint review tomorrow", "folder"},
+        };
+        for (int i = 0; i < 3; i++) {
+            iui_list_item_options msg = {
+                .type = IUI_LIST_TWO_LINE,
+                .headline = two_line[i][0],
+                .supporting = two_line[i][1],
+                .leading_type = IUI_LIST_LEADING_ICON,
+                .leading_icon = two_line[i][2],
+            };
+            if (iui_list_item(ui, &msg))
+                printf("%s clicked\n", two_line[i][0]);
+        }
 
         iui_list_divider(ui);
 
         /* With trailing meta text */
-        iui_list_item item = {
+        iui_list_item_options item = {
+            .type = IUI_LIST_TWO_LINE,
             .headline = "System Update",
             .supporting = "New version available",
             .leading_type = IUI_LIST_LEADING_ICON,
@@ -2427,7 +2530,7 @@ static void draw_list_demo_window(iui_context *ui)
             .trailing_text = "2 min",
             .show_divider = true,
         };
-        if (iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item))
+        if (iui_list_item(ui, &item))
             printf("Update clicked\n");
 
         item.headline = "Storage Alert";
@@ -2435,36 +2538,38 @@ static void draw_list_demo_window(iui_context *ui)
         item.leading_icon = "warning";
         item.trailing_text = "5 min";
         item.show_divider = false;
-        if (iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item))
+        if (iui_list_item(ui, &item))
             printf("Storage clicked\n");
 
     } else if (list_tab == 2) {
         /* Lists with interactive controls */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LISTS WITH CONTROLS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LISTS WITH CONTROLS");
         iui_newline(ui);
 
         /* Checkbox lists */
         static bool check1 = false, check2 = true, check3 = false;
 
-        iui_list_item item = {
+        iui_list_item_options item = {
+            .type = IUI_LIST_TWO_LINE,
             .headline = "Enable notifications",
             .supporting = "Get alerts for new messages",
             .leading_type = IUI_LIST_LEADING_CHECKBOX,
             .checkbox_value = &check1,
             .show_divider = true,
         };
-        iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item);
+        iui_list_item(ui, &item);
 
         item.headline = "Auto-sync";
         item.supporting = "Sync data automatically";
         item.checkbox_value = &check2;
-        iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item);
+        iui_list_item(ui, &item);
 
         item.headline = "Dark mode";
         item.supporting = "Use dark color scheme";
         item.checkbox_value = &check3;
         item.show_divider = false;
-        iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item);
+        iui_list_item(ui, &item);
 
         iui_list_divider(ui);
 
@@ -2478,39 +2583,39 @@ static void draw_list_demo_window(iui_context *ui)
         item.trailing_type = IUI_LIST_TRAILING_SWITCH;
         item.checkbox_value = &switch1;
         item.show_divider = true;
-        iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item);
+        iui_list_item(ui, &item);
 
         item.headline = "Bluetooth";
         item.supporting = "Not connected";
         item.leading_icon = "bluetooth";
         item.checkbox_value = &switch2;
         item.show_divider = false;
-        iui_list_item_ex(ui, IUI_LIST_TWO_LINE, &item);
+        iui_list_item(ui, &item);
 
         iui_list_divider(ui);
 
         /* Radio button lists */
         static int sort_option = 0;
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "Sort by:");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Sort by:");
         iui_newline(ui);
 
-        iui_list_item radio_item = {
+        iui_list_item_options radio_item = {
             .headline = "Name",
             .leading_type = IUI_LIST_LEADING_RADIO,
             .radio_value = &sort_option,
             .radio_option = 0,
             .show_divider = true,
         };
-        iui_list_item_ex(ui, IUI_LIST_ONE_LINE, &radio_item);
+        iui_list_item(ui, &radio_item);
 
         radio_item.headline = "Date";
         radio_item.radio_option = 1;
-        iui_list_item_ex(ui, IUI_LIST_ONE_LINE, &radio_item);
+        iui_list_item(ui, &radio_item);
 
         radio_item.headline = "Size";
         radio_item.radio_option = 2;
         radio_item.show_divider = false;
-        iui_list_item_ex(ui, IUI_LIST_ONE_LINE, &radio_item);
+        iui_list_item(ui, &radio_item);
     }
 
     iui_scroll_end(ui, &list_scroll);
@@ -2526,14 +2631,15 @@ static void draw_navigation_demo_window(iui_context *ui)
 
     static int nav_tab = 0;
     static const char *nav_tabs[] = {"Rail", "Bar", "Drawer"};
-    nav_tab = iui_tabs(ui, nav_tab, 3, nav_tabs);
+    nav_tab = iui_tabs(ui, nav_tab, 3, nav_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     if (nav_tab == 0) {
         /* Navigation Rail Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION RAIL");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Vertical navigation for tablet/desktop");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION RAIL");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Vertical navigation for tablet/desktop");
         iui_newline(ui);
 
         static iui_nav_rail_state rail_state = {0};
@@ -2542,7 +2648,7 @@ static void draw_navigation_demo_window(iui_context *ui)
         /* Toggle button for expanded state */
         if (iui_button(ui, rail_state.expanded ? "Collapse" : "Expand",
                        IUI_ALIGN_LEFT)) {
-            iui_nav_rail_toggle(&rail_state);
+            rail_state.expanded = !rail_state.expanded;
         }
 #else
         iui_text(ui, IUI_ALIGN_LEFT,
@@ -2551,18 +2657,18 @@ static void draw_navigation_demo_window(iui_context *ui)
 #endif
         iui_newline(ui);
 
-        /* Get available area.
-         * iui_get_remaining_height() reads the live window clip rect so it
-         * correctly accounts for title bar, padding, and decorations —
-         * unlike (win.y + win.height - layout.y) which uses the outer frame.
+        /* Get available area. iui_get_remaining_height() reads the live window
+         * clip rect so it correctly accounts for title bar, padding, and
+         * decorations — unlike (win.y + win.height - layout.y) which uses the
+         * outer frame.
          *
-         * Snap rail_height to the nearest row_h multiple so skip_rows
-         * advances the cursor exactly to the rail bottom with 2 rows
-         * guaranteed for the status text below: given
+         * Snap rail_height to the nearest row_h multiple so skip_rows advances
+         * the cursor exactly to the rail bottom with 2 rows guaranteed for the
+         * status text below: given
          *   avail_rows = floor((avail - 8) / row_h)
          *   rail_height = (avail_rows - 2) * row_h - 8
-         * the cursor after skip_rows equals (avail_rows-2)*row_h, leaving
-         * at least 2*row_h + remainder between cursor and clip_bottom.
+         * the cursor after skip_rows equals (avail_rows-2)*row_h, leaving at
+         * least 2*row_h + remainder between cursor and clip_bottom.
          */
         iui_rect_t layout = iui_get_layout_rect(ui);
         float rail_x = layout.x;
@@ -2590,10 +2696,9 @@ static void draw_navigation_demo_window(iui_context *ui)
 
         iui_nav_rail_end(ui, &rail_state);
 
-        /* Advance layout cursor past the rail.
-         * rail_y starts 8dp below layout.y, so total vertical span from
-         * layout.y is (8 + rail_height).  Use ceilf to avoid landing inside
-         * the rail's last row.
+        /* Advance layout cursor past the rail. rail_y starts 8dp below
+         * layout.y, so total vertical span from layout.y is (8 + rail_height).
+         * Use ceilf to avoid landing inside the rail's last row.
          *
          * Subtract a small epsilon before ceiling to prevent FP rounding (e.g.
          * 8.f + (N*row_h - 8.f) may compute as N*row_h + epsilon) from silently
@@ -2607,32 +2712,35 @@ static void draw_navigation_demo_window(iui_context *ui)
         int skip_rows = (int) ceilf((8.f + rail_height - eps) / row_h);
         for (int i = 0; i < skip_rows; i++)
             iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Selected: %d",
-                            rail_state.selected);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Selected: %d",
+                        rail_state.selected);
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "State: %s",
-                            rail_state.expanded ? "Expanded" : "Collapsed");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "State: %s",
+                        rail_state.expanded ? "Expanded" : "Collapsed");
 
     } else if (nav_tab == 1) {
         /* Navigation Bar Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION BAR");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Bottom navigation for mobile");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION BAR");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Bottom navigation for mobile");
         iui_newline(ui);
 
         static iui_nav_bar_state bar_state = {0};
 
         /* Content area simulation */
-        iui_text_body_medium(ui, IUI_ALIGN_CENTER, "Content Area");
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Content Area");
         for (int i = 0; i < 6; i++)
             iui_newline(ui);
 
         const char *section_names[] = {"Home", "Search", "Favorites", "Profile",
                                        "Settings"};
-        iui_text_body_large(ui, IUI_ALIGN_CENTER, "Current: %s",
-                            section_names[bar_state.selected]);
+        iui_text_styled(ui, IUI_TEXT_BODY_LARGE, IUI_ALIGN_CENTER,
+                        "Current: %s", section_names[bar_state.selected]);
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER,
-                            "Tap items below to navigate");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "Tap items below to navigate");
 
         /* Push down to bottom */
         for (int i = 0; i < 5; i++)
@@ -2656,8 +2764,10 @@ static void draw_navigation_demo_window(iui_context *ui)
 
     } else if (nav_tab == 2) {
         /* Navigation Drawer Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION DRAWER");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slide-out side panel");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION DRAWER");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Slide-out side panel");
         iui_newline(ui);
 
         static iui_nav_drawer_state drawer_state = {.modal = true};
@@ -2676,8 +2786,8 @@ static void draw_navigation_demo_window(iui_context *ui)
         /* Show current selection */
         const char *drawer_items[] = {"Inbox", "Starred", "Sent", "Drafts",
                                       "Trash"};
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT, "Selected: %s",
-                             drawer_items[drawer_state.selected]);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "Selected: %s", drawer_items[drawer_state.selected]);
         iui_newline(ui);
 
         /* Modal toggle */
@@ -2688,8 +2798,8 @@ static void draw_navigation_demo_window(iui_context *ui)
         }
         iui_newline(ui);
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Animation progress: %.2f",
-                            drawer_state.anim_progress);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Animation progress: %.2f", drawer_state.anim_progress);
 
         /* Get position for drawer (left edge of window) */
         iui_rect_t drawer_layout = iui_get_layout_rect(ui);
@@ -2703,6 +2813,7 @@ static void draw_navigation_demo_window(iui_context *ui)
             iui_nav_drawer_item(ui, &drawer_state, "star", "Starred", 1);
             iui_nav_drawer_item(ui, &drawer_state, "send", "Sent", 2);
             iui_nav_drawer_item(ui, &drawer_state, "drafts", "Drafts", 3);
+            iui_nav_drawer_divider(ui, &drawer_state);
             iui_nav_drawer_item(ui, &drawer_state, "delete", "Trash", 4);
 
             iui_nav_drawer_end(ui, &drawer_state);
@@ -2734,16 +2845,14 @@ static void draw_navigation_demo_window(iui_context *ui)
 
 /* Demo Window Height Calculation
  *
- * The Demo window height depends on the number of
- * enabled feature toggles.
- * Each toggle occupies a grid cell,
- * arranged in 2 columns.
+ * The Demo window height depends on the number of enabled feature toggles. Each
+ * toggle occupies a grid cell, arranged in 2 columns.
  */
 
-/* Count enabled demo toggles at runtime.
- * Must mirror the toggle grid in example_frame exactly.
- * The entire grid is gated on CONFIG_MODULE_INPUT; entries within follow
- * the same preprocessor conditions as their iui_switch() calls.
+/* Count enabled demo toggles at runtime. Must mirror the toggle grid in
+ * example_frame exactly. The entire grid is gated on CONFIG_MODULE_INPUT;
+ * entries within follow the same preprocessor conditions as their iui_switch()
+ * calls.
  */
 static int get_demo_toggle_count(void)
 {
@@ -2948,9 +3057,9 @@ static const char *dropdown_options[] = {"Option 1", "Option 2", "Option 3",
 #endif
 
 #ifdef CONFIG_MODULE_BASIC
-/* Helper to make demo windows exclusive (only one visible at a time).
- * Clears all show_* flags except the one being activated.
- * Only used when control panel is active (requires MODULE_BASIC).
+/* Helper to make demo windows exclusive (only one visible at a time). Clears
+ * all show_* flags except the one being activated. Only used when control panel
+ * is active (requires MODULE_BASIC).
  */
 static void demo_close_other_windows(demo_state_t *state, const bool *keep_open)
 {
@@ -3015,9 +3124,8 @@ static void demo_close_other_windows(demo_state_t *state, const bool *keep_open)
 }
 #endif /* CONFIG_MODULE_BASIC */
 
-/* Frame callback.
- * Processes a single frame. Called from native while loop in main()
- * or from emscripten_set_main_loop_arg().
+/* Frame callback. Processes a single frame. Called from native while loop in
+ * main() or from emscripten_set_main_loop_arg().
  */
 static void example_frame(void *arg)
 {
@@ -3086,26 +3194,29 @@ static void example_frame(void *arg)
 #ifdef CONFIG_MODULE_OVERLAY
     /* Menu bar */
     iui_sizing_t menu_sizes[] = {IUI_FIXED(60), IUI_FIXED(60)};
-    iui_box_begin(ui, &(iui_box_config_t) {
-                          .child_count = 2, .sizes = menu_sizes, .gap = 4});
-    iui_rect_t file_btn_slot = iui_box_next(ui);
-    if (iui_text_button(ui, "File", IUI_ALIGN_CENTER)) {
-        iui_menu_close(&state->edit_menu);
-        iui_menu_open(&state->file_menu, "file_menu", file_btn_slot.x,
-                      file_btn_slot.y + file_btn_slot.height);
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {
+                          .child_count = 2, .sizes = menu_sizes, .gap = 4})) {
+        iui_rect_t file_btn_slot = iui_box_next(ui);
+        if (iui_button_styled(ui, "File", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT)) {
+            iui_menu_close(&state->edit_menu);
+            iui_menu_open(&state->file_menu, file_btn_slot.x,
+                          file_btn_slot.y + file_btn_slot.height);
+        }
+        iui_rect_t edit_btn_slot = iui_box_next(ui);
+        if (iui_button_styled(ui, "Edit", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT)) {
+            iui_menu_close(&state->file_menu);
+            iui_menu_open(&state->edit_menu, edit_btn_slot.x,
+                          edit_btn_slot.y + edit_btn_slot.height);
+        }
+        iui_box_end(ui);
     }
-    iui_rect_t edit_btn_slot = iui_box_next(ui);
-    if (iui_text_button(ui, "Edit", IUI_ALIGN_CENTER)) {
-        iui_menu_close(&state->file_menu);
-        iui_menu_open(&state->edit_menu, "edit_menu", edit_btn_slot.x,
-                      edit_btn_slot.y + edit_btn_slot.height);
-    }
-    iui_box_end(ui);
 #endif /* CONFIG_MODULE_OVERLAY */
     iui_newline(ui);
 
 #ifdef CONFIG_MODULE_INPUT
     /* Toggle switches - requires MODULE_INPUT
+     *
      * Windows are exclusive: only one demo window visible at a time.
      */
     const float toggle_grid_pad = 4.f;
@@ -3216,13 +3327,15 @@ static void example_frame(void *arg)
         (iui_get_layout_rect(ui).width - action_grid_pad) * 0.5f;
     iui_grid_begin(ui, 2, action_cell_w, 26, action_grid_pad);
 #ifdef CONFIG_MODULE_OVERLAY
-    if (iui_filled_button(ui, "Dialog Demo", IUI_ALIGN_CENTER)) {
+    if (iui_button_styled(ui, "Dialog Demo", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_FILLED)) {
         iui_dialog_show(&state->confirm_dialog, "Confirm Action",
                         "Are you sure you want to proceed?", "Confirm");
     }
 #endif
     iui_grid_next(ui);
-    if (iui_outlined_button(ui, "Snackbar", IUI_ALIGN_CENTER)) {
+    if (iui_button_styled(ui, "Snackbar", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_OUTLINED)) {
         state->snackbar_count++;
         snprintf(state->snackbar_msg, sizeof(state->snackbar_msg),
                  "Message #%d shown!", state->snackbar_count);
@@ -3230,14 +3343,16 @@ static void example_frame(void *arg)
     }
     iui_grid_next(ui);
 #ifdef CONFIG_MODULE_PICKER
-    if (iui_tonal_button(ui, "Date Picker", IUI_ALIGN_CENTER)) {
+    if (iui_button_styled(ui, "Date Picker", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_TONAL)) {
         time_t now = time(NULL);
         const struct tm *t = localtime(&now);
         iui_date_picker_show(&state->date_picker, t->tm_year + 1900,
                              t->tm_mon + 1, t->tm_mday);
     }
     iui_grid_next(ui);
-    if (iui_tonal_button(ui, "Time Picker", IUI_ALIGN_CENTER)) {
+    if (iui_button_styled(ui, "Time Picker", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_TONAL)) {
         time_t now = time(NULL);
         const struct tm *t = localtime(&now);
         iui_time_picker_show(&state->time_picker, t->tm_hour, t->tm_min, false);
@@ -3245,10 +3360,11 @@ static void example_frame(void *arg)
 #endif
 #ifdef CONFIG_MODULE_OVERLAY
     iui_grid_next(ui);
-    if (iui_text_button(ui, "Search", IUI_ALIGN_CENTER))
+    if (iui_button_styled(ui, "Search", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT))
         iui_search_view_open(&state->search_view);
     iui_grid_next(ui);
-    if (iui_text_button(ui, "Fullscreen", IUI_ALIGN_CENTER)) {
+    if (iui_button_styled(ui, "Fullscreen", IUI_ALIGN_CENTER,
+                          IUI_BUTTON_TEXT)) {
         iui_fullscreen_dialog_open(&state->fullscreen_dialog,
                                    "Full-Screen Dialog");
     }
@@ -3531,8 +3647,8 @@ int main(int argc, char *argv[])
     (void) argc;
     (void) argv;
 
-    /* Demo visibility default based on module availability.
-     * Auto-display demos when control panel unavailable:
+    /* Demo visibility default based on module availability. Auto-display demos
+     * when control panel unavailable:
      * - MODULE_BASIC: required for control panel window
      * - MODULE_INPUT: required for toggle switches
      */
@@ -3569,6 +3685,7 @@ int main(int argc, char *argv[])
     /* Initialize libiui */
     iui_config_t config = {
         .buffer = state.iui_buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = DEMO_FONT_HEIGHT,
         .renderer = renderer,
         .vector = vector,
@@ -3659,8 +3776,8 @@ int main(int argc, char *argv[])
 
 #ifdef __EMSCRIPTEN__
     /* For Emscripten, use the browser's animation frame callback.
-     * 0 = use requestAnimationFrame (best for browsers)
-     * 1 = simulate infinite loop (required for ASYNCIFY)
+     * - 0 = use requestAnimationFrame (best for browsers)
+     * - 1 = simulate infinite loop (required for ASYNCIFY)
      */
     emscripten_set_main_loop_arg(example_frame, &state, 0, 1);
 #else

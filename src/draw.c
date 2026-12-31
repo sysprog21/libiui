@@ -1,20 +1,10 @@
 #include "internal.h"
 
 #include <float.h>
+#include <limits.h>
+#include <stddef.h>
 
 /* Ink-bounds tracking */
-
-void iui_ink_bounds_init(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    ctx->ink_bounds.min_x = FLT_MAX;
-    ctx->ink_bounds.min_y = FLT_MAX;
-    ctx->ink_bounds.max_x = -FLT_MAX;
-    ctx->ink_bounds.max_y = -FLT_MAX;
-    ctx->ink_bounds.valid = false;
-    ctx->ink_bounds.enabled = false;
-}
 
 void iui_ink_bounds_reset(iui_context *ctx)
 {
@@ -38,173 +28,13 @@ void iui_ink_bounds_enable(iui_context *ctx, bool enable)
 
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out)
 {
-    if (!ctx || !ctx->ink_bounds.valid || !out)
+    if (!ctx || !ctx->ink_bounds.enabled || !ctx->ink_bounds.valid || !out)
         return false;
     out->x = ctx->ink_bounds.min_x;
     out->y = ctx->ink_bounds.min_y;
     out->width = ctx->ink_bounds.max_x - ctx->ink_bounds.min_x;
     out->height = ctx->ink_bounds.max_y - ctx->ink_bounds.min_y;
     return true;
-}
-
-bool iui_ink_bounds_valid(const iui_context *ctx)
-{
-    return ctx && ctx->ink_bounds.valid;
-}
-
-/* Draw call batch add functions */
-
-bool iui_batch_add_rect(iui_context *ctx,
-                        float x,
-                        float y,
-                        float w,
-                        float h,
-                        float radius,
-                        uint32_t color)
-{
-    if (!ctx || !ctx->batch.enabled)
-        return false;
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE) {
-        /* Buffer full: flush and retry */
-        iui_batch_flush(ctx);
-    }
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        return false;
-
-    iui_draw_cmd *cmd = &ctx->batch.commands[ctx->batch.count++];
-    cmd->type = IUI_CMD_RECT;
-    cmd->data.rect.x = x;
-    cmd->data.rect.y = y;
-    cmd->data.rect.w = w;
-    cmd->data.rect.h = h;
-    cmd->data.rect.radius = radius;
-    cmd->color = color;
-    cmd->clip = ctx->current_clip;
-    return true;
-}
-
-bool iui_batch_add_text(iui_context *ctx,
-                        float x,
-                        float y,
-                        const char *text,
-                        uint32_t color)
-{
-    if (!ctx || !ctx->batch.enabled || !text)
-        return false;
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        iui_batch_flush(ctx);
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        return false;
-
-    iui_draw_cmd *cmd = &ctx->batch.commands[ctx->batch.count++];
-    cmd->type = IUI_CMD_TEXT;
-    cmd->data.text.x = x;
-    cmd->data.text.y = y;
-    /* Truncate text to inline buffer size */
-    size_t len = strlen(text);
-    if (len >= sizeof(cmd->data.text.text))
-        len = sizeof(cmd->data.text.text) - 1;
-    memcpy(cmd->data.text.text, text, len);
-    cmd->data.text.text[len] = '\0';
-    cmd->color = color;
-    cmd->clip = ctx->current_clip;
-    return true;
-}
-
-bool iui_batch_add_line(iui_context *ctx,
-                        float x0,
-                        float y0,
-                        float x1,
-                        float y1,
-                        float width,
-                        uint32_t color)
-{
-    if (!ctx || !ctx->batch.enabled)
-        return false;
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        iui_batch_flush(ctx);
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        return false;
-
-    iui_draw_cmd *cmd = &ctx->batch.commands[ctx->batch.count++];
-    cmd->type = IUI_CMD_LINE;
-    cmd->data.line.x0 = x0;
-    cmd->data.line.y0 = y0;
-    cmd->data.line.x1 = x1;
-    cmd->data.line.y1 = y1;
-    cmd->data.line.width = width;
-    cmd->color = color;
-    cmd->clip = ctx->current_clip;
-    return true;
-}
-
-bool iui_batch_add_circle(iui_context *ctx,
-                          float cx,
-                          float cy,
-                          float radius,
-                          uint32_t fill_color,
-                          uint32_t stroke_color,
-                          float stroke_width)
-{
-    if (!ctx || !ctx->batch.enabled)
-        return false;
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        iui_batch_flush(ctx);
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        return false;
-
-    iui_draw_cmd *cmd = &ctx->batch.commands[ctx->batch.count++];
-    cmd->type = IUI_CMD_CIRCLE;
-    cmd->data.circle.cx = cx;
-    cmd->data.circle.cy = cy;
-    cmd->data.circle.radius = radius;
-    cmd->data.circle.fill_color = fill_color;
-    cmd->data.circle.stroke_width = stroke_width;
-    cmd->color = fill_color;
-    cmd->color2 = stroke_color;
-    cmd->clip = ctx->current_clip;
-    return true;
-}
-
-bool iui_batch_add_arc(iui_context *ctx,
-                       float cx,
-                       float cy,
-                       float radius,
-                       float start_angle,
-                       float end_angle,
-                       float width,
-                       uint32_t color)
-{
-    if (!ctx || !ctx->batch.enabled)
-        return false;
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        iui_batch_flush(ctx);
-    if (ctx->batch.count >= IUI_DRAW_CMD_BUFFER_SIZE)
-        return false;
-
-    iui_draw_cmd *cmd = &ctx->batch.commands[ctx->batch.count++];
-    cmd->type = IUI_CMD_ARC;
-    cmd->data.arc.cx = cx;
-    cmd->data.arc.cy = cy;
-    cmd->data.arc.radius = radius;
-    cmd->data.arc.start_angle = start_angle;
-    cmd->data.arc.end_angle = end_angle;
-    cmd->data.arc.width = width;
-    cmd->color = color;
-    cmd->clip = ctx->current_clip;
-    return true;
-}
-
-/* Text width caching */
-
-void iui_text_cache_init(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-
-    memset(ctx->text_cache.entries, 0, sizeof(ctx->text_cache.entries));
-    ctx->text_cache.hits = 0, ctx->text_cache.misses = 0;
-    ctx->text_cache.decay_idx = 0, ctx->text_cache.enabled = false;
 }
 
 void iui_text_cache_enable(iui_context *ctx, bool enable)
@@ -218,95 +48,114 @@ void iui_text_cache_clear(iui_context *ctx)
 {
     if (!ctx)
         return;
-    memset(ctx->text_cache.entries, 0, sizeof(ctx->text_cache.entries));
+    bool enabled = ctx->text_cache.enabled;
+    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
+    ctx->text_cache.enabled = enabled;
 }
 
-/* Mix font_height bits into text hash to prevent cross-size cache poisoning.
- * Typography paths temporarily mutate ctx->font_height, so same text at
- * different sizes must hash to different slots.
+/* Hash @text and measure its length in one pass.
+ *
+ * Returns false when the text is too long to be a cache key. font_height bits
+ * are mixed in because typography paths temporarily change ctx->font_height, so
+ * with the vector font the same text at different sizes must not share an
+ * entry.
  */
-static uint32_t text_cache_hash(const char *text, float font_height)
+static bool text_cache_key(const char *text,
+                           float font_height,
+                           uint32_t *hash,
+                           size_t *len)
 {
-    uint32_t h = iui_hash_str(text);
+    uint32_t h = IUI_FNV_OFFSET_BASIS;
+    size_t n = 0;
+    for (; text[n]; n++) {
+        if (n == IUI_TEXT_CACHE_KEY_SIZE - 1)
+            return false;
+        h = (h ^ (unsigned char) text[n]) * IUI_FNV_PRIME;
+    }
     uint32_t fh;
     memcpy(&fh, &font_height, sizeof(fh));
     h ^= fh * 2654435761u; /* Knuth multiplicative hash mixing */
-    if (h == 0)
-        h = 1;
-    return h;
+    *hash = h ? h : 1;
+    *len = n;
+    return true;
 }
 
-static bool text_cache_get(iui_context *ctx, const char *text, float *width)
+/* The cache keeps up to IUI_TEXT_CACHE_SIZE entries, any text in any entry: an
+ * open-addressing index of four times as many slots maps a hash to its entry. A
+ * new text replaces an entry that the current frame has not used, found by a
+ * clock hand. Once a frame draws more distinct texts than the cache holds, the
+ * rest are measured uncached, so the texts that are cached stay cached instead
+ * of evicting each other in turn.
+ */
+#define TEXT_CACHE_INDEX_MASK (IUI_TEXT_CACHE_INDEX_SIZE - 1)
+
+/* Index slot holding the entry for @text, or the empty slot ending its probe
+ * sequence. *@found tells which.
+ */
+static unsigned text_cache_find(const iui_text_cache_state *cache,
+                                const char *text,
+                                size_t len,
+                                uint32_t hash,
+                                float font_height,
+                                bool *found)
 {
-    if (!ctx->text_cache.enabled || !text || !width)
-        return false;
-
-    uint32_t hash = text_cache_hash(text, ctx->font_height);
-
-    /* Bitwise AND for power-of-2 cache size (faster than modulo) */
-    int start = hash & (IUI_TEXT_CACHE_SIZE - 1);
-    for (int i = 0; i < IUI_TEXT_CACHE_PROBE_LEN; i++) {
-        int idx = (start + i) & (IUI_TEXT_CACHE_SIZE - 1);
-        iui_text_cache_entry *entry = &ctx->text_cache.entries[idx];
-
-        if (entry->hash == 0) {
-            ctx->text_cache.misses++;
-            return false;
-        }
-        /* Compare hash, pointer, and font size to handle collisions */
-        if (entry->hash == hash && entry->text == text &&
-            entry->font_height == ctx->font_height) {
-            *width = entry->width;
-            if (entry->hits < 255)
-                entry->hits++;
-            ctx->text_cache.hits++;
-            return true;
+    unsigned slot = hash & TEXT_CACHE_INDEX_MASK;
+    for (; cache->index[slot]; slot = (slot + 1) & TEXT_CACHE_INDEX_MASK) {
+        const iui_text_cache_entry *entry =
+            &cache->entries[cache->index[slot] - 1];
+        if (entry->hash == hash && entry->font_height == font_height &&
+            memcmp(entry->text, text, len + 1) == 0) {
+            *found = true;
+            return slot;
         }
     }
-    ctx->text_cache.misses++;
-    return false;
+    *found = false;
+    return slot;
 }
 
-static void text_cache_put(iui_context *ctx, const char *text, float width)
+/* Drop entry @e from the index, shifting later members of its probe sequence
+ * back so that no lookup stops early at the hole.
+ */
+static void text_cache_unindex(iui_text_cache_state *cache, unsigned e)
 {
-    if (!ctx->text_cache.enabled || !text)
-        return;
-
-    uint32_t hash = text_cache_hash(text, ctx->font_height);
-
-    /* Bitwise AND for power-of-2 cache size (faster than modulo) */
-    int start = hash & (IUI_TEXT_CACHE_SIZE - 1), evict_idx = -1;
-    uint8_t min_hits = 255;
-
-    for (int i = 0; i < IUI_TEXT_CACHE_PROBE_LEN; i++) {
-        int idx = (start + i) & (IUI_TEXT_CACHE_SIZE - 1);
-        iui_text_cache_entry *entry = &ctx->text_cache.entries[idx];
-
-        /* Empty slot or exact match (same hash, pointer, and font size) */
-        if (entry->hash == 0 || (entry->hash == hash && entry->text == text &&
-                                 entry->font_height == ctx->font_height)) {
-            entry->hash = hash;
-            entry->text = text;
-            entry->font_height = ctx->font_height;
-            entry->width = width;
-            entry->hits = 1;
-            return;
-        }
-        if (entry->hits < min_hits) {
-            min_hits = entry->hits;
-            evict_idx = idx;
-        }
+    unsigned hole = cache->entries[e].hash & TEXT_CACHE_INDEX_MASK;
+    while (cache->index[hole] != e + 1)
+        hole = (hole + 1) & TEXT_CACHE_INDEX_MASK;
+    unsigned slot = hole;
+    for (;;) {
+        slot = (slot + 1) & TEXT_CACHE_INDEX_MASK;
+        if (!cache->index[slot])
+            break;
+        unsigned home =
+            cache->entries[cache->index[slot] - 1].hash & TEXT_CACHE_INDEX_MASK;
+        /* An entry whose home lies cyclically in (hole, slot] stays put */
+        if (((slot - home) & TEXT_CACHE_INDEX_MASK) <
+            ((slot - hole) & TEXT_CACHE_INDEX_MASK))
+            continue;
+        cache->index[hole] = cache->index[slot];
+        hole = slot;
     }
+    cache->index[hole] = 0;
+}
 
-    /* Evict least-used entry within probe window */
-    if (evict_idx >= 0) {
-        iui_text_cache_entry *entry = &ctx->text_cache.entries[evict_idx];
-        entry->hash = hash;
-        entry->text = text;
-        entry->font_height = ctx->font_height;
-        entry->width = width;
-        entry->hits = 1;
+/* Entry to replace: the next one from the clock hand that this frame has not
+ * used.
+ *
+ * Returns -1 when the frame uses them all, and remembers that until the frame
+ * ends so that later misses do not scan again.
+ */
+static int text_cache_victim(iui_text_cache_state *cache)
+{
+    if (cache->full)
+        return -1;
+    for (unsigned n = 0; n < IUI_TEXT_CACHE_SIZE; n++) {
+        unsigned e = cache->hand;
+        cache->hand = (uint8_t) ((e + 1) & (IUI_TEXT_CACHE_SIZE - 1));
+        if (cache->entries[e].frame != cache->frame)
+            return (int) e;
     }
+    cache->full = true;
+    return -1;
 }
 
 void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
@@ -321,18 +170,10 @@ void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
 
 void iui_text_cache_frame_end(iui_context *ctx)
 {
-    if (!ctx || !ctx->text_cache.enabled)
+    if (!ctx)
         return;
-
-    /* Amortized decay - O(k) instead of O(N) */
-    for (int i = 0; i < IUI_TEXT_CACHE_DECAY_COUNT; i++) {
-        iui_text_cache_entry *entry =
-            &ctx->text_cache.entries[ctx->text_cache.decay_idx];
-        if (entry->hits > 0)
-            entry->hits--;
-        ctx->text_cache.decay_idx =
-            (ctx->text_cache.decay_idx + 1) & (IUI_TEXT_CACHE_SIZE - 1);
-    }
+    ctx->text_cache.frame++;
+    ctx->text_cache.full = false;
 }
 
 /* Text Width and Drawing */
@@ -341,20 +182,55 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     if (!ctx || !text)
         return 0.f;
 
-    /* Check cache first */
-    float cached_width;
-    if (text_cache_get(ctx, text, &cached_width))
-        return cached_width;
+    iui_text_cache_state *cache = &ctx->text_cache;
+    /* A renderer measures without a size, so its widths match at any height */
+    float key_height = ctx->renderer.text_width ? 0.f : ctx->font_height;
+    uint32_t hash = 0;
+    size_t len = 0;
+    unsigned slot = 0;
+    bool cacheable =
+        cache->enabled && text_cache_key(text, key_height, &hash, &len);
+    if (cacheable) {
+        bool found;
+        slot = text_cache_find(cache, text, len, hash, key_height, &found);
+        if (found) {
+            iui_text_cache_entry *entry =
+                &cache->entries[cache->index[slot] - 1];
+            entry->frame = cache->frame;
+            if (cache->hits < INT_MAX)
+                cache->hits++;
+            return entry->width;
+        }
+    }
 
-    /* Cache miss - compute width */
-    float width;
-    if (ctx->renderer.text_width)
-        width = ctx->renderer.text_width(text, ctx->renderer.user);
-    else
-        width = iui_text_width_vec(text, ctx->font_height);
+    float width = ctx->renderer.text_width
+                      ? ctx->renderer.text_width(text, ctx->renderer.user)
+                      : iui_text_width_vec(text, ctx->font_height);
+    if (cache->enabled && cache->misses < INT_MAX)
+        cache->misses++;
+    if (!cacheable)
+        return width;
 
-    /* Store in cache */
-    text_cache_put(ctx, text, width);
+    int e;
+    if (cache->count < IUI_TEXT_CACHE_SIZE) {
+        e = cache->count++;
+    } else {
+        /* Keep the texts this frame uses rather than cycling through them */
+        e = text_cache_victim(cache);
+        if (e < 0)
+            return width;
+        /* Removing the entry may shift the empty slot found above */
+        text_cache_unindex(cache, (unsigned) e);
+        bool found;
+        slot = text_cache_find(cache, text, len, hash, key_height, &found);
+    }
+    cache->index[slot] = (uint8_t) (e + 1);
+    iui_text_cache_entry *entry = &cache->entries[e];
+    entry->hash = hash;
+    entry->font_height = key_height;
+    entry->width = width;
+    entry->frame = cache->frame;
+    memcpy(entry->text, text, len + 1);
     return width;
 }
 
@@ -367,59 +243,50 @@ float iui_get_text_width(iui_context *ctx, const char *text)
  */
 float iui_get_codepoint_width(iui_context *ctx, uint32_t cp)
 {
-    /* Clamp invalid codepoints to replacement character */
-    if (cp > 0x10FFFF)
-        cp = 0xFFFD;
-
     if (ctx->renderer.text_width) {
-        /* Encode codepoint to UTF-8 for renderer callback */
-        char tmp[5] = {0};
-        if (cp < 0x80) {
-            tmp[0] = (char) cp;
-        } else if (cp < 0x800) {
-            tmp[0] = (char) (0xC0 | (cp >> 6));
-            tmp[1] = (char) (0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            tmp[0] = (char) (0xE0 | (cp >> 12));
-            tmp[1] = (char) (0x80 | ((cp >> 6) & 0x3F));
-            tmp[2] = (char) (0x80 | (cp & 0x3F));
-        } else {
-            tmp[0] = (char) (0xF0 | (cp >> 18));
-            tmp[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
-            tmp[2] = (char) (0x80 | ((cp >> 6) & 0x3F));
-            tmp[3] = (char) (0x80 | (cp & 0x3F));
-        }
-        return ctx->renderer.text_width(tmp, ctx->renderer.user);
+        char text[5];
+        text[iui_utf8_encode(cp, text)] = '\0';
+        return ctx->renderer.text_width(text, ctx->renderer.user);
     }
     return iui_codepoint_width_vec(cp, ctx->font_height);
 }
 
-void iui_internal_draw_text(iui_context *ctx,
-                            float x,
-                            float y,
-                            const char *text,
-                            uint32_t color)
+void iui_internal_draw_text_w(iui_context *ctx,
+                              float x,
+                              float y,
+                              const char *text,
+                              float width,
+                              uint32_t color)
 {
-    /* Track text bounding box in ink-bounds: (x, y) to (x + width, y + h) */
-    if (ctx->ink_bounds.enabled && text && *text) {
-        float tw = iui_get_text_width(ctx, text);
-        iui_ink_bounds_extend(ctx, x, y, tw, ctx->font_height);
-    }
-
-    /* Route through batch to preserve draw order with boxes.
-     * Only batch when the backend has draw_text; vector font rendering
-     * goes through iui_emit_box which is already batch-aware.
-     * Fall back to direct draw for text exceeding inline buffer (64 bytes)
-     * to avoid silent truncation producing different rendering.
-     */
-    if (ctx->batch.enabled && ctx->renderer.draw_text) {
-        if (text && strlen(text) >= 64) {
-            iui_batch_flush(ctx);
-            ctx->renderer.draw_text(x, y, text, color, ctx->renderer.user);
-            return;
-        }
-        iui_batch_add_text(ctx, x, y, text, color);
+    if (!text)
         return;
+    ctx->draw_count++; /* see iui_ink_bounds_extend() */
+
+    /* Track the text box (x, y) to (x + width, y + font height). Vector font
+     * strokes reach past it by half the pen width, plus up to a pixel where the
+     * baseline and the glyph points snap to whole pixels.
+     */
+    if (ctx->ink_bounds.enabled && *text) {
+        float pad = ctx->renderer.draw_text
+                        ? 0.f
+                        : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
+        float top = y - pad, bottom = y + ctx->font_height + pad;
+        if (width < 0.f) {
+            /* Text runs right from x and is clipped at the clip's right edge.
+             * When the box from (x, y) to that edge is already inside the
+             * bounds, the width cannot grow them, so skip measuring it.
+             */
+            const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+            float x0 = fmaxf(x - pad, ink->clip_x0);
+            float y0 = fmaxf(top, ink->clip_y0);
+            float y1 = fminf(bottom, ink->clip_y1);
+            if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
+                  ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
+                width = iui_get_text_width(ctx, text);
+        }
+        if (width >= 0.f)
+            iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
+                                  bottom - top);
     }
 
     if (ctx->renderer.draw_text)
@@ -434,160 +301,121 @@ void draw_align_text(iui_context *ctx,
                      uint32_t srgb_color,
                      iui_text_alignment_t alignment)
 {
-    if (alignment == IUI_ALIGN_LEFT)
+    if (alignment == IUI_ALIGN_LEFT) {
         iui_internal_draw_text(ctx, rect->x, rect->y, text, srgb_color);
-    else {
-        float text_width = iui_get_text_width(ctx, text);
-        if (alignment == IUI_ALIGN_RIGHT)
-            iui_internal_draw_text(ctx, rect->x + rect->width - text_width,
-                                   rect->y, text, srgb_color);
-        else
-            iui_internal_draw_text(
-                ctx, rect->x + rect->width * .5f - text_width * .5f, rect->y,
-                text, srgb_color);
+        return;
     }
+    float text_width = iui_get_text_width(ctx, text);
+    float x = alignment == IUI_ALIGN_RIGHT
+                  ? rect->x + rect->width - text_width
+                  : rect->x + rect->width * .5f - text_width * .5f;
+    iui_internal_draw_text_w(ctx, x, rect->y, text, text_width, srgb_color);
 }
 
 /* Text rendering - always available regardless of MODULE_BASIC */
+
+/* Format into the context string buffer, truncating to its size. A format
+ * without conversions is already the text, so it is used as is.
+ */
+static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
+{
+    if (!strchr(fmt, '%'))
+        return fmt;
+    vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    return ctx->string_buffer;
+}
 
 void iui_text(iui_context *ctx,
               iui_text_alignment_t alignment,
               const char *string,
               ...)
 {
-    if (!ctx->current_window || !string)
+    if (!ctx || !ctx->current_window || !string)
         return;
 
     va_list args;
     va_start(args, string);
-    int written =
-        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, string, args);
-    if (written >= IUI_STRING_BUFFER_SIZE) {
-        /* Ensure null termination if buffer was too small */
-        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
-    }
+    const char *text = text_vformat(ctx, string, args);
     va_end(args);
 
     /* MD3: Use on_surface for body text */
-    draw_align_text(ctx, &ctx->layout, ctx->string_buffer,
-                    ctx->colors.on_surface, alignment);
-}
-
-/* Helper function to draw text with specific font size */
-static void iui_text_with_size(iui_context *ctx,
-                               iui_text_alignment_t alignment,
-                               const char *string,
-                               float font_size)
-{
-    if (!ctx->current_window)
-        return;
-
-    /* Temporarily change font metrics for rendering */
-    float original_height = ctx->font_height,
-          original_ascent = ctx->font_ascent_px,
-          original_descent = ctx->font_descent_px,
-          original_width = iui_vector_pen_for_height(original_height);
-
-    ctx->font_height = font_size;
-    iui_compute_vector_metrics(ctx->font_height, &ctx->font_ascent_px,
-                               &ctx->font_descent_px);
-    ctx->pen_width = iui_vector_pen_for_height(ctx->font_height);
-
-    /* Calculate text width with the new font size */
-    float text_width = iui_get_text_width(ctx, string);
-
-    iui_rect_t text_rect = ctx->layout;
-    text_rect.height = font_size * 1.2f; /* Adjust height based on font size */
-
-    if (alignment == IUI_ALIGN_LEFT)
-        iui_internal_draw_text(ctx, text_rect.x, text_rect.y, string,
-                               ctx->colors.on_surface);
-    else {
-        float x_pos =
-            (alignment == IUI_ALIGN_RIGHT)
-                ? text_rect.x + text_rect.width - text_width
-                : text_rect.x + text_rect.width * .5f - text_width * .5f;
-        iui_internal_draw_text(ctx, x_pos, text_rect.y, string,
-                               ctx->colors.on_surface);
-    }
-
-    /* Restore original font metrics */
-    ctx->font_height = original_height;
-    ctx->font_ascent_px = original_ascent;
-    ctx->font_descent_px = original_descent;
-    ctx->pen_width = original_width;
-
-    /* Advance layout for next element */
-    ctx->layout.y += text_rect.height;
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
 }
 
 #ifdef CONFIG_FEATURE_TYPOGRAPHY
-/* MD3 Typography function implementations using macro */
-IUI_DEFINE_TEXT_FUNC(headline_small, headline_small)
-IUI_DEFINE_TEXT_FUNC(title_large, title_large)
-IUI_DEFINE_TEXT_FUNC(title_medium, title_medium)
-IUI_DEFINE_TEXT_FUNC(title_small, title_small)
-IUI_DEFINE_TEXT_FUNC(body_large, body_large)
-IUI_DEFINE_TEXT_FUNC(body_medium, body_medium)
-IUI_DEFINE_TEXT_FUNC(body_small, body_small)
-IUI_DEFINE_TEXT_FUNC(label_large, label_large)
-IUI_DEFINE_TEXT_FUNC(label_medium, label_medium)
-IUI_DEFINE_TEXT_FUNC(label_small, label_small)
+/* Font size of each iui_text_style_t in the typography scale */
+static float text_style_size(const iui_typography_scale *t,
+                             iui_text_style_t style)
+{
+    static const size_t offsets[] = {
+        [IUI_TEXT_HEADLINE_SMALL] =
+            offsetof(iui_typography_scale, headline_small),
+        [IUI_TEXT_TITLE_LARGE] = offsetof(iui_typography_scale, title_large),
+        [IUI_TEXT_TITLE_MEDIUM] = offsetof(iui_typography_scale, title_medium),
+        [IUI_TEXT_TITLE_SMALL] = offsetof(iui_typography_scale, title_small),
+        [IUI_TEXT_BODY_LARGE] = offsetof(iui_typography_scale, body_large),
+        [IUI_TEXT_BODY_MEDIUM] = offsetof(iui_typography_scale, body_medium),
+        [IUI_TEXT_BODY_SMALL] = offsetof(iui_typography_scale, body_small),
+        [IUI_TEXT_LABEL_LARGE] = offsetof(iui_typography_scale, label_large),
+        [IUI_TEXT_LABEL_MEDIUM] = offsetof(iui_typography_scale, label_medium),
+        [IUI_TEXT_LABEL_SMALL] = offsetof(iui_typography_scale, label_small),
+    };
+    float size;
+    memcpy(&size, (const char *) t + offsets[style], sizeof(size));
+    return size;
+}
+#endif
+
+void iui_text_styled(iui_context *ctx,
+                     iui_text_style_t style,
+                     iui_text_alignment_t alignment,
+                     const char *string,
+                     ...)
+{
+    if (!ctx || !ctx->current_window || !string ||
+        (unsigned) style > IUI_TEXT_LABEL_SMALL)
+        return;
+
+    va_list args;
+    va_start(args, string);
+    const char *text = text_vformat(ctx, string, args);
+    va_end(args);
+
+#ifdef CONFIG_FEATURE_TYPOGRAPHY
+    /* Draw at the style's size, then advance by its line height */
+    float size = text_style_size(&ctx->typography, style);
+    float original_height = ctx->font_height;
+    ctx->font_height = size;
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+    ctx->font_height = original_height;
+    ctx->layout.y += size * 1.2f;
 #else
-/* Stub: Typography disabled - use standard iui_text() for all variants */
-IUI_DEFINE_TEXT_STUB(headline_small)
-IUI_DEFINE_TEXT_STUB(title_large)
-IUI_DEFINE_TEXT_STUB(title_medium)
-IUI_DEFINE_TEXT_STUB(title_small)
-IUI_DEFINE_TEXT_STUB(body_large)
-IUI_DEFINE_TEXT_STUB(body_medium)
-IUI_DEFINE_TEXT_STUB(body_small)
-IUI_DEFINE_TEXT_STUB(label_large)
-IUI_DEFINE_TEXT_STUB(label_medium)
-IUI_DEFINE_TEXT_STUB(label_small)
-#endif /* CONFIG_FEATURE_TYPOGRAPHY */
+    /* Without the type scale every style is body text, like iui_text() */
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+#endif
+}
 
 /* Dividers and separators - always available regardless of MODULE_BASIC */
 
-static void iui_divider_internal(iui_context *ctx,
-                                 float left_inset,
-                                 float right_inset)
+void iui_divider(iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
 
     /* MD3: 8dp vertical margin above */
     ctx->layout.y += 8.f;
 
     /* MD3: 1dp height, outline_variant color */
-    float w = ctx->layout.width - left_inset - right_inset;
+    float w = ctx->layout.width;
 
     /* Guard against negative width in narrow containers */
     if (w > 0.f) {
-        float x = ctx->layout.x + left_inset;
-        iui_emit_box(ctx, (iui_rect_t) {x, ctx->layout.y, w, 1.f}, 0.f,
-                     ctx->colors.outline_variant);
+        iui_emit_box(ctx, (iui_rect_t) {ctx->layout.x, ctx->layout.y, w, 1.f},
+                     0.f, ctx->colors.outline_variant);
     }
 
     /* MD3: 8dp vertical margin below (advance by 1dp line + 8dp margin) */
     ctx->layout.y += 1.f + 8.f;
-}
-
-void iui_divider(iui_context *ctx)
-{
-    iui_divider_internal(ctx, 0.f, 0.f);
-}
-
-void iui_divider_inset(iui_context *ctx)
-{
-    /* MD3: 16dp left inset */
-    iui_divider_internal(ctx, 16.f, 0.f);
-}
-
-void iui_divider_middle_inset(iui_context *ctx)
-{
-    /* MD3: 16dp left and right inset */
-    iui_divider_internal(ctx, 16.f, 16.f);
 }
 
 /* Drawing Helper: Rectangle Outline */
@@ -616,6 +444,54 @@ void iui_draw_rect_outline(iui_context *ctx,
         0.f, color);
 }
 
+void iui_draw_round_outline(iui_context *ctx,
+                            iui_rect_t rect,
+                            float corner,
+                            float width,
+                            uint32_t color,
+                            uint32_t fill)
+{
+    if (ctx->renderer.draw_arc) {
+        /* Straight edges between the corners, then one arc per corner. The ink
+         * bounds grow by the stroke width so the corner pixels the arcs stroke
+         * outside @rect are covered.
+         */
+        iui_ink_bounds_extend(ctx, rect.x - width, rect.y - width,
+                              rect.width + 2 * width, rect.height + 2 * width);
+        float x0 = rect.x, y0 = rect.y;
+        float x1 = rect.x + rect.width, y1 = rect.y + rect.height;
+        float inner_w = rect.width - 2 * corner;
+        float inner_h = rect.height - 2 * corner;
+        iui_emit_box(ctx, (iui_rect_t) {x0 + corner, y0, inner_w, width}, 0.f,
+                     color);
+        iui_emit_box(ctx,
+                     (iui_rect_t) {x0 + corner, y1 - width, inner_w, width},
+                     0.f, color);
+        iui_emit_box(ctx, (iui_rect_t) {x0, y0 + corner, width, inner_h}, 0.f,
+                     color);
+        iui_emit_box(ctx,
+                     (iui_rect_t) {x1 - width, y0 + corner, width, inner_h},
+                     0.f, color);
+        iui_draw_arc_soft(ctx, x0 + corner, y0 + corner, corner, IUI_PI,
+                          1.5f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x1 - corner, y0 + corner, corner, 1.5f * IUI_PI,
+                          2.f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x1 - corner, y1 - corner, corner, 0.f,
+                          0.5f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x0 + corner, y1 - corner, corner, 0.5f * IUI_PI,
+                          IUI_PI, width, color);
+    } else if (fill) {
+        /* Outline-colored shape with the fill inset by the stroke width */
+        iui_emit_box(ctx, rect, corner, color);
+        iui_rect_t inner = rect;
+        expand_rect(&inner, -width);
+        iui_emit_box(ctx, inner, corner > width ? corner - width : 0.f, fill);
+    } else {
+        /* No arcs and nothing to inset over: square edges */
+        iui_draw_rect_outline(ctx, rect, width, color);
+    }
+}
+
 /* Internal: Draw line with fallback to box */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -625,19 +501,7 @@ void iui_draw_line_soft(iui_context *ctx,
                         float width,
                         uint32_t color)
 {
-    if (ctx->renderer.draw_line) {
-        /* Conservative AABB: bounding box of endpoints + half-width */
-        float hw = width * 0.5f;
-        iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
-                              fabsf(x1 - x0) + width, fabsf(y1 - y0) + width);
-        /* Route through batch to preserve draw order with boxes */
-        if (ctx->batch.enabled) {
-            iui_batch_add_line(ctx, x0, y0, x1, y1, width, color);
-            return;
-        }
-        ctx->renderer.draw_line(x0, y0, x1, y1, width, color,
-                                ctx->renderer.user);
-    } else {
+    if (!iui_draw_line(ctx, x0, y0, x1, y1, width, color)) {
         /* Fallback: draw line as rotated-ish box (axis aligned approx) */
         float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
         if (len < 0.1f)
@@ -656,16 +520,15 @@ void iui_draw_line_soft(iui_context *ctx,
                          0.f, color);
         } else {
             /* For diagonal lines without rotation support, approximate with
-             * bounding box or thin rects.
-             * Since rotation is not available in draw_box, best effort with
-             * either horizontal or vertical approximation or just skipping if
-             * strictly diagonal is required but unsupported. However, for
-             * icons like 'X' or checkmark, axis-aligned boxes are poor
-             * approximations. A better fallback for diagonals in immediate mode
-             * without rotation is often just a box that covers the extent, or
-             * multiple small boxes (Bresenham style) which is too expensive
-             * here. Let's stick to the behavior used in icons.c previously: use
-             * a box that approximates the major axis.
+             * bounding box or thin rects. Since rotation is not available in
+             * draw_box, best effort with either horizontal or vertical
+             * approximation or just skipping if strictly diagonal is required
+             * but unsupported. However, for icons like 'X' or checkmark,
+             * axis-aligned boxes are poor approximations. A better fallback for
+             * diagonals in immediate mode without rotation is often just a box
+             * that covers the extent, or multiple small boxes (Bresenham style)
+             * which is too expensive here. Let's stick to the behavior used in
+             * icons.c previously: use a box that approximates the major axis.
              */
             if (fabsf(dx) > fabsf(dy)) {
                 float my = (y0 + y1) * 0.5f;
@@ -693,19 +556,8 @@ void iui_draw_circle_soft(iui_context *ctx,
                           uint32_t stroke_color,
                           float stroke_width)
 {
-    if (ctx->renderer.draw_circle) {
-        float outer = radius + stroke_width;
-        iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                              outer * 2.f);
-        /* Route through batch to preserve draw order with boxes */
-        if (ctx->batch.enabled) {
-            iui_batch_add_circle(ctx, cx, cy, radius, fill_color, stroke_color,
-                                 stroke_width);
-            return;
-        }
-        ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
-                                  stroke_width, ctx->renderer.user);
-    } else {
+    if (!iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
+                         stroke_width)) {
         /* Fallback: draw box (square) approximating circle */
         if (fill_color) {
             iui_emit_box(ctx,
@@ -713,12 +565,13 @@ void iui_draw_circle_soft(iui_context *ctx,
                                        radius * 2.f},
                          radius, fill_color);
         }
+
         /* If stroked (border), simulate with two boxes or just one filled box
          * with stroke color if no fill. 'draw_box' does not support borders
-         * natively. Assuming 'draw_box' is filled.
-         * To fake a stroke with 'draw_box', a larger box would need to be drawn
-         * behind a smaller box, but the background color cannot be guaranteed.
-         * So, just draw the filled shape for stroke color if fill is empty.
+         * natively. Assuming 'draw_box' is filled. To fake a stroke with
+         * 'draw_box', a larger box would need to be drawn behind a smaller box,
+         * but the background color cannot be guaranteed. So, just draw the
+         * filled shape for stroke color if fill is empty.
          */
         if (stroke_color && !fill_color) {
             /* Crude approximation: just draw a filled square for the outline */
@@ -740,23 +593,11 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color)
 {
-    if (ctx->renderer.draw_arc) {
-        /* Conservative: full circle bounding box + arc width */
-        float outer = radius + width * 0.5f;
-        iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                              outer * 2.f);
-        /* Route through batch to preserve draw order with boxes */
-        if (ctx->batch.enabled) {
-            iui_batch_add_arc(ctx, cx, cy, radius, start_angle, end_angle,
-                              width, color);
-            return;
-        }
-        ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width,
-                               color, ctx->renderer.user);
-    } else {
-        /* Fallback: very rough approximation using a box.
-         * Since arcs are often used for parts of circles (like eyes), a box
-         * might be ugly but functional. Try to bound the arc.
+    if (!iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width,
+                      color)) {
+        /* Fallback: very rough approximation using a box. Since arcs are often
+         * used for parts of circles (like eyes), a box might be ugly but
+         * functional. Try to bound the arc.
          *
          * Simplified: just draw a small box at the center to indicate something
          * is there
@@ -767,8 +608,6 @@ void iui_draw_arc_soft(iui_context *ctx,
             radius, color);
     }
 }
-
-/* MD3 Divider implementation */
 
 /* Vector Drawing Primitives */
 
@@ -793,10 +632,6 @@ bool iui_draw_line(iui_context *ctx,
     float hw = width * 0.5f;
     iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
                           fabsf(x1 - x0) + width, fabsf(y1 - y0) + width);
-    if (ctx->batch.enabled) {
-        iui_batch_add_line(ctx, x0, y0, x1, y1, width, color);
-        return true;
-    }
     ctx->renderer.draw_line(x0, y0, x1, y1, width, color, ctx->renderer.user);
     return true;
 }
@@ -814,11 +649,6 @@ bool iui_draw_circle(iui_context *ctx,
     float outer = radius + stroke_width;
     iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
                           outer * 2.f);
-    if (ctx->batch.enabled) {
-        iui_batch_add_circle(ctx, cx, cy, radius, fill_color, stroke_color,
-                             stroke_width);
-        return true;
-    }
     ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
                               stroke_width, ctx->renderer.user);
     return true;
@@ -838,17 +668,27 @@ bool iui_draw_arc(iui_context *ctx,
     float outer = radius + width * 0.5f;
     iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
                           outer * 2.f);
-    if (ctx->batch.enabled) {
-        iui_batch_add_arc(ctx, cx, cy, radius, start_angle, end_angle, width,
-                          color);
-        return true;
-    }
     ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width, color,
                            ctx->renderer.user);
     return true;
 }
 
 /* Component state helper implementations */
+
+/* iui_visible_reaches() at @pos, reusing @hovered, its result at the pointer,
+ * when @pos is the pointer position: press and release points almost always
+ * are, and the surface layer walk is then made once.
+ */
+static bool reaches_or_hover(const iui_context *ctx,
+                             const iui_rect_t *visible,
+                             iui_vec2 pos,
+                             bool hovered)
+{
+    if (pos.x == ctx->mouse_pos.x && pos.y == ctx->mouse_pos.y)
+        return hovered;
+    return iui_visible_reaches(ctx, visible, pos);
+}
+
 iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
                                     bool disabled)
@@ -856,80 +696,41 @@ iui_state_t iui_get_component_state(iui_context *ctx,
     if (disabled)
         return IUI_STATE_DISABLED;
 
-    /* Modal blocking: when a modal is active but NOT inside the modal
-     * (rendering=false), block all input. Widgets inside the modal have
-     * rendering=true and can interact normally.
-     * Pattern from raym3: DialogComponent::IsActive() &&
-     * !DialogComponent::IsRendering()
+    /* Blocked when a modal is open and this widget is not part of the top modal
+     * owner's content, when a surface drawn above this widget last frame
+     * (standard sheet, drawer) covers the point, or when the clip hides it. A
+     * press is tested where it was pressed, since the pointer may have moved on
+     * before the frame ran; hover follows the pointer. The modal and clip
+     * checks are shared by every point, so they are made once.
      */
-    if (ctx->modal.active && !ctx->modal.rendering)
-        return IUI_STATE_DEFAULT; /* No hover, no press - input blocked */
+    if (iui_modal_blocks_input(ctx))
+        return IUI_STATE_DEFAULT;
+    iui_rect_t visible = iui_clip_visible(ctx, bounds);
+    bool hovered = iui_visible_reaches(ctx, &visible, ctx->mouse_pos);
+    bool pressed =
+        (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+        reaches_or_hover(ctx, &visible, ctx->left_press_pos, hovered);
 
-    bool hovered = in_rect(&bounds, ctx->mouse_pos);
+    /* Not blocked, so a drawing owner is the top one. The click released this
+     * frame is judged by where it was pressed and released, not by later input
+     * in the same frame.
+     */
+    if (ctx->modal.rendering > 0 && (ctx->mouse_released & IUI_MOUSE_LEFT))
+        iui_modal_note_inside(
+            ctx,
+            reaches_or_hover(ctx, &visible, ctx->left_release_press_pos,
+                             hovered),
+            reaches_or_hover(ctx, &visible, ctx->left_release_pos, hovered));
 
-    if (hovered) {
-        if (ctx->modal.rendering && (ctx->mouse_pressed & IUI_MOUSE_LEFT))
-            ctx->modal.clicked_inside = true;
-
-        if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
-            return IUI_STATE_PRESSED;
-
-        return IUI_STATE_HOVERED;
-    }
-
-    return IUI_STATE_DEFAULT;
+    if (pressed)
+        return IUI_STATE_PRESSED;
+    return hovered ? IUI_STATE_HOVERED : IUI_STATE_DEFAULT;
 }
 
 /* MD3 State Layers and Shadows */
 
-uint32_t iui_get_state_color(iui_context *ctx,
-                             iui_state_t state,
-                             uint32_t base_color,
-                             uint32_t hover_color,
-                             uint32_t pressed_color)
-{
-    (void) ctx; /* Parameter intentionally unused for now */
-    switch (state) {
-    case IUI_STATE_PRESSED:
-        return pressed_color;
-    case IUI_STATE_HOVERED:
-        return hover_color;
-    case IUI_STATE_DISABLED:
-        /* Apply 38% alpha for disabled state (MD3 spec) */
-        return iui_state_layer(base_color, IUI_STATE_DISABLE_ALPHA);
-    case IUI_STATE_FOCUSED:
-        /* Apply focus state layer over base color */
-        return iui_blend_color(
-            base_color, iui_state_layer(base_color, IUI_STATE_FOCUS_ALPHA));
-    case IUI_STATE_DRAGGED:
-        /* Apply drag state layer over base color (16% opacity) */
-        return iui_blend_color(
-            base_color, iui_state_layer(base_color, IUI_STATE_DRAG_ALPHA));
-    case IUI_STATE_DEFAULT:
-    default:
-        return base_color;
-    }
-}
-
-/* Draw MD3 state layer overlay based on component state */
-void iui_draw_state_layer(iui_context *ctx,
-                          iui_rect_t bounds,
-                          float corner_radius,
-                          uint32_t content_color,
-                          iui_state_t state)
-{
-    uint8_t alpha = iui_state_get_alpha(state);
-    if (alpha == 0)
-        return;
-
-    /* Create state layer color with appropriate alpha */
-    uint32_t layer_color = iui_state_layer(content_color, alpha);
-
-    /* Draw the state layer overlay */
-    iui_emit_box(ctx, bounds, corner_radius, layer_color);
-}
-
 /* MD3 Elevation Shadow System
+ *
  * Multi-layer shadow rendering following Material Design 3 guidelines
  *
  * Material Design 3 shadows consist of two components:
@@ -944,12 +745,12 @@ void iui_draw_state_layer(iui_context *ctx,
  * - Creates subtle depth around edges
  *
  * Shadow parameters per elevation level (dp values from MD3 spec):
- * elevation_0: No shadow (flat)
- * elevation_1: key=1dp, ambient=1dp (cards, chips)
- * elevation_2: key=2dp, ambient=1dp (buttons, FAB at rest)
- * elevation_3: key=4dp, ambient=2dp (menus, dialogs)
- * elevation_4: key=6dp, ambient=3dp (navigation drawers)
- * elevation_5: key=8dp, ambient=4dp (modals, FAB pressed)
+ * - elevation_0: No shadow (flat)
+ * - elevation_1: key=1dp, ambient=1dp (cards, chips)
+ * - elevation_2: key=2dp, ambient=1dp (buttons, FAB at rest)
+ * - elevation_3: key=4dp, ambient=2dp (menus, dialogs)
+ * - elevation_4: key=6dp, ambient=3dp (navigation drawers)
+ * - elevation_5: key=8dp, ambient=4dp (modals, FAB pressed)
  */
 
 #ifdef CONFIG_FEATURE_SHADOWS
@@ -957,6 +758,7 @@ void iui_draw_state_layer(iui_context *ctx,
 /* Shadow configuration constants defined in iui-spec.h */
 
 /* Per-level shadow parameters (key_offset, key_spread, ambient_spread)
+ *
  * Based on MD3 elevation dp values scaled for typical UI
  */
 static const float iui_shadow_params[][3] = {
@@ -997,6 +799,7 @@ void iui_draw_shadow(iui_context *ctx,
     float ambient_spread = iui_shadow_params[level][2];
 
     /* Render ambient shadow (omnidirectional, no offset)
+     *
      * Draws first (furthest back) to create soft halo effect
      */
     for (int i = 0; i < IUI_SHADOW_AMBIENT_LAYERS; i++) {
@@ -1022,6 +825,7 @@ void iui_draw_shadow(iui_context *ctx,
     }
 
     /* Render key shadow (directional, offset down)
+     *
      * Light source is above, so shadow falls below with slight right offset
      */
     for (int i = 0; i < IUI_SHADOW_KEY_LAYERS; i++) {
@@ -1085,185 +889,78 @@ void iui_draw_elevated_box(iui_context *ctx,
     iui_emit_box(ctx, bounds, corner_radius, color);
 }
 
-/* Clip stack functions */
+void iui_apply_clip(iui_context *ctx)
+{
+    iui_clip_rect clip = {0, 0, UINT16_MAX, UINT16_MAX};
+    if (ctx->clip.depth > 0) {
+        iui_rect_t rect = ctx->clip.stack[ctx->clip.depth - 1];
+        clip = (iui_clip_rect) {
+            iui_float_to_u16(rect.x),
+            iui_float_to_u16(rect.y),
+            iui_float_to_u16(rect.x + rect.width),
+            iui_float_to_u16(rect.y + rect.height),
+        };
+    }
+    iui_ink_bounds_clip(ctx, clip);
+    ctx->renderer.set_clip_rect(clip.minx, clip.miny, clip.maxx, clip.maxy,
+                                ctx->renderer.user);
+}
+
+bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
+{
+    if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+        return false;
+
+    ctx->clip.stack[ctx->clip.depth++] = rect;
+    iui_apply_clip(ctx);
+    return true;
+}
+
+/* A NaN anywhere or an infinite origin clips everything: fmaxf() and fminf() in
+ * iui_clip_visible() drop a NaN operand, which would widen the clip to the
+ * parent's edge. An infinite size still reaches that edge.
+ */
+static iui_rect_t clip_finite(iui_rect_t rect)
+{
+    if (isnan(rect.width) || isnan(rect.height) || !isfinite(rect.x) ||
+        !isfinite(rect.y))
+        return (iui_rect_t) {0};
+    return rect;
+}
+
+/* Push @rect, or an empty clip if it has no area */
+static bool push_clip_area(iui_context *ctx, iui_rect_t rect)
+{
+    if (!(rect.width > 0.f && rect.height > 0.f))
+        rect = (iui_rect_t) {0};
+    return iui_push_clip_unbounded(ctx, rect);
+}
+
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect)
 {
-    if (ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
-        return false; /* Stack overflow - return error */
+    if (!ctx)
+        return false;
+    return push_clip_area(ctx, iui_clip_visible(ctx, clip_finite(rect)));
+}
 
-    /* Intersect with current clip if any */
-    if (ctx->clip.depth > 0) {
-        iui_rect_t current = ctx->clip.stack[ctx->clip.depth - 1];
-        /* Compute right/bottom BEFORE clamping origin so the original
-         * rect.x + rect.width is used, not the shifted value.
-         */
-        float right = fminf(rect.x + rect.width, current.x + current.width);
-        float bottom = fminf(rect.y + rect.height, current.y + current.height);
-        rect.x = fmaxf(rect.x, current.x);
-        rect.y = fmaxf(rect.y, current.y);
-        rect.width = right - rect.x;
-        rect.height = bottom - rect.y;
-    }
+bool iui_push_edge_clip(iui_context *ctx, iui_rect_t rect)
+{
+    if (!ctx)
+        return false;
+    return push_clip_area(ctx, clip_finite(rect));
+}
 
-    /* Degenerate intersection: push zero rect so everything clips */
-    if (rect.width <= 0 || rect.height <= 0)
-        rect = (iui_rect_t) {0, 0, 0, 0};
-
-    ctx->clip.stack[ctx->clip.depth] = rect;
-    ctx->clip.depth++;
-
-    /* Update renderer (clamp to uint16 range) */
-    uint16_t clip_minx = iui_float_to_u16(rect.x);
-    uint16_t clip_miny = iui_float_to_u16(rect.y);
-    uint16_t clip_maxx = iui_float_to_u16(rect.x + rect.width);
-    uint16_t clip_maxy = iui_float_to_u16(rect.y + rect.height);
-    ctx->current_clip =
-        (iui_clip_rect) {clip_minx, clip_miny, clip_maxx, clip_maxy};
-    ctx->renderer.set_clip_rect(clip_minx, clip_miny, clip_maxx, clip_maxy,
-                                ctx->renderer.user);
-    return true;
+bool iui_push_screen_clip(iui_context *ctx)
+{
+    return iui_push_clip_unbounded(
+        ctx, (iui_rect_t) {0, 0, (float) UINT16_MAX, (float) UINT16_MAX});
 }
 
 void iui_pop_clip(iui_context *ctx)
 {
-    /* Floor at depth 1 while inside a window to protect the window clip.
-     * iui_end_window bypasses this by clearing current_window first. */
-    int floor = (ctx->current_window != NULL) ? 1 : 0;
-    if (ctx->clip.depth <= floor)
+    if (!ctx || ctx->clip.depth <= ctx->window_clip_depth)
         return;
 
     ctx->clip.depth--;
-
-    if (ctx->clip.depth > 0) {
-        iui_rect_t prev = ctx->clip.stack[ctx->clip.depth - 1];
-        uint16_t clip_minx = iui_float_to_u16(prev.x);
-        uint16_t clip_miny = iui_float_to_u16(prev.y);
-        uint16_t clip_maxx = iui_float_to_u16(prev.x + prev.width);
-        uint16_t clip_maxy = iui_float_to_u16(prev.y + prev.height);
-        ctx->current_clip =
-            (iui_clip_rect) {clip_minx, clip_miny, clip_maxx, clip_maxy};
-        ctx->renderer.set_clip_rect(clip_minx, clip_miny, clip_maxx, clip_maxy,
-                                    ctx->renderer.user);
-    } else {
-        /* No clips left: reset to full screen */
-        ctx->current_clip = (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX};
-        ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,
-                                    ctx->renderer.user);
-    }
-}
-
-bool iui_is_clipped(iui_context *ctx, iui_rect_t rect)
-{
-    if (!ctx || ctx->clip.depth <= 0)
-        return false;
-
-    iui_rect_t clip_rect = ctx->clip.stack[ctx->clip.depth - 1];
-
-    /* Check if rect is completely outside clip area */
-    return (rect.x > clip_rect.x + clip_rect.width ||
-            rect.x + rect.width < clip_rect.x ||
-            rect.y > clip_rect.y + clip_rect.height ||
-            rect.y + rect.height < clip_rect.y);
-}
-
-/* Draw call batching */
-
-static void batch_flush_internal(iui_context *ctx)
-{
-    if (!ctx || ctx->batch.count == 0)
-        return;
-
-    iui_clip_rect last_clip = {0, 0, UINT16_MAX, UINT16_MAX};
-    /* Set initial clip state before loop */
-    ctx->renderer.set_clip_rect(last_clip.minx, last_clip.miny, last_clip.maxx,
-                                last_clip.maxy, ctx->renderer.user);
-
-    for (int i = 0; i < ctx->batch.count; i++) {
-        iui_draw_cmd *cmd = &ctx->batch.commands[i];
-
-        /* Inline comparison faster than memcmp, avoids padding issues */
-        if (cmd->clip.minx != last_clip.minx ||
-            cmd->clip.miny != last_clip.miny ||
-            cmd->clip.maxx != last_clip.maxx ||
-            cmd->clip.maxy != last_clip.maxy) {
-            ctx->renderer.set_clip_rect(cmd->clip.minx, cmd->clip.miny,
-                                        cmd->clip.maxx, cmd->clip.maxy,
-                                        ctx->renderer.user);
-            last_clip = cmd->clip;
-        }
-
-        switch (cmd->type) {
-        case IUI_CMD_RECT:
-            ctx->renderer.draw_box(
-                (iui_rect_t) {cmd->data.rect.x, cmd->data.rect.y,
-                              cmd->data.rect.w, cmd->data.rect.h},
-                cmd->data.rect.radius, cmd->color, ctx->renderer.user);
-            break;
-        case IUI_CMD_TEXT:
-            if (ctx->renderer.draw_text)
-                ctx->renderer.draw_text(cmd->data.text.x, cmd->data.text.y,
-                                        cmd->data.text.text, cmd->color,
-                                        ctx->renderer.user);
-            break;
-        case IUI_CMD_LINE:
-            if (ctx->renderer.draw_line)
-                ctx->renderer.draw_line(cmd->data.line.x0, cmd->data.line.y0,
-                                        cmd->data.line.x1, cmd->data.line.y1,
-                                        cmd->data.line.width, cmd->color,
-                                        ctx->renderer.user);
-            break;
-        case IUI_CMD_CIRCLE:
-            if (ctx->renderer.draw_circle)
-                ctx->renderer.draw_circle(
-                    cmd->data.circle.cx, cmd->data.circle.cy,
-                    cmd->data.circle.radius, cmd->data.circle.fill_color,
-                    cmd->color2, cmd->data.circle.stroke_width,
-                    ctx->renderer.user);
-            break;
-        case IUI_CMD_ARC:
-            if (ctx->renderer.draw_arc)
-                ctx->renderer.draw_arc(
-                    cmd->data.arc.cx, cmd->data.arc.cy, cmd->data.arc.radius,
-                    cmd->data.arc.start_angle, cmd->data.arc.end_angle,
-                    cmd->data.arc.width, cmd->color, ctx->renderer.user);
-            break;
-        }
-    }
-    ctx->batch.count = 0;
-
-    /* Restore the logical clip state so subsequent direct draws (e.g. long-text
-     * fallback) use the correct clip rectangle, not whatever the last batched
-     * command happened to set.
-     */
-    ctx->renderer.set_clip_rect(ctx->current_clip.minx, ctx->current_clip.miny,
-                                ctx->current_clip.maxx, ctx->current_clip.maxy,
-                                ctx->renderer.user);
-}
-
-void iui_batch_init(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    ctx->batch.count = 0;
-    ctx->batch.enabled = false;
-}
-
-void iui_batch_enable(iui_context *ctx, bool enable)
-{
-    if (!ctx)
-        return;
-    if (ctx->batch.enabled && !enable)
-        batch_flush_internal(ctx);
-    ctx->batch.enabled = enable;
-}
-
-void iui_batch_flush(iui_context *ctx)
-{
-    if (ctx && ctx->batch.enabled)
-        batch_flush_internal(ctx);
-}
-
-int iui_batch_count(const iui_context *ctx)
-{
-    return ctx ? ctx->batch.count : 0;
+    iui_apply_clip(ctx);
 }

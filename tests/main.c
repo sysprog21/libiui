@@ -61,16 +61,21 @@ int main(int argc, char **argv)
     run_textfield_icon_tests();
     run_menu_tests();
     run_dialog_tests();
-    run_slider_ex_tests();
+    run_slider_tests();
     run_chip_tests();
     run_spec_tests();
     run_focus_tests();
     run_clip_tests();
+    run_render_cache_tests();
     run_field_tracking_tests();
     run_overflow_tests();
     run_navigation_tests();
     run_bottom_sheet_tests();
     run_box_tests();
+    run_overlay_click_tests();
+    run_overlay_nesting_tests();
+    run_core_input_tests();
+    run_port_tests();
 
     /* Summary */
     if (g_tests_failed == 0) {

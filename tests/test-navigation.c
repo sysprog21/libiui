@@ -131,9 +131,9 @@ static void test_nav_bar_click_detection(void)
 
     static iui_nav_bar_state bar = {0};
 
-    /* Simulate click on second item */
-    /* For 3 items at width 300, each item is 100px wide */
-    /* Item 0: 0-100, Item 1: 100-200, Item 2: 200-300 */
+    /* Simulate click on second item. For 3 items at width 300, each item is
+     * 100px wide. Item 0: 0-100, Item 1: 100-200, Item 2: 200-300
+     */
     iui_update_mouse_pos(ctx, 150.f, 230.f); /* Middle of item 1 */
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
@@ -158,6 +158,48 @@ static void test_nav_bar_click_detection(void)
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Press at (@x, 230) on a 200px bar of five items; returns the item clicked, or
+ * -1
+ */
+static int narrow_nav_bar_press(iui_context *ctx, float x)
+{
+    iui_nav_bar_state bar = {.selected = -1};
+    static const char *icons[] = {"home", "search", "settings", "add", "edit"};
+    int clicked = -1;
+    iui_update_mouse_pos(ctx, x, 230.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_nav_bar_begin(ctx, &bar, 0, 220, 200, 5);
+    for (int i = 0; i < 5; i++)
+        if (iui_nav_bar_item(ctx, &bar, icons[i], NULL, i))
+            clicked = i;
+    iui_nav_bar_end(ctx, &bar);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Items of a bar too narrow for them share its width instead of spilling past
+ * its end: the last item is inside the bar and nothing right of it clicks
+ */
+static void test_nav_bar_items_stay_in_bar(void)
+{
+    TEST(nav_bar_items_stay_in_bar);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    ASSERT_EQ(narrow_nav_bar_press(ctx, 190.f), 4);
+    ASSERT_EQ(narrow_nav_bar_press(ctx, 280.f), -1);
 
     free(buffer);
     PASS();
@@ -228,6 +270,43 @@ static void test_nav_drawer_basic(void)
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* A divider sits inside the drawer, between the items around it, and pushes the
+ * next item down instead of drawing at the window's layout cursor.
+ */
+static void test_nav_drawer_divider_between_items(void)
+{
+    TEST(nav_drawer_divider_between_items);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *theme = iui_get_theme(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .open = true, .anim_progress = 1.f, .selected = 1};
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 300, 300, 400, 300, 0);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0, 0, 600));
+    iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
+    g_box_log_count = 0;
+    iui_nav_drawer_divider(ctx, &drawer);
+    iui_rect_t divider = test_last_box_of(theme->outline_variant);
+    iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 1);
+    iui_rect_t second = test_last_box_of(theme->secondary_container);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    float first_bottom = IUI_NAV_DRAWER_PADDING_H + IUI_NAV_DRAWER_ITEM_HEIGHT;
+    ASSERT_TRUE(divider.width > 0.f);
+    ASSERT_TRUE(divider.x >= 0.f && divider.x < IUI_NAV_DRAWER_WIDTH);
+    ASSERT_TRUE(divider.y > first_bottom);
+    ASSERT_TRUE(second.y > divider.y + divider.height);
 
     free(buffer);
     PASS();
@@ -406,7 +485,403 @@ static void test_nav_components_coexist(void)
     PASS();
 }
 
-/* Runner function */
+/* Overlay Blocking Regression Tests */
+
+/* Standard drawer and side sheet with a modal dialog inside: each surface
+ * removes its own layer, so none leaks.
+ */
+static void test_nav_surfaces_dialog_inside_keep_layers_balanced(void)
+{
+    TEST(nav_surfaces_dialog_inside_keep_layers_balanced);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
+    iui_side_sheet_state sheet = {.open = true, .anim_progress = 1.f};
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+
+    for (int frame = 0; frame < IUI_MAX_INPUT_LAYERS + 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f)) {
+            iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_nav_drawer_end(ctx, &drawer);
+        }
+        ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
+            iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_side_sheet_end(ctx, &sheet);
+        }
+        ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+        iui_end_frame(ctx);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A modal drawer blocks the content behind its scrim; a left press on the scrim
+ * closes it and is consumed, other buttons do not close it.
+ */
+static void test_modal_drawer_blocks_and_consumes_scrim_click(void)
+{
+    TEST(modal_drawer_blocks_and_consumes_scrim_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .open = true, .modal = true, .anim_progress = 1.f};
+    iui_rect_t background = {500, 100, 200, 40}; /* right of the drawer */
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_pos(ctx, 550.f, 110.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(drawer.open);
+
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    ASSERT_FALSE(drawer.open);
+    ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+
+    /* Fully closed: the drawer releases its modal */
+    for (int i = 0; i < 60 && drawer.anim_progress > 0.f; i++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
+            iui_nav_drawer_end(ctx, &drawer);
+        iui_end_frame(ctx);
+    }
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_FALSE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* A modal side sheet closes on a left press on its scrim, and that press is
+ * consumed so it does not reach the content behind the scrim.
+ */
+static void test_modal_side_sheet_consumes_scrim_press(void)
+{
+    TEST(modal_side_sheet_consumes_scrim_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_side_sheet_state sheet = {
+        .open = true, .modal = true, .anim_progress = 1.f};
+    for (int frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            iui_update_mouse_pos(ctx, 50.f, 300.f); /* scrim, left of sheet */
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f))
+            iui_side_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+    ASSERT_FALSE(sheet.open);
+    ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
+    ASSERT_EQ(ctx->mouse_held & IUI_MOUSE_LEFT, 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* Closing from the application (no ctx) animates a modal drawer or side sheet
+ * out; once hidden, begin returns false and the modal is released.
+ */
+static void test_drawer_and_side_sheet_close(void)
+{
+    TEST(drawer_and_side_sheet_close);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    for (int sheet = 0; sheet <= 1; sheet++) {
+        iui_nav_drawer_state drawer = {.modal = true};
+        iui_side_sheet_state side = {.modal = true};
+        if (sheet)
+            iui_side_sheet_open(&side);
+        else
+            iui_nav_drawer_open(&drawer);
+        ASSERT_TRUE(sheet ? side.open : drawer.open);
+
+        /* Open: shown after its animation, holding the modal */
+        bool shown = false;
+        for (int i = 0; i < 60; i++) {
+            iui_begin_frame(ctx, 0.016f);
+            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
+                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            if (shown) {
+                if (sheet)
+                    iui_side_sheet_end(ctx, &side);
+                else
+                    iui_nav_drawer_end(ctx, &drawer);
+            }
+            iui_end_frame(ctx);
+        }
+        ASSERT_TRUE(shown);
+        ASSERT_NEAR(sheet ? side.anim_progress : drawer.anim_progress, 1.f,
+                    0.001f);
+        ASSERT_TRUE(iui_is_modal_active(ctx));
+
+        if (sheet)
+            iui_side_sheet_close(&side);
+        else
+            iui_nav_drawer_close(&drawer);
+        ASSERT_FALSE(sheet ? side.open : drawer.open);
+
+        /* Still drawn while it animates out, then gone */
+        int shown_frames = 0;
+        for (int i = 0; i < 60; i++) {
+            iui_begin_frame(ctx, 0.016f);
+            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
+                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            if (shown) {
+                shown_frames++;
+                if (sheet)
+                    iui_side_sheet_end(ctx, &side);
+                else
+                    iui_nav_drawer_end(ctx, &drawer);
+            }
+            iui_end_frame(ctx);
+        }
+        ASSERT_FALSE(shown);
+        ASSERT_TRUE(shown_frames > 0);
+        ASSERT_EQ(sheet ? side.anim_progress : drawer.anim_progress, 0.f);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+        ASSERT_EQ(ctx->clip.depth, 0);
+    }
+
+    iui_nav_drawer_close(NULL);
+    iui_side_sheet_close(NULL);
+
+    free(buffer);
+    PASS();
+}
+
+/* Height of the last box at the origin wider than the screen: the drawer scrim,
+ * or 0
+ */
+static float scrim_height(void)
+{
+    for (int i = g_box_log_count - 1; i >= 0; i--) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (r.x == 0.f && r.y == 0.f && r.width > 800.f)
+            return r.height;
+    }
+    return 0.f;
+}
+
+/* A modal drawer placed below the top of the screen (under an app bar) still
+ * scrims down to its bottom edge, not just its height from y = 0
+ */
+static void test_modal_drawer_scrim_covers_offset_drawer(void)
+{
+    TEST(modal_drawer_scrim_covers_offset_drawer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 100.f, 500.f))
+        iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+    ASSERT_NEAR(scrim_height(), 600.f, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
+/* A drawer begun inside a smaller window sits at the screen edge: its content
+ * below the window takes the pointer
+ */
+static void test_drawer_in_window_not_clipped_to_it(void)
+{
+    TEST(drawer_in_window_not_clipped_to_it);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
+    iui_rect_t item = {20.f, 500.f, 100.f, 30.f};
+    iui_update_mouse_pos(ctx, 40.f, 510.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_state_t state = iui_get_component_state(ctx, item, false);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(state, IUI_STATE_HOVERED);
+
+    free(buffer);
+    PASS();
+}
+
+/* A press on a modal drawer begun inside a smaller window, outside that window,
+ * is on the drawer: it does not close it. A press beside it does.
+ */
+static void test_modal_drawer_in_window_press(void)
+{
+    TEST(modal_drawer_in_window_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    float press_x[] = {0.f, 40.f, 600.f};
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame > 0) {
+            iui_update_mouse_pos(ctx, press_x[frame], 500.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
+            iui_nav_drawer_end(ctx, &drawer);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        ASSERT_EQ(drawer.open, frame < 2);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Boxes drawn, each with the clip in effect when it was drawn */
+#define CLIP_BOX_LOG_SIZE 256
+static struct {
+    iui_rect_t rect;
+    uint16_t clip[4];
+} g_clip_box_log[CLIP_BOX_LOG_SIZE];
+static int g_clip_box_count;
+
+static void log_box_with_clip(iui_rect_t rect,
+                              float r,
+                              uint32_t color,
+                              void *user)
+{
+    (void) r, (void) color, (void) user;
+    if (g_clip_box_count < CLIP_BOX_LOG_SIZE) {
+        g_clip_box_log[g_clip_box_count].rect = rect;
+        g_clip_box_log[g_clip_box_count].clip[0] = g_last_clip_min_x;
+        g_clip_box_log[g_clip_box_count].clip[1] = g_last_clip_min_y;
+        g_clip_box_log[g_clip_box_count].clip[2] = g_last_clip_max_x;
+        g_clip_box_log[g_clip_box_count].clip[3] = g_last_clip_max_y;
+        g_clip_box_count++;
+    }
+}
+
+/* True if a box was drawn at @rect with a clip that shows all of its on-screen
+ * part
+ */
+static bool box_drawn_whole(iui_rect_t rect)
+{
+    float minx = fmaxf(rect.x, 0.f), miny = fmaxf(rect.y, 0.f);
+    float maxx = fminf(rect.x + rect.width, (float) UINT16_MAX);
+    float maxy = fminf(rect.y + rect.height, (float) UINT16_MAX);
+    for (int i = 0; i < g_clip_box_count; i++) {
+        iui_rect_t r = g_clip_box_log[i].rect;
+        const uint16_t *c = g_clip_box_log[i].clip;
+        if (r.x == rect.x && r.y == rect.y && r.width == rect.width &&
+            r.height == rect.height)
+            return c[0] <= minx && c[1] <= miny && c[2] >= maxx && c[3] >= maxy;
+    }
+    return false;
+}
+
+/* Begin a 400x300 window on an 800x600 screen for a surface at its edge */
+static void edge_surface_frame_begin(iui_context *ctx)
+{
+    g_clip_box_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+}
+
+static void edge_surface_frame_end(iui_context *ctx)
+{
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* A drawer or sheet begun inside a smaller window draws its scrim, surface and
+ * the side sheet's border over the screen, not clipped to that window
+ */
+static void test_edge_surfaces_drawn_past_window(void)
+{
+    TEST(edge_surfaces_drawn_past_window);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = log_box_with_clip;
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 10000.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {0, 0, IUI_NAV_DRAWER_WIDTH, 600.f}));
+
+    iui_side_sheet_state side = {.open = true, .anim_progress = 1.f};
+    float side_x = 800.f - IUI_SIDE_SHEET_WIDTH;
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
+    iui_side_sheet_end(ctx, &side);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {side_x - 1.f, 0, 1.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {side_x, 0, IUI_SIDE_SHEET_WIDTH, 600.f}));
+
+    side = (iui_side_sheet_state) {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
+    iui_side_sheet_end(ctx, &side);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {side_x, 0, IUI_SIDE_SHEET_WIDTH, 600.f}));
+
+    iui_bottom_sheet_state bottom = {
+        .modal = true, .open = true, .anim_progress = 1.f, .height = 200.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &bottom, 800.f, 600.f));
+    iui_bottom_sheet_end(ctx, &bottom);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
+
+    free(buffer);
+    PASS();
+}
+
 void run_navigation_tests(void)
 {
     SECTION_BEGIN("Navigation Components");
@@ -416,11 +891,16 @@ void run_navigation_tests(void)
     test_nav_bar_selection();
     test_nav_bar_item_width_calculation();
     test_nav_bar_click_detection();
+    test_nav_bar_items_stay_in_bar();
     test_nav_bar_null_safety();
 
     /* Nav Drawer tests */
     test_nav_drawer_basic();
+    test_nav_drawer_divider_between_items();
     test_nav_drawer_closed();
+    test_drawer_in_window_not_clipped_to_it();
+    test_modal_drawer_in_window_press();
+    test_edge_surfaces_drawn_past_window();
 
     /* Nav Rail tests */
     test_nav_rail_basic();
@@ -429,6 +909,13 @@ void run_navigation_tests(void)
 
     /* Combined tests */
     test_nav_components_coexist();
+
+    /* Overlay blocking */
+    test_nav_surfaces_dialog_inside_keep_layers_balanced();
+    test_modal_drawer_blocks_and_consumes_scrim_click();
+    test_modal_drawer_scrim_covers_offset_drawer();
+    test_modal_side_sheet_consumes_scrim_press();
+    test_drawer_and_side_sheet_close();
 
     SECTION_END();
 }

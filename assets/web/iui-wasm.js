@@ -52,9 +52,6 @@ const IuiCanvas = {
         this.ctx = this.canvas.getContext("2d");
         this.ctx.scale(this.dpr, this.dpr);
 
-        /* Create ImageData for framebuffer transfer (logical size) */
-
-
         /* Setup event listeners */
         this.setupEvents();
 
@@ -85,9 +82,11 @@ const IuiCanvas = {
             Module._iui_wasm_mouse_button(x, y, e.button, 1);
         });
 
-        /* Mouse button up */
-        canvas.addEventListener("mouseup", function (e) {
-            e.preventDefault();
+        /* Mouse button up, also outside the canvas, so a drag begun on the
+         * canvas ends where the button is released. The port ignores the
+         * release of a button not pressed on the canvas.
+         */
+        window.addEventListener("mouseup", function (e) {
             var rect = canvas.getBoundingClientRect();
             var x = Math.floor(e.clientX - rect.left);
             var y = Math.floor(e.clientY - rect.top);
@@ -102,25 +101,21 @@ const IuiCanvas = {
 
         /* Keyboard events */
         document.addEventListener("keydown", function (e) {
-            var key = self.mapKey(e.keyCode, e.key);
+            var key = self.mapKey(e.key);
             if (key !== 0) {
-                Module._iui_wasm_key(key, 1, e.shiftKey ? 1 : 0);
-                /* Prevent default for navigation keys */
-                if (key >= 1 && key <= 12) e.preventDefault();
+                /* Match iui_modifier_t in include/iui.h. */
+                var modifiers = (e.ctrlKey ? 1 : 0) |
+                                (e.shiftKey ? 2 : 0) |
+                                (e.altKey ? 4 : 0);
+                Module._iui_wasm_key(key, modifiers);
+                e.preventDefault();
             }
         });
 
-        document.addEventListener("keyup", function (e) {
-            var key = self.mapKey(e.keyCode, e.key);
-            if (key !== 0) {
-                Module._iui_wasm_key(key, 0, e.shiftKey ? 1 : 0);
-            }
-        });
-
-        /* Text input (keypress for printable characters) */
+        /* A printable key may use a UTF-16 surrogate pair. */
         document.addEventListener("keypress", function (e) {
-            if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-                Module._iui_wasm_char(e.key.charCodeAt(0));
+            if (!e.ctrlKey && !e.metaKey && [...e.key].length === 1) {
+                Module._iui_wasm_char(e.key.codePointAt(0));
             }
         });
 
@@ -132,32 +127,28 @@ const IuiCanvas = {
         console.log("[libiui] Event handlers initialized");
     },
 
-    /* Map browser keyCode to iui_key_code enum */
-    mapKey: function (keyCode, key) {
-        switch (keyCode) {
-            case 8: return 1;   /* Backspace -> key_backspace */
-            case 46: return 2;  /* Delete -> key_delete */
-            case 37: return 3;  /* Left -> key_left */
-            case 39: return 4;  /* Right -> key_right */
-            case 36: return 5;  /* Home -> key_home */
-            case 35: return 6;  /* End -> key_end */
-            case 13: return 7;  /* Enter -> key_enter */
-            case 9: return 8;   /* Tab -> key_tab */
-            case 27: return 9;  /* Escape -> key_escape */
-            case 38: return 10; /* Up -> key_up */
-            case 40: return 11; /* Down -> key_down */
-            case 32: return 12; /* Space -> key_space */
+    /* Match iui_key_code_t in include/iui.h. */
+    mapKey: function (key) {
+        switch (key) {
+            case "Backspace": return 8;
+            case "Tab": return 9;
+            case "Enter": return 13;
+            case "Escape": return 27;
+            case "Delete": return 127;
+            case "ArrowLeft": return 256;
+            case "ArrowRight": return 257;
+            case "ArrowUp": return 258;
+            case "ArrowDown": return 259;
+            case "Home": return 260;
+            case "End": return 261;
             default: return 0;
         }
     },
-
-
 
     /* Cleanup */
     destroy: function () {
         this.canvas = null;
         this.ctx = null;
-        this.imageData = null;
     }
 };
 

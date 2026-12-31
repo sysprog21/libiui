@@ -4,19 +4,18 @@
 
 /* Menu system */
 
-void iui_menu_open(iui_menu_state *menu, const char *id, float x, float y)
+void iui_menu_open(iui_menu_state *menu, float x, float y)
 {
-    if (!menu || !id)
+    if (!menu)
         return;
 
     menu->open = true;
     menu->x = x;
     menu->y = y;
-    menu->id = iui_hash_str(id);
-    menu->hovered_index = -1;
-    menu->frames_since_open = 0;
-    menu->width = 0.f; /* Will be computed in iui_menu_begin */
+    /* Measured again by the items, from the first frame on */
+    menu->width = 0.f;
     menu->height = 0.f;
+    menu->content_width = 0.f;
 }
 
 void iui_menu_close(iui_menu_state *menu)
@@ -25,29 +24,21 @@ void iui_menu_close(iui_menu_state *menu)
         return;
 
     menu->open = false;
-    menu->hovered_index = -1;
-    menu->frames_since_open = 0;
-}
-
-bool iui_menu_is_open(const iui_menu_state *menu)
-{
-    return menu && menu->open;
 }
 
 bool iui_menu_begin(iui_context *ctx,
                     iui_menu_state *menu,
                     const iui_menu_options *options)
 {
-    if (!ctx || !menu || !menu->open)
+    if (!ctx || !menu)
         return false;
 
-    /* Reset hover state each frame (updated by iui_menu_add_item) */
-    menu->hovered_index = -1;
-
-    /* Note: frame counter is incremented in iui_menu_end() AFTER the
-     * click protection check, ensuring the first frame after opening
-     * (frames_since_open == 0) blocks clicks.
+    /* Enable modal blocking for click-outside-to-close: this blocks input to
+     * widgets rendered before the menu. A menu closed since the last frame
+     * (e.g. by iui_menu_close()) drops its modal instead.
      */
+    if (!iui_overlay_modal_enter(ctx, menu, menu->open))
+        return false;
 
     /* Get menu dimensions from options or use defaults */
     float min_width = (options && options->min_width > 0.f)
@@ -57,17 +48,23 @@ bool iui_menu_begin(iui_context *ctx,
                           ? options->max_width
                           : IUI_MENU_MAX_WIDTH;
 
-    /* Use min_width as the starting width */
-    if (menu->width < min_width)
-        menu->width = min_width;
+    /* Fit the widest item measured last frame, within the limits; the items
+     * measure again for the next frame
+     */
+    menu->width = fmaxf(min_width, menu->content_width);
     if (menu->width > max_width)
         menu->width = max_width;
+    menu->content_width = 0.f;
 
-    /* Use stored height from previous frame, or estimate if first frame */
-    float bg_height = (ctx->menu_prev_height > 0.f)
-                          ? ctx->menu_prev_height
-                          : (IUI_MENU_PADDING_V * 2.f +
-                             IUI_MENU_ITEM_HEIGHT * 4); /* Default ~4 items */
+    /* The background is drawn before the items are known, so use this menu's
+     * height from the previous frame (iui_menu_open() zeroes it), or estimate
+     * ~4 items on the first frame. Keeping it per menu avoids one menu
+     * inheriting another menu's height when they are switched.
+     */
+    float bg_height =
+        (menu->height > 0.f)
+            ? menu->height
+            : (IUI_MENU_PADDING_V * 2.f + IUI_MENU_ITEM_HEIGHT * 4);
 
     /* MD3 corner radius for menus */
     float corner = 4.f;
@@ -85,18 +82,10 @@ bool iui_menu_begin(iui_context *ctx,
     iui_emit_box(ctx, bg_rect, corner, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_MENU(bg_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_MENU, bg_rect, corner);
 
     /* Reset height counter for this frame (will be accumulated by items) */
     menu->height = IUI_MENU_PADDING_V;
-
-    /* Reset item index counter for hover tracking */
-    ctx->menu_item_index = 0;
-
-    /* Enable modal blocking for click-outside-to-close.
-     * This blocks input to widgets rendered before the menu.
-     */
-    iui_begin_modal(ctx, "menu_modal");
 
     /* Register blocking region for input layer system */
     iui_register_blocking_region(ctx, bg_rect);
@@ -104,14 +93,36 @@ bool iui_menu_begin(iui_context *ctx,
     return true;
 }
 
+/* Draw menu item text @text of width @w at (@x, @y), cut to the @avail px after
+ * @x within the item @row.
+ */
+static void menu_text(iui_context *ctx,
+                      float x,
+                      float y,
+                      const char *text,
+                      float w,
+                      float avail,
+                      iui_rect_t row,
+                      uint32_t color)
+{
+    if (w <= avail) {
+        iui_internal_draw_text_w(ctx, x, y, text, w, color);
+        return;
+    }
+    if (avail <= 0.f ||
+        !iui_push_clip(ctx, (iui_rect_t) {x, row.y, avail, row.height}))
+        return;
+    iui_internal_draw_text_w(ctx, x, y, text, w, color);
+    iui_pop_clip(ctx);
+}
+
 bool iui_menu_add_item(iui_context *ctx,
                        iui_menu_state *menu,
                        const iui_menu_item *item)
 {
-    if (!ctx || !menu || !menu->open || !item)
+    if (!ctx || !menu || !menu->open || !item ||
+        !iui_overlay_modal_owns(ctx, menu))
         return false;
-
-    bool clicked = false;
 
     /* Handle divider */
     if (item->is_divider) {
@@ -142,117 +153,104 @@ bool iui_menu_add_item(iui_context *ctx,
         .height = item_h,
     };
 
-    /* Check interaction state */
-    iui_state_t state = IUI_STATE_DEFAULT;
-    if (!item->disabled) {
-        state = iui_get_component_state(ctx, item_rect, false);
-    } else {
-        state = IUI_STATE_DISABLED;
-    }
+    /* Hit-tested on the part not clipped away */
+    iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
 
-    /* Update hovered_index for keyboard navigation */
-    if (iui_state_is_interactive(state))
-        menu->hovered_index = ctx->menu_item_index;
-
-    /* Draw hover/press state layer */
-    iui_draw_state_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
+    /* Hover/press layer only: disabled items dim their content instead */
+    iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
 
     /* Calculate text color based on state */
     uint32_t text_color =
-        item->disabled
-            ? iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA)
-            : ctx->colors.on_surface;
+        iui_dim_if_disabled(ctx->colors.on_surface, item->disabled);
 
     /* Layout positions */
     float content_x = menu->x + IUI_MENU_PADDING_H,
           content_y = item_y + (item_h - ctx->font_height) * 0.5f;
 
+    /* An icon and its gap to the text */
+    float icon_w = IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
+
     /* Draw leading icon if present */
     if (item->leading_icon) {
         float icon_x = content_x + IUI_MENU_ICON_SIZE * 0.5f,
               icon_y = item_y + item_h * 0.5f;
-        iui_draw_fab_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
-                          item->leading_icon, text_color);
-        content_x += IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
+        iui_draw_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
+                      item->leading_icon, text_color);
+        content_x += icon_w;
+    }
+
+    /* Width this item needs: padding, icons with their gaps, the label and, one
+     * padding apart from it, the trailing text. The texts are measured once,
+     * for this and for drawing them.
+     */
+    float text_width = item->text ? iui_get_text_width(ctx, item->text) : 0.f;
+    float trailing_width = item->trailing_text
+                               ? iui_get_text_width(ctx, item->trailing_text)
+                               : 0.f;
+    int icons = (item->leading_icon != NULL) + (item->trailing_icon != NULL);
+    float need = IUI_MENU_PADDING_H * 2.f + icon_w * (float) icons + text_width;
+    if (item->trailing_text)
+        need += IUI_MENU_PADDING_H + trailing_width;
+    menu->content_width = fmaxf(menu->content_width, need);
+
+    /* The menu may be capped narrower than the item needs. The shortcut is
+     * right-aligned before the trailing icon but starts no further left than
+     * the label; the label gets what is left before it. Each is cut to its own
+     * space.
+     */
+    float text_end = menu->x + menu->width - IUI_MENU_PADDING_H;
+    if (item->trailing_icon)
+        text_end -= icon_w;
+    float label_end = text_end;
+
+    /* Draw trailing text (shortcuts) if present */
+    if (item->trailing_text) {
+        float trailing_x = fmaxf(content_x, text_end - trailing_width);
+        label_end = trailing_x - IUI_MENU_PADDING_H;
+        /* Use muted color for shortcut text */
+        uint32_t shortcut_color =
+            iui_dim_if_disabled(ctx->colors.on_surface_variant, item->disabled);
+        menu_text(ctx, trailing_x, content_y, item->trailing_text,
+                  trailing_width, text_end - trailing_x, item_rect,
+                  shortcut_color);
     }
 
     /* Draw text */
     if (item->text)
-        iui_internal_draw_text(ctx, content_x, content_y, item->text,
-                               text_color);
-
-    /* Draw trailing text (shortcuts) if present */
-    if (item->trailing_text) {
-        float trailing_width = iui_get_text_width(ctx, item->trailing_text);
-        float trailing_x =
-            menu->x + menu->width - IUI_MENU_PADDING_H - trailing_width;
-        if (item->trailing_icon)
-            trailing_x -= IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
-        /* Use muted color for shortcut text */
-        uint32_t shortcut_color =
-            item->disabled ? iui_state_layer(ctx->colors.on_surface_variant,
-                                             IUI_STATE_DISABLE_ALPHA)
-                           : ctx->colors.on_surface_variant;
-        iui_internal_draw_text(ctx, trailing_x, content_y, item->trailing_text,
-                               shortcut_color);
-    }
+        menu_text(ctx, content_x, content_y, item->text, text_width,
+                  label_end - content_x, item_rect, text_color);
 
     /* Draw trailing icon if present */
     if (item->trailing_icon) {
         float icon_x = menu->x + menu->width - IUI_MENU_PADDING_H -
                        IUI_MENU_ICON_SIZE * 0.5f;
         float icon_y = item_y + item_h * 0.5f;
-        iui_draw_fab_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
-                          item->trailing_icon, text_color);
+        iui_draw_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
+                      item->trailing_icon, text_color);
     }
 
-    /* Handle click */
-    if (state == IUI_STATE_PRESSED)
-        clicked = true;
-
     menu->height += item_h;
-    ctx->menu_item_index++; /* Increment for next item */
-    return clicked;
+    return iui_overlay_clicked(ctx, state);
 }
 
 void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
 {
-    if (!ctx || !menu || !menu->open)
+    if (!ctx || !menu)
         return;
 
-    /* Add bottom padding to final height */
-    menu->height += IUI_MENU_PADDING_V;
+    if (menu->open && iui_overlay_modal_owns(ctx, menu)) {
+        /* Add bottom padding to final height */
+        menu->height += IUI_MENU_PADDING_V;
 
-    /* Store height for next frame's background drawing */
-    ctx->menu_prev_height = menu->height;
-
-    /* Menu bounds for hit testing */
-    iui_rect_t menu_rect = {
-        .x = menu->x,
-        .y = menu->y,
-        .width = menu->width,
-        .height = menu->height,
-    };
-
-    /* End modal blocking */
-    iui_end_modal(ctx);
-
-    /* Check for outside-click-to-close.
-     * Use mouse PRESS (not release) to avoid closing from the button release
-     * that opened the menu.
-     * Check BEFORE incrementing to ensure first frame (value 0) is protected.
-     */
-    if (menu->frames_since_open >= 1) {
-        bool mouse_in_menu = in_rect(&menu_rect, ctx->mouse_pos);
-        bool mouse_pressed = (ctx->mouse_pressed & IUI_MOUSE_LEFT);
-
-        /* Close on NEW click outside menu bounds */
-        if (!mouse_in_menu && mouse_pressed) {
+        /* A new press outside the visible menu closes it. Presses, not
+         * releases, so the release of the press that opened the menu does not
+         * close it.
+         */
+        iui_rect_t menu_rect = {menu->x, menu->y, menu->width, menu->height};
+        if (iui_overlay_pressed_outside(ctx, menu, menu_rect, (iui_rect_t) {0}))
             iui_menu_close(menu);
-            iui_close_modal(ctx);
-        }
     }
 
-    /* Increment frame counter AFTER protection check */
-    menu->frames_since_open++;
+    /* End modal content, releasing it if the menu closed during this frame */
+    iui_overlay_modal_end(ctx, menu, menu->open);
 }

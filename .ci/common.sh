@@ -44,6 +44,7 @@ print_warning() {
 }
 
 # Assertion function for tests
+#
 # Usage: ASSERT <condition> <error_message>
 ASSERT() {
 	local condition=$1
@@ -74,9 +75,9 @@ cleanup() {
 
 trap cleanup EXIT
 
-# Universal download utility with curl/wget compatibility
-# Provides consistent interface regardless of which tool is available
-# Security: Enforces HTTPS and supports optional checksum verification
+# Universal download utility with curl/wget compatibility. Provides consistent
+# interface regardless of which tool is available. Security: Enforces HTTPS and
+# supports optional checksum verification
 
 # Detect available download tool (lazy initialization)
 detect_download_tool() {
@@ -147,6 +148,7 @@ verify_checksum() {
 }
 
 # Download to stdout
+#
 # Usage: download_to_stdout <url>
 download_to_stdout() {
 	detect_download_tool || return 1
@@ -164,6 +166,7 @@ download_to_stdout() {
 }
 
 # Download to file with optional checksum verification
+#
 # Usage: download_to_file <url> <output_file> [expected_sha256]
 download_to_file() {
 	detect_download_tool || return 1
@@ -202,6 +205,7 @@ download_to_file() {
 }
 
 # Download silently (no progress, suitable for CI)
+#
 # Usage: download_silent <url>
 download_silent() {
 	download_to_stdout "$@"

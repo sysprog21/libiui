@@ -8,32 +8,38 @@ Three test categories:
   2. MD3 spec tests - Material Design 3 compliance from md3-spec.dsl
   3. Visual regression - Screenshot comparison against golden images
 
+The tests link against the headless test library .build/test/libiui.a,
+which is built through 'make .build/test/libiui.a' from its own isolated
+configuration; .config and src/iui_config.h are never touched. The usual
+entry point is 'make check-headless'.
+
 Usage:
   python3 scripts/headless-test.py             # Run all tests
   python3 scripts/headless-test.py -t button   # Run specific test
   python3 scripts/headless-test.py --list      # List all available tests
   python3 scripts/headless-test.py --md3       # Run MD3 spec validation only
+  python3 scripts/headless-test.py --dsl X     # Validate another MD3 DSL file
   python3 scripts/headless-test.py -s          # Save screenshots
-  python3 scripts/headless-test.py --build     # Force rebuild
+  python3 scripts/headless-test.py --lib X.a   # Use a prebuilt library
   python3 scripts/headless-test.py -v          # Verbose output
   python3 scripts/headless-test.py --golden    # Generate golden images
   python3 scripts/headless-test.py --visual    # Run visual regression tests
 """
 
 import argparse
-import re
+import importlib.util
 import struct
 import subprocess
 import sys
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 PROJECT_ROOT = Path(__file__).parent.parent
-BUILD_DIR = PROJECT_ROOT / "build"
+BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
 GOLDEN_DIR = PROJECT_ROOT / "tests" / "golden"
-LIB_PATH = PROJECT_ROOT / "libiui.a"  # Default, can be overridden via --lib
+TEST_LIB_TARGET = ".build/test/libiui.a"  # make target, relative to the root
+LIB_PATH = PROJECT_ROOT / TEST_LIB_TARGET  # Default, overridden via --lib
 
 
 def get_sanitizer_flags():
@@ -85,92 +91,22 @@ IUI_SHM_STATUS_OK = 1
 IUI_SHM_STATUS_ERROR = 2
 
 # =============================================================================
-# MD3 DSL Parser (shared with gen-md3-validate.py)
+# MD3 DSL Parser (from gen-md3-validate.py, which generates the validators)
 # =============================================================================
 
 
-@dataclass
-class Component:
-    name: str
-    height_min: Optional[float] = None
-    height_exact: Optional[float] = None
-    height_tolerance: int = 0
-    size_exact: Optional[float] = None
-    size_tolerance: int = 0
-    touch_target: Optional[float] = None
-    corner_radius: Optional[float] = None
-    corner_radius_token: Optional[str] = None
-    track_height: Optional[float] = None
-    track_width: Optional[float] = None
-    thumb_size: Optional[float] = None
-    icon_size: Optional[float] = None
-    padding_h: Optional[float] = None
+def _load_md3_generator():
+    """Import scripts/gen-md3-validate.py, whose name is not a module name."""
+    path = Path(__file__).with_name("gen-md3-validate.py")
+    spec = importlib.util.spec_from_file_location("gen_md3_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
+    spec.loader.exec_module(module)
+    return module
 
 
-@dataclass
-class Spec:
-    components: dict = field(default_factory=dict)
-    grid_unit: float = 4.0
-
-
-COMPONENT_PROPS = [
-    (r"height\s+MIN\s+(\d+(?:\.\d+)?)", "height_min", float),
-    (r"height\s+EXACT\s+(\d+(?:\.\d+)?)\s*(?:±(\d+))?", "height_exact", float),
-    (r"size\s+EXACT\s+(\d+(?:\.\d+)?)\s*(?:±(\d+))?", "size_exact", float),
-    (r"touch_target\s+(\d+(?:\.\d+)?)", "touch_target", float),
-    (r"corner_radius\s+@shape\.(\w+)", "corner_radius_token", str),
-    (r"corner_radius\s+(\d+(?:\.\d+)?)", "corner_radius", float),
-    (r"track_height\s+(\d+(?:\.\d+)?)", "track_height", float),
-    (r"track_width\s+(\d+(?:\.\d+)?)", "track_width", float),
-    (r"thumb_size\s+(\d+(?:\.\d+)?)", "thumb_size", float),
-    (r"icon_size\s+(\d+(?:\.\d+)?)", "icon_size", float),
-    (r"padding_h\s+(\d+(?:\.\d+)?)", "padding_h", float),
-]
-
-
-def parse_dsl(content: str) -> Spec:
-    """Parse the MD3 DSL content."""
-    spec = Spec()
-    current_component = None
-    current_block = None
-
-    for line in content.split("\n"):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-
-        if m := re.match(r"COMPONENT\s+(\w+)\s*\{", line):
-            current_component = Component(name=m.group(1))
-            spec.components[m.group(1)] = current_component
-            continue
-
-        if m := re.match(r"GLOBAL\s+grid_unit\s+(\d+(?:\.\d+)?)", line):
-            spec.grid_unit = float(m.group(1))
-            continue
-        if re.match(r"GLOBAL\s+(state_layer|shape|typography)\s*\{", line):
-            current_block = "skip"
-            continue
-
-        if line == "}":
-            if current_block:
-                current_block = None
-            else:
-                current_component = None
-            continue
-
-        if current_block == "skip":
-            continue
-
-        if current_component:
-            for pattern, attr, conv in COMPONENT_PROPS:
-                if m := re.match(pattern, line):
-                    setattr(current_component, attr, conv(m.group(1)))
-                    if attr in ("height_exact", "size_exact") and m.lastindex >= 2:
-                        tol_attr = attr.replace("_exact", "_tolerance")
-                        setattr(current_component, tol_attr, int(m.group(2) or 0))
-                    break
-
-    return spec
+parse_dsl = _load_md3_generator().parse_dsl
+MD3_DSL_PATH = PROJECT_ROOT / "src" / "md3-spec.dsl"  # overridden via --dsl
 
 
 # =============================================================================
@@ -249,7 +185,7 @@ TESTS = {
         name="textfield",
         description="Text input",
         state_vars="""static char buf[64] = "";
-static size_t cur = 0;""",
+static iui_edit_state cur = {0};""",
         code="iui_textfield(ctx, buf, sizeof(buf), &cur, NULL);",
         inject_code="""
         if (frame == 1) iui_headless_inject_click(port, 150.0f, 50.0f);
@@ -265,9 +201,9 @@ static size_t cur = 0;""",
         name="slider",
         description="Slider drag",
         state_vars="static float val = 0.0f;",
-        code="""/* Use slider_ex without label to avoid newline offset */
+        code="""/* Slider without label to avoid newline offset */
         iui_slider_options opts = {.value_format = "%.0f"};
-        val = iui_slider_ex(ctx, val, 0, 100, 1, &opts);""",
+        val = iui_slider(ctx, val, 0, 100, 1, &opts);""",
         inject_code="""
         if (frame == 1) {
             /* Click at ~50% of slider track (x=200) at track center (y=57)
@@ -286,7 +222,7 @@ static size_t cur = 0;""",
         description="Tab switching",
         state_vars="""static int active = 0;
 static const char *labels[] = {"One", "Two", "Three"};""",
-        code="active = iui_tabs(ctx, active, 3, labels);",
+        code="active = iui_tabs(ctx, active, 3, labels, NULL, IUI_TAB_PRIMARY);",
         inject_code="""
         if (frame == 1) {
             /* Click second tab (approximately 1/3 across) */
@@ -330,8 +266,7 @@ static int focus_changes = 0;""",
         name="card",
         description="Card container",
         code="""iui_card_begin(ctx, 20, 20, 340, 100, IUI_CARD_ELEVATED);
-        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);
-        iui_card_end(ctx);""",
+        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);""",
         validate_code="test_passed = 1;",
     ),
     "layout": TestCase(
@@ -384,7 +319,7 @@ TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 /* Test state */
 {STATE_VARS}
@@ -399,9 +334,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 10);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -455,7 +394,7 @@ MD3_TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 /* MD3 dimension check helpers */
 static int violations = 0;
@@ -478,9 +417,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 1);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -493,49 +436,19 @@ int main(int argc, char **argv) {
 }
 """
 
-HEADLESS_CONFIG = """\
-CONFIG_CONFIGURED=y
-CONFIG_PORT_HEADLESS=y
-CONFIG_MODULE_BASIC=y
-CONFIG_MODULE_INPUT=y
-CONFIG_MODULE_CONTAINER=y
-CONFIG_MODULE_LIST=y
-CONFIG_MODULE_NAVIGATION=y
-CONFIG_MODULE_OVERLAY=y
-CONFIG_MODULE_SELECTION=y
-CONFIG_MODULE_PICKER=y
-CONFIG_MODULE_SEARCH=y
-CONFIG_MODULE_ACTION=y
-CONFIG_MODULE_MODAL=y
-CONFIG_FEATURE_ICONS=y
-"""
-
 
 def build_library():
-    """Build libiui.a with headless port."""
-    print("Building headless library...")
-    (PROJECT_ROOT / ".config").write_text(HEADLESS_CONFIG)
-
-    genconfig = PROJECT_ROOT / "tools/kconfig/genconfig.py"
-    kconfig = PROJECT_ROOT / "configs/Kconfig"
-    header = PROJECT_ROOT / "src/iui_config.h"
-
+    """Build the headless test library via make, leaving .config alone."""
     try:
         subprocess.run(
-            ["python3", str(genconfig), "--header-path", str(header), str(kconfig)],
+            ["make", "-C", str(PROJECT_ROOT), TEST_LIB_TARGET],
             check=True,
             capture_output=True,
-            cwd=str(PROJECT_ROOT),
+            text=True,
         )
-        subprocess.run(
-            ["make", "-C", str(PROJECT_ROOT), "libiui.a"],
-            check=True,
-            capture_output=True,
-        )
-        print("Build complete.")
         return True
     except subprocess.CalledProcessError as e:
-        print(f"Build failed: {e.stderr.decode() if e.stderr else e}", file=sys.stderr)
+        print(f"Build failed:\n{e.stdout}{e.stderr}", file=sys.stderr)
         return False
 
 
@@ -545,7 +458,7 @@ def run_test(name, screenshot=False, verbose=False):
         return False, {"error": f"Unknown test: {name}"}
 
     tc = TESTS[name]
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate test source from unified template
     source = TEST_TEMPLATE
@@ -651,6 +564,11 @@ SPEC_CONST_MAP = {
     },
     "dialog": {
         "min_width": ("IUI_DIALOG_MIN_WIDTH", 280),
+        "max_width": ("IUI_DIALOG_MAX_WIDTH", 560),
+    },
+    "date_picker_day": {
+        "size_exact": ("IUI_DATE_PICKER_DAY_WIDTH", 40),
+        "corner_radius": ("IUI_DATE_PICKER_DAY_CORNER", 20),
     },
     "nav_bar": {
         "height_exact": ("IUI_NAV_BAR_HEIGHT", 80),
@@ -684,24 +602,29 @@ SPEC_CONST_MAP = {
 }
 
 
-def generate_md3_checks(spec: Spec) -> str:
-    """Generate C code for MD3 dimension validation."""
+def generate_md3_checks(spec) -> str:
+    """Generate C code for MD3 dimension validation.
+
+    Every mapped value yields a check: one that fails when the DSL lacks the
+    value or no longer matches the MD3 reference, else one that compares the
+    iui-spec.h constant with it.
+    """
     checks = []
 
-    for name, comp in spec.components.items():
-        mapping = SPEC_CONST_MAP.get(name, {})
-        if not mapping:
-            continue
-
+    for name, mapping in SPEC_CONST_MAP.items():
+        comp = spec.components.get(name)
         for attr, (const_name, expected) in mapping.items():
-            val = getattr(comp, attr, None)
+            label = f"{name}_{attr}"
+            val = getattr(comp, attr, None) if comp else None
             if val is None:
-                continue
-
-            # Verify DSL value matches expected
-            if abs(val - expected) < 0.1:
+                checks.append(f'    check("{label} (missing from DSL)", 1);')
+            elif abs(val - expected) >= 0.1:
                 checks.append(
-                    f'    check("{name}_{attr}", (int){const_name} == {int(expected)} ? 0 : 1);'
+                    f'    check("{label} (DSL {val:g} != MD3 {expected})", 2);'
+                )
+            else:
+                checks.append(
+                    f'    check("{label}", {const_name} == {expected:.1f}f ? 0 : 4);'
                 )
 
     return "\n".join(checks)
@@ -709,17 +632,16 @@ def generate_md3_checks(spec: Spec) -> str:
 
 def run_md3_tests(verbose=False):
     """Run MD3 specification validation tests."""
-    dsl_path = PROJECT_ROOT / "src" / "md3-spec.dsl"
-    if not dsl_path.exists():
-        return False, {"error": "md3-spec.dsl not found"}
+    if not MD3_DSL_PATH.exists():
+        return False, {"error": f"{MD3_DSL_PATH} not found"}
 
-    spec = parse_dsl(dsl_path.read_text())
+    spec = parse_dsl(MD3_DSL_PATH.read_text())
     checks = generate_md3_checks(spec)
 
     if not checks:
         return False, {"error": "No MD3 checks generated"}
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     src = BUILD_DIR / "test_md3_spec.c"
     src.write_text(MD3_TEST_TEMPLATE.replace("{CHECKS}", checks))
     exe = BUILD_DIR / "test_md3_spec"
@@ -783,7 +705,7 @@ MD3_RUNTIME_TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
@@ -794,9 +716,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 3);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -812,15 +738,13 @@ int main(int argc, char **argv) {
         iui_port_apply_input(ctx, &in);
 
         g_iui_port.begin_frame(port);
+        /* Also starts runtime MD3 validation for this frame */
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
-
-        /* Initialize runtime MD3 validation for this frame */
-        iui_md3_frame_begin(1.0f);
 
         /* Use larger window to accommodate MD3 components */
         iui_begin_window(ctx, "Test", 10, 10, 580, 580, 0);
 
-        /* Render various widgets - these should call IUI_MD3_TRACK_* macros */
+        /* Render various widgets - these should call iui_md3_track() */
         iui_button(ctx, "Test Button", IUI_ALIGN_LEFT);
         iui_newline(ctx);
 
@@ -833,17 +757,17 @@ int main(int argc, char **argv) {
         iui_newline(ctx);
 
         static char text[64] = "Hello";
-        static size_t cursor = 5;
+        static iui_edit_state cursor = {.cursor = 5};
         iui_textfield(ctx, text, sizeof(text), &cursor, NULL);
         iui_newline(ctx);
 
         static float slider_value = 25.f;
-        slider_value = iui_slider_ex(ctx, slider_value, 0.f, 100.f, 1.f,
+        slider_value = iui_slider(ctx, slider_value, 0.f, 100.f, 1.f,
             &(iui_slider_options){.value_format = "%.0f"});
 
         static int tab_index = 0;
         static const char *tab_labels[] = {"One", "Two", "Three"};
-        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels);
+        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
 
         static int radio_sel = 0;
         iui_radio(ctx, "Radio A", &radio_sel, 0);
@@ -854,16 +778,17 @@ int main(int argc, char **argv) {
         iui_segmented(ctx, seg_entries, 3, &seg_selected);
 
         static bool chip_selected = false;
-        iui_chip_filter(ctx, "Filter Chip", &chip_selected);
+        iui_chip(ctx, "Filter Chip", IUI_CHIP_FILTER, NULL, &chip_selected);
 
-        iui_fab(ctx, 60.f, 420.f, "add");
-        iui_fab_large(ctx, 160.f, 420.f, "edit");
+        iui_fab(ctx, 60.f, 420.f, "add", IUI_FAB_STANDARD);
+        iui_fab(ctx, 160.f, 420.f, "edit", IUI_FAB_LARGE);
 
         static char search_buf[64] = "";
         static size_t search_cur = 0;
-        iui_search_bar(ctx, search_buf, sizeof(search_buf), &search_cur, "Search...");
+        iui_search_bar(ctx, search_buf, sizeof(search_buf), &search_cur,
+            &(iui_search_bar_options){.placeholder = "Search..."});
 
-        static iui_side_sheet_state side_sheet = { .is_open = true, .modal = false };
+        static iui_side_sheet_state side_sheet = { .open = true, .modal = false };
         if (iui_side_sheet_begin(ctx, &side_sheet, 580.f, 580.f)) {
             iui_side_sheet_end(ctx, &side_sheet);
         }
@@ -883,15 +808,15 @@ int main(int argc, char **argv) {
         g_iui_port.end_frame(port);
 
         /* Check for MD3 violations after rendering */
-        int frame_violations = iui_md3_get_violations();
-        int frame_tracked = iui_md3_get_tracked_count();
+        int frame_violations = iui_md3_get_violations(ctx);
+        int frame_tracked = iui_md3_get_tracked_count(ctx);
         total_violations += frame_violations;
         total_tracked = frame_tracked; /* Track last frame count */
 
         /* Only report on first frame to avoid duplicate output */
         if (frame_violations > 0 && total_violations == frame_violations) {
             static const char *type_names[] = {
-                "BUTTON", "FAB", "FAB_LARGE", "CHIP", "TEXTFIELD",
+                "BUTTON", "FAB_SMALL", "FAB", "FAB_LARGE", "CHIP", "TEXTFIELD",
                 "SWITCH", "SLIDER", "TAB", "CHECKBOX", "RADIO", "SEGMENTED",
                 "SEARCH_BAR", "SIDE_SHEET", "CAROUSEL", "NAV_RAIL",
                 "NAV_RAIL_INDICATOR", "NAV_DRAWER",
@@ -903,7 +828,7 @@ int main(int argc, char **argv) {
                 "HEIGHT", "WIDTH", "TOUCH_TARGET", "CORNER_RADIUS"
             };
             for (int i = 0; i < frame_tracked; i++) {
-                const iui_md3_tracked_t *t = iui_md3_get_tracked(i);
+                const iui_md3_tracked_t *t = iui_md3_get_tracked(ctx, i);
                 if (t && t->violations != 0) {
                     const char *tname = (t->type < 29) ? type_names[t->type] : "UNKNOWN";
                     printf("  VIOLATION: %s size=%.0fx%.0f ", tname, t->bounds.width, t->bounds.height);
@@ -927,7 +852,7 @@ int main(int argc, char **argv) {
 
 def run_md3_runtime_tests(verbose=False):
     """Run MD3 runtime validation tests - checks actual rendered dimensions."""
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     src = BUILD_DIR / "test_md3_runtime.c"
     src.write_text(MD3_RUNTIME_TEST_TEMPLATE)
     exe = BUILD_DIR / "test_md3_runtime"
@@ -964,7 +889,6 @@ def run_md3_runtime_tests(verbose=False):
     try:
         out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
-        return False, {"error": "timeout"}
         return False, {"error": "timeout"}
 
     tracked = 0
@@ -1072,7 +996,7 @@ def run_visual_test(
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     GOLDEN_DIR.mkdir(exist_ok=True)
 
     # Run test with screenshot
@@ -1127,7 +1051,7 @@ def run_shm_test(verbose: bool = False) -> tuple[bool, dict]:
     import time
     import platform
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate a self-test program that validates SHM internally
     shm_self_test = """
@@ -1138,7 +1062,7 @@ def run_shm_test(verbose: bool = False) -> tuple[bool, dict]:
 #include "ports/headless.h"
 #include "ports/headless-shm.h"
 
-static uint8_t buffer[64 * 1024];
+_Alignas(max_align_t) static uint8_t buffer[64 * 1024];
 
 int main(void) {
     int tests_passed = 0;
@@ -1217,9 +1141,13 @@ int main(void) {
     }
 
     /* Run a few frames to test stats sync */
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) {
         fprintf(stderr, "ctx init failed\\n");
@@ -1259,11 +1187,11 @@ int main(void) {
 
     /* Test 10: Framebuffer API */
     tests_total++;
-    size_t fb_w = 0, fb_h = 0;
+    int fb_w = 0, fb_h = 0;
     iui_headless_get_framebuffer_size(port, &fb_w, &fb_h);
     const uint32_t *fb = iui_headless_get_framebuffer(port);
     if (fb && fb_w == 400 && fb_h == 300) {
-        printf("PASS: framebuffer_api (%zux%zu)\\n", fb_w, fb_h);
+        printf("PASS: framebuffer_api (%dx%d)\\n", fb_w, fb_h);
         tests_passed++;
     } else {
         printf("FAIL: framebuffer_api\\n");
@@ -1369,10 +1297,14 @@ def main():
     parser.add_argument("-s", "--screenshot", action="store_true", help="Save PNGs")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     parser.add_argument("--list", action="store_true", help="List tests")
-    parser.add_argument("--build", action="store_true", help="Rebuild library")
     parser.add_argument("--clean", action="store_true", help="Clean build artifacts")
     parser.add_argument("--md3", action="store_true", help="Run MD3 spec validation")
-    parser.add_argument("--lib", help="Path to pre-built libiui.a (skip build step)")
+    parser.add_argument(
+        "--dsl", help="MD3 spec DSL to validate (default: src/md3-spec.dsl)"
+    )
+    parser.add_argument(
+        "--lib", help=f"Prebuilt headless libiui.a (default: build {TEST_LIB_TARGET})"
+    )
     parser.add_argument(
         "--golden", action="store_true", help="Generate golden images for visual tests"
     )
@@ -1407,6 +1339,10 @@ def main():
         print("Cleaned build directory.")
         return 0
 
+    global MD3_DSL_PATH
+    if args.dsl:
+        MD3_DSL_PATH = Path(args.dsl)
+
     # Determine library path
     global LIB_PATH
     if args.lib:
@@ -1414,11 +1350,8 @@ def main():
         if not LIB_PATH.exists():
             print(f"Error: Library not found: {LIB_PATH}")
             return 1
-    else:
-        LIB_PATH = PROJECT_ROOT / "libiui.a"
-        if args.build or not LIB_PATH.exists():
-            if not build_library():
-                return 1
+    elif not build_library():
+        return 1
 
     # Output format helpers (match C unit test style)
     WIDTH = 45

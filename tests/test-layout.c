@@ -1,8 +1,8 @@
 /*
  * Layout System Tests
  *
- * Tests for grid layout, window auto-sizing, and spacing snap.
- * Box container tests are in test-box.c.
+ * Tests for grid layout, window auto-sizing, and spacing snap. Box container
+ * tests are in test-box.c.
  */
 
 #include "common.h"
@@ -86,8 +86,10 @@ static void test_window_autosize_expands_to_content(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* After frame 1: min_width should be updated to fit content */
-    /* content (450) + padding*4 (32) = 482, but also consider title min */
+    /* After frame 1: min_width should be updated to fit content
+     *
+     * content (450) + padding*4 (32) = 482, but also consider title min
+     */
     const iui_window *w = &ctx->windows[0];
     ASSERT_TRUE(w->min_width >= 450.0f); /* Should accommodate content */
 
@@ -204,13 +206,17 @@ static void test_spacing_snap(void)
     ASSERT_NEAR(result, 12.0f, 0.001f);
 
     result = iui_spacing_snap(10.0f);
-    /* 10.0 / 4 = 2.5, roundf(2.5) = 3 (rounds away from zero on halfway), 3 * 4
-     * = 12 */
+
+    /* roundf() rounds away from zero on halfway:
+     *   10.0 / 4 = 2.5, roundf(2.5) = 3, 3 * 4 = 12
+     */
     ASSERT_NEAR(result, 12.0f, 0.001f);
 
     result = iui_spacing_snap(2.0f);
-    /* 2.0 / 4 = 0.5, roundf(0.5) = 1 (rounds away from zero on halfway), 1 * 4
-     * = 4 */
+
+    /* roundf() rounds away from zero on halfway:
+     *   2.0 / 4 = 0.5, roundf(0.5) = 1, 1 * 4 = 4
+     */
     ASSERT_NEAR(result, 4.0f, 0.001f);
 
     PASS();
@@ -254,7 +260,107 @@ static void test_grid_restores_layout(void)
     PASS();
 }
 
-/* Test Suite Runner */
+/* Remaining Height Tests */
+
+/* iui_get_remaining_height() measures from the layout cursor to the bottom of
+ * the window's content clip (window bottom minus one padding), shrinks as rows
+ * are added, ignores a nested scroll region's clip, and is 0 past the bottom or
+ * outside a window.
+ */
+static void test_remaining_height(void)
+{
+    TEST(remaining_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+    ASSERT_EQ(iui_get_remaining_height(NULL), 0.f);
+
+    iui_begin_window(ctx, "Test", 50, 60, 400, 300, 0);
+    float bottom = 60.f + 300.f - ctx->padding;
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - row.y, 0.001f);
+
+    iui_newline(ctx);
+    iui_rect_t next = iui_get_layout_rect(ctx);
+    ASSERT_TRUE(next.y > row.y);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
+
+    /* A 40px scroll viewport does not limit it */
+    iui_scroll_state scroll = {0};
+    iui_scroll_begin(ctx, &scroll, 100.f, 40.f);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
+    ASSERT_TRUE(iui_get_remaining_height(ctx) > 40.f);
+    iui_scroll_end(ctx, &scroll);
+
+    for (int i = 0; i < 40; i++)
+        iui_newline(ctx);
+    ASSERT_TRUE(iui_get_layout_rect(ctx).y > bottom);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+
+    iui_end_window(ctx);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Test Suite Runner Draw windows A at (0, 0) and B at (300, 0) and return the
+ * position of B, and of A in @a.
+ */
+static iui_vec2 two_windows_frame(iui_context *ctx, iui_vec2 *a)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "A", 0, 0, 200, 150, 0);
+    *a = ctx->current_window->pos;
+    iui_end_window(ctx);
+    iui_begin_window(ctx, "B", 300, 0, 200, 150, 0);
+    iui_vec2 b = ctx->current_window->pos;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return b;
+}
+
+/* The release of a window drag and a press on another title bar delivered in
+ * one frame: the release ends the first drag only, the second keeps going.
+ */
+static void test_release_keeps_new_window_drag(void)
+{
+    TEST(release_keeps_new_window_drag);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_vec2 a, b;
+    two_windows_frame(ctx, &a);
+    float title_y = ctx->padding + ctx->row_height * 0.5f;
+
+    /* Drag A by 20 */
+    iui_update_mouse_pos(ctx, 100.f, title_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_windows_frame(ctx, &a);
+    iui_update_mouse_pos(ctx, 120.f, title_y);
+    two_windows_frame(ctx, &a);
+    float a_moved = a.x;
+
+    /* Release A and press on B's title in one frame */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 400.f, title_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_windows_frame(ctx, &a);
+    iui_update_mouse_pos(ctx, 430.f, title_y + 10.f);
+    b = two_windows_frame(ctx, &a);
+    free(buffer);
+
+    ASSERT_NEAR(a_moved, 20.f, 0.01f);
+    ASSERT_NEAR(a.x, 20.f, 0.01f);
+    ASSERT_NEAR(b.x, 330.f, 0.01f);
+    ASSERT_NEAR(b.y, 10.f, 0.01f);
+    PASS();
+}
+
 void run_layout_tests(void)
 {
     SECTION_BEGIN("Layout System");
@@ -267,5 +373,7 @@ void run_layout_tests(void)
     test_window_no_autosize_ignores_content_width();
     test_grid_reports_width_requirement();
     test_grid_restores_layout();
+    test_remaining_height();
+    test_release_keeps_new_window_drag();
     SECTION_END();
 }

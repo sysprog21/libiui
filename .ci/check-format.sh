@@ -4,8 +4,8 @@
 
 set -u -o pipefail
 
-# In CI environment, require all formatting tools to be present
-# Set CI=true to enforce tool presence (GitHub Actions sets this automatically)
+# In CI environment, require all formatting tools to be present. Set CI=true to
+# enforce tool presence (GitHub Actions sets this automatically)
 REQUIRE_TOOLS="${CI:-false}"
 
 C_FORMAT_EXIT=0
@@ -65,13 +65,20 @@ fi
 PY_SOURCES=()
 while IFS= read -r file; do
 	[ -n "$file" ] && PY_SOURCES+=("$file")
-done < <(git ls-files -- 'scripts/*.py')
+done < <(git ls-files -- '*.py')
 
 if [ ${#PY_SOURCES[@]} -gt 0 ]; then
 	if command -v black >/dev/null 2>&1; then
-		echo "Checking Python files..."
-		black --check --diff "${PY_SOURCES[@]}"
-		PY_FORMAT_EXIT=$?
+		# Each black major version formats differently: require 26.x
+		BLACK_VERSION=$(black --version | sed -n 's/^black,* \([0-9][0-9.]*\).*/\1/p')
+		if [ "${BLACK_VERSION%%.*}" != "26" ]; then
+			echo "ERROR: black 26.x required, found ${BLACK_VERSION:-unknown}" >&2
+			PY_FORMAT_EXIT=1
+		else
+			echo "Checking Python files with black $BLACK_VERSION..."
+			black --check --diff "${PY_SOURCES[@]}"
+			PY_FORMAT_EXIT=$?
+		fi
 	else
 		if [ "$REQUIRE_TOOLS" = "true" ]; then
 			echo "ERROR: black not found (required in CI)" >&2

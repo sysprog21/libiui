@@ -1,8 +1,8 @@
 /*
  * Test Infrastructure
  *
- * Shared test macros, mock renderers, and utilities.
- * Include this header in all test-*.c files.
+ * Shared test macros, mock renderers, and utilities. Include this header in all
+ * test-*.c files.
  */
 
 #ifndef TEST_COMMON_H
@@ -16,9 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <iui_config.h>
 #include "../src/internal.h"
 #include "iui.h"
-#include "iui_config.h"
 
 /* Test Counters (extern declarations) */
 extern int g_tests_run;
@@ -36,30 +36,15 @@ extern int g_draw_arc_calls;
 
 /* Last call parameters for verification */
 extern float g_last_box_x, g_last_box_y, g_last_box_w, g_last_box_h;
-extern float g_last_box_radius;
 extern uint32_t g_last_box_color;
-
-/* Extended last call parameters for text */
-extern float g_last_text_x, g_last_text_y;
-extern char g_last_text_content[256];
-extern uint32_t g_last_text_color;
 
 /* Extended last call parameters for clip */
 extern uint16_t g_last_clip_min_x, g_last_clip_min_y;
 extern uint16_t g_last_clip_max_x, g_last_clip_max_y;
 
-/* Extended last call parameters for primitives */
-extern float g_last_line_x0, g_last_line_y0, g_last_line_x1, g_last_line_y1;
-extern float g_last_line_width;
+/* Last text origin and line color */
+extern float g_last_text_x;
 extern uint32_t g_last_line_color;
-
-extern float g_last_circle_cx, g_last_circle_cy, g_last_circle_radius;
-extern uint32_t g_last_circle_fill, g_last_circle_stroke;
-extern float g_last_circle_stroke_w;
-
-extern float g_last_arc_cx, g_last_arc_cy, g_last_arc_radius;
-extern float g_last_arc_start, g_last_arc_end, g_last_arc_width;
-extern uint32_t g_last_arc_color;
 
 /* Test Macros */
 
@@ -222,6 +207,12 @@ void mock_set_clip(uint16_t min_x,
                    uint16_t max_y,
                    void *user);
 float mock_text_width(const char *text, void *user);
+
+/* mock_text_width() that counts its calls in g_text_width_calls, for tests of
+ * how often the library measures
+ */
+extern int g_text_width_calls;
+float counting_text_width(const char *text, void *user);
 void mock_draw_line(float x0,
                     float y0,
                     float x1,
@@ -246,9 +237,62 @@ void mock_draw_arc(float cx,
                    void *user);
 void reset_counters(void);
 
+/* Text draw log
+ *
+ * Install test_log_draw_text as renderer.draw_text to record every string drawn
+ * (truncated to 31 bytes) with its origin. Clear g_text_log_count to start
+ * over; entries past TEST_TEXT_LOG_SIZE are dropped.
+ */
+#define TEST_TEXT_LOG_SIZE 64
+typedef struct {
+    float x, y;
+    char text[32];
+} test_text_entry;
+extern test_text_entry g_text_log[TEST_TEXT_LOG_SIZE];
+extern int g_text_log_count;
+void test_log_draw_text(float x,
+                        float y,
+                        const char *text,
+                        uint32_t color,
+                        void *user);
+/* Last logged entry whose text is @text, or NULL */
+const test_text_entry *test_find_logged_text(const char *text);
+
+/* Box draw log
+ *
+ * Install test_log_draw_box as renderer.draw_box to record the rect and color
+ * of every box drawn, in order. Clear g_box_log_count to start over; entries
+ * past TEST_BOX_LOG_SIZE are dropped.
+ */
+#define TEST_BOX_LOG_SIZE 256
+typedef struct {
+    iui_rect_t rect;
+    uint32_t color;
+} test_box_entry;
+extern test_box_entry g_box_log[TEST_BOX_LOG_SIZE];
+extern int g_box_log_count;
+void test_log_draw_box(iui_rect_t rect, float r, uint32_t color, void *user);
+/* Last logged box of @color, or a zero rect */
+iui_rect_t test_last_box_of(uint32_t color);
+
+/* Text clip capture
+ *
+ * Install test_capture_text_clip as renderer.draw_text to store in g_text_clip
+ * (min x, min y, max x, max y) the clip in effect when the last text starting
+ * with g_text_clip_first was drawn.
+ */
+extern char g_text_clip_first;
+extern uint16_t g_text_clip[4];
+void test_capture_text_clip(float x,
+                            float y,
+                            const char *text,
+                            uint32_t color,
+                            void *user);
+
 /* Test Context Factory (declaration) */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims);
+void test_simulate_click(iui_context *ctx, float x, float y);
 
 /* Quick test context initialization (uses static buffer) */
 static inline iui_context *test_init_context(void)
@@ -263,36 +307,11 @@ static inline iui_context *test_init_context(void)
     return create_test_context(u.buffer, false);
 }
 
-/* Interaction Simulation Helpers */
-
-/* Simulate a mouse click at position (x, y) within a frame */
-void test_simulate_click(iui_context *ctx, float x, float y);
-
-/* Simulate a mouse click with press and release in separate frames */
-void test_simulate_click_frames(iui_context *ctx,
-                                float x,
-                                float y,
-                                float delta_time);
-
-/* Simulate mouse drag from (x0, y0) to (x1, y1) */
-void test_simulate_drag(iui_context *ctx,
-                        float x0,
-                        float y0,
-                        float x1,
-                        float y1,
-                        float delta_time);
-
 /* Get the bounds of the last widget rendered (approximated from last box) */
 static inline iui_rect_t test_get_last_widget_bounds(void)
 {
     return (iui_rect_t) {g_last_box_x, g_last_box_y, g_last_box_w,
                          g_last_box_h};
-}
-
-/* Check if point is inside rect */
-static inline bool test_point_in_rect(float x, float y, iui_rect_t r)
-{
-    return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
 
 /* Test Suite Runners (declarations) */
@@ -315,7 +334,7 @@ void run_scroll_tests(void);
 void run_textfield_icon_tests(void);
 void run_menu_tests(void);
 void run_dialog_tests(void);
-void run_slider_ex_tests(void);
+void run_slider_tests(void);
 void run_chip_tests(void);
 void run_spec_tests(void);
 void run_focus_tests(void);
@@ -326,5 +345,10 @@ void run_overflow_tests(void);
 void run_navigation_tests(void);
 void run_bottom_sheet_tests(void);
 void run_box_tests(void);
+void run_overlay_click_tests(void);
+void run_overlay_nesting_tests(void);
+void run_render_cache_tests(void);
+void run_core_input_tests(void);
+void run_port_tests(void);
 
 #endif /* TEST_COMMON_H */

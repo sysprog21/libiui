@@ -8,29 +8,31 @@
 # This ensures 'make check' tests the complete API surface
 # ============================================================================
 
-ifneq ($(filter check check-unit check-headless libiui_test,$(MAKECMDGOALS)),)
+ifneq ($(filter check check-unit check-headless libiui_test .build/test/libiui.a bench,$(MAKECMDGOALS)),)
     # Force all modules enabled for comprehensive testing
     CONFIG_MODULE_BASIC := y
     CONFIG_MODULE_INPUT := y
     CONFIG_MODULE_CONTAINER := y
     CONFIG_MODULE_NAVIGATION := y
     CONFIG_MODULE_OVERLAY := y
-    CONFIG_MODULE_MODAL := y
     CONFIG_MODULE_SELECTION := y
     CONFIG_MODULE_PICKER := y
     CONFIG_MODULE_SEARCH := y
     CONFIG_MODULE_ACTION := y
     CONFIG_MODULE_LIST := y
-    CONFIG_FEATURE_ICONS := y
-    CONFIG_FEATURE_VECTOR := y
     CONFIG_FEATURE_ACCESSIBILITY := y
     CONFIG_FEATURE_FOCUS := y
     CONFIG_PORT_HEADLESS := y
+    # Tests run natively on the headless port: ignore the configured display
+    # backend, so a WebAssembly .config does not switch CC to emcc.
+    CONFIG_PORT_SDL2 :=
+    CONFIG_PORT_WASM :=
     CONFIG_CONFIGURED := y
 
     # Use isolated build directory for tests
     TEST_BUILD_DIR := .build/test
     TEST_CONFIG_HEADER := $(TEST_BUILD_DIR)/iui_config.h
+    BENCH_BUILD_DIR := .build/bench
 endif
 
 # ============================================================================
@@ -49,6 +51,9 @@ TEST_SRCS := \
     tests/test-clip.c \
     tests/test-tracking.c \
     tests/test-overflow.c \
+    tests/test-vector.c \
+    tests/test-core.c \
+    tests/test-port.c \
     tests/main.c
 
 # Module-dependent tests
@@ -60,7 +65,6 @@ TEST_SRCS-$(CONFIG_MODULE_OVERLAY)       += tests/test-modal.c
 TEST_SRCS-$(CONFIG_MODULE_NAVIGATION)    += tests/test-navigation.c
 
 # Feature-dependent tests
-TEST_SRCS-$(CONFIG_FEATURE_VECTOR)       += tests/test-vector.c
 TEST_SRCS-$(CONFIG_FEATURE_ACCESSIBILITY) += tests/test-spec.c
 TEST_SRCS-$(CONFIG_FEATURE_FOCUS)        += tests/test-focus.c
 
@@ -70,6 +74,14 @@ TEST_SRCS += $(TEST_SRCS-y)
 # ============================================================================
 # Test Build Rules (uses isolated TEST_BUILD_DIR)
 # ============================================================================
+
+# Benchmark object rule for the sources in directory $(1)
+define BENCH_OBJ_RULE
+$$(BENCH_BUILD_DIR)/%.o: $(1)/%.c $$(TEST_CONFIG_HEADER) | $$(BENCH_BUILD_DIR) $$(MD3_GENERATED)
+	@echo "  CC      $$< (bench)"
+	$$(Q)$$(CC) $$(CFLAGS) -MMD -MP -MF $$(BENCH_BUILD_DIR)/$$(notdir $$*).d \
+	    -I$$(TEST_BUILD_DIR) -Iinclude -Isrc -Itests -c -o $$@ $$<
+endef
 
 # These rules are evaluated after common.mk sets BUILD_DIR
 define TEST_RULES
@@ -87,8 +99,9 @@ LIBIUI_TEST_OBJS += $$(TEST_BUILD_DIR)/headless.o
 TEST_OBJS := $$(patsubst tests/%.c,$$(TEST_BUILD_DIR)/%.o,$$(TEST_SRCS))
 
 # Generate test config header into isolated build directory
-# This avoids conflicts with user's src/iui_config.h from their .config
-$$(TEST_CONFIG_HEADER): $$(KCONFIG_DIR)/defconfig.py $$(KCONFIG_DIR)/genconfig.py | $$(TEST_BUILD_DIR)
+# This avoids conflicts with user's src/iui_config.h from their .config.
+# Regenerate when the Kconfig schema or the default configuration changes.
+$$(TEST_CONFIG_HEADER): $$(KCONFIG) configs/defconfig $$(KCONFIG_DIR)/defconfig.py $$(KCONFIG_DIR)/genconfig.py | $$(TEST_BUILD_DIR)
 	@echo "  GEN     $$@ (test configuration)"
 	@KCONFIG_CONFIG=.config.test python3 $$(KCONFIG_DIR)/defconfig.py --kconfig $$(KCONFIG) configs/defconfig
 	@KCONFIG_CONFIG=.config.test python3 $$(KCONFIG_DIR)/genconfig.py --header-path $$@ $$(KCONFIG)
@@ -144,7 +157,26 @@ check: check-unit check-headless
 	@echo ""
 	@echo "=== All tests passed ==="
 
-# Include test dependency files
+# Rendering benchmark (via 'make bench'). It shares the test configuration
+# but is built without -DIUI_MD3_RUNTIME_VALIDATION, whose per-widget tracking
+# would be timed along with the library.
+$$(BENCH_BUILD_DIR):
+	@mkdir -p $$@
+
+BENCH_OBJS := $$(patsubst src/%.c,$$(BENCH_BUILD_DIR)/%.o,$$(filter src/%.c,$$(libiui.a_files-y)))
+BENCH_OBJS += $$(BENCH_BUILD_DIR)/bench-render.o
+
+$$(foreach dir,src tests,$$(eval $$(call BENCH_OBJ_RULE,$$(dir))))
+
+$$(BENCH_BUILD_DIR)/bench-render: $$(BENCH_OBJS)
+	@echo "  LD      $$@"
+	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$(BENCH_OBJS) $$(LDFLAGS)
+
+bench: $$(BENCH_BUILD_DIR)/bench-render
+	@$$<
+
+# Include test and benchmark dependency files
 -include $$(wildcard $$(TEST_BUILD_DIR)/*.d)
+-include $$(wildcard $$(BENCH_BUILD_DIR)/*.d)
 
 endef

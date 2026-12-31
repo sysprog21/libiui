@@ -96,34 +96,17 @@ static void test_motion_system(void)
 {
     TEST(motion_system);
 
-    /* Test basic easing */
-    float result = iui_ease(0.5f, IUI_EASING_STANDARD);
-    ASSERT_TRUE(result >= 0.0f && result <= 1.0f);
-
-    /* Test motion apply */
-    result = iui_motion_apply(0.5f, true, iui_motion_get_standard());
-    ASSERT_TRUE(result >= 0.0f && result <= 1.0f);
-
-    /* Test motion progress */
-    result = iui_motion_progress(0.1f, true, iui_motion_get_standard());
-    ASSERT_TRUE(result >= 0.0f && result <= 1.0f);
-
-    /* Test motion duration */
-    float duration = iui_motion_get_duration(true, iui_motion_get_standard());
-    ASSERT_NEAR(duration, IUI_DURATION_SHORT_4, 0.001f);
-
-    PASS();
-}
-
-static void test_motion_presets(void)
-{
-    TEST(motion_presets);
-
-    float result1 = iui_ease_standard(0.5f);
-    ASSERT_TRUE(result1 >= 0.0f && result1 <= 1.0f);
-
-    float result2 = iui_ease_emphasized_decel(0.5f);
-    ASSERT_TRUE(result2 >= 0.0f && result2 <= 1.0f);
+    const iui_motion_config motion = {
+        .enter_duration = IUI_DURATION_SHORT_4,
+        .exit_duration = IUI_DURATION_SHORT_2,
+        .enter_easing = IUI_EASING_STANDARD_DECELERATE,
+        .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
+    };
+    ASSERT_NEAR(iui_motion_progress(0.1f, true, &motion),
+                iui_ease(0.5f, motion.enter_easing), 0.001f);
+    ASSERT_NEAR(iui_motion_progress(0.1f, false, &motion), 1.f, 0.001f);
+    ASSERT_NEAR(iui_motion_progress(-1.f, true, &motion), 0.f, 0.001f);
+    ASSERT_NEAR(iui_motion_progress(NAN, true, &motion), 0.f, 0.001f);
 
     PASS();
 }
@@ -253,7 +236,6 @@ void run_animation_tests(void)
     test_animation_delta_time_large();
     test_hover_animation_sequence();
     test_motion_system();
-    test_motion_presets();
     SECTION_END();
 }
 

@@ -5,6 +5,7 @@
  */
 
 #include "common.h"
+#include "port.h"
 
 /* Mouse Input Tests */
 
@@ -56,7 +57,7 @@ static void test_keyboard_edit_navigation(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Hello";
-    size_t cursor = 2;
+    iui_edit_state cursor = {.cursor = 2};
 
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -76,7 +77,7 @@ static void test_keyboard_edit_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, 0);
+    ASSERT_EQ(cursor.cursor, 0);
 
     /* Test End key */
     iui_update_key(ctx, IUI_KEY_END);
@@ -85,7 +86,7 @@ static void test_keyboard_edit_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, strlen(text_buf));
+    ASSERT_EQ(cursor.cursor, strlen(text_buf));
 
     free(buffer);
     PASS();
@@ -99,7 +100,7 @@ static void test_keyboard_word_navigation(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[64] = "hello world test";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     /* Focus the edit field */
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
@@ -111,6 +112,9 @@ static void test_keyboard_word_navigation(void)
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
+    /* The focusing click placed the caret; start from the beginning */
+    cursor = (iui_edit_state) {0};
+
     /* Test Ctrl+Right: move to next word boundary */
     iui_update_modifiers(ctx, IUI_MOD_CTRL);
     iui_update_key(ctx, IUI_KEY_RIGHT);
@@ -119,7 +123,7 @@ static void test_keyboard_word_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, 6); /* After "hello " */
+    ASSERT_EQ(cursor.cursor, 6); /* After "hello " */
 
     /* Test Ctrl+Right again: move to next word */
     iui_update_key(ctx, IUI_KEY_RIGHT);
@@ -128,7 +132,7 @@ static void test_keyboard_word_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, 12); /* After "world " */
+    ASSERT_EQ(cursor.cursor, 12); /* After "world " */
 
     /* Test Ctrl+Left: move to previous word boundary */
     iui_update_key(ctx, IUI_KEY_LEFT);
@@ -137,7 +141,7 @@ static void test_keyboard_word_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, 6); /* Back to start of "world" */
+    ASSERT_EQ(cursor.cursor, 6); /* Back to start of "world" */
 
     /* Clear modifiers and verify normal navigation */
     iui_update_modifiers(ctx, IUI_MOD_NONE);
@@ -147,7 +151,7 @@ static void test_keyboard_word_navigation(void)
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_EQ(cursor, 7); /* Single character movement */
+    ASSERT_EQ(cursor.cursor, 7); /* Single character movement */
 
     free(buffer);
     PASS();
@@ -161,7 +165,7 @@ static void test_keyboard_delete_at_end(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Hello";
-    size_t cursor = 5;
+    iui_edit_state cursor = {.cursor = 5};
 
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -195,7 +199,7 @@ static void test_keyboard_backspace_at_start(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Hello";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -208,6 +212,9 @@ static void test_keyboard_backspace_at_start(void)
 
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
+    /* The focusing click placed the caret; move it to the start */
+    cursor = (iui_edit_state) {0};
+
     iui_update_key(ctx, IUI_KEY_BACKSPACE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -216,7 +223,7 @@ static void test_keyboard_backspace_at_start(void)
     iui_end_frame(ctx);
 
     ASSERT_EQ(strcmp(text_buf, "Hello"), 0);
-    ASSERT_EQ(cursor, 0);
+    ASSERT_EQ(cursor.cursor, 0);
 
     free(buffer);
     PASS();
@@ -257,7 +264,7 @@ static void test_edit_with_selection_basic(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -286,7 +293,7 @@ static void test_shift_arrow_selection(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -296,7 +303,7 @@ static void test_shift_arrow_selection(void)
     iui_update_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -311,7 +318,7 @@ static void test_shift_arrow_selection(void)
     iui_update_key(ctx, IUI_KEY_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -342,7 +349,7 @@ static void test_shift_home_end_selection(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -352,7 +359,7 @@ static void test_shift_home_end_selection(void)
     iui_update_key(ctx, IUI_KEY_END);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -367,7 +374,7 @@ static void test_shift_home_end_selection(void)
     iui_update_key(ctx, IUI_KEY_HOME);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -375,6 +382,63 @@ static void test_shift_home_end_selection(void)
     ASSERT_EQ(state.selection_start, 0);
 
     iui_update_modifiers(ctx, IUI_MOD_NONE);
+
+    free(buffer);
+    PASS();
+}
+
+/* Press @key with @mods on @state through the shared edit core */
+static void edit_key(iui_context *ctx,
+                     char *text,
+                     iui_edit_state *state,
+                     int key,
+                     uint8_t mods)
+{
+    size_t len = strlen(text);
+    ctx->key_pressed = key;
+    ctx->modifiers = mods;
+    ctx->char_input = 0;
+    iui_edit_process(ctx, text, 64, &len, state);
+    iui_edit_normalize(state);
+}
+
+/* Shift selection keeps its anchor: moving the cursor across it selects from
+ * the anchor to the cursor, not from the old far edge
+ */
+static void test_shift_selection_keeps_anchor(void)
+{
+    TEST(shift_selection_keeps_anchor);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "hello world";
+    iui_edit_state s = {.cursor = 5, .selection_start = 5, .selection_end = 5};
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 5);
+    ASSERT_EQ(s.selection_end, 7);
+    edit_key(ctx, text, &s, IUI_KEY_HOME, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 0);
+    ASSERT_EQ(s.selection_end, 5);
+    ASSERT_EQ(s.cursor, 0);
+    edit_key(ctx, text, &s, IUI_KEY_END, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 5);
+    ASSERT_EQ(s.selection_end, 11);
+
+    /* Anchor 3, cursor 4: a word jump left crosses the anchor */
+    s = (iui_edit_state) {
+        .cursor = 3, .selection_start = 3, .selection_end = 3};
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    edit_key(ctx, text, &s, IUI_KEY_LEFT, IUI_MOD_SHIFT | IUI_MOD_CTRL);
+    ASSERT_EQ(s.selection_start, 0);
+    ASSERT_EQ(s.selection_end, 3);
+    ASSERT_EQ(s.cursor, 0);
+
+    /* End without Shift drops the selection at the end */
+    edit_key(ctx, text, &s, IUI_KEY_END, IUI_MOD_NONE);
+    ASSERT_EQ(s.selection_start, 11);
+    ASSERT_EQ(s.selection_end, 11);
 
     free(buffer);
     PASS();
@@ -395,7 +459,7 @@ static void test_delete_selection(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -403,7 +467,7 @@ static void test_delete_selection(void)
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -416,8 +480,8 @@ static void test_delete_selection(void)
     iui_update_key(ctx, IUI_KEY_BACKSPACE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    bool modified =
-        iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
+                        .value_changed;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -446,7 +510,7 @@ static void test_type_replaces_selection(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -454,7 +518,7 @@ static void test_type_replaces_selection(void)
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -467,8 +531,8 @@ static void test_type_replaces_selection(void)
     iui_update_char(ctx, 'X');
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    bool modified =
-        iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
+                        .value_changed;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -476,6 +540,31 @@ static void test_type_replaces_selection(void)
     ASSERT_EQ(strcmp(text_buf, "X World"), 0);
     ASSERT_EQ(state.cursor, 1);
     ASSERT_EQ(state.selection_start, state.selection_end);
+
+    state.selection_start = 0;
+    state.selection_end = 1;
+    iui_update_char(ctx, 0x1F600);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
+    ASSERT_FALSE(
+        iui_textfield(ctx, text_buf, strlen(text_buf) + 1, &state, NULL)
+            .value_changed);
+    ASSERT_STR_EQ(text_buf, "X World");
+    ASSERT_EQ(state.selection_start, 0);
+    ASSERT_EQ(state.selection_end, 1);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* DEL is a control character, not text */
+    state.selection_start = state.selection_end = state.cursor = 1;
+    iui_update_char(ctx, 127);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
+    ASSERT_FALSE(iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
+                     .value_changed);
+    ASSERT_STR_EQ(text_buf, "X World");
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
 
     free(buffer);
     PASS();
@@ -492,6 +581,45 @@ static void test_selection_constants(void)
     ASSERT_TRUE(IUI_DOUBLE_CLICK_TIME > 0.0f);
     ASSERT_TRUE(IUI_TRIPLE_CLICK_TIME > 0.0f);
 
+    PASS();
+}
+
+/* A press that the pointer moves on from within the same frame places the caret
+ * where it was pressed, not where the pointer ended up: a held button then
+ * selects from there.
+ */
+static void test_textfield_caret_at_press(void)
+{
+    TEST(textfield_caret_at_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[32] = "Hello World";
+    iui_edit_state state = {0};
+    iui_rect_t field = {0};
+    for (int frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            /* Press just inside the text start, then move far right */
+            iui_update_mouse_pos(ctx, field.x + 18.f, field.y + 28.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            iui_update_mouse_pos(ctx, field.x + field.width - 4.f,
+                                 field.y + 28.f);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 200, 0);
+        field = iui_get_layout_rect(ctx);
+        iui_textfield(ctx, text, sizeof(text), &state, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    /* The pointer still holds the button, so the move selects from there */
+    size_t anchor = state.selection_start < state.selection_end
+                        ? state.selection_start
+                        : state.selection_end;
+    ASSERT_TRUE(anchor < 3);
+
+    free(buffer);
     PASS();
 }
 
@@ -517,8 +645,8 @@ static void test_textfield_with_selection(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_textfield_result result = iui_textfield_with_selection(
-        ctx, text_buf, sizeof(text_buf), &state, &opts);
+    iui_textfield_result result =
+        iui_textfield(ctx, text_buf, sizeof(text_buf), &state, &opts);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -583,8 +711,10 @@ static void test_utf8_navigation(void)
 {
     TEST(utf8_navigation);
 
-    /* Test string: "Café日本" = C a f é (2b) 日 (3b) 本 (3b) */
-    /* Bytes: C(1) a(1) f(1) é(C3 A9) 日(E6 97 A5) 本(E6 9C AC) */
+    /* Test string: "Café日本" = C a f é (2b) 日 (3b) 本 (3b)
+     *
+     * Bytes: C(1) a(1) f(1) é(C3 A9) 日(E6 97 A5) 本(E6 9C AC)
+     */
     const char *s = "Caf\xC3\xA9\xE6\x97\xA5\xE6\x9C\xAC";
     size_t len = strlen(s); /* 12 bytes */
 
@@ -621,6 +751,32 @@ static void test_utf8_navigation(void)
     ASSERT_EQ(pos, 0);
     pos = iui_utf8_prev(s, pos); /* At start - stays at 0 */
     ASSERT_EQ(pos, 0);
+
+    PASS();
+}
+
+/* A lead byte whose continuation bytes are missing must not swallow the
+ * characters after it: next stops where prev and clamp_pos agree.
+ */
+static void test_utf8_next_truncated_sequence(void)
+{
+    TEST(utf8_next_truncated_sequence);
+
+    /* 3-byte lead followed by one continuation byte, then ASCII "ab" */
+    const char *s =
+        "\xE6\x97"
+        "ab";
+    size_t len = strlen(s);
+    ASSERT_EQ(iui_utf8_next(s, 0, len), 2);
+    ASSERT_EQ(iui_utf8_next(s, 2, len), 3);
+    ASSERT_EQ(iui_utf8_prev(s, 2), 0);
+    ASSERT_EQ(iui_utf8_clamp_pos(s, 2, len), 2);
+
+    /* 4-byte lead with no continuation at all */
+    const char *t =
+        "\xF0"
+        "xyz";
+    ASSERT_EQ(iui_utf8_next(t, 0, strlen(t)), 1);
 
     PASS();
 }
@@ -704,25 +860,6 @@ static void test_utf8_encode(void)
     PASS();
 }
 
-static void test_utf8_strlen(void)
-{
-    TEST(utf8_strlen);
-
-    /* ASCII only */
-    ASSERT_EQ(iui_utf8_strlen("Hello"), 5);
-
-    /* Mixed: "Café日本" = 6 code points */
-    ASSERT_EQ(iui_utf8_strlen("Caf\xC3\xA9\xE6\x97\xA5\xE6\x9C\xAC"), 6);
-
-    /* Empty string */
-    ASSERT_EQ(iui_utf8_strlen(""), 0);
-
-    /* Emoji: 😀 = 1 code point */
-    ASSERT_EQ(iui_utf8_strlen("\xF0\x9F\x98\x80"), 1);
-
-    PASS();
-}
-
 static void test_utf8_word_char(void)
 {
     TEST(utf8_word_char);
@@ -770,7 +907,7 @@ static void test_selection_left_arrow(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -783,12 +920,14 @@ static void test_selection_left_arrow(void)
     iui_update_key(ctx, IUI_KEY_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     /* OLD behavior: cursor = 5
-       NEW behavior: cursor = 4 (because it moved left AGAIN) */
+     *
+     * NEW behavior: cursor = 4 (because it moved left AGAIN)
+     */
     ASSERT_EQ(state.cursor, 5);
     ASSERT_EQ(state.selection_start, 5);
     ASSERT_EQ(state.selection_end, 5);
@@ -812,7 +951,7 @@ static void test_selection_right_arrow(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -825,7 +964,7 @@ static void test_selection_right_arrow(void)
     iui_update_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -910,7 +1049,1030 @@ static void test_input_update_functions(void)
     PASS();
 }
 
+static void test_dropdown_consumes_field_and_outside_clicks(void)
+{
+    TEST(dropdown_consumes_field_and_outside_clicks);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    const char *items[] = {"First", "Second"};
+    iui_dropdown_options options = {
+        .options = items,
+        .option_count = 2,
+        .selected_index = &selected,
+    };
+
+    /* Open and close via the field, then open and dismiss from outside. */
+    for (int frame = 0; frame < 4; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Dropdown", 0, 0, 400, 300, 0);
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 5.f,
+                             frame == 3 ? 280.f : row.y + 5.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_FALSE(iui_dropdown(ctx, &options));
+        ASSERT_EQ(iui_is_modal_active(ctx), frame % 2 == 0);
+        ASSERT_EQ(ctx->mouse_pressed, 0);
+        ASSERT_EQ(ctx->mouse_released, 0);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+
+    ASSERT_EQ(selected, 0);
+    free(buffer);
+    PASS();
+}
+
+static void test_modal_blocks_background_textfield(void)
+{
+    TEST(modal_blocks_background_textfield);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char value[16] = "";
+    iui_edit_state cursor = {0};
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    iui_update_mouse_pos(ctx, row.x + 5.f, row.y + 5.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    (void) iui_textfield(ctx, value, sizeof(value), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
+    iui_begin_modal(ctx, "modal");
+    iui_end_modal(ctx);
+
+    iui_update_char(ctx, 'x');
+    ASSERT_FALSE(
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+    ASSERT_EQ(value[0], '\0');
+
+    iui_close_modal(ctx);
+    ASSERT_TRUE(
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+    ASSERT_EQ(value[0], 'x');
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Overlay Input Regression Tests */
+
+static const char *g_dropdown_items[] = {"0", "1", "2", "3", "4",
+                                         "5", "6", "7", "8", "9"};
+
+/* One frame with one or two dropdowns stacked in a window.
+ *
+ * Returns the layout rect of the first field.
+ */
+static iui_rect_t dropdown_frame(iui_context *ctx, int *first, int *second)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+    iui_rect_t field = iui_get_layout_rect(ctx);
+    iui_dropdown_options a = {
+        .options = g_dropdown_items,
+        .option_count = 10,
+        .selected_index = first,
+    };
+    iui_dropdown(ctx, &a);
+    if (second) {
+        iui_dropdown_options b = a;
+        b.selected_index = second;
+        iui_dropdown(ctx, &b);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return field;
+}
+
+/* The dropdown's open/close indicator is an arrow drawn with strokes, not the
+ * filled dot iui_draw_icon() falls back to for unknown names.
+ */
+static void test_dropdown_draws_arrow(void)
+{
+    TEST(dropdown_draws_arrow);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    reset_counters();
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(g_draw_circle_calls, 0);
+    ASSERT_EQ(g_draw_line_calls, 2);
+
+    /* Open: the arrow flips but stays a stroked arrow */
+    test_simulate_click(ctx, field.x + 20.f, field.y + 20.f);
+    dropdown_frame(ctx, &selected, NULL);
+    reset_counters();
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(g_draw_circle_calls, 0);
+    ASSERT_EQ(g_draw_line_calls, 2);
+
+    free(buffer);
+    PASS();
+}
+
+/* The menu shows on the frame its field is pressed, not one frame later, and
+ * the opening press does not pick the option under it
+ */
+static void test_dropdown_menu_draws_on_open(void)
+{
+    TEST(dropdown_menu_draws_on_open);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    int selected = 0;
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    iui_update_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    g_text_log_count = 0;
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
+    ASSERT_EQ(selected, 0);
+
+    /* Still open after the release */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    g_text_log_count = 0;
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
+    ASSERT_EQ(selected, 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* The menu is capped at IUI_DROPDOWN_MENU_MAX_HEIGHT; options beyond it must be
+ * reachable by scrolling, and only the visible part of the menu takes clicks.
+ */
+static void test_dropdown_long_list_scrolls(void)
+{
+    TEST(dropdown_long_list_scrolls);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ASSERT_TRUE(10 * IUI_DROPDOWN_ITEM_HEIGHT > IUI_DROPDOWN_MENU_MAX_HEIGHT);
+
+    int selected = 0;
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    float menu_y = field.y + IUI_DROPDOWN_HEIGHT;
+    float menu_bottom = menu_y + IUI_DROPDOWN_MENU_MAX_HEIGHT;
+
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    /* Scroll to the end, then click the last visible row */
+    iui_update_mouse_pos(ctx, field.x + 5.f, menu_y + 10.f);
+    iui_update_scroll(ctx, 0.f, -1000.f);
+    dropdown_frame(ctx, &selected, NULL);
+    test_simulate_click(ctx, field.x + 5.f, menu_bottom - 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(selected, 9);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    /* Reopened with "9" selected, the menu starts scrolled to it; a click just
+     * below the menu is outside and selects nothing.
+     */
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    test_simulate_click(ctx, field.x + 5.f, menu_bottom + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(selected, 9);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* Each dropdown is identified by its selection pointer: opening the first must
+ * not open, close or redirect the second, and vice versa.
+ */
+static void test_two_dropdowns_are_independent(void)
+{
+    TEST(two_dropdowns_are_independent);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int first = 0, second = 0;
+    iui_rect_t field = dropdown_frame(ctx, &first, &second);
+    float second_y = field.y + IUI_DROPDOWN_HEIGHT + ctx->padding;
+
+    /* Open the second dropdown and pick option 1 from its own menu */
+    test_simulate_click(ctx, field.x + 5.f, second_y + 5.f);
+    dropdown_frame(ctx, &first, &second);
+    dropdown_frame(ctx, &first, &second);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    test_simulate_click(
+        ctx, field.x + 5.f,
+        second_y + IUI_DROPDOWN_HEIGHT + 1.5f * IUI_DROPDOWN_ITEM_HEIGHT);
+    dropdown_frame(ctx, &first, &second);
+    ASSERT_EQ(second, 1);
+    ASSERT_EQ(first, 0);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a dropdown in a window, with the clip hiding the right half of
+ * its field.
+ *
+ * Returns the whole field rect.
+ */
+static iui_rect_t dropdown_half_clipped_frame(iui_context *ctx, int *selected)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+    iui_rect_t field = iui_get_layout_rect(ctx);
+    field.height = IUI_DROPDOWN_HEIGHT;
+    bool clipped = iui_push_clip(
+        ctx, (iui_rect_t) {field.x, field.y, field.width * 0.5f, 800.f});
+    iui_dropdown_options options = {
+        .options = g_dropdown_items,
+        .option_count = 10,
+        .selected_index = selected,
+    };
+    iui_dropdown(ctx, &options);
+    if (clipped)
+        iui_pop_clip(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return field;
+}
+
+/* A press on the part of the field the clip hides is outside the dropdown: it
+ * closes the menu as a press anywhere else outside it does.
+ */
+static void test_dropdown_hidden_field_closes(void)
+{
+    TEST(dropdown_hidden_field_closes);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    iui_rect_t field = dropdown_half_clipped_frame(ctx, &selected);
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_half_clipped_frame(ctx, &selected);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    test_simulate_click(ctx, field.x + field.width * 0.75f, field.y + 5.f);
+    dropdown_half_clipped_frame(ctx, &selected);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(selected, 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* A consumed click whose release never arrives (button released outside the
+ * window) must not swallow the release of the next click.
+ */
+static void test_consumed_click_lost_release(void)
+{
+    TEST(consumed_click_lost_release);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+
+    /* The release was lost; a new click arrives */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* A release batched with a new press belongs to the new click */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The release of the consumed click itself is still hidden */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* A release and a new press of the same button reported in order within one
+ * frame end with the button held, and the release keeps the press position of
+ * the click it ends rather than taking the new press's.
+ */
+static void test_release_then_press_in_one_frame(void)
+{
+    TEST(release_then_press_in_one_frame);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 200.f, 50.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 10.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* A click in one call releases the press it reports */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    iui_update_mouse_pos(ctx, 30.f, 40.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 30.f, 0.01f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Release, press, release in one frame: consuming the second click leaves the
+ * release before it, which ended the earlier click, to widgets drawn later.
+ */
+static void test_release_press_release_consumed(void)
+{
+    TEST(release_press_release_consumed);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 200.f, 50.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    iui_consume_left_click(ctx);
+    ASSERT_EQ(ctx->mouse_pressed, 0);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The next frame starts clean */
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    ASSERT_FALSE(ctx->left_release_first);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* A port batching the release of a consumed scrim press with the next press
+ * (SDL polls both before the frame) must hand them over in event order: the
+ * stale release is stripped, the new press stays held, and the press keeps its
+ * own position even if the pointer moved on before the frame.
+ */
+
+/* Press, release, press in one port batch (a fast double click): the first
+ * click shows both edges and the second press leaves the button held, so a drag
+ * started by it works without waiting for another press.
+ */
+static void test_port_batched_double_click_stays_held(void)
+{
+    TEST(port_batched_double_click_stays_held);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 40.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 40.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 42.f, 41.f);
+    in.mouse_x = 42.f, in.mouse_y = 41.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The button is still physically down: the next frame keeps it held */
+    in = (iui_port_input) {0};
+    in.mouse_x = 80.f, in.mouse_y = 41.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The first click keeps its own press position, the second press its own,
+     * and a press filled in by hand lands at the pointer.
+     */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 80.f, 41.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 10.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 10.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 200.f, 50.f);
+    in.mouse_x = 210.f, in.mouse_y = 55.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 10.f, 0.01f);
+    ASSERT_NEAR(ctx->left_release_press_pos.y, 12.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 50.f, 0.01f);
+    ASSERT_NEAR(ctx->mouse_pos.x, 210.f, 0.01f);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* Other buttons pressed together with a repeated one are still queued */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 210.f, 55.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT, true, 30.f,
+                          30.f);
+    ASSERT_EQ(in.mouse_pressed & IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    ASSERT_EQ(in.pressed_again, IUI_MOUSE_LEFT);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held & IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    iui_end_frame(ctx);
+
+    in = (iui_port_input) {0};
+    in.mouse_released = IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {.mouse_x = 300.f, .mouse_y = 70.f};
+    in.mouse_pressed = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 300.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 70.f, 0.01f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_port_batched_release_then_press(void)
+{
+    TEST(port_batched_release_then_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 12.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 200.f, 50.f);
+    in.mouse_x = 220.f, in.mouse_y = 60.f; /* motion after the press */
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 50.f, 0.01f);
+    ASSERT_NEAR(ctx->mouse_pos.x, 220.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* Unconsumed: both edges show, the button stays held, and the release
+     * belongs to the click pressed at (200, 50)
+     */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 220.f, 60.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 300.f, 70.f);
+    in.mouse_x = 300.f, in.mouse_y = 70.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 300.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* A quick click (press then release) in one batch is still one click */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 220.f, 60.f);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 30.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 30.f, 40.f);
+    in.mouse_x = 30.f, in.mouse_y = 40.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Password masking draws one '*' per code point, places the caret and maps
+ * clicks against the asterisks, and has no length limit. The mock renderer
+ * measures 8px per byte, so a 2-byte 'é' is twice as wide as '*'.
+ */
+static char g_masked_text[64];
+static void capture_text(float x,
+                         float y,
+                         const char *text,
+                         uint32_t color,
+                         void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    snprintf(g_masked_text, sizeof(g_masked_text), "%s", text);
+}
+
+static void test_password_mask_per_codepoint(void)
+{
+    TEST(password_mask_per_codepoint);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_text;
+
+    char pw[16] = "\xC3\xA9\xC3\xA9\xC3\xA9"; /* three 'é' */
+    iui_edit_state cursor = {0};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_textfield(ctx, pw, sizeof(pw), &cursor,
+                  &(iui_textfield_options) {.password_mode = true});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_STR_EQ(g_masked_text, "***");
+
+    free(buffer);
+    PASS();
+}
+
+static void test_password_click_maps_to_mask(void)
+{
+    TEST(password_click_maps_to_mask);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char pw[16] = "\xC3\xA9\xC3\xA9\xC3\xA9";
+    iui_edit_state state = {0};
+    iui_textfield_options opts = {.password_mode = true};
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (frame == 1) {
+            /* Two asterisks into the text: after the second code point */
+            float text_x = ctx->layout.x + ctx->padding;
+            iui_update_mouse_pos(ctx, text_x + 2.f * 8.f,
+                                 ctx->layout.y + IUI_TEXTFIELD_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_textfield(ctx, pw, sizeof(pw), &state, &opts);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_EQ(state.cursor, 4);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_textfield_caret_past_string_buffer(void)
+{
+    TEST(textfield_caret_past_string_buffer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    enum { LONG_LEN = IUI_STRING_BUFFER_SIZE + 1000 };
+    static char text[LONG_LEN + 1];
+    memset(text, 'a', LONG_LEN);
+    text[LONG_LEN] = '\0';
+    iui_edit_state state = {.cursor = LONG_LEN};
+    float area = 0.f;
+
+    ctx->focused_edit = text;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    area = ctx->layout.width - ctx->padding * 2.f;
+    iui_textfield(ctx, text, sizeof(text), &state, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* Auto-scroll keeps the caret at the far end of all LONG_LEN glyphs */
+    ASSERT_NEAR(state.scroll_offset, 8.f * LONG_LEN - area, 0.5f);
+
+    free(buffer);
+    PASS();
+}
+
+/* Click the search bar's trailing icon in a 400px window */
+static iui_search_bar_result click_search_trailing(iui_context *ctx,
+                                                   char *buf,
+                                                   size_t size,
+                                                   size_t *cursor,
+                                                   const char *trailing)
+{
+    iui_search_bar_options opts = {.trailing_icon = trailing};
+    iui_search_bar_result r = {0};
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (frame == 1) {
+            iui_rect_t bar = iui_get_layout_rect(ctx);
+            iui_update_mouse_pos(ctx,
+                                 bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
+                                     IUI_SEARCH_BAR_ICON_SIZE * 0.5f,
+                                 bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        r = iui_search_bar(ctx, buf, size, cursor, &opts);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    return r;
+}
+
+/* A custom trailing icon is the caller's action, not a clear button */
+static void test_search_bar_custom_trailing_icon(void)
+{
+    TEST(search_bar_custom_trailing_icon);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "query";
+    size_t cursor = 5;
+    iui_search_bar_result r =
+        click_search_trailing(ctx, text, sizeof(text), &cursor, "mic");
+    ASSERT_TRUE(r.trailing_clicked);
+    ASSERT_FALSE(r.cleared);
+    ASSERT_STR_EQ(text, "query");
+    ASSERT_EQ(cursor, 5);
+
+    /* The default icon still clears */
+    r = click_search_trailing(ctx, text, sizeof(text), &cursor, NULL);
+    ASSERT_TRUE(r.cleared);
+    ASSERT_FALSE(r.trailing_clicked);
+    ASSERT_STR_EQ(text, "");
+
+    free(buffer);
+    PASS();
+}
+
+/* Search view suggestions span the whole view, wherever the layout is */
+static void test_search_view_suggestion_full_width(void)
+{
+    TEST(search_view_suggestion_full_width);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_search_view_state search = {0};
+    iui_search_view_open(&search);
+    bool clicked = false;
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 2) {
+            /* Near the right edge of the 800px view, on the suggestion row */
+            iui_update_mouse_pos(ctx, 760.f,
+                                 IUI_SEARCH_VIEW_HEADER_HEIGHT +
+                                     IUI_SEARCH_VIEW_SUGGESTION_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Narrow", 0, 0, 200, 300, 0);
+        if (iui_search_view_begin(ctx, &search, 800.f, 600.f, "Search")) {
+            clicked = iui_search_view_suggestion(ctx, &search, NULL, "One");
+            iui_search_view_end(ctx, &search);
+        }
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(clicked);
+
+    free(buffer);
+    PASS();
+}
+
+/* Run one frame with two filled text fields stacked in a 400px window */
+static void two_fields_frame(iui_context *ctx,
+                             char *a,
+                             iui_edit_state *sa,
+                             char *b,
+                             iui_edit_state *sb,
+                             float *y0,
+                             float *advance)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    float top = ctx->layout.y;
+    iui_textfield(ctx, a, 32, sa, NULL);
+    float after = ctx->layout.y;
+    iui_textfield(ctx, b, 32, sb, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    if (y0)
+        *y0 = top;
+    if (advance)
+        *advance = after - top;
+}
+
+/* A text field moves the layout past its 56dp height, so a press in the lower
+ * half of the first field focuses that field, not the one below it
+ */
+static void test_textfield_advances_full_height(void)
+{
+    TEST(textfield_advances_full_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char a[32] = "", b[32] = "";
+    iui_edit_state sa = {0}, sb = {0};
+    float y0 = 0.f, advance = 0.f;
+    two_fields_frame(ctx, a, &sa, b, &sb, &y0, &advance);
+    ASSERT_TRUE(advance >= IUI_TEXTFIELD_HEIGHT);
+
+    iui_update_mouse_pos(ctx, 100.f, y0 + IUI_TEXTFIELD_HEIGHT - 8.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_fields_frame(ctx, a, &sa, b, &sb, NULL, NULL);
+    ASSERT_TRUE(ctx->focused_edit == a);
+
+    free(buffer);
+    PASS();
+}
+
+/* Text scrolled to its end starts left of the field: it is drawn clipped to the
+ * text area, not over the field border and whatever lies left of it
+ */
+static void test_textfield_clips_text(void)
+{
+    TEST(textfield_clips_text);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_capture_text_clip;
+    g_text_clip_first = 'a';
+
+    static char text[128];
+    memset(text, 'a', 100);
+    text[100] = '\0';
+    iui_edit_state state = {.cursor = 100};
+    ctx->focused_edit = text;
+    float text_x = 0.f, text_end = 0.f, field_y = 0.f;
+    memset(g_text_clip, 0, sizeof(g_text_clip));
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    text_x = ctx->layout.x + ctx->padding;
+    text_end = ctx->layout.x + ctx->layout.width - ctx->padding;
+    field_y = ctx->layout.y;
+    iui_textfield(ctx, text, sizeof(text), &state, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    ASSERT_TRUE(state.scroll_offset > 0.f);
+    ASSERT_TRUE(g_text_clip[0] >= (uint16_t) text_x);
+    ASSERT_TRUE(g_text_clip[2] <= (uint16_t) (text_end + 1.f));
+    ASSERT_TRUE(g_text_clip[1] >= (uint16_t) field_y);
+
+    free(buffer);
+    PASS();
+}
+
+/* Origin of the last text starting with 'a' */
+static float g_a_text_x;
+static void capture_a_text(float x,
+                           float y,
+                           const char *text,
+                           uint32_t color,
+                           void *user)
+{
+    test_capture_text_clip(x, y, text, color, user);
+    if (text[0] == 'a')
+        g_a_text_x = x;
+}
+
+/* A focused search bar scrolls its text to keep the caret in view, also past
+ * byte 255, and clips the text to the area left of the trailing icon
+ */
+static void test_search_bar_scrolls_long_query(void)
+{
+    TEST(search_bar_scrolls_long_query);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_a_text;
+    g_text_clip_first = 'a';
+
+    static char text[600];
+    memset(text, 'a', 500);
+    text[500] = '\0';
+    size_t cursor = 400;
+    ctx->focused_edit = text;
+    iui_rect_t bar = {0};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    bar = iui_get_layout_rect(ctx);
+    iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* The trailing (clear) icon sits right of this edge */
+    float text_end = bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
+                     IUI_SEARCH_BAR_ICON_SIZE - IUI_SEARCH_BAR_ICON_GAP;
+    float caret_x = g_a_text_x + 8.f * 400.f;
+    ASSERT_TRUE(caret_x <= text_end);
+    ASSERT_TRUE(caret_x >= text_end - 8.f);
+    ASSERT_TRUE(g_text_clip[2] <= (uint16_t) (text_end + 1.f));
+    ASSERT_TRUE(g_text_clip[0] >= (uint16_t) bar.x);
+
+    free(buffer);
+    PASS();
+}
+
+/* A focused field scrolled to its end measures its text once per frame, not
+ * once to clamp the scroll and again to place the caret
+ */
+static void test_textfield_measures_text_once(void)
+{
+    TEST(textfield_measures_text_once);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.text_width = counting_text_width;
+
+    enum { LEN = 500 };
+    static char text[LEN + 1];
+    memset(text, 'a', LEN);
+    text[LEN] = '\0';
+    iui_edit_state state = {.cursor = LEN};
+    ctx->focused_edit = text;
+    for (int frame = 0; frame < 3; frame++) {
+        g_text_width_calls = 0;
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        iui_textfield(ctx, text, sizeof(text), &state, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(state.scroll_offset > 0.f);
+    ASSERT_TRUE(g_text_width_calls <= LEN + 16);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
+
+/* One frame of a text field with a trailing icon, optionally covered by a
+ * standard surface registered after it.
+ *
+ * Returns the trailing icon rect.
+ */
+static iui_rect_t trailing_icon_frame(iui_context *ctx,
+                                      char *text,
+                                      size_t size,
+                                      iui_edit_state *state,
+                                      bool covered)
+{
+    iui_textfield_options opts = {.trailing_icon = IUI_TEXTFIELD_ICON_CLEAR};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    float icon = ctx->font_height, pad = ctx->padding;
+    iui_rect_t trailing = {
+        ctx->layout.x + ctx->layout.width - icon - pad * 0.5f,
+        ctx->layout.y + (IUI_TEXTFIELD_HEIGHT - icon) * 0.5f, icon, icon};
+    iui_textfield(ctx, text, size, state, &opts);
+    iui_end_window(ctx);
+    int layer = 0;
+    if (covered && iui_push_layer(ctx, &layer)) {
+        iui_register_blocking_region(ctx, (iui_rect_t) {0, 0, 400, 300});
+        iui_remove_layer(ctx, layer);
+    }
+    iui_end_frame(ctx);
+    return trailing;
+}
+
+/* True if a box was logged exactly at @rect */
+static bool box_logged_at(iui_rect_t rect)
+{
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (r.x == rect.x && r.y == rect.y && r.width == rect.width &&
+            r.height == rect.height)
+            return true;
+    }
+    return false;
+}
+
+/* The trailing icon shows its hover layer only when the pointer reaches it: not
+ * under a surface drawn above the field
+ */
+static void test_textfield_trailing_hover_blocked(void)
+{
+    TEST(textfield_trailing_hover_blocked);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    char text[16] = "";
+    iui_edit_state state = {0};
+
+    iui_rect_t trailing =
+        trailing_icon_frame(ctx, text, sizeof(text), &state, false);
+    iui_update_mouse_pos(ctx, trailing.x + trailing.width * 0.5f,
+                         trailing.y + trailing.height * 0.5f);
+    g_box_log_count = 0;
+    trailing_icon_frame(ctx, text, sizeof(text), &state, true);
+    ASSERT_TRUE(box_logged_at(trailing));
+
+    /* Covered since the last frame */
+    g_box_log_count = 0;
+    trailing_icon_frame(ctx, text, sizeof(text), &state, true);
+    ASSERT_FALSE(box_logged_at(trailing));
+
+    free(buffer);
+    PASS();
+}
+
+/* A focused search bar loses its focus on a press outside it, also when the
+ * pointer moved onto the bar before the frame ran
+ */
+static void test_search_bar_focus_at_press_point(void)
+{
+    TEST(search_bar_focus_at_press_point);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    char text[16] = "abc";
+    size_t cursor = 3;
+    ctx->focused_edit = text;
+
+    iui_update_mouse_pos(ctx, 100.f, 250.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, 100.f, 60.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_rect_t bar = iui_get_layout_rect(ctx);
+    bar.height = IUI_SEARCH_BAR_HEIGHT;
+    iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(in_rect(&bar, ctx->mouse_pos));
+    ASSERT_FALSE(ctx->focused_edit == text);
+
+    free(buffer);
+    PASS();
+}
 
 void run_input_tests(void)
 {
@@ -925,6 +2087,18 @@ void run_input_tests(void)
     test_selection_right_arrow();
     test_button_state_sequence();
     test_input_update_functions();
+    test_dropdown_consumes_field_and_outside_clicks();
+    test_modal_blocks_background_textfield();
+    test_dropdown_long_list_scrolls();
+    test_dropdown_draws_arrow();
+    test_dropdown_menu_draws_on_open();
+    test_two_dropdowns_are_independent();
+    test_dropdown_hidden_field_closes();
+    test_consumed_click_lost_release();
+    test_release_then_press_in_one_frame();
+    test_release_press_release_consumed();
+    test_port_batched_release_then_press();
+    test_port_batched_double_click_stays_held();
     SECTION_END();
 
     SECTION_BEGIN("Text Selection");
@@ -932,19 +2106,35 @@ void run_input_tests(void)
     test_edit_with_selection_basic();
     test_shift_arrow_selection();
     test_shift_home_end_selection();
+    test_shift_selection_keeps_anchor();
     test_delete_selection();
     test_type_replaces_selection();
     test_selection_constants();
     test_textfield_with_selection();
+    test_textfield_caret_at_press();
+    SECTION_END();
+
+    SECTION_BEGIN("Text Field Layout");
+    test_textfield_advances_full_height();
+    test_textfield_clips_text();
+    test_search_bar_scrolls_long_query();
+    test_textfield_trailing_hover_blocked();
+    test_search_bar_focus_at_press_point();
+    test_textfield_measures_text_once();
     SECTION_END();
 
     SECTION_BEGIN("UTF-8 String Handling");
     test_utf8_codepoint_length();
     test_utf8_continuation_detection();
     test_utf8_navigation();
+    test_utf8_next_truncated_sequence();
+    test_password_mask_per_codepoint();
+    test_password_click_maps_to_mask();
+    test_textfield_caret_past_string_buffer();
+    test_search_bar_custom_trailing_icon();
+    test_search_view_suggestion_full_width();
     test_utf8_decode();
     test_utf8_encode();
-    test_utf8_strlen();
     test_utf8_word_char();
     SECTION_END();
 }
