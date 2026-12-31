@@ -270,12 +270,22 @@ endif
 
 $(eval $(TEST_RULES))
 
+# Prefer clang-format-20, the version CI checks with
+CLANG_FORMAT ?= $(shell command -v clang-format-20 2>/dev/null || \
+	echo clang-format)
+
 indent:
 	@echo "Formatting C source files..."
-	@clang-format -i include/*.h
-	@clang-format -i src/*.c src/*.h
-	@clang-format -i ports/*.c ports/*.h
-	@clang-format -i tests/*.c tests/*.h
+	@$(CLANG_FORMAT) -i include/*.h
+	@$(CLANG_FORMAT) -i src/*.c src/*.h
+	@$(CLANG_FORMAT) -i ports/*.c ports/*.h
+	@$(CLANG_FORMAT) -i tests/*.c tests/*.h
+	@echo "Formatting Python scripts..."
+	@case "$$(black --version 2>/dev/null)" in \
+		"black, 26."* | "black 26."*) ;; \
+		*) echo "black 26.x required for Python scripts" >&2; exit 1 ;; \
+	esac
+	@black -q $$(git ls-files '*.py')
 	@echo "Done."
 
 clean: clean-build

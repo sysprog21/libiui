@@ -49,13 +49,13 @@ However, participation requires adherence to fundamental ground rules:
 Software requirement:
 * [clang-format](https://clang.llvm.org/docs/ClangFormat.html) version 20+.
 * [shfmt](https://github.com/mvdan/sh).
-* [black](https://github.com/psf/black) version 26.x, which CI requires.
+* [black](https://github.com/psf/black) version 26.x, which CI and `make indent` require.
 
 To maintain a uniform style across languages, run:
 * `clang-format -i *.{c,h}` to apply the project’s C/C++ formatting rules from the up-to-date .clang-format file.
 * `shfmt -w $(find . -type f -name "*.sh")` to clean and standardize all shell scripts.
 * `black .` to enforce a consistent, idiomatic layout for Python code.
-* `make indent` to run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/` (it does not run `shfmt` or `black`).
+* `make indent` to run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/`, and `black` over every tracked Python script (it does not run `shfmt`).
 
 ## Coding Style for Shell Script
 
