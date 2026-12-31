@@ -8,13 +8,18 @@ Three test categories:
   2. MD3 spec tests - Material Design 3 compliance from md3-spec.dsl
   3. Visual regression - Screenshot comparison against golden images
 
+The tests link against the headless test library .build/test/libiui.a,
+which is built through 'make .build/test/libiui.a' from its own isolated
+configuration; .config and src/iui_config.h are never touched. The usual
+entry point is 'make check-headless'.
+
 Usage:
   python3 scripts/headless-test.py             # Run all tests
   python3 scripts/headless-test.py -t button   # Run specific test
   python3 scripts/headless-test.py --list      # List all available tests
   python3 scripts/headless-test.py --md3       # Run MD3 spec validation only
   python3 scripts/headless-test.py -s          # Save screenshots
-  python3 scripts/headless-test.py --build     # Force rebuild
+  python3 scripts/headless-test.py --lib X.a   # Use a prebuilt library
   python3 scripts/headless-test.py -v          # Verbose output
   python3 scripts/headless-test.py --golden    # Generate golden images
   python3 scripts/headless-test.py --visual    # Run visual regression tests
@@ -31,9 +36,10 @@ from pathlib import Path
 from typing import Optional
 
 PROJECT_ROOT = Path(__file__).parent.parent
-BUILD_DIR = PROJECT_ROOT / "build"
+BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
 GOLDEN_DIR = PROJECT_ROOT / "tests" / "golden"
-LIB_PATH = PROJECT_ROOT / "libiui.a"  # Default, can be overridden via --lib
+TEST_LIB_TARGET = ".build/test/libiui.a"  # make target, relative to the root
+LIB_PATH = PROJECT_ROOT / TEST_LIB_TARGET  # Default, overridden via --lib
 
 
 def get_sanitizer_flags():
@@ -493,49 +499,19 @@ int main(int argc, char **argv) {
 }
 """
 
-HEADLESS_CONFIG = """\
-CONFIG_CONFIGURED=y
-CONFIG_PORT_HEADLESS=y
-CONFIG_MODULE_BASIC=y
-CONFIG_MODULE_INPUT=y
-CONFIG_MODULE_CONTAINER=y
-CONFIG_MODULE_LIST=y
-CONFIG_MODULE_NAVIGATION=y
-CONFIG_MODULE_OVERLAY=y
-CONFIG_MODULE_SELECTION=y
-CONFIG_MODULE_PICKER=y
-CONFIG_MODULE_SEARCH=y
-CONFIG_MODULE_ACTION=y
-CONFIG_MODULE_MODAL=y
-CONFIG_FEATURE_ICONS=y
-"""
-
 
 def build_library():
-    """Build libiui.a with headless port."""
-    print("Building headless library...")
-    (PROJECT_ROOT / ".config").write_text(HEADLESS_CONFIG)
-
-    genconfig = PROJECT_ROOT / "tools/kconfig/genconfig.py"
-    kconfig = PROJECT_ROOT / "configs/Kconfig"
-    header = PROJECT_ROOT / "src/iui_config.h"
-
+    """Build the headless test library via make, leaving .config alone."""
     try:
         subprocess.run(
-            ["python3", str(genconfig), "--header-path", str(header), str(kconfig)],
+            ["make", "-C", str(PROJECT_ROOT), TEST_LIB_TARGET],
             check=True,
             capture_output=True,
-            cwd=str(PROJECT_ROOT),
+            text=True,
         )
-        subprocess.run(
-            ["make", "-C", str(PROJECT_ROOT), "libiui.a"],
-            check=True,
-            capture_output=True,
-        )
-        print("Build complete.")
         return True
     except subprocess.CalledProcessError as e:
-        print(f"Build failed: {e.stderr.decode() if e.stderr else e}", file=sys.stderr)
+        print(f"Build failed:\n{e.stdout}{e.stderr}", file=sys.stderr)
         return False
 
 
@@ -545,7 +521,7 @@ def run_test(name, screenshot=False, verbose=False):
         return False, {"error": f"Unknown test: {name}"}
 
     tc = TESTS[name]
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate test source from unified template
     source = TEST_TEMPLATE
@@ -719,7 +695,7 @@ def run_md3_tests(verbose=False):
     if not checks:
         return False, {"error": "No MD3 checks generated"}
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     src = BUILD_DIR / "test_md3_spec.c"
     src.write_text(MD3_TEST_TEMPLATE.replace("{CHECKS}", checks))
     exe = BUILD_DIR / "test_md3_spec"
@@ -927,7 +903,7 @@ int main(int argc, char **argv) {
 
 def run_md3_runtime_tests(verbose=False):
     """Run MD3 runtime validation tests - checks actual rendered dimensions."""
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     src = BUILD_DIR / "test_md3_runtime.c"
     src.write_text(MD3_RUNTIME_TEST_TEMPLATE)
     exe = BUILD_DIR / "test_md3_runtime"
@@ -1072,7 +1048,7 @@ def run_visual_test(
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
     GOLDEN_DIR.mkdir(exist_ok=True)
 
     # Run test with screenshot
@@ -1127,7 +1103,7 @@ def run_shm_test(verbose: bool = False) -> tuple[bool, dict]:
     import time
     import platform
 
-    BUILD_DIR.mkdir(exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate a self-test program that validates SHM internally
     shm_self_test = """
@@ -1369,10 +1345,11 @@ def main():
     parser.add_argument("-s", "--screenshot", action="store_true", help="Save PNGs")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     parser.add_argument("--list", action="store_true", help="List tests")
-    parser.add_argument("--build", action="store_true", help="Rebuild library")
     parser.add_argument("--clean", action="store_true", help="Clean build artifacts")
     parser.add_argument("--md3", action="store_true", help="Run MD3 spec validation")
-    parser.add_argument("--lib", help="Path to pre-built libiui.a (skip build step)")
+    parser.add_argument(
+        "--lib", help=f"Prebuilt headless libiui.a (default: build {TEST_LIB_TARGET})"
+    )
     parser.add_argument(
         "--golden", action="store_true", help="Generate golden images for visual tests"
     )
@@ -1414,11 +1391,8 @@ def main():
         if not LIB_PATH.exists():
             print(f"Error: Library not found: {LIB_PATH}")
             return 1
-    else:
-        LIB_PATH = PROJECT_ROOT / "libiui.a"
-        if args.build or not LIB_PATH.exists():
-            if not build_library():
-                return 1
+    elif not build_library():
+        return 1
 
     # Output format helpers (match C unit test style)
     WIDTH = 45

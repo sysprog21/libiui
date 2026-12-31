@@ -6,14 +6,22 @@
  *
  *   draw_box   : pixel fill proportional to area
  *   draw_text  : glyph rasterization (area per character)
- *   text_width : font shaping with glyph-advance + kerning table lookups
+ *   text_width : character map and kerning pair binary searches per glyph
  *   set_clip   : GPU scissor state change
  *
  * Scenes mirror real application screens (480x800 mobile form factor):
  *   Settings : scrollable list with toggles, radios, section headers
  *   Dashboard: metric cards, chip filters, progress bars, action buttons
  *   Form     : sliders, checkboxes, buttons with varied label strings
+ *   Dialog   : small confirm overlay (partial-screen update)
+ *   Mixed    : the four scenes in turn, one per frame
+ *   Table    : 80 right-aligned values, more than the text cache holds
+ *
+ * Build and run with 'make bench'.
  */
+
+/* clock_gettime() and struct timespec are POSIX, hidden by -std=c99 */
+#define _POSIX_C_SOURCE 199309L
 
 #include "common.h"
 
@@ -81,20 +89,68 @@ static void sim_draw_text(float x,
 
 /* Font shaping simulation.
  *
- * Models per-glyph work that a real font backend performs: glyph-advance table
- * lookup + kerning pair probe. The volatile tables prevent the compiler from
- * constant-folding the result, making each call cost ~2 cache-line touches per
- * character.
+ * Models the per-glyph work of a raster font backend that measures without a
+ * glyph cache of its own, as an SDL_ttf or FreeType measure does: a binary
+ * search of the character map for the glyph index, then a binary search of the
+ * kerning pair table. That puts a call at a few hundred nanoseconds for a short
+ * label, above the cost of a text cache lookup, as it is for a real backend; a
+ * single table read per glyph would be cheaper than the cache and hide its
+ * effect. The volatile tables keep the compiler from folding the work away.
  */
-static volatile float g_glyph_advances[256];
-static volatile uint8_t g_kern_table[256];
+#define SIM_CMAP_SIZE 512
+#define SIM_KERN_PAIRS 1024
+
+static volatile uint32_t g_cmap_codes[SIM_CMAP_SIZE];
+static volatile float g_glyph_advances[SIM_CMAP_SIZE];
+static volatile uint32_t g_kern_keys[SIM_KERN_PAIRS];
+static volatile float g_kern_values[SIM_KERN_PAIRS];
 
 static void init_font_tables(void)
 {
-    for (int i = 0; i < 256; i++) {
+    /* Sorted codepoints: ASCII first, then a sparse run of other scripts */
+    for (int i = 0; i < SIM_CMAP_SIZE; i++) {
+        g_cmap_codes[i] = i < 128 ? (uint32_t) i : 128u + (uint32_t) i * 37u;
         g_glyph_advances[i] = 6.f + (float) (i % 5);
-        g_kern_table[i] = (uint8_t) (i * 31 + 17);
     }
+    /* Sorted (left glyph << 16 | right glyph) keys */
+    for (int i = 0; i < SIM_KERN_PAIRS; i++) {
+        g_kern_keys[i] =
+            (uint32_t) (i / 32 + 32) << 16 | (uint32_t) (i % 32 + 64);
+        g_kern_values[i] = -0.5f + (float) (i % 7) * 0.1f;
+    }
+}
+
+static int sim_glyph_index(uint32_t cp)
+{
+    int lo = 0, hi = SIM_CMAP_SIZE - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        uint32_t code = g_cmap_codes[mid];
+        if (code == cp)
+            return mid;
+        if (code < cp)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return 0; /* .notdef */
+}
+
+static float sim_kerning(int left, int right)
+{
+    uint32_t key = (uint32_t) left << 16 | (uint32_t) right;
+    int lo = 0, hi = SIM_KERN_PAIRS - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        uint32_t k = g_kern_keys[mid];
+        if (k == key)
+            return g_kern_values[mid];
+        if (k < key)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return 0.f;
 }
 
 static float sim_text_width(const char *text, void *user)
@@ -102,12 +158,13 @@ static float sim_text_width(const char *text, void *user)
     (void) user;
     g_tmeas++;
     float w = 0.f;
-    uint8_t prev = 0;
+    int prev = -1;
     for (const unsigned char *p = (const unsigned char *) text; *p; p++) {
-        w += g_glyph_advances[*p];
-        uint8_t pair = (uint8_t) (prev ^ *p);
-        w += (float) g_kern_table[pair] * 0.01f;
-        prev = *p;
+        int glyph = sim_glyph_index(*p);
+        w += g_glyph_advances[glyph];
+        if (prev >= 0)
+            w += sim_kerning(prev, glyph);
+        prev = glyph;
     }
     return w;
 }
@@ -115,6 +172,36 @@ static float sim_text_width(const char *text, void *user)
 /* scenes */
 
 typedef void (*scene_fn)(iui_context *);
+
+#define TABLE_ROWS 80
+
+/* Labels that do not change between frames are formatted once, so the timings
+ * measure the library rather than snprintf().
+ */
+static char g_feature_labels[8][48], g_display_labels[8][48];
+static char g_metric_titles[6][32], g_metric_details[6][64];
+static char g_table_values[TABLE_ROWS][16];
+
+static void init_labels(void)
+{
+    for (int i = 0; i < 8; i++) {
+        snprintf(g_feature_labels[i], sizeof(g_feature_labels[i]),
+                 "Enable feature %d (recommended)", i + 1);
+        snprintf(g_display_labels[i], sizeof(g_display_labels[i]),
+                 "Display option %d", i + 1);
+    }
+    for (int i = 0; i < 6; i++) {
+        float pct = 0.15f * (float) (i + 1);
+        snprintf(g_metric_titles[i], sizeof(g_metric_titles[i]), "Metric %c",
+                 'A' + i);
+        snprintf(g_metric_details[i], sizeof(g_metric_details[i]),
+                 "%.0f%% complete - %d of %d items", pct * 100,
+                 (int) (pct * 120), 120);
+    }
+    for (int i = 0; i < TABLE_ROWS; i++)
+        snprintf(g_table_values[i], sizeof(g_table_values[i]), "%d.%02d MB",
+                 (i * 37) % 900 + 10, (i * 53) % 100);
+}
 
 /* Scene A: Settings - heavy on text labels and toggles */
 static void scene_settings(iui_context *ctx)
@@ -127,20 +214,13 @@ static void scene_settings(iui_context *ctx)
 
     iui_text(ctx, IUI_ALIGN_LEFT, "General Settings");
     iui_divider(ctx);
-    for (int i = 0; i < 8; i++) {
-        char label[48];
-        snprintf(label, sizeof(label), "Enable feature %d (recommended)",
-                 i + 1);
-        iui_checkbox(ctx, label, &toggles[i]);
-    }
+    for (int i = 0; i < 8; i++)
+        iui_checkbox(ctx, g_feature_labels[i], &toggles[i]);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Display");
     iui_divider(ctx);
-    for (int i = 8; i < 16; i++) {
-        char label[48];
-        snprintf(label, sizeof(label), "Display option %d", i - 7);
-        iui_checkbox(ctx, label, &toggles[i]);
-    }
+    for (int i = 8; i < 16; i++)
+        iui_checkbox(ctx, g_display_labels[i - 8], &toggles[i]);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Theme");
     iui_divider(ctx);
@@ -184,17 +264,9 @@ static void scene_dashboard(iui_context *ctx)
         float cy = 80.f + (float) (i / 2) * 150.f;
         iui_card_begin(ctx, cx, cy, SCREEN_W / 2 - 8, 140, IUI_CARD_ELEVATED);
 
-        char title[32];
-        snprintf(title, sizeof(title), "Metric %c", 'A' + i);
-        iui_text(ctx, IUI_ALIGN_LEFT, title);
-
-        float pct = 0.15f * (float) (i + 1);
-        iui_progress_linear(ctx, pct, 1.f, false);
-
-        char detail[64];
-        snprintf(detail, sizeof(detail), "%.0f%% complete - %d of %d items",
-                 pct * 100, (int) (pct * 120), 120);
-        iui_text(ctx, IUI_ALIGN_LEFT, detail);
+        iui_text(ctx, IUI_ALIGN_LEFT, g_metric_titles[i]);
+        iui_progress_linear(ctx, 0.15f * (float) (i + 1), 1.f, false);
+        iui_text(ctx, IUI_ALIGN_LEFT, g_metric_details[i]);
 
         iui_card_end(ctx);
     }
@@ -279,6 +351,32 @@ static void scene_dialog(iui_context *ctx)
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
+}
+
+/* Scene E: Table - a file list whose right-aligned size column has more
+ * distinct strings than the text cache holds, as a long list or table screen
+ * does.
+ */
+static void scene_table(iui_context *ctx)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "table", 0, 0, SCREEN_W, SCREEN_H, 0);
+    for (int i = 0; i < TABLE_ROWS; i++)
+        iui_text(ctx, IUI_ALIGN_RIGHT, g_table_values[i]);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* Mixed: the four scenes in turn, one per frame, as an application that
+ * switches screens does. Their labels together outnumber what a single scene
+ * keeps in the text cache.
+ */
+static void scene_mixed(iui_context *ctx)
+{
+    static const scene_fn scenes[] = {scene_settings, scene_dashboard,
+                                      scene_form, scene_dialog};
+    static unsigned next;
+    scenes[next++ % 4](ctx);
 }
 
 /* bench harness */
@@ -434,6 +532,7 @@ static void analyze_text_cache(iui_context *ctx, scene_fn fn, const char *name)
 int main(void)
 {
     init_font_tables();
+    init_labels();
 
     static union {
         uint8_t buf[65536];
@@ -466,6 +565,8 @@ int main(void)
                 ctx);
     bench_scene("Form (8 sliders, 8 checks, 4 buttons)", scene_form, ctx);
     bench_scene("Dialog (confirm overlay, partial screen)", scene_dialog, ctx);
+    bench_scene("Mixed (the four scenes in turn)", scene_mixed, ctx);
+    bench_scene("Table (80 right-aligned values)", scene_table, ctx);
 
     /* Ink-bounds coverage */
     print_header("Ink-Bounds Coverage");
@@ -480,6 +581,8 @@ int main(void)
     analyze_text_cache(ctx, scene_dashboard, "Dashboard");
     analyze_text_cache(ctx, scene_form, "Form");
     analyze_text_cache(ctx, scene_dialog, "Dialog");
+    analyze_text_cache(ctx, scene_mixed, "Mixed");
+    analyze_text_cache(ctx, scene_table, "Table");
 
     /* Backend cost model: estimates real-world savings from ink-bounds partial
      * blit + text cache. Based on measured pixel counts and text_width call

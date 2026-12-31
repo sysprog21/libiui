@@ -29,9 +29,9 @@
 #define IUI_ASSERT(cond) assert(cond)
 #endif
 
+#include <iui_config.h>
 #include "font.h"
 #include "iui.h"
-#include "iui_config.h"
 
 /* MD3 Validation - functions always available for tests */
 #include "md3-validate.h"

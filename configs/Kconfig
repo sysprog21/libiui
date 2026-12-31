@@ -109,8 +109,8 @@ config MODULE_INPUT
     default y
     help
       Text entry and selection controls.
-      TextField (filled/outlined), Checkbox, Radio, Switch.
-      Includes text selection, cursor handling, IME support.
+      TextField (filled/outlined), Checkbox, Radio, Switch, Dropdown.
+      Includes UTF-8 cursor movement and text selection.
 
 config MODULE_CONTAINER
     bool "Container Widgets"
@@ -139,18 +139,9 @@ config MODULE_NAVIGATION
       Navigation Rail/Bar/Drawer for primary app navigation.
       Tabs: primary and secondary variants with indicator animation.
 
-config MODULE_MODAL
-    bool "Modal System"
-    default y
-    help
-      Modal blocking infrastructure for overlays.
-      Manages focus trapping, scrim rendering, nested modals.
-      Required dependency for Dialog, Menu, and Picker components.
-
 config MODULE_OVERLAY
     bool "Overlay Widgets"
     default y
-    depends on MODULE_MODAL
     help
       Popup and dialog components.
       Menu: items, dividers, keyboard shortcuts, nested submenus.
@@ -167,7 +158,6 @@ config MODULE_SELECTION
 config MODULE_PICKER
     bool "Picker Widgets"
     default y
-    depends on MODULE_MODAL
     help
       Date and time selection components.
       Date Picker: calendar grid with month/year navigation.
@@ -178,8 +168,8 @@ config MODULE_SEARCH
     default y
     help
       Search bar with Material 3 styling.
-      Leading icon (search), trailing icon (clear/voice).
-      Integrates with TextField for text input handling.
+      Leading search icon and trailing clear (or custom) icon.
+      Full-screen search view with suggestions.
 
 config MODULE_ACTION
     bool "Action Widgets"
@@ -209,25 +199,11 @@ config FEATURE_ANIMATION
     default y
     help
       Material 3 motion system implementation.
-      Duration tokens: short (50-200ms), medium (250-400ms), long (450-700ms).
-      Standard easing curves: linear, emphasized, decelerate, accelerate.
-      State transition helpers for widget animations.
-
-config FEATURE_VECTOR
-    bool "Vector Graphics"
-    default y
-    help
-      Geometric primitives for custom drawing.
-      Line, circle, arc, filled/stroked variants.
-      Used by analog clock, gauges, charts, progress rings.
-
-config FEATURE_ICONS
-    bool "Icon Support"
-    default y
-    help
-      Material Symbols icon rendering.
-      Built-in icons for common actions (search, clear, menu, etc.).
-      Used by FAB, TextField, Navigation, and AppBar components.
+      Public easing API: iui_ease() with the seven MD3 easing curves
+      (linear, standard, emphasized, and their decelerate/accelerate
+      variants) and iui_motion_progress() for enter/exit timing.
+      Duration tokens (IUI_DURATION_*) and the widgets' built-in
+      transitions do not depend on this option.
 
 config FEATURE_SHADOWS
     bool "Elevation Shadows"
@@ -256,35 +232,41 @@ config FEATURE_FOCUS
       Visual focus ring indicator per Material 3 spec.
       Required for WCAG 2.1 Level AA compliance.
 
-config FEATURE_THEME
-    bool "Theme System"
-    default y
-    help
-      Runtime theme management.
-      Built-in light and dark theme presets.
-      Color token system: primary, secondary, tertiary, surface, error.
-      Dynamic theme switching via iui_set_theme().
-
 endmenu
 
 # Applications
 
 menu "Examples"
 
-comment "Control panel requires MODULE_BASIC + MODULE_INPUT"
+comment "Example binary requires Basic, Input, Container, Navigation, Search, and Action modules"
+    depends on !(MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER && MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION)
 
 config DEMO_EXAMPLE
     bool "Build Example Binary"
     default y
+    depends on MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER
+    depends on MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION
     help
-      Comprehensive demo showcasing all enabled components.
-      Control panel with toggles when MODULE_BASIC + MODULE_INPUT enabled.
-      Auto-displays enabled demos when control panel unavailable.
+      Comprehensive demo showcasing all enabled components, with a
+      control panel to toggle the individual demo windows.
+      The demo calls into the basic, input, container, navigation,
+      search, and action modules unconditionally, so it requires them.
+
+config FEATURE_THEME
+    bool "Dark Mode Toggle in Example"
+    default y
+    depends on DEMO_EXAMPLE
+    help
+      Adds a "Dark mode" switch to the example control panel and starts
+      the demo in the dark theme.
+      Only affects the example binary; the theme API (iui_set_theme,
+      iui_theme_light, iui_theme_dark) is always part of the library.
+      The symbol keeps its historical FEATURE_ name for compatibility.
 
 config DEMO_CALCULATOR
     bool "Calculator Demo"
     default y
-    depends on DEMO_EXAMPLE && MODULE_BASIC
+    depends on DEMO_EXAMPLE
     help
       Simple calculator demonstrating button grid layout.
       Supports keyboard input for digits and operators.
@@ -292,7 +274,7 @@ config DEMO_CALCULATOR
 config DEMO_VECTOR
     bool "Vector Primitives Demo"
     default y
-    depends on DEMO_EXAMPLE && FEATURE_VECTOR
+    depends on DEMO_EXAMPLE
     help
       Vector graphics showcase.
       Progress rings, speedometer gauge, starburst effects.
@@ -301,7 +283,7 @@ config DEMO_VECTOR
 config DEMO_CLOCK
     bool "Analog Clock Demo"
     default y
-    depends on DEMO_EXAMPLE && FEATURE_VECTOR
+    depends on DEMO_EXAMPLE
     help
       Real-time analog clock with smooth second hand.
       Demonstrates vector primitives and animation timing.
@@ -317,7 +299,7 @@ config DEMO_NYANCAT
 config DEMO_MOTION
     bool "Motion System Demo"
     default y
-    depends on DEMO_EXAMPLE && MODULE_BASIC && FEATURE_ANIMATION && FEATURE_VECTOR
+    depends on DEMO_EXAMPLE && FEATURE_ANIMATION
     help
       Interactive easing curve visualization.
       Compare linear, emphasized, decelerate, accelerate curves.
@@ -326,7 +308,7 @@ config DEMO_MOTION
 config DEMO_ACCESSIBILITY
     bool "Accessibility Demo"
     default y
-    depends on DEMO_EXAMPLE && MODULE_BASIC && MODULE_INPUT && FEATURE_ACCESSIBILITY
+    depends on DEMO_EXAMPLE && FEATURE_ACCESSIBILITY
     help
       WCAG compliance demonstration.
       Theme contrast validation, focus navigation, screen reader hints.
@@ -335,7 +317,7 @@ config DEMO_ACCESSIBILITY
 config DEMO_THEME
     bool "Theme Color Scheme Demo"
     default y
-    depends on DEMO_EXAMPLE && FEATURE_THEME && FEATURE_SHADOWS
+    depends on DEMO_EXAMPLE && FEATURE_SHADOWS
     help
       Material 3 color token visualization.
       Displays all theme colors with elevation levels.
@@ -344,7 +326,7 @@ config DEMO_THEME
 config DEMO_FONT_EDITOR
     bool "Font Editor Demo"
     default y
-    depends on DEMO_EXAMPLE && MODULE_INPUT && FEATURE_VECTOR
+    depends on DEMO_EXAMPLE
     help
       Glyph editor for vector font data.
       Displays and renders glyphs from glyphs-data.inc.
@@ -353,7 +335,7 @@ config DEMO_FONT_EDITOR
 config DEMO_PIXELWALL
     bool "Pixel-Grid Demo"
     default y
-    depends on DEMO_EXAMPLE && MODULE_BASIC
+    depends on DEMO_EXAMPLE
     help
       Animated pixel-grid designs ported from PixelWall.
       Includes Snake, Pong, Tetris, Invaders, and Pacman March.
@@ -362,7 +344,7 @@ config DEMO_PIXELWALL
 config DEMO_FORTHSALON
     bool "Forth Salon Pixel Shader"
     default y
-    depends on DEMO_EXAMPLE && MODULE_NAVIGATION
+    depends on DEMO_EXAMPLE
     help
       Forth Salon pixel shader demo.  A bytecode Forth interpreter
       runs a program per-pixel to generate animated visuals.

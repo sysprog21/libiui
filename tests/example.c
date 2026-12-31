@@ -20,6 +20,9 @@
  * - Menus, dialogs, date/time pickers, snackbar
  */
 
+/* localtime_r() is POSIX: -std=c99 hides it unless the headers are asked */
+#define _POSIX_C_SOURCE 200809L
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

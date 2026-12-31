@@ -16,9 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <iui_config.h>
 #include "../src/internal.h"
 #include "iui.h"
-#include "iui_config.h"
 
 /* Test Counters (extern declarations) */
 extern int g_tests_run;
