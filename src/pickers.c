@@ -61,8 +61,8 @@ typedef enum {
     PICKER_ACTION_OK,
 } picker_action;
 
-/* Draw right-aligned "Cancel" (text) and "OK" (filled) buttons whose right
- * edge is @right_x, and report which one is pressed this frame.
+/* Draw right-aligned "Cancel" (text) and "OK" (filled) buttons whose right edge
+ * is @right_x, and report which one is clicked (consumed) this frame.
  */
 static picker_action picker_confirm_buttons(iui_context *ctx,
                                             float right_x,
@@ -80,9 +80,9 @@ static picker_action picker_confirm_buttons(iui_context *ctx,
     iui_state_t ok = iui_dialog_button(ctx, (iui_rect_t) {ok_x, y, ok_w, h},
                                        h * 0.5f, "OK", true);
 
-    if (cancel == IUI_STATE_PRESSED)
+    if (iui_overlay_clicked(ctx, cancel))
         return PICKER_ACTION_CANCEL;
-    if (ok == IUI_STATE_PRESSED)
+    if (iui_overlay_clicked(ctx, ok))
         return PICKER_ACTION_OK;
     return PICKER_ACTION_NONE;
 }
@@ -123,23 +123,24 @@ static iui_state_t picker_toggle_box(iui_context *ctx,
     return state;
 }
 
-/* Close a picker once Cancel or OK is pressed after its opening frame.
+/* Close a picker once Cancel or OK is clicked, ending its modal content (and
+ * releasing it if closed).
+ *
  * Returns true if it closed; *@confirmed tells whether by OK.
  */
 static bool picker_finish(iui_context *ctx,
                           const void *owner,
                           picker_action action,
-                          bool armed,
                           bool *open,
                           bool *confirmed)
 {
-    if (!armed || action == PICKER_ACTION_NONE)
-        return false;
-    iui_consume_left_click(ctx);
-    *confirmed = action == PICKER_ACTION_OK;
-    *open = false;
-    iui_overlay_modal_release(ctx, owner);
-    return true;
+    bool closed = action != PICKER_ACTION_NONE;
+    if (closed) {
+        *confirmed = action == PICKER_ACTION_OK;
+        *open = false;
+    }
+    iui_overlay_modal_end(ctx, owner, !closed);
+    return closed;
 }
 
 /* Date Picker */
@@ -199,8 +200,7 @@ static void date_picker_step(iui_date_picker_state *picker, int delta)
 /* Month/year title between the previous/next month buttons in @row */
 static void date_picker_nav(iui_context *ctx,
                             iui_date_picker_state *picker,
-                            iui_rect_t row,
-                            bool armed)
+                            iui_rect_t row)
 {
     char title[64];
     snprintf(title, sizeof(title), "%s %d", iui_month_names[picker->view_month],
@@ -216,9 +216,9 @@ static void date_picker_nav(iui_context *ctx,
         ctx, (iui_rect_t) {row.x + row.width - pad - size, y, size, size},
         true);
 
-    if (armed && prev == IUI_STATE_PRESSED)
+    if (iui_overlay_pressed(ctx, prev))
         date_picker_step(picker, -1);
-    if (armed && next == IUI_STATE_PRESSED)
+    if (iui_overlay_pressed(ctx, next))
         date_picker_step(picker, 1);
 }
 
@@ -230,8 +230,7 @@ static void date_picker_nav(iui_context *ctx,
 static int date_picker_days(iui_context *ctx,
                             const iui_date_picker_state *picker,
                             float x,
-                            float y,
-                            bool armed)
+                            float y)
 {
     float cell = IUI_DATE_PICKER_TOUCH_TARGET;
     float weekday_h = IUI_DATE_PICKER_WEEKDAY_HEIGHT;
@@ -272,7 +271,7 @@ static int date_picker_days(iui_context *ctx,
             ctx, visual, label,
             selected ? ctx->colors.on_primary : ctx->colors.on_surface);
 
-        if (armed && state == IUI_STATE_PRESSED)
+        if (iui_overlay_pressed(ctx, state))
             clicked = day;
     }
     return clicked;
@@ -287,15 +286,8 @@ bool iui_date_picker(iui_context *ctx,
         return false;
 
     /* Closed via iui_date_picker_close(): release the modal it still holds */
-    if (!picker->open) {
-        iui_overlay_modal_release(ctx, picker);
+    if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
-    }
-
-    /* Clicks act only after the opening frame, so the click that opened
-     * the picker cannot also act on it.
-     */
-    bool armed = iui_overlay_modal_armed(ctx, picker);
 
     /* Keep the view inside the supported range. This also bounds the month-name
      * lookup if the caller edited the state directly.
@@ -320,15 +312,15 @@ bool iui_date_picker(iui_context *ctx,
                      padding + PICKER_BUTTON_HEIGHT + padding;
     iui_rect_t dialog = {(screen_width - dialog_w) * 0.5f,
                          (screen_height - dialog_h) * 0.5f, dialog_w, dialog_h};
-    iui_modal_surface(ctx, "date_picker_modal", picker, dialog,
-                      IUI_DIALOG_CORNER_RADIUS, screen_width, screen_height);
+    iui_modal_surface(ctx, dialog, IUI_DIALOG_CORNER_RADIUS, screen_width,
+                      screen_height);
 
     float nav_y = dialog.y + padding;
     date_picker_nav(ctx, picker,
-                    (iui_rect_t) {dialog.x, nav_y, dialog_w, nav_h}, armed);
+                    (iui_rect_t) {dialog.x, nav_y, dialog_w, nav_h});
 
     int clicked_day =
-        date_picker_days(ctx, picker, dialog.x + padding, nav_y + nav_h, armed);
+        date_picker_days(ctx, picker, dialog.x + padding, nav_y + nav_h);
     if (clicked_day > 0) {
         picker->day = clicked_day;
         picker->month = picker->view_month;
@@ -339,12 +331,9 @@ bool iui_date_picker(iui_context *ctx,
         nav_y + nav_h + IUI_DATE_PICKER_WEEKDAY_HEIGHT + grid_h + padding;
     picker_action action =
         picker_confirm_buttons(ctx, dialog.x + dialog_w - padding, buttons_y);
-    if (picker_finish(ctx, picker, action, armed, &picker->open,
-                      &picker->confirmed))
-        return picker->confirmed;
-
-    iui_overlay_modal_end(ctx, picker);
-    return false;
+    return picker_finish(ctx, picker, action, &picker->open,
+                         &picker->confirmed) &&
+           picker->confirmed;
 }
 
 /* Time Picker */
@@ -412,7 +401,6 @@ static void time_picker_toggle(iui_context *ctx,
                                const char *label,
                                bool active,
                                bool tertiary,
-                               bool armed,
                                bool *target,
                                bool value)
 {
@@ -423,8 +411,7 @@ static void time_picker_toggle(iui_context *ctx,
     uint32_t fg =
         active ? (tertiary ? c->on_tertiary_container : c->on_primary_container)
                : (tertiary ? c->on_surface_variant : c->on_surface);
-    if (picker_toggle_box(ctx, rect, label, bg, fg) == IUI_STATE_PRESSED &&
-        armed)
+    if (iui_overlay_pressed(ctx, picker_toggle_box(ctx, rect, label, bg, fg)))
         *target = value;
 }
 
@@ -434,8 +421,7 @@ static void time_picker_toggle(iui_context *ctx,
 static void time_picker_header(iui_context *ctx,
                                iui_time_picker_state *picker,
                                iui_rect_t row,
-                               float ampm_x,
-                               bool armed)
+                               float ampm_x)
 {
     char hour_str[4], minute_str[4];
     snprintf(hour_str, sizeof(hour_str), picker->use_24h ? "%02d" : "%d",
@@ -449,14 +435,14 @@ static void time_picker_header(iui_context *ctx,
     bool minute = picker->selecting_minute;
 
     time_picker_toggle(ctx, (iui_rect_t) {hour_x, row.y, box_w, box_h},
-                       hour_str, !minute, false, armed,
-                       &picker->selecting_minute, false);
+                       hour_str, !minute, false, &picker->selecting_minute,
+                       false);
     iui_internal_draw_text(ctx, hour_x + box_w,
                            row.y + (box_h - ctx->font_height) * 0.5f, ":",
                            ctx->colors.on_surface);
     time_picker_toggle(
         ctx, (iui_rect_t) {hour_x + box_w + colon_w, row.y, box_w, box_h},
-        minute_str, minute, false, armed, &picker->selecting_minute, true);
+        minute_str, minute, false, &picker->selecting_minute, true);
 
     if (picker->use_24h)
         return;
@@ -467,9 +453,9 @@ static void time_picker_header(iui_context *ctx,
     float y = row.y + (box_h - total_h) * 0.5f;
     bool pm = picker->is_pm;
     time_picker_toggle(ctx, (iui_rect_t) {ampm_x, y, w, h}, "AM", !pm, true,
-                       armed, &picker->is_pm, false);
+                       &picker->is_pm, false);
     time_picker_toggle(ctx, (iui_rect_t) {ampm_x, y + h + gap, w, h}, "PM", pm,
-                       true, armed, &picker->is_pm, true);
+                       true, &picker->is_pm, true);
 }
 
 /* Clock dial in the square @dial with its numbers and selector hand.
@@ -477,8 +463,7 @@ static void time_picker_header(iui_context *ctx,
  */
 static int time_picker_dial(iui_context *ctx,
                             const iui_time_picker_state *picker,
-                            iui_rect_t dial,
-                            bool armed)
+                            iui_rect_t dial)
 {
     float selector = IUI_TIME_PICKER_SELECTOR_SIZE;
     float dot = IUI_TIME_PICKER_CENTER_DOT;
@@ -536,7 +521,7 @@ static int time_picker_dial(iui_context *ctx,
                 selected ? ctx->colors.on_primary : ctx->colors.on_surface);
 
             /* Inner targets overlap their neighbors: take the nearest */
-            if (armed && state == IUI_STATE_PRESSED) {
+            if (iui_overlay_pressed(ctx, state)) {
                 float dx = ctx->mouse_pos.x - p.x;
                 float dy = ctx->mouse_pos.y - p.y;
                 float dist = dx * dx + dy * dy;
@@ -564,15 +549,8 @@ bool iui_time_picker(iui_context *ctx,
         return false;
 
     /* Closed via iui_time_picker_close(): release the modal it still holds */
-    if (!picker->open) {
-        iui_overlay_modal_release(ctx, picker);
+    if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
-    }
-
-    /* Clicks act only after the opening frame, so the click that opened
-     * the picker cannot also act on it.
-     */
-    bool armed = iui_overlay_modal_armed(ctx, picker);
 
     /* Header, dial and confirmation buttons stacked; in 12H mode the AM/PM
      * toggle sits right of the dial column.
@@ -587,17 +565,17 @@ bool iui_time_picker(iui_context *ctx,
         dialog_w += IUI_TIME_PICKER_AMPM_WIDTH + padding;
     iui_rect_t dialog = {(screen_width - dialog_w) * 0.5f,
                          (screen_height - dialog_h) * 0.5f, dialog_w, dialog_h};
-    iui_modal_surface(ctx, "time_picker_modal", picker, dialog,
-                      IUI_SHAPE_EXTRA_LARGE, screen_width, screen_height);
+    iui_modal_surface(ctx, dialog, IUI_SHAPE_EXTRA_LARGE, screen_width,
+                      screen_height);
 
     float x = dialog.x + padding, header_y = dialog.y + padding;
     time_picker_header(
         ctx, picker, (iui_rect_t) {x, header_y, dial_size, header_h},
-        dialog.x + dialog_w - padding - IUI_TIME_PICKER_AMPM_WIDTH, armed);
+        dialog.x + dialog_w - padding - IUI_TIME_PICKER_AMPM_WIDTH);
 
     float dial_y = header_y + header_h + padding;
     int clicked = time_picker_dial(
-        ctx, picker, (iui_rect_t) {x, dial_y, dial_size, dial_size}, armed);
+        ctx, picker, (iui_rect_t) {x, dial_y, dial_size, dial_size});
     if (clicked >= 0) {
         if (picker->selecting_minute) {
             picker->minute = clicked;
@@ -610,11 +588,8 @@ bool iui_time_picker(iui_context *ctx,
 
     picker_action action = picker_confirm_buttons(
         ctx, dialog.x + dialog_w - padding, dial_y + dial_size + padding);
-    if (!picker_finish(ctx, picker, action, armed, &picker->open,
-                       &picker->confirmed)) {
-        iui_overlay_modal_end(ctx, picker);
+    if (!picker_finish(ctx, picker, action, &picker->open, &picker->confirmed))
         return false;
-    }
 
     /* Report the confirmed time in 24H form */
     if (picker->confirmed && !picker->use_24h) {

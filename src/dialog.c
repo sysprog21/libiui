@@ -82,15 +82,8 @@ int iui_dialog(iui_context *ctx,
         return -1;
 
     /* Closed via iui_dialog_close(): release the modal it still holds */
-    if (!dialog->open) {
-        iui_overlay_modal_release(ctx, dialog);
+    if (!iui_overlay_modal_enter(ctx, dialog, dialog->open))
         return -1;
-    }
-
-    /* Clicks act only after the opening frame, so the click that opened
-     * the dialog cannot also act on it.
-     */
-    bool armed = iui_overlay_modal_armed(ctx, dialog);
 
     /* Calculate dialog dimensions based on content */
     float title_width = 0.f, message_width = 0.f, buttons_width = 0.f;
@@ -137,8 +130,7 @@ int iui_dialog(iui_context *ctx,
     float dialog_y = (screen_height - dialog_h) * 0.5f;
     iui_rect_t dialog_bounds = {dialog_x, dialog_y, dialog_w, dialog_h};
     float corner = IUI_DIALOG_CORNER_RADIUS;
-    iui_modal_surface(ctx, "dialog_modal", dialog, dialog_bounds, corner,
-                      screen_width, screen_height);
+    iui_modal_surface(ctx, dialog_bounds, corner, screen_width, screen_height);
 
     /* Track component for MD3 validation */
     iui_md3_track(IUI_MD3_COMP_DIALOG, dialog_bounds, corner);
@@ -169,6 +161,7 @@ int iui_dialog(iui_context *ctx,
     float btn_y =
         dialog_y + dialog_h - IUI_DIALOG_PADDING - IUI_DIALOG_BUTTON_HEIGHT;
     float btn_x = dialog_x + dialog_w - IUI_DIALOG_PADDING - buttons_width;
+    int clicked = -1;
     label = btn_count > 0 ? dialog->buttons : NULL;
     for (int i = 0; i < btn_count && label; i++) {
         label = dialog_next_label(label, btn_text, sizeof(btn_text));
@@ -180,22 +173,21 @@ int iui_dialog(iui_context *ctx,
         iui_state_t state = iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL,
                                               btn_text, i == btn_count - 1);
 
-        /* Handle click (only after frame protection), auto-closing */
-        if (armed && state == IUI_STATE_PRESSED) {
-            iui_consume_left_click(ctx);
-            dialog->selected_button = i;
+        /* A click closes the dialog */
+        if (iui_overlay_clicked(ctx, state)) {
+            dialog->selected_button = clicked = i;
             dialog->open = false;
-            iui_overlay_modal_release(ctx, dialog);
-            return i;
+            break;
         }
 
         btn_x += btn_w + IUI_DIALOG_BUTTON_SPACING;
     }
 
-    /* End modal content (but keep modal active for next frame) */
-    iui_overlay_modal_end(ctx, dialog);
-
-    return -1;
+    /* End modal content, keeping the modal for the next frame unless a button
+     * closed the dialog
+     */
+    iui_overlay_modal_end(ctx, dialog, dialog->open);
+    return clicked;
 }
 
 /* Full-Screen Dialog Implementation
@@ -230,14 +222,16 @@ void iui_fullscreen_dialog_close(iui_fullscreen_dialog_state *dialog)
  * Widgets lay out inside the current window, so content drawn on a full-screen
  * surface (begun outside any window, or over one) gets a window of its own
  * covering @content, clipped to @bounds (the whole surface, so header actions
- * drawn after begin stay visible). The caller's window and layout are saved
- * and restored by surface_content_end(). One surface can be active at a time.
+ * drawn after begin stay visible) regardless of the caller's clip. The caller's
+ * window and layout are saved and restored by surface_content_end(). One
+ * surface can be active at a time.
  */
 static bool surface_content_begin(iui_context *ctx,
                                   iui_rect_t content,
                                   iui_rect_t bounds)
 {
-    if (ctx->surface.active || !iui_push_clip(ctx, bounds))
+    /* The surface covers the screen, not just the window it is begun in */
+    if (ctx->surface.active || !iui_push_clip_unbounded(ctx, bounds))
         return false;
 
     ctx->surface.saved_window = ctx->current_window;
@@ -294,31 +288,41 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
         return false;
 
     /* If dialog was closed externally, clean up the orphaned modal state to
-     * prevent blocking other modals.
+     * prevent blocking other modals; otherwise begin modal blocking.
      */
-    if (!dialog->open) {
-        iui_overlay_modal_release(ctx, dialog);
+    if (!iui_overlay_modal_enter(ctx, dialog, dialog->open))
         return false;
-    }
-
 
     /* Reset action count for this frame */
     dialog->action_count = 0;
-
-    /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "fullscreen_dialog_modal", dialog);
-
-    /* Full screen bounds */
-    iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
-    iui_register_blocking_region(ctx, screen_bounds);
-
-    /* Draw full-screen surface background */
-    iui_emit_box(ctx, screen_bounds, 0.f, ctx->colors.surface);
 
     /* Header bar dimensions */
     float header_h = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT;
     float padding = IUI_FULLSCREEN_DIALOG_PADDING;
     float touch_target = 48.f;
+
+    /* Enter the surface first, so the surface and header are clipped to the
+     * screen rather than to a window the dialog is begun in. Content lays out
+     * below the header, like a window.
+     */
+    iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
+    iui_rect_t content = {padding, header_h + padding,
+                          screen_width - padding * 2.f,
+                          screen_height - header_h - padding * 2.f};
+    if (!surface_content_begin(ctx, content, screen_bounds)) {
+        /* Another full-screen surface is rendering (this dialog was begun
+         * inside it) or the clip stack is full: this one cannot show, so it
+         * must neither paint nor hold a modal slot that blocks the content it
+         * was begun from.
+         */
+        iui_overlay_modal_release(ctx, dialog);
+        return false;
+    }
+
+    iui_register_blocking_region(ctx, screen_bounds);
+
+    /* Draw full-screen surface background */
+    iui_emit_box(ctx, screen_bounds, 0.f, ctx->colors.surface);
 
     /* Close (X) icon button on the left */
     iui_rect_t close_rect = {padding, (header_h - touch_target) * 0.5f,
@@ -328,11 +332,10 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                               ctx->colors.on_surface_variant);
 
     /* Handle close click */
-    if (iui_overlay_modal_armed(ctx, dialog) &&
-        close_state == IUI_STATE_PRESSED) {
-        iui_consume_left_click(ctx);
+    if (iui_overlay_clicked(ctx, close_state)) {
         iui_fullscreen_dialog_close(dialog);
-        iui_overlay_modal_release(ctx, dialog);
+        surface_content_end(ctx);
+        iui_overlay_modal_end(ctx, dialog, false);
         return false;
     }
 
@@ -346,15 +349,6 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
 
     /* Store action x position for iui_fullscreen_dialog_action */
     dialog->action_x = screen_width - padding;
-
-    /* Content area below the header, laid out like a window */
-    iui_rect_t content = {padding, header_h + padding,
-                          screen_width - padding * 2.f,
-                          screen_height - header_h - padding * 2.f};
-    if (!surface_content_begin(ctx, content, screen_bounds)) {
-        iui_overlay_modal_end(ctx, dialog);
-        return false;
-    }
     return true;
 }
 
@@ -390,12 +384,7 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
     iui_state_t state = iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL, label,
                                           dialog->action_count == 0);
     dialog->action_count++;
-
-    bool clicked =
-        iui_overlay_modal_armed(ctx, dialog) && state == IUI_STATE_PRESSED;
-    if (clicked)
-        iui_consume_left_click(ctx);
-    return clicked;
+    return iui_overlay_clicked(ctx, state);
 }
 
 void iui_fullscreen_dialog_end(iui_context *ctx,
@@ -406,12 +395,8 @@ void iui_fullscreen_dialog_end(iui_context *ctx,
 
     surface_content_end(ctx);
 
-    /* An action handler closed the dialog during this frame */
-    if (!dialog->open) {
-        iui_overlay_modal_release(ctx, dialog);
-        return;
-    }
-
-    /* End modal content */
-    iui_overlay_modal_end(ctx, dialog);
+    /* End modal content, releasing it if an action handler closed the dialog
+     * during this frame
+     */
+    iui_overlay_modal_end(ctx, dialog, dialog->open);
 }

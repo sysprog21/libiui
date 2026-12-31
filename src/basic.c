@@ -413,7 +413,7 @@ float iui_slider(iui_context *ctx,
         }
 
         /* Follow the pointer while held; release the drag otherwise */
-        if (is_dragging && (ctx->mouse_held & IUI_MOUSE_LEFT)) {
+        if (is_dragging && iui_drag_held(ctx)) {
             thumb_x = ctx->mouse_pos.x - ctx->slider.drag_offset;
         } else if (is_dragging) {
             ctx->slider.active_id = 0;
@@ -542,7 +542,7 @@ bool iui_range_slider(iui_context *ctx,
         }
 
         /* Follow the pointer while held, never past the other thumb */
-        bool held = ctx->mouse_held & IUI_MOUSE_LEFT;
+        bool held = iui_drag_held(ctx);
         if (dragging_low && held)
             low_x = clamp_float(track_rect.x, high_x,
                                 ctx->mouse_pos.x - ctx->slider.drag_offset);

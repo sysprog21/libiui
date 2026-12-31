@@ -344,6 +344,14 @@ iui_layout_metrics_t iui_layout_metrics(float width)
 
 /* Frame and Window Management */
 
+/* End the window move or resize and the scrollbar drag in progress */
+static void end_drag_captures(iui_context *ctx)
+{
+    ctx->resizing_window = NULL;
+    ctx->dragging_window = NULL;
+    ctx->scroll_dragging = NULL;
+}
+
 void iui_begin_frame(iui_context *ctx, float delta_time)
 {
     if (!ctx)
@@ -375,6 +383,12 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
 
     /* Reset app bar state for new frame */
     ctx->appbar_active = false;
+
+    /* A release delivered before this frame's press ends the drag of its own
+     * click now, before the new press can start one.
+     */
+    if (ctx->left_release_first && (ctx->mouse_pressed & IUI_MOUSE_LEFT))
+        end_drag_captures(ctx);
 
     /* Clear focus on mouse click (MD3: focus is keyboard-only) */
     if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
@@ -436,6 +450,12 @@ bool iui_begin_window(iui_context *ctx,
 
     iui_window *w = ctx->current_window;
 
+    /* Content of this window is its own input layer, so a window drawn later
+     * (on top) blocks this one where it covers it, title bar included.
+     */
+    if (!iui_push_layer(ctx, &w->layer_id))
+        w->layer_id = 0;
+
     /* Reset content width tracker for this frame */
     ctx->window_content_min_width = 0.f;
 
@@ -456,16 +476,25 @@ bool iui_begin_window(iui_context *ctx,
         ctx->corner,
         ctx->corner,
     };
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&handle_rect, ctx->mouse_pos) &&
-        (w->options & IUI_WINDOW_RESIZABLE)) {
+    if ((w->options & IUI_WINDOW_RESIZABLE) &&
+        iui_get_component_state(ctx, handle_rect, false) == IUI_STATE_PRESSED) {
         ctx->resizing_window = w;
         ctx->dragging_offset =
             iui_vec2_sub(iui_vec2_add(w->pos, (iui_vec2) {w->width, w->height}),
                          ctx->mouse_pos);
     }
 
-    if (ctx->mouse_held & IUI_MOUSE_LEFT && ctx->resizing_window == w) {
+    /* The move or resize ends with the button, or when a modal opens over this
+     * window
+     */
+    if (!iui_drag_held(ctx)) {
+        if (ctx->resizing_window == w)
+            ctx->resizing_window = NULL;
+        if (ctx->dragging_window == w)
+            ctx->dragging_window = NULL;
+    }
+
+    if (ctx->resizing_window == w) {
         w->width = fmaxf(ctx->mouse_pos.x + ctx->dragging_offset.x - w->pos.x,
                          w->min_width);
         w->height = fmaxf(ctx->mouse_pos.y + ctx->dragging_offset.y - w->pos.y,
@@ -479,14 +508,13 @@ bool iui_begin_window(iui_context *ctx,
         ctx->row_height,
     };
 
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&title_rect, ctx->mouse_pos) &&
-        !(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w) {
+    if (!(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w &&
+        iui_get_component_state(ctx, title_rect, false) == IUI_STATE_PRESSED) {
         ctx->dragging_window = w;
         ctx->dragging_offset = iui_vec2_sub(ctx->mouse_pos, w->pos);
     }
 
-    if ((ctx->mouse_held & IUI_MOUSE_LEFT) && ctx->dragging_window == w) {
+    if (ctx->dragging_window == w) {
         w->pos = iui_vec2_sub(ctx->mouse_pos, ctx->dragging_offset);
         title_rect.x = w->pos.x + ctx->padding;
         title_rect.y = w->pos.y + ctx->padding;
@@ -496,12 +524,12 @@ bool iui_begin_window(iui_context *ctx,
     handle_rect.x = w->pos.x + w->width - ctx->corner;
     handle_rect.y = w->pos.y + w->height - ctx->corner;
 
-    /* A window drawn as modal content is part of that modal: a press on its
+    /* Windows drawn before this one take no input where it covers them. A
+     * window drawn as modal content is also part of that modal: a press on its
      * empty background is a click inside, not a dismissal.
      */
-    if (ctx->modal.rendering > 0)
-        iui_register_blocking_region(
-            ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height});
+    iui_register_window_region(
+        ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height});
 
     /* MD3 Card/Dialog: unified surface_container_high background with outline
      */
@@ -540,6 +568,7 @@ bool iui_begin_window(iui_context *ctx,
         .height = w->pos.y + w->height - ctx->padding - ctx->layout.y,
     };
     if (!iui_push_clip(ctx, win_clip)) {
+        iui_remove_layer(ctx, w->layer_id);
         ctx->current_window = NULL;
         return false;
     }
@@ -712,6 +741,7 @@ void iui_end_window(iui_context *ctx)
     ctx->active_scroll = NULL;
     ctx->clip.depth = ctx->window_clip_depth;
     ctx->window_clip_depth = 0;
+    iui_remove_layer(ctx, ctx->current_window->layer_id);
     ctx->current_window = NULL;
     iui_pop_clip(ctx);
 
@@ -735,11 +765,13 @@ void iui_end_frame(iui_context *ctx)
     if (ctx->animation.t >= 1.f)
         ctx->animation = (iui_animation) {.t = 1.f};
 
-    if (ctx->mouse_released & IUI_MOUSE_LEFT) {
-        ctx->resizing_window = NULL;
-        ctx->dragging_window = NULL;
-        ctx->scroll_dragging = NULL;
-    }
+    /* The release ends the drag, unless a press after it holds the button
+     * again: that one ended at the frame start, and the drag started since
+     * belongs to the new press.
+     */
+    if ((ctx->mouse_released & IUI_MOUSE_LEFT) &&
+        !(ctx->mouse_held & IUI_MOUSE_LEFT))
+        end_drag_captures(ctx);
 
     ctx->id_stack_index = 0;
 

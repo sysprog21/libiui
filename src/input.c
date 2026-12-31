@@ -339,7 +339,8 @@ static bool textfield_pointer(iui_context *ctx,
     bool input_allowed = !iui_modal_blocks_input(ctx);
     bool pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
     bool has_focus = input_allowed && ctx->focused_edit == buffer;
-    bool hovered = input_allowed && in_rect(&g->field, ctx->mouse_pos);
+    /* A modal or a surface above the field (standard sheet) takes the press */
+    bool hovered = iui_pointer_in(ctx, g->field);
 
     if (opts->disabled) {
         /* A field disabled while focused gives up its focus */
@@ -352,10 +353,10 @@ static bool textfield_pointer(iui_context *ctx,
     if (pressed) {
         result->leading_icon_clicked =
             opts->leading_icon != IUI_TEXTFIELD_ICON_NONE &&
-            in_rect(&g->leading, ctx->mouse_pos);
+            iui_pointer_in(ctx, g->leading);
         result->trailing_icon_clicked =
             opts->trailing_icon != IUI_TEXTFIELD_ICON_NONE &&
-            in_rect(&g->trailing, ctx->mouse_pos);
+            iui_pointer_in(ctx, g->trailing);
     }
 
     if (pressed && hovered && !result->leading_icon_clicked &&
@@ -491,8 +492,7 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     if (has_focus)
         textfield_scroll_to_cursor(ctx, buffer, state, g.text_w, masked);
 
-    bool hovered =
-        !iui_modal_blocks_input(ctx) && in_rect(&g.field, ctx->mouse_pos);
+    bool hovered = iui_pointer_in(ctx, g.field);
     textfield_colors_t colors =
         textfield_calc_colors(ctx, has_focus, hovered, opts.disabled);
     textfield_draw_background(ctx, g.field, opts.style, &colors);
@@ -916,9 +916,9 @@ static void dropdown_draw_field(iui_context *ctx,
                   dropdown_dim(c->on_surface_variant, disabled));
 }
 
-/* Scrollable option list in @menu below the field. Returns the option
- * clicked, or -1, having already released the menu's modal (owned by the
- * selection pointer) in that case.
+/* Scrollable option list in @menu below the field.
+ *
+ * Returns the option clicked (the click is consumed), or -1.
  */
 static int dropdown_menu(iui_context *ctx,
                          const iui_dropdown_options *options,
@@ -933,7 +933,7 @@ static int dropdown_menu(iui_context *ctx,
      * remaining options into view.
      */
     float max_scroll = options->option_count * item_h - menu.height;
-    if (in_rect(&menu, ctx->mouse_pos) && iui_should_process_input(ctx, menu)) {
+    if (iui_pointer_in(ctx, iui_clip_visible(ctx, menu))) {
         ctx->dropdown_scroll -= ctx->scroll_wheel_dy;
         ctx->scroll_wheel_dx = 0;
         ctx->scroll_wheel_dy = 0;
@@ -950,13 +950,18 @@ static int dropdown_menu(iui_context *ctx,
         float item_y = menu.y + i * item_h - ctx->dropdown_scroll;
         iui_rect_t item = {menu.x, item_y, menu.width, item_h};
 
-        /* Hit-test only the visible part of the item */
+        /* Hit-test only the visible part of the item: inside the menu and
+         * the clip of the window or region the dropdown is drawn in
+         */
         float top = fmaxf(item_y, menu.y);
         float bottom = fminf(item_y + item_h, menu.y + menu.height);
         if (bottom <= top)
             continue;
         iui_state_t state = iui_get_component_state(
-            ctx, (iui_rect_t) {menu.x, top, menu.width, bottom - top}, false);
+            ctx,
+            iui_clip_visible(
+                ctx, (iui_rect_t) {menu.x, top, menu.width, bottom - top}),
+            false);
 
         /* Selected item has a subtle background; others a state layer */
         if (i == selected)
@@ -971,11 +976,9 @@ static int dropdown_menu(iui_context *ctx,
             item_y + (item_h - ctx->font_height) * 0.5f, options->options[i],
             i == selected ? ctx->colors.on_secondary_container
                           : ctx->colors.on_surface);
-        /* Choosing an option closes the menu */
         if (state == IUI_STATE_PRESSED) {
             clicked = i;
             iui_consume_left_click(ctx);
-            iui_overlay_modal_release(ctx, options->selected_index);
         }
     }
 
@@ -1008,9 +1011,7 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
     float content_h = options->option_count * item_h;
     float menu_h = fminf(content_h, IUI_DROPDOWN_MENU_MAX_HEIGHT);
 
-    bool is_open = iui_overlay_modal_owns(ctx, owner);
-    if (is_open)
-        iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner);
+    bool is_open = iui_overlay_modal_resume(ctx, owner);
 
     /* A field press closes an open menu or opens a closed one; disabling closes
      * it as well.
@@ -1025,8 +1026,7 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         is_open = draw_menu = false;
     } else if (!is_open && state == IUI_STATE_PRESSED) {
         iui_consume_left_click(ctx);
-        if (iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner)) {
-            iui_overlay_modal_end(ctx, owner);
+        if (iui_overlay_modal_open(ctx, owner)) {
             is_open = true;
             /* Scroll so the current selection is in view */
             ctx->dropdown_scroll = clamp_float(
@@ -1040,22 +1040,20 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
     if (draw_menu) {
         iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_rect.height,
                                 field_rect.width, menu_h};
+        /* Choosing an option closes the menu */
         int clicked = dropdown_menu(ctx, options, menu_rect, selected);
         if (clicked >= 0) {
             *options->selected_index = clicked;
             selection_changed = clicked != selected;
+            is_open = false;
         }
 
-        /* Only the top owner handles clicks outside its menu */
-        if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-            iui_overlay_modal_is_top(ctx, owner) &&
-            !in_rect(&menu_rect, ctx->mouse_pos) &&
-            !in_rect(&field_rect, ctx->mouse_pos)) {
-            iui_consume_left_click(ctx);
-            iui_overlay_modal_release(ctx, owner);
-        }
+        /* A press outside the field and the visible menu closes it */
+        if (iui_overlay_pressed_outside(
+                ctx, owner, iui_clip_visible(ctx, menu_rect), field_rect))
+            is_open = false;
 
-        iui_overlay_modal_end(ctx, owner);
+        iui_overlay_modal_end(ctx, owner, is_open);
     }
 
     /* Helper text below the field */

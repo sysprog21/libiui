@@ -27,6 +27,18 @@ static int modal_remap(const iui_modal_state *m,
     return slot > 0 ? map[slot - 1] + 1 : 0;
 }
 
+/* Move a surface's recorded 1-based @slot with its owner; a surface of a
+ * removed owner gets -1, which matches no owner.
+ */
+static void modal_remap_surface(const iui_modal_state *m,
+                                const bool *gone,
+                                const int *map,
+                                int *slot)
+{
+    if (*slot > 0 && *slot <= m->depth)
+        *slot = gone[*slot - 1] ? -1 : map[*slot - 1] + 1;
+}
+
 /* Close the owner in @slot together with the overlays nested in it. Unrelated
  * owners above it (top-level siblings opened later) stay open.
  */
@@ -50,6 +62,19 @@ static void modal_release_slot(iui_context *ctx, int slot)
     for (int i = 0; i < m->depth; i++)
         map[i] = gone[i] ? -1 : kept++;
 
+    /* Blocking regions and layers record the 1-based slot drawing them: keep
+     * them with their owner as slots move down, and let those of removed owners
+     * match no owner (-1), so a later owner reusing a slot is not blocked by
+     * surfaces that were drawn in another one.
+     */
+    iui_layer_state_t *in = &ctx->input_layer;
+    for (int b = 0; b < 2; b++) {
+        for (int r = 0; r < in->region_count[b]; r++)
+            modal_remap_surface(m, gone, map, &in->regions[b][r].modal);
+    }
+    for (int l = 0; l < in->layer_depth; l++)
+        modal_remap_surface(m, gone, map, &in->layer_stack[l].modal);
+
     /* If a removed owner is drawing, hand the content back to whatever was
      * drawing before it began.
      */
@@ -66,60 +91,84 @@ static void modal_release_slot(iui_context *ctx, int slot)
     m->rendering = rendering;
 }
 
-static int modal_find_slot(const iui_context *ctx,
-                           uint32_t id,
-                           const void *owner)
+/* Renew the owner @owner (user modal @id) for this frame, first pushing it
+ * above any open owner if it is not open and @push is set.
+ *
+ * Returns its slot, or -1 if it is not open and was not pushed (or the stack is
+ * full).
+ */
+static int modal_renew(iui_context *ctx,
+                       const void *owner,
+                       uint32_t id,
+                       bool push)
 {
-    for (int i = ctx->modal.depth - 1; i >= 0; i--) {
-        const iui_modal_entry *e = &ctx->modal.stack[i];
-        if (e->owner == owner && e->id == id)
-            return i;
-    }
-    return -1;
-}
-
-bool iui_overlay_modal_begin(iui_context *ctx,
-                             const char *id,
-                             const void *owner)
-{
-    if (!id)
-        return false;
-
     iui_modal_state *m = &ctx->modal;
-    uint32_t modal_id = iui_hash_str(id);
-    int slot = modal_find_slot(ctx, modal_id, owner);
+    int slot = m->depth - 1;
+    while (slot >= 0 &&
+           (m->stack[slot].owner != owner || m->stack[slot].id != id))
+        slot--;
 
     if (slot < 0) {
-        if (m->depth >= IUI_MODAL_STACK_DEPTH)
-            return false;
+        if (!push || m->depth >= IUI_MODAL_STACK_DEPTH)
+            return -1;
         slot = m->depth++;
         m->stack[slot] = (iui_modal_entry) {
             .owner = owner,
-            .id = modal_id,
+            .id = id,
+            .open_frame = ctx->input_frame,
             .parent = m->rendering,
-            /* The press that opened this modal is still down; its release must
-             * not count as a click outside (see iui_modal_should_close).
-             */
-            .ignore_release = (ctx->mouse_held & IUI_MOUSE_LEFT) != 0,
         };
     }
+    m->stack[slot].renewed = true;
+    return slot;
+}
 
-    /* Re-entering an open owner renews it without evicting nested owners above
-     * it; they keep input until they are released.
-     */
-    iui_modal_entry *e = &m->stack[slot];
-    e->renewed_frame = m->frame;
+/* Start drawing the content of the owner in @slot (no-op for -1). Re-entering
+ * an open owner does not evict nested owners above it; they keep input until
+ * they are released.
+ */
+static bool modal_draw(iui_context *ctx, int slot)
+{
+    iui_modal_state *m = &ctx->modal;
+    if (slot < 0)
+        return false;
     /* Beginning again while already drawing keeps the saved outer owner */
     if (m->rendering != slot + 1)
-        e->prev_rendering = m->rendering;
+        m->stack[slot].prev_rendering = m->rendering;
     m->rendering = slot + 1;
     return true;
 }
 
-void iui_overlay_modal_end(iui_context *ctx, const void *owner)
+bool iui_overlay_modal_begin(iui_context *ctx, const void *owner)
+{
+    return modal_draw(ctx, modal_renew(ctx, owner, 0, true));
+}
+
+bool iui_overlay_modal_resume(iui_context *ctx, const void *owner)
+{
+    return modal_draw(ctx, modal_renew(ctx, owner, 0, false));
+}
+
+bool iui_overlay_modal_open(iui_context *ctx, const void *owner)
+{
+    return modal_renew(ctx, owner, 0, true) >= 0;
+}
+
+bool iui_overlay_modal_enter(iui_context *ctx, const void *owner, bool open)
+{
+    if (!open) {
+        iui_overlay_modal_release(ctx, owner);
+        return false;
+    }
+    return iui_overlay_modal_begin(ctx, owner);
+}
+
+void iui_overlay_modal_end(iui_context *ctx, const void *owner, bool open)
 {
     iui_modal_state *m = &ctx->modal;
-    if (m->rendering > 0 && m->stack[m->rendering - 1].owner == owner)
+    if (!open)
+        iui_overlay_modal_release(ctx, owner);
+    else if (m->rendering > 0 && m->stack[m->rendering - 1].owner == owner)
         m->rendering = m->stack[m->rendering - 1].prev_rendering;
 }
 
@@ -128,9 +177,29 @@ void iui_overlay_modal_release(iui_context *ctx, const void *owner)
     modal_release_slot(ctx, iui_overlay_modal_find(ctx, owner));
 }
 
+bool iui_overlay_pressed_outside(iui_context *ctx,
+                                 const void *owner,
+                                 iui_rect_t rect,
+                                 iui_rect_t also)
+{
+    if (!(ctx->mouse_pressed & IUI_MOUSE_LEFT) ||
+        in_rect(&rect, ctx->mouse_pos) || in_rect(&also, ctx->mouse_pos))
+        return false;
+
+    const iui_modal_state *m = &ctx->modal;
+    int slot = iui_overlay_modal_find(ctx, owner);
+    if (slot < 0 || slot != m->depth - 1 ||
+        m->stack[slot].open_frame == ctx->left_press_frame)
+        return false;
+
+    iui_consume_left_click(ctx);
+    return true;
+}
+
 bool iui_begin_modal(iui_context *ctx, const char *id)
 {
-    return ctx && iui_overlay_modal_begin(ctx, id, NULL);
+    return ctx && id &&
+           modal_draw(ctx, modal_renew(ctx, NULL, iui_hash_str(id), true));
 }
 
 void iui_end_modal(iui_context *ctx)
@@ -146,12 +215,6 @@ void iui_end_modal(iui_context *ctx)
      */
 }
 
-/* Topmost user modal (NULL owner), or -1 */
-static int modal_top_user_slot(const iui_context *ctx)
-{
-    return iui_overlay_modal_find(ctx, NULL);
-}
-
 void iui_close_modal(iui_context *ctx)
 {
     if (!ctx)
@@ -159,7 +222,7 @@ void iui_close_modal(iui_context *ctx)
 
     /* Close the user modal being drawn, else the topmost one. */
     const iui_modal_state *m = &ctx->modal;
-    int slot = modal_top_user_slot(ctx);
+    int slot = iui_overlay_modal_find(ctx, NULL);
     if (m->rendering > 0 && !m->stack[m->rendering - 1].owner)
         slot = m->rendering - 1;
     modal_release_slot(ctx, slot);
@@ -178,18 +241,19 @@ bool iui_modal_should_close(const iui_context *ctx)
     if (!ctx)
         return false;
 
+    /* Topmost user modal (NULL owner); a nested overlay above it owns the
+     * click.
+     */
     const iui_modal_state *m = &ctx->modal;
-    int slot = modal_top_user_slot(ctx);
-    /* A nested overlay above it owns the click */
+    int slot = iui_overlay_modal_find(ctx, NULL);
     if (slot < 0 || slot != m->depth - 1)
         return false;
 
-    const iui_modal_entry *e = &m->stack[slot];
-
-    /* Ignore the opening frame and the release of the press that opened the
-     * modal (a button acting on press opens it one frame before release).
+    /* Ignore the release of the press that opened the modal (a button acting on
+     * press opens it one frame before release), or of any earlier press.
      */
-    if (e->frames_since_open < 1 || e->ignore_release)
+    const iui_modal_entry *e = &m->stack[slot];
+    if ((int32_t) (ctx->left_release_frame - e->open_frame) <= 0)
         return false;
 
     return m->rendering != slot + 1 && !e->clicked_inside &&
@@ -199,7 +263,6 @@ bool iui_modal_should_close(const iui_context *ctx)
 void iui_modal_frame_begin(iui_context *ctx)
 {
     iui_modal_state *m = &ctx->modal;
-    m->frame++;
     m->rendering = 0;
 
     bool new_press = (ctx->mouse_pressed & IUI_MOUSE_LEFT) != 0;
@@ -208,17 +271,10 @@ void iui_modal_frame_begin(iui_context *ctx)
         !((ctx->mouse_held | ctx->mouse_released) & IUI_MOUSE_LEFT);
     for (int i = 0; i < m->depth; i++) {
         iui_modal_entry *e = &m->stack[i];
-        if (e->frames_since_open == 0)
-            e->frames_since_open = 1;
+        e->renewed = false;
         if (new_press || click_over)
             e->clicked_inside = false;
         e->released_inside = false;
-
-        /* A new press means the opening press is over, even if its release was
-         * consumed or lost.
-         */
-        if (new_press)
-            e->ignore_release = false;
     }
 }
 
@@ -226,17 +282,12 @@ void iui_modal_frame_end(iui_context *ctx)
 {
     iui_modal_state *m = &ctx->modal;
 
-    if (ctx->mouse_released & IUI_MOUSE_LEFT) {
-        for (int i = 0; i < m->depth; i++)
-            m->stack[i].ignore_release = false;
-    }
-
     /* Release owners whose widget was not drawn this frame (view switched,
      * guarded begin call skipped after *_close(), dropdown removed, ...).
      * Releasing an orphan also drops the overlays nested in it.
      */
     for (int i = 0; i < m->depth;) {
-        if (m->stack[i].renewed_frame != m->frame)
+        if (!m->stack[i].renewed)
             modal_release_slot(ctx, i);
         else
             i++;

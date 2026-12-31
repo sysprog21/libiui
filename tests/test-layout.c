@@ -308,7 +308,59 @@ static void test_remaining_height(void)
     PASS();
 }
 
-/* Test Suite Runner */
+/* Test Suite Runner Draw windows A at (0, 0) and B at (300, 0) and return the
+ * position of B, and of A in @a.
+ */
+static iui_vec2 two_windows_frame(iui_context *ctx, iui_vec2 *a)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "A", 0, 0, 200, 150, 0);
+    *a = ctx->current_window->pos;
+    iui_end_window(ctx);
+    iui_begin_window(ctx, "B", 300, 0, 200, 150, 0);
+    iui_vec2 b = ctx->current_window->pos;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return b;
+}
+
+/* The release of a window drag and a press on another title bar delivered in
+ * one frame: the release ends the first drag only, the second keeps going.
+ */
+static void test_release_keeps_new_window_drag(void)
+{
+    TEST(release_keeps_new_window_drag);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_vec2 a, b;
+    two_windows_frame(ctx, &a);
+    float title_y = ctx->padding + ctx->row_height * 0.5f;
+
+    /* Drag A by 20 */
+    iui_update_mouse_pos(ctx, 100.f, title_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_windows_frame(ctx, &a);
+    iui_update_mouse_pos(ctx, 120.f, title_y);
+    two_windows_frame(ctx, &a);
+    float a_moved = a.x;
+
+    /* Release A and press on B's title in one frame */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 400.f, title_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_windows_frame(ctx, &a);
+    iui_update_mouse_pos(ctx, 430.f, title_y + 10.f);
+    b = two_windows_frame(ctx, &a);
+    free(buffer);
+
+    ASSERT_NEAR(a_moved, 20.f, 0.01f);
+    ASSERT_NEAR(a.x, 20.f, 0.01f);
+    ASSERT_NEAR(b.x, 330.f, 0.01f);
+    ASSERT_NEAR(b.y, 10.f, 0.01f);
+    PASS();
+}
+
 void run_layout_tests(void)
 {
     SECTION_BEGIN("Layout System");
@@ -322,5 +374,6 @@ void run_layout_tests(void)
     test_grid_reports_width_requirement();
     test_grid_restores_layout();
     test_remaining_height();
+    test_release_keeps_new_window_drag();
     SECTION_END();
 }

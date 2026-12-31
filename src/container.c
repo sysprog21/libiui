@@ -349,7 +349,7 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     state->scroll_y = clamp_float(0.f, max_scroll_y, state->scroll_y);
 
     /* Apply scroll wheel input if mouse is within viewport */
-    if (in_rect(&viewport, ctx->mouse_pos)) {
+    if (iui_pointer_in(ctx, viewport)) {
         state->scroll_x -= ctx->scroll_wheel_dx;
         state->scroll_y -= ctx->scroll_wheel_dy;
         state->scroll_x = clamp_float(0.f, max_scroll_x, state->scroll_x);
@@ -407,11 +407,12 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
     bool scrollable_x = state->content_w > ctx->scroll_viewport.width;
     bool scrollable_y = state->content_h > ctx->scroll_viewport.height;
 
-    /* Release drag if scrollbar disappears (content shrunk) */
+    /* Release drag if scrollbar disappears (content shrunk), on the release, or
+     * when a modal opens over the region
+     */
     if (ctx->scroll_dragging == state &&
-        (ctx->mouse_released & IUI_MOUSE_LEFT)) {
+        ((ctx->mouse_released & IUI_MOUSE_LEFT) || !iui_drag_held(ctx)))
         ctx->scroll_dragging = NULL;
-    }
 
     if (scrollable_y) {
         float scrollbar_width = IUI_SCROLLBAR_W;
@@ -443,14 +444,14 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
         bool is_dragging = (ctx->scroll_dragging == state);
 
         /* Left mouse button starts drag */
-        if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-            in_rect(&thumb_rect, ctx->mouse_pos)) {
+        if (iui_get_component_state(ctx, thumb_rect, false) ==
+            IUI_STATE_PRESSED) {
             ctx->scroll_dragging = state;
             ctx->scroll_drag_offset = ctx->mouse_pos.y - thumb_rect.y;
             is_dragging = true;
         }
 
-        if (is_dragging && (ctx->mouse_held & IUI_MOUSE_LEFT)) {
+        if (is_dragging) {
             float new_thumb_y = ctx->mouse_pos.y - ctx->scroll_drag_offset;
             new_thumb_y = clamp_float(
                 track_rect.y, track_rect.y + thumb_y_range, new_thumb_y);
@@ -468,7 +469,7 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
         uint32_t thumb_color = ctx->colors.outline;
         if (is_dragging) {
             thumb_color = ctx->colors.primary;
-        } else if (in_rect(&thumb_rect, ctx->mouse_pos)) {
+        } else if (iui_pointer_in(ctx, thumb_rect)) {
             thumb_color = ctx->colors.on_surface_variant;
         }
         iui_emit_box(ctx, thumb_rect, scrollbar_width * 0.5f, thumb_color);
@@ -535,23 +536,21 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
 
     iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
-    /* Don't render if fully closed */
-    if (state->anim_progress <= 0.0f && !state->open) {
-        iui_overlay_modal_release(ctx, state);
+    /* A modal sheet owns a modal (blocking everything behind its scrim,
+     * including during the closing animation); a standard sheet pushes an input
+     * layer so only widgets underneath its surface are blocked. A fully closed
+     * sheet is not rendered.
+     */
+    bool shown = state->anim_progress > 0.0f || state->open;
+    bool drawing = iui_overlay_modal_enter(ctx, state, shown && state->modal);
+    if (!shown || (state->modal && !drawing))
         return false;
-    }
 
     /* Interpolate height during animation */
     float current_height = state->height * state->anim_progress;
     float sheet_y = screen_height - current_height;
 
-    /* A modal sheet owns a modal (blocking everything behind its scrim,
-     * including during the closing animation); a standard sheet pushes an input
-     * layer so only widgets underneath its surface are blocked.
-     */
     if (state->modal) {
-        iui_overlay_modal_begin(ctx, "bottom_sheet_modal", state);
-
         iui_rect_t scrim_rect = {0, 0, screen_width, screen_height};
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
@@ -562,15 +561,10 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
          * not reach the content behind it.
          */
         iui_rect_t sheet_rect = {0, sheet_y, screen_width, current_height};
-        if (state->open && iui_overlay_modal_is_top(ctx, state) &&
-            iui_overlay_modal_armed(ctx, state) &&
-            (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-            !in_rect(&sheet_rect, ctx->mouse_pos)) {
-            iui_consume_left_click(ctx);
+        if (state->open && iui_overlay_pressed_outside(ctx, state, sheet_rect,
+                                                       (iui_rect_t) {0}))
             state->open = false;
-        }
     } else {
-        iui_overlay_modal_release(ctx, state);
         iui_push_layer(ctx, &state->layer_id);
     }
 
@@ -603,19 +597,19 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         state->drag_start_height = state->height;
     }
 
-    if (state->dragging) {
-        if (ctx->mouse_held & IUI_MOUSE_LEFT) {
-            float drag_delta = state->drag_start_y - ctx->mouse_pos.y;
-            state->height = state->drag_start_height + drag_delta;
-            state->height = clamp_float(state->min_height, state->max_height,
-                                        state->height);
-        } else {
-            state->dragging = false;
-            /* Snap to open or closed based on velocity/position */
-            if (state->height < state->min_height + 50.f) {
-                state->open = false;
-            }
-        }
+    if (state->dragging && iui_drag_held(ctx)) {
+        float drag_delta = state->drag_start_y - ctx->mouse_pos.y;
+        state->height = state->drag_start_height + drag_delta;
+        state->height =
+            clamp_float(state->min_height, state->max_height, state->height);
+    } else if (state->dragging) {
+        /* The release snaps the sheet open or closed by its position; a modal
+         * opened above the sheet ends the drag where it is.
+         */
+        state->dragging = false;
+        if (!iui_modal_blocks_input(ctx) &&
+            state->height < state->min_height + 50.f)
+            state->open = false;
     }
 
     /* Register blocking region */
@@ -629,7 +623,7 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     if (!iui_push_clip(ctx, content_rect)) {
         /* Roll back what begin entered; end will not be called */
         iui_remove_layer(ctx, state->layer_id);
-        iui_overlay_modal_end(ctx, state);
+        iui_overlay_modal_end(ctx, state, true);
         return false; /* clip overflow: abort sheet content */
     }
 
@@ -645,7 +639,7 @@ void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
 
     /* Remove this sheet's own layer (no-op for a modal sheet) */
     iui_remove_layer(ctx, state->layer_id);
-    iui_overlay_modal_end(ctx, state);
+    iui_overlay_modal_end(ctx, state, true);
 }
 
 /* Tooltip

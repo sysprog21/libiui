@@ -72,6 +72,8 @@ int main(int argc, char **argv)
     run_navigation_tests();
     run_bottom_sheet_tests();
     run_box_tests();
+    run_overlay_click_tests();
+    run_overlay_nesting_tests();
     run_port_tests();
 
     /* Summary */

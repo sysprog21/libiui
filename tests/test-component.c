@@ -536,6 +536,92 @@ static void test_search_bar_clear_blocked_by_modal(void)
     PASS();
 }
 
+/* One frame with a search bar under an optional user modal drawn before it,
+ * typing @ch. Reports whether the bar left the character for others.
+ */
+static iui_search_bar_result search_bar_type_frame(iui_context *ctx,
+                                                   char *text,
+                                                   size_t size,
+                                                   size_t *cursor,
+                                                   bool modal,
+                                                   int ch,
+                                                   bool *char_left)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    if (modal) {
+        iui_begin_modal(ctx, "blocker");
+        iui_end_modal(ctx);
+    }
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    if (ch)
+        iui_update_char(ctx, ch);
+    iui_search_bar_result r = iui_search_bar(ctx, text, size, cursor, NULL);
+    *char_left = ctx->char_input == ch;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* A focused search bar, or an open search view, covered by a modal opened later
+ * must not edit its text or swallow the keys meant for the modal.
+ */
+static void test_search_keyboard_blocked_by_modal(void)
+{
+    TEST(search_keyboard_blocked_by_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "query";
+    size_t cursor = 5;
+    bool left = false;
+
+    /* The bar has keyboard focus */
+    ctx->focused_edit = text;
+    search_bar_type_frame(ctx, text, sizeof(text), &cursor, false, 0, &left);
+    ASSERT_TRUE(ctx->focused_edit == text);
+
+    /* A modal opens programmatically: typing reaches the modal, not the bar */
+    for (int i = 0; i < 2; i++) {
+        iui_search_bar_result r = search_bar_type_frame(
+            ctx, text, sizeof(text), &cursor, true, 'x', &left);
+        ASSERT_FALSE(r.value_changed);
+        ASSERT_TRUE(left);
+        ASSERT_STR_EQ(text, "query");
+    }
+
+    /* Once it closes, the bar still has focus and edits again */
+    iui_close_modal(ctx);
+    iui_search_bar_result r = search_bar_type_frame(ctx, text, sizeof(text),
+                                                    &cursor, false, 'y', &left);
+    ASSERT_TRUE(r.value_changed);
+    ASSERT_STR_EQ(text, "queryy");
+
+    /* A search view under a user modal opened after it stays untouched */
+    iui_search_view_state view = {0};
+    iui_search_view_open(&view);
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        if (frame == 2)
+            iui_update_char(ctx, 'z');
+        bool began = iui_search_view_begin(ctx, &view, 400.f, 300.f, "Find");
+        bool char_left = ctx->char_input == (frame == 2 ? 'z' : 0);
+        if (began)
+            iui_search_view_end(ctx, &view);
+        if (frame >= 1) {
+            iui_begin_modal(ctx, "top");
+            iui_end_modal(ctx);
+        }
+        iui_end_frame(ctx);
+        ASSERT_TRUE(began);
+        ASSERT_TRUE(char_left);
+        ASSERT_STR_EQ(view.query, "");
+    }
+
+    free(buffer);
+    PASS();
+}
+
 /* A search bar handed a buffer with no terminator inside @size reads nothing
  * past it: the bar is skipped, like a text field with an invalid buffer.
  */
@@ -1509,6 +1595,7 @@ void run_new_component_tests(void)
     test_tab_functions();
     test_search_bar_functions();
     test_search_bar_clear_blocked_by_modal();
+    test_search_keyboard_blocked_by_modal();
     test_search_bar_unterminated_buffer();
     test_date_time_picker_functions();
     test_time_picker_24h_keeps_half_day();

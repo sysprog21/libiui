@@ -89,7 +89,8 @@ static void test_layer_overflow(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* Try to push more layers than allowed */
+    /* Try to push more layers than allowed (the window holds one) */
+    int base_depth = ctx->input_layer.layer_depth;
     int ids[IUI_MAX_INPUT_LAYERS + 10] = {0};
     int successful_pushes = 0;
     for (int i = 0; i < IUI_MAX_INPUT_LAYERS + 10; i++) {
@@ -98,12 +99,12 @@ static void test_layer_overflow(void)
     }
 
     /* Should have stopped at max depth */
-    ASSERT_TRUE(successful_pushes <= IUI_MAX_INPUT_LAYERS);
+    ASSERT_TRUE(successful_pushes <= IUI_MAX_INPUT_LAYERS - base_depth);
 
     /* Remove every layer, including ones never pushed - should not crash */
     for (int i = 0; i < IUI_MAX_INPUT_LAYERS + 10; i++)
         iui_remove_layer(ctx, ids[i]);
-    ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+    ASSERT_EQ(ctx->input_layer.layer_depth, base_depth);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);

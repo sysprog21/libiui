@@ -463,6 +463,46 @@ static void test_bottom_sheet_dialog_inside_keeps_layers_balanced(void)
     PASS();
 }
 
+/* A sheet drag under way when a dialog opens above the sheet stops: moving the
+ * pointer no longer resizes the sheet.
+ */
+static void test_sheet_drag_stops_under_modal(void)
+{
+    TEST(sheet_drag_stops_under_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_dialog_state dialog = {0};
+    float ys[] = {310.f, 280.f, 280.f, 200.f, 200.f};
+    float height_before = 0.f;
+    for (int frame = 0; frame < 5; frame++) {
+        iui_update_mouse_pos(ctx, 400.f, ys[frame]);
+        if (frame == 0)
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        if (frame == 2)
+            iui_dialog_show(&dialog, "Title", "Message", "OK");
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
+            if (dialog.open)
+                iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_bottom_sheet_end(ctx, &sheet);
+        }
+        iui_end_frame(ctx);
+        if (frame == 1)
+            ASSERT_NEAR(sheet.height, 330.f, 0.01f); /* drag follows */
+        if (frame == 2)
+            height_before = sheet.height;
+    }
+    ASSERT_NEAR(sheet.height, height_before, 0.01f);
+    ASSERT_TRUE(sheet.open);
+
+    free(buffer);
+    PASS();
+}
+
 /* Widgets drawn before a standard sheet and covered by it do not receive the
  * click; the sheet's own content does.
  */
@@ -493,6 +533,137 @@ static void test_standard_sheet_blocks_widgets_underneath(void)
         iui_bottom_sheet_end(ctx, &sheet);
         iui_end_frame(ctx);
     }
+
+    free(buffer);
+    PASS();
+}
+
+/* The same holds for a standard sheet drawn inside a modal's content (here a
+ * full-screen dialog): a widget of that content under the sheet does not
+ * receive the click the sheet's content takes.
+ */
+static void test_standard_sheet_inside_modal_blocks_underneath(void)
+{
+    TEST(standard_sheet_inside_modal_blocks_underneath);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_rect_t under = {100, 420, 200, 40}; /* inside sheet y 300..600 */
+    iui_rect_t beside = {100, 100, 200, 40};
+
+    for (int frame = 0; frame < 3; frame++) {
+        iui_update_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+        iui_state_t background =
+            iui_get_component_state(ctx, frame ? under : beside, false);
+        ASSERT_EQ(background, frame ? IUI_STATE_DEFAULT : IUI_STATE_PRESSED);
+        ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+        if (frame)
+            ASSERT_EQ(iui_get_component_state(ctx, under, false),
+                      IUI_STATE_PRESSED);
+        iui_bottom_sheet_end(ctx, &sheet);
+        iui_fullscreen_dialog_end(ctx, &dialog);
+        iui_end_frame(ctx);
+    }
+
+    /* The sheet's region inside the dialog does not leak out of it: with the
+     * dialog closed, a widget at the same place outside any modal is free.
+     */
+    iui_fullscreen_dialog_close(&dialog);
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f);
+        iui_state_t free_state = iui_get_component_state(ctx, under, false);
+        iui_end_frame(ctx);
+        if (frame)
+            ASSERT_EQ(free_state, IUI_STATE_PRESSED);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A standard sheet drawn in one modal belongs to that modal: when the modal
+ * closes and a sibling opened after it moves down into its stack slot, the
+ * sheet recorded last frame must not block the sibling's content.
+ */
+static void test_closed_modal_sheet_does_not_block_sibling(void)
+{
+    TEST(closed_modal_sheet_does_not_block_sibling);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_rect_t under = {100, 420, 200, 40}; /* inside sheet y 300..600 */
+
+    /* Modal A draws the sheet; sibling B opens after it from outside */
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_begin_modal(ctx, "a"));
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_modal(ctx);
+    ASSERT_TRUE(iui_begin_modal(ctx, "b"));
+    iui_end_modal(ctx);
+    iui_end_frame(ctx);
+
+    /* A closes; B, now alone, takes a press where A's sheet was */
+    iui_update_mouse_pos(ctx, 150.f, 430.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_begin_modal(ctx, "a"));
+    iui_close_modal(ctx);
+    ASSERT_TRUE(iui_begin_modal(ctx, "b"));
+    ASSERT_EQ(iui_get_component_state(ctx, under, false), IUI_STATE_PRESSED);
+    iui_end_modal(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* A text field covered by a standard sheet does not take focus from a click on
+ * the sheet.
+ */
+static void test_standard_sheet_blocks_textfield_underneath(void)
+{
+    TEST(standard_sheet_blocks_textfield_underneath);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 500.f, .open = true, .anim_progress = 1.f};
+    char text[32] = "abc";
+    iui_edit_state edit = {0};
+    iui_rect_t field = {0};
+
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 2) {
+            iui_update_mouse_pos(ctx, field.x + 20.f,
+                                 field.y + field.height * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        }
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Main", 0, 200, 400, 200, 0);
+        field = iui_get_layout_rect(ctx);
+        iui_textfield(ctx, text, sizeof(text), &edit, NULL);
+        iui_end_window(ctx);
+        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
+            iui_bottom_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(field.y > 100.f); /* under the sheet (y 100..600) */
+    ASSERT_TRUE(ctx->focused_edit != text);
 
     free(buffer);
     PASS();
@@ -566,6 +737,7 @@ void run_bottom_sheet_tests(void)
 
     /* Interaction */
     test_bottom_sheet_drag_handle();
+    test_sheet_drag_stops_under_modal();
     test_bottom_sheet_scrim_click();
     test_bottom_sheet_content_scroll();
 
@@ -576,6 +748,9 @@ void run_bottom_sheet_tests(void)
     /* Overlay blocking */
     test_bottom_sheet_dialog_inside_keeps_layers_balanced();
     test_standard_sheet_blocks_widgets_underneath();
+    test_standard_sheet_inside_modal_blocks_underneath();
+    test_closed_modal_sheet_does_not_block_sibling();
+    test_standard_sheet_blocks_textfield_underneath();
     test_modal_sheet_blocks_and_consumes_scrim_click();
 
     SECTION_END();

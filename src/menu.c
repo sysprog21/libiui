@@ -33,13 +33,12 @@ bool iui_menu_begin(iui_context *ctx,
     if (!ctx || !menu)
         return false;
 
-    /* Closed since the last frame (e.g. by iui_menu_close()): drop the modal
-     * this menu entered, otherwise it keeps blocking all other input.
+    /* Enable modal blocking for click-outside-to-close: this blocks input to
+     * widgets rendered before the menu. A menu closed since the last frame
+     * (e.g. by iui_menu_close()) drops its modal instead.
      */
-    if (!menu->open) {
-        iui_overlay_modal_release(ctx, menu);
+    if (!iui_overlay_modal_enter(ctx, menu, menu->open))
         return false;
-    }
 
     /* Get menu dimensions from options or use defaults */
     float min_width = (options && options->min_width > 0.f)
@@ -88,11 +87,6 @@ bool iui_menu_begin(iui_context *ctx,
     /* Reset height counter for this frame (will be accumulated by items) */
     menu->height = IUI_MENU_PADDING_V;
 
-    /* Enable modal blocking for click-outside-to-close.
-     * This blocks input to widgets rendered before the menu.
-     */
-    iui_overlay_modal_begin(ctx, "menu_modal", menu);
-
     /* Register blocking region for input layer system */
     iui_register_blocking_region(ctx, bg_rect);
 
@@ -136,8 +130,9 @@ bool iui_menu_add_item(iui_context *ctx,
         .height = item_h,
     };
 
-    /* Check interaction state */
-    iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
+    /* Check interaction state on the part not clipped away */
+    iui_state_t state = iui_get_component_state(
+        ctx, iui_clip_visible(ctx, item_rect), item->disabled);
 
     /* Hover/press layer only: disabled items dim their content instead */
     iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
@@ -207,13 +202,8 @@ bool iui_menu_add_item(iui_context *ctx,
                       item->trailing_icon, text_color);
     }
 
-    bool clicked =
-        iui_overlay_modal_armed(ctx, menu) && state == IUI_STATE_PRESSED;
-    if (clicked)
-        iui_consume_left_click(ctx);
-
     menu->height += item_h;
-    return clicked;
+    return iui_overlay_clicked(ctx, state);
 }
 
 void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
@@ -221,44 +211,20 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
     if (!ctx || !menu)
         return;
 
-    /* An item handler closed the menu during this frame */
-    if (!menu->open) {
-        iui_overlay_modal_release(ctx, menu);
-        return;
-    }
+    if (menu->open && iui_overlay_modal_owns(ctx, menu)) {
+        /* Add bottom padding to final height */
+        menu->height += IUI_MENU_PADDING_V;
 
-    if (!iui_overlay_modal_owns(ctx, menu))
-        return;
-
-    /* Add bottom padding to final height */
-    menu->height += IUI_MENU_PADDING_V;
-
-    /* Menu bounds for hit testing */
-    iui_rect_t menu_rect = {
-        .x = menu->x,
-        .y = menu->y,
-        .width = menu->width,
-        .height = menu->height,
-    };
-
-    /* End modal content */
-    iui_overlay_modal_end(ctx, menu);
-
-    /* Check for outside-click-to-close.
-     * Use mouse PRESS (not release) to avoid closing from the button release
-     * that opened the menu.
-     */
-    if (iui_overlay_modal_armed(ctx, menu) &&
-        iui_overlay_modal_is_top(ctx, menu)) {
-        bool mouse_in_menu = in_rect(&menu_rect, ctx->mouse_pos);
-        bool mouse_pressed = (ctx->mouse_pressed & IUI_MOUSE_LEFT);
-
-        /* Close on NEW click outside menu bounds */
-        if (!mouse_in_menu && mouse_pressed) {
-            iui_consume_left_click(ctx);
+        /* A new press outside the visible menu closes it. Presses, not
+         * releases, so the release of the press that opened the menu does not
+         * close it.
+         */
+        iui_rect_t menu_rect = {menu->x, menu->y, menu->width, menu->height};
+        if (iui_overlay_pressed_outside(
+                ctx, menu, iui_clip_visible(ctx, menu_rect), (iui_rect_t) {0}))
             iui_menu_close(menu);
-            iui_overlay_modal_release(ctx, menu);
-            return;
-        }
     }
+
+    /* End modal content, releasing it if the menu closed during this frame */
+    iui_overlay_modal_end(ctx, menu, menu->open);
 }

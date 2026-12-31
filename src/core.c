@@ -891,7 +891,8 @@ bool iui_push_layer(iui_context *ctx, int *layer_id)
         *layer_id = ++in->next_layer_id;
     }
 
-    in->layer_stack[in->layer_depth++] = *layer_id;
+    in->layer_stack[in->layer_depth].id = *layer_id;
+    in->layer_stack[in->layer_depth++].modal = ctx->modal.rendering;
     return true;
 }
 
@@ -902,7 +903,7 @@ void iui_remove_layer(iui_context *ctx, int layer_id)
         return;
 
     for (int i = in->layer_depth - 1; i >= 0; i--) {
-        if (in->layer_stack[i] != layer_id)
+        if (in->layer_stack[i].id != layer_id)
             continue;
         in->layer_depth--;
         memmove(&in->layer_stack[i], &in->layer_stack[i + 1],
@@ -913,20 +914,26 @@ void iui_remove_layer(iui_context *ctx, int layer_id)
 
 static int current_layer_id(const iui_layer_state_t *in)
 {
-    return in->layer_depth > 0 ? in->layer_stack[in->layer_depth - 1] : 0;
+    return in->layer_depth > 0 ? in->layer_stack[in->layer_depth - 1].id : 0;
 }
 
-bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
+static bool register_region(iui_context *ctx, iui_rect_t bounds, bool window)
 {
-    /* Inside a modal: a press or release here is inside the top owner. */
-    if (ctx->modal.rendering > 0) {
-        if (ctx->modal.rendering == ctx->modal.depth &&
-            in_rect(&bounds, ctx->mouse_pos))
+    iui_layer_state_t *in = &ctx->input_layer;
+    int modal = ctx->modal.rendering;
+
+    /* Inside a modal: a press or release here is inside the top owner. Only a
+     * surface layered inside the modal's content (a standard sheet) is stored,
+     * to block the rest of that content.
+     */
+    if (modal > 0) {
+        if (modal == ctx->modal.depth && in_rect(&bounds, ctx->mouse_pos))
             iui_modal_note_inside(ctx);
-        return true;
+        if (in->layer_depth == 0 ||
+            in->layer_stack[in->layer_depth - 1].modal != modal)
+            return true;
     }
 
-    iui_layer_state_t *in = &ctx->input_layer;
     int buf = in->current_buffer;
     if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS)
         return false; /* Region limit reached */
@@ -934,25 +941,39 @@ bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
     in->regions[buf][in->region_count[buf]++] = (iui_block_region_t) {
         .bounds = bounds,
         .layer_id = current_layer_id(in),
+        .modal = modal,
+        .window = window,
     };
     return true;
 }
 
+bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
+{
+    return register_region(ctx, bounds, false);
+}
+
+void iui_register_window_region(iui_context *ctx, iui_rect_t bounds)
+{
+    register_region(ctx, bounds, true);
+}
+
 /* True if a surface drawn last frame covers @pos and is not the surface drawing
- * now. Content of the top modal owner is drawn above every surface.
+ * now. Only surfaces drawn in the same modal's content (or outside any modal)
+ * count: content of a modal owner is drawn above every surface outside it.
+ * Windows count only for the content of another window: what is drawn outside
+ * windows is not ordered against them.
  */
 static bool layer_blocks_point(const iui_context *ctx, iui_vec2 pos)
 {
-    if (ctx->modal.rendering > 0)
-        return false;
-
     const iui_layer_state_t *in = &ctx->input_layer;
     int read_buf = 1 - in->current_buffer;
 
     /* Surfaces drawn later are on top, so the last match wins. */
     for (int i = in->region_count[read_buf] - 1; i >= 0; i--) {
         const iui_block_region_t *reg = &in->regions[read_buf][i];
-        if (in_rect(&reg->bounds, pos))
+        if (reg->window && !ctx->current_window)
+            continue;
+        if (reg->modal == ctx->modal.rendering && in_rect(&reg->bounds, pos))
             return reg->layer_id != current_layer_id(in);
     }
     return false;

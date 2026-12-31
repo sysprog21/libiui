@@ -121,13 +121,16 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
         result.cleared = true;
     }
 
-    /* Focus handling */
-    bool has_focus = (ctx->focused_edit == buffer);
+    /* Focus handling. Like a text field, a bar covered by a modal keeps its
+     * focus but takes no keys and ignores presses meant for the modal.
+     */
+    bool input_allowed = !iui_modal_blocks_input(ctx);
+    bool has_focus = input_allowed && ctx->focused_edit == buffer;
     if (state == IUI_STATE_PRESSED && !trail_pressed) {
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
-    } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+    } else if (input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
                !in_rect(&bar_rect, ctx->mouse_pos) && has_focus) {
         ctx->focused_edit = NULL;
         has_focus = false;
@@ -248,16 +251,11 @@ bool iui_search_view_begin(iui_context *ctx,
         return false;
 
     /* If search view was closed externally (e.g., via suggestion click), clean
-     * up the orphaned modal state to prevent blocking other modals.
+     * up the orphaned modal state to prevent blocking other modals; otherwise
+     * begin modal blocking.
      */
-    if (!search->open) {
-        iui_overlay_modal_release(ctx, search);
+    if (!iui_overlay_modal_enter(ctx, search, search->open))
         return false;
-    }
-
-
-    /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "search_view_modal", search);
 
     /* Full screen bounds */
     iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
@@ -280,11 +278,9 @@ bool iui_search_view_begin(iui_context *ctx,
         ctx->colors.on_surface_variant);
 
     /* Handle back click */
-    if (iui_overlay_modal_armed(ctx, search) &&
-        back_state == IUI_STATE_PRESSED) {
-        iui_consume_left_click(ctx);
+    if (iui_overlay_clicked(ctx, back_state)) {
         iui_search_view_close(search);
-        iui_overlay_modal_release(ctx, search);
+        iui_overlay_modal_end(ctx, search, false);
         return false;
     }
 
@@ -300,15 +296,17 @@ bool iui_search_view_begin(iui_context *ctx,
     float corner = IUI_SEARCH_BAR_CORNER_RADIUS;
     iui_emit_box(ctx, field_rect, corner, ctx->colors.surface_container_high);
 
-    /* Auto-focus the search field and register for tracking */
-    ctx->focused_edit = search->query;
+    /* Auto-focus the search field and take the keys, unless an overlay above
+     * the view (a nested picker or a later modal) owns the input.
+     */
+    if (!iui_modal_blocks_input(ctx)) {
+        ctx->focused_edit = search->query;
+        iui_edit_process_cursor(ctx, search->query, sizeof(search->query),
+                                &search->cursor);
+        ctx->key_pressed = IUI_KEY_NONE;
+        ctx->char_input = 0;
+    }
     iui_register_textfield(ctx, search->query);
-
-    /* Handle text input */
-    iui_edit_process_cursor(ctx, search->query, sizeof(search->query),
-                            &search->cursor);
-    ctx->key_pressed = IUI_KEY_NONE;
-    ctx->char_input = 0;
 
     /* Calculate text area */
     float text_x = field_x + padding;
@@ -346,8 +344,7 @@ bool iui_search_view_begin(iui_context *ctx,
             ctx->colors.on_surface_variant);
 
         /* Handle clear click */
-        if (iui_overlay_modal_armed(ctx, search) &&
-            clear_state == IUI_STATE_PRESSED) {
+        if (iui_overlay_pressed(ctx, clear_state)) {
             search->query[0] = '\0';
             search->cursor = 0;
         }
@@ -401,12 +398,7 @@ bool iui_search_view_suggestion(iui_context *ctx,
     /* Advance suggestion y for next item */
     search->suggestion_y += item_h;
 
-    /* Handle click */
-    bool clicked =
-        iui_overlay_modal_armed(ctx, search) && state == IUI_STATE_PRESSED;
-    if (clicked)
-        iui_consume_left_click(ctx);
-    return clicked;
+    return iui_overlay_clicked(ctx, state);
 }
 
 void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
@@ -414,12 +406,8 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
     if (!ctx || !search)
         return;
 
-    /* A suggestion handler closed the view during this frame */
-    if (!search->open) {
-        iui_overlay_modal_release(ctx, search);
-        return;
-    }
-
-    /* End modal content */
-    iui_overlay_modal_end(ctx, search);
+    /* End modal content, releasing it if a suggestion handler closed the view
+     * during this frame
+     */
+    iui_overlay_modal_end(ctx, search, search->open);
 }

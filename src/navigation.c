@@ -332,11 +332,15 @@ bool iui_nav_drawer_begin(iui_context *ctx,
 
     iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
-    /* Don't render if fully closed */
-    if (state->anim_progress <= 0.0f && !state->open) {
-        iui_overlay_modal_release(ctx, state);
+    /* A modal drawer owns a modal (blocking everything behind its scrim,
+     * including during the closing animation); a standard drawer pushes an
+     * input layer so only widgets underneath its surface are blocked. A fully
+     * closed drawer is not rendered.
+     */
+    bool shown = state->anim_progress > 0.0f || state->open;
+    bool drawing = iui_overlay_modal_enter(ctx, state, shown && state->modal);
+    if (!shown || (state->modal && !drawing))
         return false;
-    }
 
     state->x = x;
     state->y = y;
@@ -347,13 +351,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     float animated_x = x - drawer_width * (1.0f - state->anim_progress);
     iui_rect_t drawer_rect = {animated_x, y, drawer_width, height};
 
-    /* A modal drawer owns a modal (blocking everything behind its scrim,
-     * including during the closing animation); a standard drawer pushes an
-     * input layer so only widgets underneath its surface are blocked.
-     */
     if (state->modal) {
-        iui_overlay_modal_begin(ctx, "nav_drawer_modal", state);
-
         iui_rect_t screen_rect = {0, 0, 10000.f, height};
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
@@ -363,15 +361,10 @@ bool iui_nav_drawer_begin(iui_context *ctx,
         /* A left press on the scrim closes the drawer and is consumed so it
          * does not reach the content behind it.
          */
-        if (state->open && iui_overlay_modal_is_top(ctx, state) &&
-            iui_overlay_modal_armed(ctx, state) &&
-            (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-            !in_rect(&drawer_rect, ctx->mouse_pos)) {
-            iui_consume_left_click(ctx);
+        if (state->open && iui_overlay_pressed_outside(ctx, state, drawer_rect,
+                                                       (iui_rect_t) {0}))
             state->open = false;
-        }
     } else {
-        iui_overlay_modal_release(ctx, state);
         iui_push_layer(ctx, &state->layer_id);
     }
 
@@ -477,7 +470,7 @@ void iui_nav_drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
 
     /* Remove this drawer's own layer (no-op for a modal drawer) */
     iui_remove_layer(ctx, state->layer_id);
-    iui_overlay_modal_end(ctx, state);
+    iui_overlay_modal_end(ctx, state, true);
 }
 
 /* Bottom App Bar
@@ -587,18 +580,17 @@ bool iui_side_sheet_begin(iui_context *ctx,
 
     iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
-    /* Close if fully hidden */
-    if (!state->open && state->anim_progress < 0.01f) {
+    /* Close if fully hidden. A visible modal sheet re-enters its modal each
+     * frame so its content accepts input.
+     */
+    bool shown = state->open || state->anim_progress >= 0.01f;
+    if (!shown)
         state->anim_progress = 0.0f;
-        iui_overlay_modal_release(ctx, state);
+    bool modal = state->modal && state->anim_progress > 0.0f;
+    if (!iui_overlay_modal_enter(ctx, state, modal) && modal)
         return false;
-    }
-
-    /* Re-enter each frame so the current sheet's content accepts input. */
-    if (state->modal && state->anim_progress > 0.0f)
-        iui_overlay_modal_begin(ctx, "side_sheet_modal", state);
-    else
-        iui_overlay_modal_release(ctx, state);
+    if (!shown)
+        return false;
 
     /* For standard (non-modal) sheets, push an input layer to block clicks to
      * widgets underneath
@@ -624,17 +616,15 @@ bool iui_side_sheet_begin(iui_context *ctx,
         iui_emit_box(ctx, screen_rect, 0.f,
                      iui_state_layer(ctx->colors.scrim, scrim_alpha));
 
-        /* Close on scrim click (protect against opening click release using the
-         * modal's age, similar to iui_modal_should_close). Only the top owner
-         * handles it: a menu open inside the sheet closes first.
+        /* A left press on the scrim closes the sheet and is consumed so it does
+         * not reach the content behind it, as for the drawer and bottom sheet.
+         * Only the top owner handles it: a menu open inside the sheet closes
+         * first.
          */
         iui_rect_t sheet_rect = {animated_x, 0, sheet_width, sheet_height};
-        if (iui_overlay_modal_armed(ctx, state) &&
-            iui_overlay_modal_is_top(ctx, state) &&
-            (ctx->mouse_released & IUI_MOUSE_LEFT) &&
-            !in_rect(&sheet_rect, ctx->mouse_pos)) {
+        if (iui_overlay_pressed_outside(ctx, state, sheet_rect,
+                                        (iui_rect_t) {0}))
             iui_side_sheet_close(state);
-        }
     }
 
     /* Draw sheet background (surface color, elevated slightly if standard) */
@@ -700,8 +690,7 @@ void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
     ctx->layout.width = state->saved_layout_w;
     ctx->layout.height = state->saved_layout_h;
 
-    iui_overlay_modal_end(ctx, state);
-
-    if (state->modal && !state->open && state->anim_progress < 0.01f)
-        iui_overlay_modal_release(ctx, state);
+    /* Release the modal of a sheet closed and hidden during this frame */
+    iui_overlay_modal_end(ctx, state,
+                          state->open || state->anim_progress >= 0.01f);
 }

@@ -556,6 +556,109 @@ static void test_modal_drawer_blocks_and_consumes_scrim_click(void)
     PASS();
 }
 
+/* A modal side sheet closes on a left press on its scrim, and that press is
+ * consumed so it does not reach the content behind the scrim.
+ */
+static void test_modal_side_sheet_consumes_scrim_press(void)
+{
+    TEST(modal_side_sheet_consumes_scrim_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_side_sheet_state sheet = {
+        .open = true, .modal = true, .anim_progress = 1.f};
+    for (int frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            iui_update_mouse_pos(ctx, 50.f, 300.f); /* scrim, left of sheet */
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f))
+            iui_side_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+    ASSERT_FALSE(sheet.open);
+    ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
+    ASSERT_EQ(ctx->mouse_held & IUI_MOUSE_LEFT, 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* Closing from the application (no ctx) animates a modal drawer or side
+ * sheet out; once hidden, begin returns false and the modal is released.
+ */
+static void test_drawer_and_side_sheet_close(void)
+{
+    TEST(drawer_and_side_sheet_close);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    for (int sheet = 0; sheet <= 1; sheet++) {
+        iui_nav_drawer_state drawer = {.modal = true};
+        iui_side_sheet_state side = {.modal = true};
+        if (sheet)
+            iui_side_sheet_open(&side);
+        else
+            iui_nav_drawer_open(&drawer);
+        ASSERT_TRUE(sheet ? side.open : drawer.open);
+
+        /* Open: shown after its animation, holding the modal */
+        bool shown = false;
+        for (int i = 0; i < 60; i++) {
+            iui_begin_frame(ctx, 0.016f);
+            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
+                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            if (shown) {
+                if (sheet)
+                    iui_side_sheet_end(ctx, &side);
+                else
+                    iui_nav_drawer_end(ctx, &drawer);
+            }
+            iui_end_frame(ctx);
+        }
+        ASSERT_TRUE(shown);
+        ASSERT_NEAR(sheet ? side.anim_progress : drawer.anim_progress, 1.f,
+                    0.001f);
+        ASSERT_TRUE(iui_is_modal_active(ctx));
+
+        if (sheet)
+            iui_side_sheet_close(&side);
+        else
+            iui_nav_drawer_close(&drawer);
+        ASSERT_FALSE(sheet ? side.open : drawer.open);
+
+        /* Still drawn while it animates out, then gone */
+        int shown_frames = 0;
+        for (int i = 0; i < 60; i++) {
+            iui_begin_frame(ctx, 0.016f);
+            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
+                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            if (shown) {
+                shown_frames++;
+                if (sheet)
+                    iui_side_sheet_end(ctx, &side);
+                else
+                    iui_nav_drawer_end(ctx, &drawer);
+            }
+            iui_end_frame(ctx);
+        }
+        ASSERT_FALSE(shown);
+        ASSERT_TRUE(shown_frames > 0);
+        ASSERT_EQ(sheet ? side.anim_progress : drawer.anim_progress, 0.f);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+        ASSERT_EQ(ctx->clip.depth, 0);
+    }
+
+    iui_nav_drawer_close(NULL);
+    iui_side_sheet_close(NULL);
+
+    free(buffer);
+    PASS();
+}
+
 /* Runner function */
 void run_navigation_tests(void)
 {
@@ -584,6 +687,8 @@ void run_navigation_tests(void)
     /* Overlay blocking */
     test_nav_surfaces_dialog_inside_keep_layers_balanced();
     test_modal_drawer_blocks_and_consumes_scrim_click();
+    test_modal_side_sheet_consumes_scrim_press();
+    test_drawer_and_side_sheet_close();
 
     SECTION_END();
 }

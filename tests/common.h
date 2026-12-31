@@ -346,6 +346,8 @@ void run_overflow_tests(void);
 void run_navigation_tests(void);
 void run_bottom_sheet_tests(void);
 void run_box_tests(void);
+void run_overlay_click_tests(void);
+void run_overlay_nesting_tests(void);
 void run_render_cache_tests(void);
 void run_port_tests(void);
 

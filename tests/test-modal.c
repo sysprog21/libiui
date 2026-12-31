@@ -148,7 +148,7 @@ static void test_modal_close_preserves_other_layers(void)
     ASSERT_TRUE(iui_push_layer(ctx, &other_layer));
     iui_close_modal(ctx);
     ASSERT_EQ(ctx->input_layer.layer_depth, 1);
-    ASSERT_EQ(ctx->input_layer.layer_stack[0], other_layer);
+    ASSERT_EQ(ctx->input_layer.layer_stack[0].id, other_layer);
     ASSERT_TRUE(iui_should_process_input(ctx, bounds));
     iui_remove_layer(ctx, other_layer);
     iui_end_frame(ctx);
@@ -1131,7 +1131,7 @@ static void test_input_layer_push_remove(void)
     /* Removing the lower layer keeps the one above it */
     iui_remove_layer(ctx, layer1);
     ASSERT_EQ(ctx->input_layer.layer_depth, 1);
-    ASSERT_EQ(ctx->input_layer.layer_stack[0], layer2);
+    ASSERT_EQ(ctx->input_layer.layer_stack[0].id, layer2);
 
     /* Unknown IDs are ignored */
     iui_remove_layer(ctx, layer1);
@@ -1730,6 +1730,41 @@ static void test_modal_stack_overflow_reported(void)
     PASS();
 }
 
+/* A built-in overlay that does not fit on a full owner stack draws nothing: its
+ * begin reports false, so its content neither runs as part of the owner below
+ * nor unbalances that owner's drawing scope.
+ */
+static void test_overlay_skips_content_on_full_stack(void)
+{
+    TEST(overlay_skips_content_on_full_stack);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    iui_menu_open(&menu, 10.f, 20.f);
+    iui_bottom_sheet_state sheet = {
+        .height = 200.f, .open = true, .modal = true, .anim_progress = 1.f};
+
+    iui_begin_frame(ctx, 0.016f);
+    char name[16];
+    for (int i = 0; i < IUI_MODAL_STACK_DEPTH; i++) {
+        snprintf(name, sizeof(name), "m%d", i);
+        ASSERT_TRUE(iui_begin_modal(ctx, name));
+    }
+    ASSERT_FALSE(iui_menu_begin(ctx, &menu, NULL));
+    ASSERT_FALSE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    ASSERT_EQ(ctx->modal.rendering, IUI_MODAL_STACK_DEPTH);
+    ASSERT_EQ(ctx->modal.depth, IUI_MODAL_STACK_DEPTH);
+    for (int i = IUI_MODAL_STACK_DEPTH; i > 0; i--)
+        iui_end_modal(ctx);
+    ASSERT_EQ(ctx->modal.rendering, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Re-entering an open owner from the content of one nested in it links the two
  * owners' saved drawing slots into a loop. Closing the outer owner, which also
  * removes the nested one, must still finish and leave no modal drawing.
@@ -2079,6 +2114,1462 @@ static void test_time_picker_24h_inner_ring(void)
     PASS();
 }
 
+/* Overlay Click Consumption Tests
+ *
+ * A control on an overlay that closes it (dialog button, picker Cancel/OK,
+ * search view back, ...) acts on the press. The overlay drops its modal in
+ * that same call, so a widget drawn later in the frame underneath the pointer
+ * is no longer blocked: only iui_consume_left_click() keeps the press, and the
+ * release that follows it, from reaching that widget.
+ */
+
+#define OVERLAY_SW 800.f
+#define OVERLAY_SH 600.f
+
+/* Text locator: records where @g_find_label is drawn */
+static const char *g_find_label;
+static float g_find_x, g_find_y;
+static bool g_found;
+
+static void find_label_text(float x,
+                            float y,
+                            const char *text,
+                            uint32_t color,
+                            void *user)
+{
+    (void) color, (void) user;
+    if (g_find_label && text && !strcmp(text, g_find_label)) {
+        g_find_x = x, g_find_y = y;
+        g_found = true;
+    }
+}
+
+/* Draw a pinned window placed so its first button covers (x, y), and report
+ * whether that button was clicked. Each @name keeps its first placement.
+ */
+static bool under_button(iui_context *ctx, const char *name, float x, float y)
+{
+    /* iui_begin_window() starts rows two paddings in and one title row plus
+     * two paddings down; aim 8px into the button.
+     */
+    float ox = ctx->padding * 2.f + 8.f;
+    float oy = ctx->padding * 2.f + ctx->row_height + 8.f;
+    iui_begin_window(ctx, name, x - ox, y - oy, 240, 120, IUI_WINDOW_PINNED);
+    bool clicked = iui_button(ctx, "Underneath", IUI_ALIGN_LEFT);
+    iui_end_window(ctx);
+    return clicked;
+}
+
+/* Draws one overlay for a frame and returns its per-call result */
+typedef int (*overlay_draw_fn)(iui_context *ctx, void *state);
+
+/* What one frame of an overlay plus a button underneath observed */
+typedef struct {
+    int result;         /* overlay_draw_fn result */
+    uint8_t pressed;    /* left edges left after the overlay drew */
+    uint8_t released;   /* ... */
+    uint8_t held;       /* ... */
+    bool under_clicked; /* the button drawn later underneath fired */
+    bool modal_after;   /* a modal is still open after the frame */
+} overlay_obs;
+
+static overlay_obs overlay_frame(iui_context *ctx,
+                                 overlay_draw_fn draw,
+                                 void *state,
+                                 const char *under,
+                                 float x,
+                                 float y)
+{
+    overlay_obs o = {0};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    o.result = draw(ctx, state);
+    o.pressed = ctx->mouse_pressed & IUI_MOUSE_LEFT;
+    o.released = ctx->mouse_released & IUI_MOUSE_LEFT;
+    o.held = ctx->mouse_held & IUI_MOUSE_LEFT;
+    o.under_clicked = under_button(ctx, under, x, y);
+    iui_end_frame(ctx);
+    o.modal_after = iui_is_modal_active(ctx);
+    return o;
+}
+
+/* Results of clicking (x, y) on an open overlay */
+typedef struct {
+    overlay_obs press;   /* frame carrying the press (and batched release) */
+    overlay_obs release; /* next frame, carrying the deferred release */
+    overlay_obs control; /* a fresh click at the same spot afterwards */
+} overlay_click;
+
+/* Click (x, y) on an overlay that has passed its open-protection frame. With
+ * @deferred the release arrives in the frame after the press. A final click
+ * at the same spot checks that the button underneath does work once the
+ * overlay is gone, so a quiet button proves consumption, not bad geometry.
+ */
+static overlay_click overlay_click_at(iui_context *ctx,
+                                      overlay_draw_fn draw,
+                                      void *state,
+                                      const char *under,
+                                      float x,
+                                      float y,
+                                      bool deferred)
+{
+    overlay_click c;
+    iui_update_mouse_pos(ctx, x, y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT,
+                             deferred ? 0 : IUI_MOUSE_LEFT);
+    c.press = overlay_frame(ctx, draw, state, under, x, y);
+    if (deferred)
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    c.release = overlay_frame(ctx, draw, state, under, x, y);
+    test_simulate_click(ctx, x, y);
+    c.control = overlay_frame(ctx, draw, state, under, x, y);
+    return c;
+}
+
+/* Common checks on an overlay_click whose press closed the overlay */
+#define ASSERT_CLICK_CONSUMED(c)                  \
+    do {                                          \
+        ASSERT_EQ((c).press.pressed, 0);          \
+        ASSERT_EQ((c).press.released, 0);         \
+        ASSERT_EQ((c).press.held, 0);             \
+        ASSERT_FALSE((c).press.under_clicked);    \
+        ASSERT_FALSE((c).press.modal_after);      \
+        ASSERT_EQ((c).release.released, 0);       \
+        ASSERT_FALSE((c).release.under_clicked);  \
+        ASSERT_FALSE(ctx->suppress_left_release); \
+        ASSERT_TRUE((c).control.under_clicked);   \
+    } while (0)
+
+/* Draw the overlay for two quiet frames (past its open protection) with the
+ * text locator active, and leave the label's position in g_find_x/y.
+ */
+static void overlay_settle(iui_context *ctx,
+                           overlay_draw_fn draw,
+                           void *state,
+                           const char *label)
+{
+    void (*saved)(float, float, const char *, uint32_t, void *) =
+        ctx->renderer.draw_text;
+    ctx->renderer.draw_text = find_label_text;
+    g_find_label = label;
+    g_found = false;
+    iui_update_mouse_pos(ctx, -100.f, -100.f);
+    for (int i = 0; i < 2; i++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        draw(ctx, state);
+        iui_end_frame(ctx);
+    }
+    ctx->renderer.draw_text = saved;
+    g_find_label = NULL;
+}
+
+static int draw_dialog(iui_context *ctx, void *state)
+{
+    return iui_dialog(ctx, state, OVERLAY_SW, OVERLAY_SH);
+}
+
+/* Dialog buttons close the dialog on press and consume the click, with the
+ * release batched or delivered a frame later.
+ */
+static void test_dialog_button_consumes_click(void)
+{
+    TEST(dialog_button_consumes_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    static const char *labels[] = {"Cancel", "OK"};
+    for (int i = 0; i < 4; i++) {
+        int button = i & 1;
+        bool deferred = i >= 2;
+        iui_dialog_state dialog = {0};
+        iui_dialog_show(&dialog, "Title", "Message", "Cancel;OK");
+        overlay_settle(ctx, draw_dialog, &dialog, labels[button]);
+        ASSERT_TRUE(g_found);
+        ASSERT_TRUE(iui_is_modal_active(ctx));
+
+        char name[16];
+        snprintf(name, sizeof(name), "Under%d", i);
+        overlay_click c =
+            overlay_click_at(ctx, draw_dialog, &dialog, name, g_find_x + 2.f,
+                             g_find_y + ctx->font_height * 0.5f, deferred);
+        ASSERT_EQ(c.press.result, button);
+        ASSERT_EQ(dialog.selected_button, button);
+        ASSERT_FALSE(dialog.open);
+        ASSERT_EQ(c.release.result, -1);
+        ASSERT_CLICK_CONSUMED(c);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Full-screen dialog: the close button closes it; an action handler that
+ * closes it behaves the same way.
+ */
+static int draw_fullscreen(iui_context *ctx, void *state)
+{
+    iui_fullscreen_dialog_state *dialog = state;
+    int result = 0;
+    if (iui_fullscreen_dialog_begin(ctx, dialog, OVERLAY_SW, OVERLAY_SH)) {
+        if (iui_fullscreen_dialog_action(ctx, dialog, "Save")) {
+            result = 1;
+            iui_fullscreen_dialog_close(dialog);
+        }
+        iui_fullscreen_dialog_end(ctx, dialog);
+    }
+    return result;
+}
+
+static void test_fullscreen_dialog_consumes_click(void)
+{
+    TEST(fullscreen_dialog_consumes_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    for (int i = 0; i < 4; i++) {
+        bool action = i & 1, deferred = i >= 2;
+        iui_fullscreen_dialog_state dialog = {0};
+        iui_fullscreen_dialog_open(&dialog, "Edit");
+        overlay_settle(ctx, draw_fullscreen, &dialog, "Save");
+        ASSERT_TRUE(g_found);
+        ASSERT_TRUE(dialog.open);
+
+        float x = IUI_FULLSCREEN_DIALOG_PADDING + 24.f;
+        float y = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT * 0.5f;
+        if (action)
+            x = g_find_x + 2.f, y = g_find_y + ctx->font_height * 0.5f;
+
+        char name[16];
+        snprintf(name, sizeof(name), "Under%d", i);
+        overlay_click c = overlay_click_at(ctx, draw_fullscreen, &dialog, name,
+                                           x, y, deferred);
+        ASSERT_EQ(c.press.result, action ? 1 : 0);
+        ASSERT_FALSE(dialog.open);
+        ASSERT_CLICK_CONSUMED(c);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+static int draw_date_picker(iui_context *ctx, void *state)
+{
+    return iui_date_picker(ctx, state, OVERLAY_SW, OVERLAY_SH);
+}
+
+static int draw_time_picker(iui_context *ctx, void *state)
+{
+    return iui_time_picker(ctx, state, OVERLAY_SW, OVERLAY_SH);
+}
+
+/* Picker Cancel and OK close the picker on press and consume the click */
+static void test_pickers_consume_confirm_click(void)
+{
+    TEST(pickers_consume_confirm_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    static const char *labels[] = {"Cancel", "OK"};
+    int under = 0;
+    for (int i = 0; i < 8; i++) {
+        bool ok = i & 1, deferred = i & 2, time = i & 4;
+        iui_date_picker_state date = {0};
+        iui_time_picker_state clock = {0};
+        void *state = time ? (void *) &clock : (void *) &date;
+        overlay_draw_fn draw = time ? draw_time_picker : draw_date_picker;
+        if (time)
+            iui_time_picker_show(&clock, 10, 15, false);
+        else
+            iui_date_picker_show(&date, 2026, 3, 14);
+
+        overlay_settle(ctx, draw, state, labels[ok]);
+        ASSERT_TRUE(g_found);
+
+        char name[16];
+        snprintf(name, sizeof(name), "Under%d", under++);
+        overlay_click c =
+            overlay_click_at(ctx, draw, state, name, g_find_x + 2.f,
+                             g_find_y + ctx->font_height * 0.5f, deferred);
+        ASSERT_EQ(c.press.result, ok ? 1 : 0);
+        if (time) {
+            ASSERT_FALSE(clock.open);
+            ASSERT_EQ(clock.confirmed, ok);
+        } else {
+            ASSERT_FALSE(date.open);
+            ASSERT_EQ(date.confirmed, ok);
+            ASSERT_EQ(date.day, 14);
+        }
+        ASSERT_CLICK_CONSUMED(c);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Search view: the back arrow closes it, and so does a suggestion handler */
+static int draw_search_view(iui_context *ctx, void *state)
+{
+    iui_search_view_state *search = state;
+    int result = 0;
+    if (iui_search_view_begin(ctx, search, OVERLAY_SW, OVERLAY_SH, "Find")) {
+        if (iui_search_view_suggestion(ctx, search, "history", "Apple")) {
+            result = 1;
+            iui_search_view_close(search);
+        }
+        iui_search_view_end(ctx, search);
+    }
+    return result;
+}
+
+static void test_search_view_consumes_click(void)
+{
+    TEST(search_view_consumes_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    for (int i = 0; i < 4; i++) {
+        bool suggestion = i & 1, deferred = i >= 2;
+        iui_search_view_state search = {0};
+        iui_search_view_open(&search);
+        overlay_settle(ctx, draw_search_view, &search, "Apple");
+        ASSERT_TRUE(g_found);
+
+        float x = IUI_SEARCH_VIEW_PADDING + 24.f;
+        float y = IUI_SEARCH_VIEW_HEADER_HEIGHT * 0.5f;
+        if (suggestion)
+            x = g_find_x + 2.f, y = g_find_y + ctx->font_height * 0.5f;
+
+        char name[16];
+        snprintf(name, sizeof(name), "Under%d", i);
+        overlay_click c = overlay_click_at(ctx, draw_search_view, &search, name,
+                                           x, y, deferred);
+        ASSERT_EQ(c.press.result, suggestion ? 1 : 0);
+        ASSERT_FALSE(search.open);
+        ASSERT_CLICK_CONSUMED(c);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Drag Cancellation Tests
+ *
+ * Window moves, window resizes and scrollbar drags end on the left release.
+ * iui_consume_left_click() hides that release, so it must end them itself:
+ * otherwise the drag stays armed and follows the pointer on the next,
+ * unrelated press anywhere on screen.
+ */
+
+#define DRAG_VIEW_W 160.f
+#define DRAG_VIEW_H 100.f
+
+/* A resizable window at (x, y) holding a scroll region with tall content.
+ * Returns the window's content origin (its first layout row).
+ */
+static iui_vec2 drag_window(iui_context *ctx,
+                            const char *name,
+                            float x,
+                            float y,
+                            iui_scroll_state *scroll)
+{
+    iui_begin_window(ctx, name, x, y, 220, 200, IUI_WINDOW_RESIZABLE);
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    iui_scroll_begin(ctx, scroll, DRAG_VIEW_W, DRAG_VIEW_H);
+    for (int i = 0; i < 20; i++)
+        iui_newline(ctx);
+    iui_scroll_end(ctx, scroll);
+    iui_end_window(ctx);
+    return (iui_vec2) {row.x, row.y};
+}
+
+/* Window position for which the point (x, y) hits a given part of it */
+typedef enum {
+    DRAG_TITLE,
+    DRAG_RESIZE,
+    DRAG_THUMB,
+} drag_part;
+
+static iui_vec2 drag_window_pos(const iui_context *ctx,
+                                drag_part part,
+                                float x,
+                                float y)
+{
+    float ox = ctx->padding * 2.f, oy = ctx->padding * 2.f + ctx->row_height;
+    switch (part) {
+    case DRAG_TITLE:
+        return (iui_vec2) {x - 60.f, y - ctx->padding - ctx->row_height * .5f};
+    case DRAG_RESIZE:
+        return (iui_vec2) {x - 220.f + ctx->corner * .5f,
+                           y - 200.f + ctx->corner * .5f};
+    case DRAG_THUMB:
+    default:
+        return (iui_vec2) {x + IUI_SCROLLBAR_W * .5f - DRAG_VIEW_W - ox,
+                           y - 5.f - oy};
+    }
+}
+
+/* Press at (x, y) in one frame that draws the window and then calls
+ * iui_consume_left_click() (standing in for an overlay control on top).
+ * Then press far from the window, below and right of it, hold, and move
+ * down-left: a drag still armed would move, grow or scroll the window.
+ */
+static void drag_then_consume(iui_context *ctx,
+                              const char *name,
+                              iui_vec2 pos,
+                              float x,
+                              float y,
+                              iui_scroll_state *scroll,
+                              bool *drag_started,
+                              bool *drag_ended)
+{
+    iui_update_mouse_pos(ctx, x, y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    drag_window(ctx, name, pos.x, pos.y, scroll);
+    *drag_started =
+        ctx->dragging_window || ctx->resizing_window || ctx->scroll_dragging;
+    iui_consume_left_click(ctx);
+    *drag_ended =
+        !ctx->dragging_window && !ctx->resizing_window && !ctx->scroll_dragging;
+    iui_end_frame(ctx);
+
+    /* The consumed release arrives, then an unrelated press-drag elsewhere */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    drag_window(ctx, name, pos.x, pos.y, scroll);
+    iui_end_frame(ctx);
+    iui_update_mouse_pos(ctx, 780.f, 560.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    for (int i = 1; i <= 2; i++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        drag_window(ctx, name, pos.x, pos.y, scroll);
+        iui_end_frame(ctx);
+        iui_update_mouse_pos(ctx, 780.f - 40.f * i, 560.f + 10.f * i);
+    }
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    drag_window(ctx, name, pos.x, pos.y, scroll);
+    iui_end_frame(ctx);
+}
+
+/* A window drag, a window resize and a scrollbar drag each start on the
+ * press, and iui_consume_left_click() in the same frame ends them: the next
+ * press-drag elsewhere moves, resizes and scrolls nothing.
+ */
+static void test_consume_left_click_ends_drags(void)
+{
+    TEST(consume_left_click_ends_drags);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    static const char *names[] = {"DragTitle", "DragResize", "DragThumb"};
+    const float x = 400.f, y = 300.f;
+    for (int part = DRAG_TITLE; part <= DRAG_THUMB; part++) {
+        iui_scroll_state scroll = {0};
+        iui_vec2 pos = drag_window_pos(ctx, part, x, y);
+
+        /* Settle: the scroll region learns its content height */
+        iui_update_mouse_pos(ctx, 780.f, 20.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_vec2 origin = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_end_frame(ctx);
+        ASSERT_TRUE(scroll.content_h > DRAG_VIEW_H);
+
+        bool started = false, ended = false;
+        drag_then_consume(ctx, names[part], pos, x, y, &scroll, &started,
+                          &ended);
+        ASSERT_TRUE(started);
+        ASSERT_TRUE(ended);
+        ASSERT_FALSE(ctx->suppress_left_release);
+
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_vec2 now = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_window *w = ctx->windows + ctx->num_windows - 1;
+        iui_end_frame(ctx);
+        ASSERT_EQ(now.x, origin.x);
+        ASSERT_EQ(now.y, origin.y);
+        ASSERT_EQ(w->width, 220.f);
+        ASSERT_EQ(w->height, 200.f);
+        ASSERT_EQ(scroll.scroll_y, 0.f);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Same as above through an overlay: a window under a dialog's OK button
+ * starts a drag on the press (windows do not check the modal), and the
+ * dialog, drawn after it, consumes the press. Whether or not the drag starts,
+ * the window must not follow a later press-drag elsewhere.
+ */
+static void test_dialog_click_ends_window_drag(void)
+{
+    TEST(dialog_click_ends_window_drag);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+    overlay_settle(ctx, draw_dialog, &dialog, "OK");
+    ASSERT_TRUE(g_found);
+    float x = g_find_x + 2.f, y = g_find_y + ctx->font_height * 0.5f;
+
+    for (int part = DRAG_TITLE; part <= DRAG_THUMB; part++) {
+        static const char *names[] = {"DlgTitle", "DlgResize", "DlgThumb"};
+        iui_scroll_state scroll = {0};
+        iui_vec2 pos = drag_window_pos(ctx, part, x, y);
+        if (part > DRAG_TITLE)
+            iui_dialog_show(&dialog, "Title", "Message", "OK");
+
+        iui_update_mouse_pos(ctx, 780.f, 20.f);
+        iui_vec2 origin = {0};
+        for (int i = 0; i < 2; i++) {
+            iui_begin_frame(ctx, 1.f / 60.f);
+            origin = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+            iui_dialog(ctx, &dialog, OVERLAY_SW, OVERLAY_SH);
+            iui_end_frame(ctx);
+        }
+
+        iui_update_mouse_pos(ctx, x, y);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        ASSERT_EQ(iui_dialog(ctx, &dialog, OVERLAY_SW, OVERLAY_SH), 0);
+        iui_end_frame(ctx);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+
+        /* Release (consumed), then press-drag in empty space below */
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_end_frame(ctx);
+        iui_update_mouse_pos(ctx, 780.f, 560.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        for (int i = 1; i <= 3; i++) {
+            iui_begin_frame(ctx, 1.f / 60.f);
+            drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+            iui_end_frame(ctx);
+            iui_update_mouse_pos(ctx, 780.f - 40.f * i, 560.f + 10.f * i);
+        }
+
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_vec2 now = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_window *w = ctx->windows + ctx->num_windows - 1;
+        iui_end_frame(ctx);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        ASSERT_EQ(now.x, origin.x);
+        ASSERT_EQ(now.y, origin.y);
+        ASSERT_EQ(w->width, 220.f);
+        ASSERT_EQ(w->height, 200.f);
+        ASSERT_EQ(scroll.scroll_y, 0.f);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a background window (drawn outside the modal) and an open
+ * dialog. Returns the window's content origin.
+ */
+static iui_vec2 blocked_window_frame(iui_context *ctx,
+                                     iui_dialog_state *dialog,
+                                     iui_scroll_state *scroll)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_vec2 origin = drag_window(ctx, "Background", 20.f, 20.f, scroll);
+    iui_dialog(ctx, dialog, OVERLAY_SW, OVERLAY_SH);
+    iui_end_frame(ctx);
+    return origin;
+}
+
+/* An open modal blocks windows and scroll regions outside it: no move or resize
+ * from a press on a background window's title bar or resize handle, and no
+ * scrollbar drag or wheel scrolling of its scroll region.
+ */
+static void test_modal_blocks_window_drag_and_scroll(void)
+{
+    TEST(modal_blocks_window_drag_and_scroll);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_dialog_state dialog = {0};
+    iui_scroll_state scroll = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+    iui_update_mouse_pos(ctx, 790.f, 590.f);
+    iui_vec2 origin = blocked_window_frame(ctx, &dialog, &scroll);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    ASSERT_TRUE(scroll.content_h > DRAG_VIEW_H);
+
+    /* Press-drag on the window title */
+    iui_update_mouse_pos(ctx, 80.f, 20.f + ctx->padding + 4.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    iui_update_mouse_pos(ctx, 120.f, 80.f);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_vec2 now = blocked_window_frame(ctx, &dialog, &scroll);
+    ASSERT_TRUE(dialog.open);
+    ASSERT_EQ(now.x, origin.x);
+    ASSERT_EQ(now.y, origin.y);
+
+    /* Wheel over the scroll region */
+    iui_update_mouse_pos(ctx, origin.x + 20.f, origin.y + 20.f);
+    iui_update_scroll(ctx, 0.f, -40.f);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    ASSERT_EQ(scroll.scroll_y, 0.f);
+
+    /* Press-drag on the scrollbar thumb */
+    iui_update_mouse_pos(ctx, origin.x + DRAG_VIEW_W - 2.f, origin.y + 5.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    iui_update_mouse_pos(ctx, origin.x + DRAG_VIEW_W - 2.f, origin.y + 80.f);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    blocked_window_frame(ctx, &dialog, &scroll);
+    ASSERT_EQ(scroll.scroll_y, 0.f);
+    ASSERT_TRUE(dialog.open);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of the drag window, a window with a slider, and the dialog when
+ * open (drawn last, as an overlay opened by application code would be).
+ */
+typedef struct {
+    iui_scroll_state scroll;
+    iui_dialog_state dialog;
+    float value;
+    iui_rect_t slider_row;
+    iui_vec2 origin; /* drag window's content origin */
+} drag_app;
+
+static void drag_app_frame(iui_context *ctx, drag_app *app)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    app->origin = drag_window(ctx, "Background", 20.f, 20.f, &app->scroll);
+    iui_begin_window(ctx, "Slider", 300, 300, 300, 150, IUI_WINDOW_PINNED);
+    app->slider_row = iui_get_layout_rect(ctx);
+    app->value = iui_slider(ctx, app->value, 0.f, 100.f, 1.f, NULL);
+    iui_end_window(ctx);
+    if (app->dialog.open)
+        iui_dialog(ctx, &app->dialog, OVERLAY_SW, OVERLAY_SH);
+    iui_end_frame(ctx);
+}
+
+/* A drag already under way when a modal opens (the application shows a dialog
+ * while the button is held) stops: moving the pointer no longer moves or
+ * resizes the window, scrolls the region, or changes the slider.
+ */
+static void test_modal_stops_drag_in_progress(void)
+{
+    TEST(modal_stops_drag_in_progress);
+    void *buffer = malloc(iui_min_memory_size());
+
+    for (int part = 0; part < 4; part++) {
+        iui_context *ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        drag_app app = {.value = 50.f};
+        iui_update_mouse_pos(ctx, 790.f, 590.f);
+        drag_app_frame(ctx, &app);
+        drag_app_frame(ctx, &app);
+        iui_window *w = NULL;
+        for (int i = 0; i < IUI_MAX_WINDOWS; i++) {
+            if (ctx->windows[i].id == iui_hash_str("Background"))
+                w = &ctx->windows[i];
+        }
+        ASSERT_NOT_NULL(w);
+
+        iui_vec2 at;
+        float dx = 10.f, dy = 10.f;
+        if (part == 0) { /* title bar */
+            at = (iui_vec2) {80.f, 20.f + ctx->padding + 4.f};
+        } else if (part == 1) { /* resize handle */
+            at = (iui_vec2) {w->pos.x + w->width - ctx->corner * 0.5f,
+                             w->pos.y + w->height - ctx->corner * 0.5f};
+        } else if (part == 2) { /* scrollbar thumb */
+            at = (iui_vec2) {app.origin.x + DRAG_VIEW_W - 2.f,
+                             app.origin.y + 5.f};
+            dx = 0.f;
+        } else { /* slider thumb at 50 */
+            at = (iui_vec2) {app.slider_row.x + app.slider_row.width * 0.5f,
+                             app.slider_row.y + app.slider_row.height * 0.5f};
+            dy = 0.f;
+        }
+
+        /* Start the drag and check that it follows the pointer */
+        iui_update_mouse_pos(ctx, at.x, at.y);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        drag_app_frame(ctx, &app);
+        iui_update_mouse_pos(ctx, at.x + dx, at.y + dy);
+        drag_app_frame(ctx, &app);
+        iui_vec2 pos = w->pos;
+        float width = w->width, scroll_y = app.scroll.scroll_y;
+        float value = app.value;
+        bool moved = part == 0   ? pos.x != 20.f
+                     : part == 1 ? width != 220.f
+                     : part == 2 ? scroll_y > 0.f
+                                 : value != 50.f;
+        ASSERT_TRUE(moved);
+
+        /* A dialog opens while the button is held */
+        iui_dialog_show(&app.dialog, "Title", "Message", "OK");
+        drag_app_frame(ctx, &app);
+        pos = w->pos;
+        width = w->width;
+        scroll_y = app.scroll.scroll_y;
+        value = app.value;
+        iui_update_mouse_pos(ctx, at.x + 3.f * dx, at.y + 3.f * dy);
+        drag_app_frame(ctx, &app);
+        drag_app_frame(ctx, &app);
+        ASSERT_TRUE(app.dialog.open);
+        ASSERT_EQ(w->pos.x, pos.x);
+        ASSERT_EQ(w->pos.y, pos.y);
+        ASSERT_EQ(w->width, width);
+        ASSERT_EQ(app.scroll.scroll_y, scroll_y);
+        ASSERT_EQ(app.value, value);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        drag_app_frame(ctx, &app);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Overlay Nesting Tests */
+
+/* Step one frame of an overlay draw function with no new input */
+static int overlay_step(iui_context *ctx, overlay_draw_fn draw, void *state)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    int result = draw(ctx, state);
+    iui_end_frame(ctx);
+    return result;
+}
+
+/* Click the text @label located by overlay_settle() and step one frame */
+static int overlay_click_label(iui_context *ctx,
+                               overlay_draw_fn draw,
+                               void *state,
+                               const char *label)
+{
+    overlay_settle(ctx, draw, state, label);
+    if (!g_found)
+        return -100;
+    test_simulate_click(ctx, g_find_x + 2.f,
+                        g_find_y + ctx->font_height * 0.5f);
+    return overlay_step(ctx, draw, state);
+}
+
+/* A full-screen dialog with a "Save" header action and a "More" button that
+ * opens a menu inside its content.
+ */
+typedef struct {
+    iui_fullscreen_dialog_state dialog;
+    iui_menu_state menu;
+    int saves, picks;
+} fs_menu_app;
+
+static int draw_fs_menu(iui_context *ctx, void *state)
+{
+    fs_menu_app *app = state;
+    if (!iui_fullscreen_dialog_begin(ctx, &app->dialog, OVERLAY_SW, OVERLAY_SH))
+        return 0;
+    if (iui_fullscreen_dialog_action(ctx, &app->dialog, "Save"))
+        app->saves++;
+    if (iui_button(ctx, "More", IUI_ALIGN_LEFT))
+        iui_menu_open(&app->menu, 300.f, 200.f);
+    if (iui_menu_begin(ctx, &app->menu, NULL)) {
+        if (iui_menu_add_item(ctx, &app->menu,
+                              &(iui_menu_item) {.text = "Rename"})) {
+            app->picks++;
+            iui_menu_close(&app->menu);
+        }
+        iui_menu_end(ctx, &app->menu);
+    }
+    iui_fullscreen_dialog_end(ctx, &app->dialog);
+    return 0;
+}
+
+/* A menu opened inside a full-screen dialog nests above it: it blocks the
+ * dialog's own header action, an outside press closes only the menu (and does
+ * not reach the action under it), and once the menu is gone the dialog takes
+ * input again.
+ */
+static void test_menu_inside_fullscreen_dialog(void)
+{
+    TEST(menu_inside_fullscreen_dialog);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    fs_menu_app app = {0};
+    iui_fullscreen_dialog_open(&app.dialog, "Edit");
+    overlay_click_label(ctx, draw_fs_menu, &app, "More");
+    ASSERT_TRUE(app.menu.open);
+    overlay_step(ctx, draw_fs_menu, &app);
+    ASSERT_TRUE(app.menu.open);
+    ASSERT_EQ(ctx->modal.depth, 2);
+    ASSERT_TRUE(ctx->modal.stack[0].owner == &app.dialog);
+    ASSERT_TRUE(ctx->modal.stack[1].owner == &app.menu);
+
+    /* A press on the dialog's action closes the menu, not the dialog */
+    overlay_click_label(ctx, draw_fs_menu, &app, "Save");
+    ASSERT_EQ(app.saves, 0);
+    ASSERT_FALSE(app.menu.open);
+    ASSERT_TRUE(app.dialog.open);
+    ASSERT_EQ(ctx->modal.depth, 1);
+
+    /* Reopen and pick the item */
+    overlay_click_label(ctx, draw_fs_menu, &app, "More");
+    ASSERT_TRUE(app.menu.open);
+    overlay_click_label(ctx, draw_fs_menu, &app, "Rename");
+    ASSERT_EQ(app.picks, 1);
+    ASSERT_FALSE(app.menu.open);
+    ASSERT_TRUE(app.dialog.open);
+    ASSERT_EQ(ctx->modal.depth, 1);
+    ASSERT_EQ(app.saves, 0);
+
+    /* Input is back with the dialog */
+    overlay_click_label(ctx, draw_fs_menu, &app, "Save");
+    ASSERT_EQ(app.saves, 1);
+    ASSERT_TRUE(app.dialog.open);
+
+    /* Closing the dialog leaves no modal behind */
+    test_simulate_click(ctx, IUI_FULLSCREEN_DIALOG_PADDING + 24.f,
+                        IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT * 0.5f);
+    overlay_step(ctx, draw_fs_menu, &app);
+    ASSERT_FALSE(app.dialog.open);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* A date or time picker opened from inside a search view or a full-screen
+ * dialog. The picker call is made every frame, open or not.
+ */
+typedef struct {
+    bool fullscreen, time;
+    iui_fullscreen_dialog_state dialog;
+    iui_search_view_state search;
+    iui_date_picker_state date;
+    iui_time_picker_state clock;
+    int opens, confirms;
+} picker_app;
+
+static int draw_picker_app(iui_context *ctx, void *state)
+{
+    picker_app *app = state;
+    bool in = app->fullscreen
+                  ? iui_fullscreen_dialog_begin(ctx, &app->dialog, OVERLAY_SW,
+                                                OVERLAY_SH)
+                  : iui_search_view_begin(ctx, &app->search, OVERLAY_SW,
+                                          OVERLAY_SH, "Find");
+    if (!in)
+        return 0;
+
+    bool pick = app->fullscreen ? iui_button(ctx, "Pick", IUI_ALIGN_LEFT)
+                                : iui_search_view_suggestion(ctx, &app->search,
+                                                             NULL, "Pick");
+    if (pick) {
+        app->opens++;
+        if (app->time)
+            iui_time_picker_show(&app->clock, 9, 41, false);
+        else
+            iui_date_picker_show(&app->date, 2026, 5, 20);
+    }
+
+    bool confirmed =
+        app->time ? iui_time_picker(ctx, &app->clock, OVERLAY_SW, OVERLAY_SH)
+                  : iui_date_picker(ctx, &app->date, OVERLAY_SW, OVERLAY_SH);
+    if (confirmed)
+        app->confirms++;
+
+    if (app->fullscreen)
+        iui_fullscreen_dialog_end(ctx, &app->dialog);
+    else
+        iui_search_view_end(ctx, &app->search);
+    return 0;
+}
+
+static bool picker_app_parent_open(const picker_app *app)
+{
+    return app->fullscreen ? app->dialog.open : app->search.open;
+}
+
+static bool picker_app_picker_open(const picker_app *app)
+{
+    return app->time ? app->clock.open : app->date.open;
+}
+
+/* Pickers nest above a search view or full-screen dialog: the parent's own
+ * controls are blocked while the picker is open, Cancel and OK close only the
+ * picker, and input then returns to the parent, whose close control finally
+ * releases everything.
+ */
+static void test_pickers_inside_fullscreen_overlays(void)
+{
+    TEST(pickers_inside_fullscreen_overlays);
+    void *buffer = malloc(iui_min_memory_size());
+
+    for (int i = 0; i < 8; i++) {
+        iui_context *ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        picker_app app = {.fullscreen = i & 1, .time = i & 2};
+        bool ok = i & 4;
+        const void *picker =
+            app.time ? (const void *) &app.clock : (const void *) &app.date;
+        if (app.fullscreen)
+            iui_fullscreen_dialog_open(&app.dialog, "Edit");
+        else
+            iui_search_view_open(&app.search);
+
+        overlay_click_label(ctx, draw_picker_app, &app, "Pick");
+        ASSERT_EQ(app.opens, 1);
+        ASSERT_TRUE(picker_app_picker_open(&app));
+        ASSERT_EQ(ctx->modal.depth, 2);
+        ASSERT_TRUE(ctx->modal.stack[1].owner == picker);
+
+        /* The parent's controls under the scrim are blocked */
+        overlay_click_label(ctx, draw_picker_app, &app, "Pick");
+        ASSERT_EQ(app.opens, 1);
+        float close_x = app.fullscreen ? IUI_FULLSCREEN_DIALOG_PADDING + 24.f
+                                       : IUI_SEARCH_VIEW_PADDING + 24.f;
+        float close_y = app.fullscreen
+                            ? IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT * 0.5f
+                            : IUI_SEARCH_VIEW_HEADER_HEIGHT * 0.5f;
+        test_simulate_click(ctx, close_x, close_y);
+        overlay_step(ctx, draw_picker_app, &app);
+        ASSERT_TRUE(picker_app_parent_open(&app));
+        ASSERT_TRUE(picker_app_picker_open(&app));
+        ASSERT_EQ(ctx->modal.depth, 2);
+
+        /* Cancel or OK closes the picker only */
+        overlay_click_label(ctx, draw_picker_app, &app, ok ? "OK" : "Cancel");
+        ASSERT_FALSE(picker_app_picker_open(&app));
+        ASSERT_EQ(app.confirms, ok ? 1 : 0);
+        ASSERT_TRUE(picker_app_parent_open(&app));
+        ASSERT_EQ(ctx->modal.depth, 1);
+
+        /* The parent takes input again */
+        overlay_click_label(ctx, draw_picker_app, &app, "Pick");
+        ASSERT_EQ(app.opens, 2);
+        ASSERT_TRUE(picker_app_picker_open(&app));
+        if (app.time)
+            iui_time_picker_close(&app.clock);
+        else
+            iui_date_picker_close(&app.date);
+        overlay_step(ctx, draw_picker_app, &app);
+        ASSERT_EQ(ctx->modal.depth, 1);
+
+        test_simulate_click(ctx, close_x, close_y);
+        overlay_step(ctx, draw_picker_app, &app);
+        ASSERT_FALSE(picker_app_parent_open(&app));
+        overlay_step(ctx, draw_picker_app, &app);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Every modal overlay kind, for table-driven tests */
+typedef enum {
+    OV_MENU,
+    OV_DIALOG,
+    OV_FULLSCREEN,
+    OV_SEARCH,
+    OV_DATE,
+    OV_TIME,
+    OV_SIDE_SHEET,
+    OV_BOTTOM_SHEET,
+    OV_DRAWER,
+    OV_COUNT,
+} overlay_kind;
+
+typedef struct {
+    iui_menu_state menu;
+    iui_dialog_state dialog;
+    iui_fullscreen_dialog_state fullscreen;
+    iui_search_view_state search;
+    iui_date_picker_state date;
+    iui_time_picker_state clock;
+    iui_side_sheet_state side;
+    iui_bottom_sheet_state bottom;
+    iui_nav_drawer_state drawer;
+} overlay_set;
+
+static const void *overlay_owner(const overlay_set *s, overlay_kind k)
+{
+    switch (k) {
+    case OV_MENU:
+        return &s->menu;
+    case OV_DIALOG:
+        return &s->dialog;
+    case OV_FULLSCREEN:
+        return &s->fullscreen;
+    case OV_SEARCH:
+        return &s->search;
+    case OV_DATE:
+        return &s->date;
+    case OV_TIME:
+        return &s->clock;
+    case OV_SIDE_SHEET:
+        return &s->side;
+    case OV_BOTTOM_SHEET:
+        return &s->bottom;
+    case OV_DRAWER:
+    default:
+        return &s->drawer;
+    }
+}
+
+static void overlay_open(overlay_set *s, overlay_kind k)
+{
+    switch (k) {
+    case OV_MENU:
+        iui_menu_open(&s->menu, 300.f, 200.f);
+        break;
+    case OV_DIALOG:
+        iui_dialog_show(&s->dialog, "Title", "Message", "OK");
+        break;
+    case OV_FULLSCREEN:
+        iui_fullscreen_dialog_open(&s->fullscreen, "Edit");
+        break;
+    case OV_SEARCH:
+        iui_search_view_open(&s->search);
+        break;
+    case OV_DATE:
+        iui_date_picker_show(&s->date, 2026, 1, 2);
+        break;
+    case OV_TIME:
+        iui_time_picker_show(&s->clock, 8, 0, true);
+        break;
+    case OV_SIDE_SHEET:
+        s->side.modal = true;
+        s->side.anim_progress = 1.f;
+        iui_side_sheet_open(&s->side);
+        break;
+    case OV_BOTTOM_SHEET:
+        s->bottom.modal = true;
+        s->bottom.anim_progress = 1.f;
+        iui_bottom_sheet_open(&s->bottom);
+        break;
+    case OV_DRAWER:
+    default:
+        s->drawer.modal = true;
+        s->drawer.anim_progress = 1.f;
+        iui_nav_drawer_open(&s->drawer);
+        break;
+    }
+}
+
+static bool overlay_is_open(const overlay_set *s, overlay_kind k)
+{
+    switch (k) {
+    case OV_MENU:
+        return s->menu.open;
+    case OV_DIALOG:
+        return s->dialog.open;
+    case OV_FULLSCREEN:
+        return s->fullscreen.open;
+    case OV_SEARCH:
+        return s->search.open;
+    case OV_DATE:
+        return s->date.open;
+    case OV_TIME:
+        return s->clock.open;
+    case OV_SIDE_SHEET:
+        return s->side.open;
+    case OV_BOTTOM_SHEET:
+        return s->bottom.open;
+    case OV_DRAWER:
+    default:
+        return s->drawer.open;
+    }
+}
+
+/* Draw one overlay the way an application does every frame */
+static void overlay_draw(iui_context *ctx, overlay_set *s, overlay_kind k)
+{
+    switch (k) {
+    case OV_MENU:
+        if (iui_menu_begin(ctx, &s->menu, NULL)) {
+            iui_menu_add_item(ctx, &s->menu, &(iui_menu_item) {.text = "Item"});
+            iui_menu_end(ctx, &s->menu);
+        }
+        break;
+    case OV_DIALOG:
+        iui_dialog(ctx, &s->dialog, OVERLAY_SW, OVERLAY_SH);
+        break;
+    case OV_FULLSCREEN:
+        if (iui_fullscreen_dialog_begin(ctx, &s->fullscreen, OVERLAY_SW,
+                                        OVERLAY_SH))
+            iui_fullscreen_dialog_end(ctx, &s->fullscreen);
+        break;
+    case OV_SEARCH:
+        if (iui_search_view_begin(ctx, &s->search, OVERLAY_SW, OVERLAY_SH,
+                                  "Find"))
+            iui_search_view_end(ctx, &s->search);
+        break;
+    case OV_DATE:
+        iui_date_picker(ctx, &s->date, OVERLAY_SW, OVERLAY_SH);
+        break;
+    case OV_TIME:
+        iui_time_picker(ctx, &s->clock, OVERLAY_SW, OVERLAY_SH);
+        break;
+    case OV_SIDE_SHEET:
+        if (iui_side_sheet_begin(ctx, &s->side, OVERLAY_SW, OVERLAY_SH))
+            iui_side_sheet_end(ctx, &s->side);
+        break;
+    case OV_BOTTOM_SHEET:
+        if (iui_bottom_sheet_begin(ctx, &s->bottom, OVERLAY_SW, OVERLAY_SH))
+            iui_bottom_sheet_end(ctx, &s->bottom);
+        break;
+    case OV_DRAWER:
+    default:
+        if (iui_nav_drawer_begin(ctx, &s->drawer, 0.f, 0.f, OVERLAY_SH))
+            iui_nav_drawer_end(ctx, &s->drawer);
+        break;
+    }
+}
+
+/* A closed overlay of another kind, still drawn every frame before or after
+ * the open one (the usual unguarded call), must not release the modal the
+ * open overlay holds.
+ */
+static void test_stale_overlay_keeps_other_owner(void)
+{
+    TEST(stale_overlay_keeps_other_owner);
+    void *buffer = malloc(iui_min_memory_size());
+
+    for (int owner = 0; owner < OV_COUNT; owner++) {
+        for (int after = 0; after <= 1; after++) {
+            iui_context *ctx = create_test_context(buffer, false);
+            ASSERT_NOT_NULL(ctx);
+            overlay_set s = {0};
+            overlay_open(&s, owner);
+            iui_update_mouse_pos(ctx, 790.f, 590.f);
+
+            for (int frame = 0; frame < 3; frame++) {
+                iui_begin_frame(ctx, 1.f / 60.f);
+                for (int k = 0; k < OV_COUNT; k++) {
+                    if (k != owner && !after)
+                        overlay_draw(ctx, &s, k);
+                }
+                overlay_draw(ctx, &s, owner);
+                for (int k = 0; k < OV_COUNT; k++) {
+                    if (k != owner && after)
+                        overlay_draw(ctx, &s, k);
+                }
+                /* Still blocking a widget drawn outside it */
+                bool blocked = !iui_should_process_input(
+                    ctx, (iui_rect_t) {780.f, 580.f, 20.f, 20.f});
+                iui_end_frame(ctx);
+
+                ASSERT_TRUE(blocked);
+                ASSERT_TRUE(overlay_is_open(&s, owner));
+                ASSERT_EQ(ctx->modal.depth, 1);
+                ASSERT_TRUE(ctx->modal.stack[0].owner ==
+                            overlay_owner(&s, owner));
+            }
+        }
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* An open overlay whose draw call simply stops (the application switched
+ * views) releases its modal at the end of the first frame it is missing, and
+ * a button behind it works again on the next frame.
+ */
+static void test_orphaned_overlays_release_modal(void)
+{
+    TEST(orphaned_overlays_release_modal);
+    void *buffer = malloc(iui_min_memory_size());
+
+    for (int kind = 0; kind < OV_COUNT; kind++) {
+        iui_context *ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        overlay_set s = {0};
+        overlay_open(&s, kind);
+        iui_update_mouse_pos(ctx, 790.f, 590.f);
+        for (int frame = 0; frame < 2; frame++) {
+            iui_begin_frame(ctx, 1.f / 60.f);
+            overlay_draw(ctx, &s, kind);
+            iui_end_frame(ctx);
+        }
+        ASSERT_TRUE(iui_is_modal_active(ctx));
+        ASSERT_TRUE(ctx->modal.stack[0].owner == overlay_owner(&s, kind));
+
+        /* The view switches: the overlay is no longer drawn */
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_end_frame(ctx);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+        ASSERT_TRUE(overlay_is_open(&s, kind));
+
+        char name[16];
+        snprintf(name, sizeof(name), "Orphan%d", kind);
+        test_simulate_click(ctx, 600.f, 400.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        bool clicked = under_button(ctx, name, 600.f, 400.f);
+        iui_end_frame(ctx);
+        ASSERT_TRUE(clicked);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A picker that stops being drawn inside a full-screen dialog or search view
+ * is released alone: its parent keeps the modal and gets input back. When the
+ * parent stops being drawn, both go.
+ */
+static void test_orphaned_nested_picker_releases_modal(void)
+{
+    TEST(orphaned_nested_picker_releases_modal);
+    void *buffer = malloc(iui_min_memory_size());
+
+    for (int i = 0; i < 4; i++) {
+        iui_context *ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        picker_app app = {.fullscreen = i & 1, .time = i & 2};
+        if (app.fullscreen)
+            iui_fullscreen_dialog_open(&app.dialog, "Edit");
+        else
+            iui_search_view_open(&app.search);
+        overlay_click_label(ctx, draw_picker_app, &app, "Pick");
+        overlay_step(ctx, draw_picker_app, &app);
+        ASSERT_EQ(ctx->modal.depth, 2);
+
+        /* Draw the parent alone: the picker drops out, the parent stays */
+        iui_begin_frame(ctx, 1.f / 60.f);
+        bool in = app.fullscreen
+                      ? iui_fullscreen_dialog_begin(ctx, &app.dialog,
+                                                    OVERLAY_SW, OVERLAY_SH)
+                      : iui_search_view_begin(ctx, &app.search, OVERLAY_SW,
+                                              OVERLAY_SH, "Find");
+        ASSERT_TRUE(in);
+        if (app.fullscreen)
+            iui_fullscreen_dialog_end(ctx, &app.dialog);
+        else
+            iui_search_view_end(ctx, &app.search);
+        iui_end_frame(ctx);
+        ASSERT_EQ(ctx->modal.depth, 1);
+        ASSERT_TRUE(
+            ctx->modal.stack[0].owner ==
+            (app.fullscreen ? (void *) &app.dialog : (void *) &app.search));
+        ASSERT_TRUE(picker_app_picker_open(&app));
+
+        /* The parent's own control works again (the still-open picker is
+         * drawn again first, so close it to keep it from re-nesting)
+         */
+        if (app.time)
+            iui_time_picker_close(&app.clock);
+        else
+            iui_date_picker_close(&app.date);
+        overlay_click_label(ctx, draw_picker_app, &app, "Pick");
+        ASSERT_EQ(app.opens, 2);
+        ASSERT_EQ(ctx->modal.depth, 2);
+
+        /* Nothing drawn at all: parent and child both go */
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_end_frame(ctx);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of full-screen dialog @a whose content tries to begin dialog @b and
+ * then hit-tests @probe.
+ *
+ * Returns the probe's state.
+ */
+static iui_state_t nested_fullscreen_frame(iui_context *ctx,
+                                           iui_fullscreen_dialog_state *a,
+                                           iui_fullscreen_dialog_state *b,
+                                           iui_rect_t probe,
+                                           bool *b_began)
+{
+    iui_state_t state = IUI_STATE_DEFAULT;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+    if (iui_fullscreen_dialog_begin(ctx, a, 800.f, 600.f)) {
+        *b_began = iui_fullscreen_dialog_begin(ctx, b, 800.f, 600.f);
+        if (*b_began)
+            iui_fullscreen_dialog_end(ctx, b);
+        state = iui_get_component_state(ctx, probe, false);
+        iui_fullscreen_dialog_end(ctx, a);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return state;
+}
+
+/* A full-screen dialog begun inside another cannot render (only one surface at
+ * a time). Its failed begin must not keep a modal slot that blocks the dialog
+ * it was begun from, frame after frame.
+ */
+static void test_failed_fullscreen_dialog_releases_modal(void)
+{
+    TEST(failed_fullscreen_dialog_releases_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_fullscreen_dialog_state a = {0}, b = {0};
+    iui_fullscreen_dialog_open(&a, "Outer");
+    iui_fullscreen_dialog_open(&b, "Inner");
+    iui_rect_t probe = {300.f, 300.f, 40.f, 40.f};
+    iui_update_mouse_pos(ctx, 310.f, 310.f);
+
+    for (int frame = 0; frame < 3; frame++) {
+        bool b_began = true;
+        iui_state_t state =
+            nested_fullscreen_frame(ctx, &a, &b, probe, &b_began);
+        ASSERT_FALSE(b_began);
+        ASSERT_EQ(state, IUI_STATE_HOVERED);
+        ASSERT_EQ(ctx->modal.depth, 1);
+        ASSERT_TRUE(ctx->modal.stack[0].owner == &a);
+    }
+
+    /* Same when the clip stack is exhausted (after a frame without @a) */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    iui_begin_frame(ctx, 1.f / 60.f);
+    int pushed = 0;
+    while (iui_push_clip(ctx, (iui_rect_t) {0, 0, 800.f, 600.f}))
+        pushed++;
+    ASSERT_FALSE(iui_fullscreen_dialog_begin(ctx, &b, 800.f, 600.f));
+    ASSERT_FALSE(iui_overlay_modal_owns(ctx, &b));
+    ASSERT_TRUE(iui_should_process_input(ctx, probe));
+    while (pushed--)
+        iui_pop_clip(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a short window holding a dropdown and an open-able menu, clipped
+ * at the window's bottom edge.
+ *
+ * Returns the menu item click.
+ */
+static bool clipped_overlay_frame(iui_context *ctx,
+                                  int *selected,
+                                  iui_menu_state *menu,
+                                  iui_rect_t *field,
+                                  iui_rect_t *clip)
+{
+    bool clicked = false;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Short", 0, 0, 300, 120, IUI_WINDOW_PINNED);
+    *clip = ctx->clip.stack[ctx->clip.depth - 1];
+    *field = iui_get_layout_rect(ctx);
+    iui_dropdown_options options = {
+        .options = g_nested_options,
+        .option_count = 4,
+        .selected_index = selected,
+    };
+    iui_dropdown(ctx, &options);
+    if (iui_menu_begin(ctx, menu, NULL)) {
+        for (int i = 0; i < 4; i++)
+            clicked |=
+                iui_menu_add_item(ctx, menu, &(iui_menu_item) {.text = "Item"});
+        iui_menu_end(ctx, menu);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Dropdown options and menu items cut off by the clip of the window they are
+ * drawn in cannot be clicked where they are not shown; a press there is outside
+ * the overlay and just closes it.
+ */
+static void test_overlay_hit_test_respects_clip(void)
+{
+    TEST(overlay_hit_test_respects_clip);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    iui_menu_state menu = {0};
+    iui_rect_t field, clip;
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+
+    /* Open the dropdown; its last option lies below the window's clip */
+    test_simulate_click(ctx, field.x + 10.f, field.y + 10.f);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    float last_y =
+        field.y + IUI_DROPDOWN_HEIGHT + 3.5f * IUI_DROPDOWN_ITEM_HEIGHT;
+    ASSERT_TRUE(last_y > clip.y + clip.height);
+    test_simulate_click(ctx, field.x + 10.f, last_y);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    ASSERT_EQ(selected, 0);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    /* Same for a menu whose lower items fall below the window */
+    iui_menu_open(&menu, 20.f, clip.y + clip.height - 40.f);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    clipped_overlay_frame(ctx, &selected, &menu, &field, &clip);
+    float item_y = clip.y + clip.height - 40.f + IUI_MENU_PADDING_V +
+                   2.5f * IUI_MENU_ITEM_HEIGHT;
+    ASSERT_TRUE(item_y > clip.y + clip.height);
+    test_simulate_click(ctx, 40.f, item_y);
+    ASSERT_FALSE(clipped_overlay_frame(ctx, &selected, &menu, &field, &clip));
+    ASSERT_FALSE(menu.open);
+
+    free(buffer);
+    PASS();
+}
+
+/* A full-screen dialog begun inside a small window covers the whole screen: its
+ * surface and content are not cut to the window's clip.
+ */
+static void test_fullscreen_dialog_escapes_window_clip(void)
+{
+    TEST(fullscreen_dialog_escapes_window_clip);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Small", 300, 300, 100, 100, IUI_WINDOW_PINNED);
+    int depth = ctx->clip.depth;
+    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    iui_rect_t clip = ctx->clip.stack[ctx->clip.depth - 1];
+    ASSERT_EQ(clip.x, 0.f);
+    ASSERT_EQ(clip.y, 0.f);
+    ASSERT_EQ(clip.width, 800.f);
+    ASSERT_EQ(clip.height, 600.f);
+    iui_fullscreen_dialog_end(ctx, &dialog);
+    ASSERT_EQ(ctx->clip.depth, depth);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runners */
 
 void run_input_layer_tests(void)
@@ -2115,6 +3606,7 @@ void run_modal_tests(void)
     test_modal_stack_overflow_reported();
     test_modal_reentry_cycle_closes();
     test_fullscreen_dialog_inside_scroll();
+    test_overlay_skips_content_on_full_stack();
     test_fullscreen_dialog_content_layout();
     test_time_picker_24h_inner_ring();
     SECTION_END();
@@ -2235,5 +3727,33 @@ void run_dialog_tests(void)
     test_dialog_close_releases_modal();
     test_dialog_long_utf8_button_label();
     test_dialog_clips_long_message();
+    SECTION_END();
+}
+
+void run_overlay_click_tests(void)
+{
+    SECTION_BEGIN("Overlay Click Consumption");
+    test_dialog_button_consumes_click();
+    test_fullscreen_dialog_consumes_click();
+    test_pickers_consume_confirm_click();
+    test_search_view_consumes_click();
+    test_consume_left_click_ends_drags();
+    test_dialog_click_ends_window_drag();
+    test_modal_blocks_window_drag_and_scroll();
+    test_modal_stops_drag_in_progress();
+    SECTION_END();
+}
+
+void run_overlay_nesting_tests(void)
+{
+    SECTION_BEGIN("Overlay Nesting");
+    test_menu_inside_fullscreen_dialog();
+    test_pickers_inside_fullscreen_overlays();
+    test_stale_overlay_keeps_other_owner();
+    test_orphaned_overlays_release_modal();
+    test_orphaned_nested_picker_releases_modal();
+    test_failed_fullscreen_dialog_releases_modal();
+    test_overlay_hit_test_respects_clip();
+    test_fullscreen_dialog_escapes_window_clip();
     SECTION_END();
 }

@@ -39,10 +39,16 @@ void iui_update_mouse_buttons(iui_context *ctx,
      * the order is kept: a release followed by a new press leaves the button
      * held, and the release keeps the press position of its own click.
      */
-    if (pressed & IUI_MOUSE_LEFT)
+    if (pressed & IUI_MOUSE_LEFT) {
+        ctx->left_release_first = (ctx->mouse_released & IUI_MOUSE_LEFT) != 0;
         ctx->left_press_pos = ctx->mouse_pos;
-    if (released & IUI_MOUSE_LEFT)
+        ctx->left_press_frame = ctx->input_frame;
+    }
+    if (released & IUI_MOUSE_LEFT) {
+        ctx->left_release_first = false;
         ctx->left_release_press_pos = ctx->left_press_pos;
+        ctx->left_release_frame = ctx->left_press_frame;
+    }
     ctx->mouse_pressed |= pressed;
     ctx->mouse_released |= released;
     /* Update held buttons: add newly pressed, remove newly released */
@@ -53,9 +59,14 @@ void iui_update_mouse_buttons(iui_context *ctx,
 void iui_consume_left_click(iui_context *ctx)
 {
     ctx->suppress_left_release = (ctx->mouse_held & IUI_MOUSE_LEFT) != 0;
+
+    /* A release that ended an earlier click this frame is not part of the
+     * consumed one: widgets drawn later still see it.
+     */
+    if (!(ctx->left_release_first && (ctx->mouse_pressed & IUI_MOUSE_LEFT)))
+        ctx->mouse_released &= ~IUI_MOUSE_LEFT;
     ctx->mouse_pressed &= ~IUI_MOUSE_LEFT;
     ctx->mouse_held &= ~IUI_MOUSE_LEFT;
-    ctx->mouse_released &= ~IUI_MOUSE_LEFT;
 
     /* Finish any drags whose release will now be hidden from widgets. */
     ctx->resizing_window = NULL;
@@ -108,7 +119,9 @@ void iui_input_frame_begin(iui_context *ctx)
         return;
     ctx->mouse_pressed = 0;
     ctx->mouse_released = 0;
+    ctx->left_release_first = false;
     ctx->key_pressed = IUI_KEY_NONE;
     ctx->char_input = 0;
+    ctx->input_frame++;
     /* Note: scroll_wheel_dx/dy cleared after scroll regions process them */
 }

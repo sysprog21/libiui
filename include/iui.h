@@ -40,8 +40,12 @@
 #ifndef IUI_MAX_INPUT_LAYERS
 #define IUI_MAX_INPUT_LAYERS 8
 #endif
+
+/* Surfaces that shield what is drawn under them per frame: every window, and
+ * every standard sheet or drawer, takes one
+ */
 #ifndef IUI_MAX_BLOCKING_REGIONS
-#define IUI_MAX_BLOCKING_REGIONS 16
+#define IUI_MAX_BLOCKING_REGIONS (IUI_MAX_WINDOWS + 16)
 #endif
 #ifndef IUI_MAX_FOCUSABLE_WIDGETS
 #define IUI_MAX_FOCUSABLE_WIDGETS 64
@@ -876,6 +880,10 @@ void iui_begin_frame(iui_context *ctx, float delta_time);
  * @width: initial width in pixels, can be changed by the user
  * @height: initial height in pixels, can be changed by the user
  * @options: combination of options from iui_window_option_t
+ *
+ * Windows stack in draw order: one begun later in the frame is on top, and from
+ * the next frame on it takes the pointer where it covers windows drawn before
+ * it, so one click reaches only the topmost window.
  *
  * Returns true on success. Call iui_end_window only after a successful begin.
  */
@@ -2341,7 +2349,8 @@ int iui_dialog(iui_context *ctx,
  * - Content area for custom widgets: between begin and end, widgets lay out
  *   below the header as in a window of their own, whether or not the dialog
  *   is begun inside a window; end restores the caller's window and layout.
- *   Only one full-screen dialog can render content at a time.
+ *   Only one full-screen dialog can render content at a time; begin returns
+ *   false (and blocks nothing) for one begun while another is rendering.
  *
  * Dimensions (MD3):
  * - Header height: 56dp
