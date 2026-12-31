@@ -331,6 +331,17 @@ static void slider_draw_indicator(iui_context *ctx,
         iui_pop_clip(ctx);
 }
 
+/* Identity of a slider of kind @kind at the layout position, in the window and
+ * the iui_push_id() scope drawing now, so sliders at the same place in stacked
+ * windows do not share a drag or an animation.
+ */
+static uint32_t slider_base_id(const iui_context *ctx, uint32_t kind)
+{
+    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+    uint32_t scope = iui_hash_u32(iui_hash_u32(iui_id_seed(ctx), kind), window);
+    return iui_hash_u32(scope, iui_hash_pos(ctx->layout.x, ctx->layout.y));
+}
+
 /* Slider with customizable appearance and behavior.
  *
  * Animation State Encoding:
@@ -356,8 +367,8 @@ float iui_slider(iui_context *ctx,
     /* ID from the layout position, masked to 31 bits for the drag/animation
      * encoding above (iui_slider_masked_id also avoids a zero ID).
      */
-    uint32_t slider_id = iui_slider_masked_id(
-        IUI_HASH_SLIDER ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
+    uint32_t slider_id =
+        iui_slider_masked_id(slider_base_id(ctx, IUI_HASH_SLIDER));
     iui_register_slider(ctx, slider_id);
 
     value = clamp_float(min, max, value);
@@ -498,8 +509,7 @@ bool iui_range_slider(iui_context *ctx,
     float high_x = slider_x(track_rect, min, max, high);
 
     /* IDs of the two thumbs */
-    uint32_t base_id =
-        IUI_HASH_RANGE_SLIDER ^ iui_hash_pos(ctx->layout.x, ctx->layout.y);
+    uint32_t base_id = slider_base_id(ctx, IUI_HASH_RANGE_SLIDER);
     uint32_t id_low = iui_slider_masked_id(base_id);
     uint32_t id_high = iui_slider_masked_id(base_id ^ 0x12345678u);
     iui_register_slider(ctx, id_low);

@@ -378,8 +378,11 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     /* Reset focus tracking and widget IDs for new frame */
     ctx->focus_count = 0;
     ctx->focus_index = -1;
+    ctx->focus_seen = false;
+    ctx->focus_key_match = 0;
+    ctx->focus_key_ambiguous = false;
     ctx->frame_id_count = 0;
-    memset(ctx->frame_id_filter, 0, sizeof(ctx->frame_id_filter));
+    memset(ctx->frame_ids, 0, sizeof(ctx->frame_ids));
 
     /* Reset app bar state for new frame */
     ctx->appbar_active = false;

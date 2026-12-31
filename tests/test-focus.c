@@ -432,6 +432,70 @@ static void test_focus_prev_through_duplicate_labels(void)
     PASS();
 }
 
+/* Draw window A, and window B unless @hide_b, each with an unscoped "Delete"
+ * button.
+ */
+static void delete_windows_frame(iui_context *ctx, bool hide_b)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "A", 0, 0, 300, 300, 0);
+    iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+    iui_end_window(ctx);
+    if (!hide_b) {
+        iui_begin_window(ctx, "B", 400, 0, 300, 300, 0);
+        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_end_window(ctx);
+    }
+    iui_end_frame(ctx);
+}
+
+/* Focus follows a renamed widget only in its own window: hiding the window of
+ * the focused "Delete" does not move focus to another window's "Delete". When
+ * the name matches several widgets in the window, focus is cleared.
+ */
+static void test_focus_recovery_stays_in_window(void)
+{
+    TEST(focus_recovery_stays_in_window);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    delete_windows_frame(ctx, false);
+    iui_focus_next(ctx);
+    delete_windows_frame(ctx, false);
+    uint32_t in_a = iui_get_focused_id(ctx);
+    iui_focus_next(ctx);
+    delete_windows_frame(ctx, false);
+    uint32_t in_b = iui_get_focused_id(ctx);
+    delete_windows_frame(ctx, true);
+    uint32_t hidden = iui_get_focused_id(ctx);
+
+    /* Two "Delete" buttons in one window both move: neither takes focus */
+    ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_end_frame(ctx);
+    iui_focus_next(ctx);
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "C", 0, 0, 300, 300, 0);
+        if (frame == 2)
+            iui_newline(ctx);
+        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_newline(ctx);
+        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    uint32_t ambiguous = iui_get_focused_id(ctx);
+    free(buffer);
+
+    ASSERT_TRUE(in_a != 0 && in_b != 0 && in_a != in_b);
+    ASSERT_TRUE(hidden != in_a);
+    ASSERT_EQ(ambiguous, 0u);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_focus_tests(void)
@@ -459,6 +523,7 @@ void run_focus_tests(void)
     test_focus_extended_functions();
     test_focus_by_name_outside_scope();
     test_focus_prev_through_duplicate_labels();
+    test_focus_recovery_stays_in_window();
 
     SECTION_END();
 }

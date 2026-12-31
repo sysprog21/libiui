@@ -332,6 +332,9 @@ typedef struct {
  * Padding minimized by ordering: pointers -> size_t -> int -> float -> bool.
  */
 
+/* Slots of the per-frame widget ID set, kept at most three quarters full */
+#define IUI_FRAME_ID_SLOTS (2 * IUI_MAX_FOCUSABLE_WIDGETS)
+
 struct iui_context {
     /* HOT PATH - Rendering (accessed every widget) */
     iui_renderer_t renderer;
@@ -384,8 +387,14 @@ struct iui_context {
     /* WARM PATH - Focus System (counters only, arrays moved to COLD) */
     uint32_t focused_widget_id;
     uint32_t focused_key; /* name key (iui_label_id) of the focused widget */
+    /* First widget this frame with focused_key but another ID in the focused
+     * widget's window (0 = none), for a focused widget whose ID changed when
+     * the layout moved it
+     */
+    uint32_t focus_key_match;
+    uint32_t focus_window; /* window ID of the focused widget, if known */
     int focus_count, focus_index, focus_navigation_direction;
-    int frame_id_count; /* entries in frame_ids */
+    int frame_id_count; /* IDs stored in frame_ids */
     /* Primitives drawn so far (wrapping), so a grid tells whether its current
      * cell holds anything
      */
@@ -401,6 +410,9 @@ struct iui_context {
     /* COOL PATH - Layout Mode Flags (grouped to avoid per-struct padding) */
     bool in_grid, focus_navigation_pending, focus_by_name_pending,
         appbar_active;
+    bool focus_seen; /* the focused widget's ID was registered this frame */
+    bool focus_window_known;  /* focus_window is set */
+    bool focus_key_ambiguous; /* more than one widget matched focus_key_match */
 
     /* COOL PATH - Widget-Specific State */
     struct {
@@ -454,12 +466,13 @@ struct iui_context {
 
     /* COLD PATH - Large Arrays (focus navigation and widget IDs) */
     uint32_t focus_order[IUI_MAX_FOCUSABLE_WIDGETS];
-    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS]; /* name key per entry */
-    uint32_t frame_ids[IUI_MAX_FOCUSABLE_WIDGETS];  /* widget IDs this frame */
-    /* Bit (id % 256) set for each ID in frame_ids, so a new ID is usually known
-     * to be unused without scanning them
+    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS];    /* name key per entry */
+    uint32_t focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window ID per entry */
+    /* Widget IDs drawn this frame: an open-addressed set (0 = empty slot), so
+     * telling a repeated ID apart costs the same however many widgets came
+     * before it
      */
-    uint64_t frame_id_filter[4];
+    uint32_t frame_ids[IUI_FRAME_ID_SLOTS];
 
     /* COLD PATH - ID Stack and String Buffer */
     uint32_t id_stack[IUI_ID_STACK_SIZE];

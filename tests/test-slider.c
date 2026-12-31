@@ -473,6 +473,55 @@ static void test_slider_labelled_click(void)
     PASS();
 }
 
+/* Draw a slider at the same place in window "Back" and window "Front" on top of
+ * it, with values @back and @front; @row receives the layout row.
+ */
+static void stacked_sliders_frame(iui_context *ctx,
+                                  float *back,
+                                  float *front,
+                                  iui_rect_t *row)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Back", 0, 0, 400, 300, 0);
+    *back = iui_slider(ctx, *back, 0.f, 100.f, 1.f, NULL);
+    iui_end_window(ctx);
+    iui_begin_window(ctx, "Front", 0, 0, 400, 300, 0);
+    if (row)
+        *row = iui_get_layout_rect(ctx);
+    *front = iui_slider(ctx, *front, 0.f, 100.f, 1.f, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* Dragging the front one of two sliders at the same place in stacked windows
+ * leaves the covered one alone.
+ */
+static void test_slider_stacked_windows(void)
+{
+    TEST(slider_stacked_windows);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    float back = 50.f, front = 50.f;
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    stacked_sliders_frame(ctx, &back, &front, &row);
+    stacked_sliders_frame(ctx, &back, &front, NULL);
+
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), slider_track_y(row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    stacked_sliders_frame(ctx, &back, &front, NULL);
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), slider_track_y(row));
+    stacked_sliders_frame(ctx, &back, &front, NULL);
+    stacked_sliders_frame(ctx, &back, &front, NULL);
+    free(buffer);
+
+    ASSERT_NEAR(front, 80.f, 1.f);
+    ASSERT_NEAR(back, 50.f, 0.001f);
+    PASS();
+}
+
 /* Test Suite Runner */
 void run_slider_tests(void)
 {
@@ -492,5 +541,6 @@ void run_slider_tests(void)
     test_slider_disabled_no_interaction();
     test_slider_click_to_value();
     test_slider_labelled_click();
+    test_slider_stacked_windows();
     SECTION_END();
 }

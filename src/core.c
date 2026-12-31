@@ -412,23 +412,58 @@ void iui_pop_id(iui_context *ctx)
  * key, so a name resolves in the scope active at the call.
  */
 
-static bool frame_id_used(const iui_context *ctx, uint32_t id)
+/* Claim the nonzero @id for this frame.
+ *
+ * Returns false if a widget drawn earlier this frame has it. Once the set is
+ * three quarters full, new IDs are no longer stored, so they are no longer
+ * deduplicated.
+ */
+static bool frame_id_claim(iui_context *ctx, uint32_t id)
 {
-    if (!(ctx->frame_id_filter[(id >> 6) & 3] & (1ull << (id & 63))))
-        return false;
-    for (int i = 0; i < ctx->frame_id_count; i++) {
-        if (ctx->frame_ids[i] == id)
-            return true;
+    size_t slot = id % IUI_FRAME_ID_SLOTS;
+    while (ctx->frame_ids[slot] != 0) {
+        if (ctx->frame_ids[slot] == id)
+            return false;
+        slot = (slot + 1) % IUI_FRAME_ID_SLOTS;
     }
-    return false;
+
+    /* At least one slot stays empty, so the probe above always ends, even for
+     * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
+     */
+    int limit = IUI_FRAME_ID_SLOTS - IUI_FRAME_ID_SLOTS / 4;
+    if (limit >= IUI_FRAME_ID_SLOTS)
+        limit = IUI_FRAME_ID_SLOTS - 1;
+    if (ctx->frame_id_count < limit) {
+        ctx->frame_ids[slot] = id;
+        ctx->frame_id_count++;
+    }
+    return true;
 }
 
 static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
 {
+    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+
     /* Focus set by name before its widget was drawn lands on the first one */
     if (ctx->focus_by_name_pending && key == ctx->focused_key) {
         ctx->focused_widget_id = id;
         ctx->focus_by_name_pending = false;
+    }
+
+    /* Another widget with the focused name may take the focus over, but only in
+     * the window the focused one was in (iui_label_id() already holds the ID
+     * scope).
+     */
+    if (id == ctx->focused_widget_id) {
+        ctx->focus_seen = true;
+        ctx->focus_window = window;
+        ctx->focus_window_known = true;
+    } else if (key == ctx->focused_key &&
+               (!ctx->focus_window_known || window == ctx->focus_window)) {
+        if (!ctx->focus_key_match)
+            ctx->focus_key_match = id;
+        else
+            ctx->focus_key_ambiguous = true;
     }
 
     if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
@@ -437,6 +472,7 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
 
     if (id == ctx->focused_widget_id)
         ctx->focus_index = ctx->focus_count;
+    ctx->focus_windows[ctx->focus_count] = window;
     ctx->focus_keys[ctx->focus_count] = key;
     ctx->focus_order[ctx->focus_count++] = id;
 }
@@ -446,16 +482,13 @@ uint32_t iui_widget_register(iui_context *ctx,
                              iui_rect_t rect)
 {
     uint32_t key = iui_label_id(ctx, label);
-    uint32_t base = iui_widget_id_from_key(ctx, key, rect), id = base;
-    for (uint32_t n = 1; frame_id_used(ctx, id); n++) {
+    /* ID 0 means no widget */
+    uint32_t base = iui_widget_id_from_key(ctx, key, rect);
+    uint32_t id = base ? base : 1;
+    for (uint32_t n = 1; !frame_id_claim(ctx, id); n++) {
         id = iui_hash_extend(base, &n, sizeof(n));
         if (!id)
             id = 1;
-    }
-    /* Past capacity, IDs are no longer deduplicated */
-    if (ctx->frame_id_count < IUI_MAX_FOCUSABLE_WIDGETS) {
-        ctx->frame_ids[ctx->frame_id_count++] = id;
-        ctx->frame_id_filter[(id >> 6) & 3] |= 1ull << (id & 63);
     }
 
     register_focusable(ctx, id, key);
@@ -471,12 +504,15 @@ void iui_set_focus(iui_context *ctx, const char *id)
     ctx->focus_by_name_pending = false;
     ctx->focused_key = id ? iui_label_id(ctx, id) : 0;
     ctx->focused_widget_id = ctx->focused_key;
+    ctx->focus_window_known = false;
     if (!id)
         return;
 
     for (int i = 0; i < ctx->focus_count; ++i) {
         if (ctx->focus_keys[i] == ctx->focused_key) {
             ctx->focused_widget_id = ctx->focus_order[i];
+            ctx->focus_window = ctx->focus_windows[i];
+            ctx->focus_window_known = true;
             ctx->focus_index = i;
             return;
         }
@@ -530,8 +566,36 @@ uint32_t iui_get_focused_id(const iui_context *ctx)
     return ctx ? ctx->focused_widget_id : 0;
 }
 
+/* Outside an ID scope a widget's ID depends on its position, so a row added
+ * above the focused widget gives it a new ID. If the focused ID was not drawn
+ * this frame but a widget with its name was in the same window, focus follows
+ * the name. When several were, which one is meant is unknown: focus is cleared
+ * rather than given to a control the user never chose.
+ */
+static void focus_follow_name(iui_context *ctx)
+{
+    if (ctx->focused_widget_id == 0 || ctx->focus_by_name_pending ||
+        ctx->focus_seen || !ctx->focus_key_match)
+        return;
+
+    if (ctx->focus_key_ambiguous) {
+        iui_clear_focus(ctx);
+        return;
+    }
+
+    ctx->focused_widget_id = ctx->focus_key_match;
+    ctx->focus_index = -1;
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (ctx->focus_order[i] == ctx->focus_key_match) {
+            ctx->focus_index = i;
+            break;
+        }
+    }
+}
+
 void iui_process_focus_navigation(iui_context *ctx)
 {
+    focus_follow_name(ctx);
     if (!ctx->focus_navigation_pending)
         return;
 
@@ -558,6 +622,8 @@ void iui_process_focus_navigation(iui_context *ctx)
     /* Update focused widget ID; the index is in range after the wrap above */
     ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
     ctx->focused_key = ctx->focus_keys[ctx->focus_index];
+    ctx->focus_window = ctx->focus_windows[ctx->focus_index];
+    ctx->focus_window_known = true;
     ctx->focus_by_name_pending = false;
 }
 
@@ -569,41 +635,23 @@ void iui_draw_focus_ring(iui_context *ctx,
                          iui_rect_t bounds,
                          float corner_radius)
 {
-    if (!ctx->renderer.draw_box)
-        return;
-
     /* MD3 focus ring: 3dp stroke, 2dp offset from component edge */
     float offset = IUI_FOCUS_RING_OFFSET;
     float stroke = IUI_FOCUS_RING_WIDTH;
 
-    /* Expand bounds by offset */
-    iui_rect_t ring = {
-        .x = bounds.x - offset - stroke,
-        .y = bounds.y - offset - stroke,
-        .width = bounds.width + 2.f * (offset + stroke),
-        .height = bounds.height + 2.f * (offset + stroke),
-    };
+    iui_rect_t ring = bounds;
+    expand_rect(&ring, offset + stroke);
 
-    /* Adjust corner radius for outer ring */
-    float outer_corner = corner_radius + offset + stroke;
-
-    /* Use primary color for focus ring (MD3 spec) */
-    uint32_t ring_color = ctx->colors.primary;
-
-    /* Draw outer ring (full box) */
-    iui_emit_box(ctx, ring, outer_corner, ring_color);
-
-    /* Draw inner cutout with surface color to create ring effect */
-    iui_rect_t inner = {
-        .x = bounds.x - offset,
-        .y = bounds.y - offset,
-        .width = bounds.width + 2.f * offset,
-        .height = bounds.height + 2.f * offset,
-    };
-    float inner_corner = corner_radius + offset;
-
-    /* Use surface color to "cut out" the inner area */
-    iui_emit_box(ctx, inner, inner_corner, ctx->colors.surface);
+    /* A stroke in the primary color (MD3 spec). Without arcs the ring is cut
+     * out with the color of the surface behind the widget: windows are filled
+     * with surface_container_high, the screen and full-screen surfaces with
+     * surface.
+     */
+    uint32_t behind = ctx->current_window && !ctx->surface.active
+                          ? ctx->colors.surface_container_high
+                          : ctx->colors.surface;
+    iui_draw_round_outline(ctx, ring, corner_radius + offset + stroke, stroke,
+                           ctx->colors.primary, behind);
 }
 #else
 /* Stub: Focus ring disabled - draw nothing */

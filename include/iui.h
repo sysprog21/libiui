@@ -47,8 +47,12 @@
 #ifndef IUI_MAX_BLOCKING_REGIONS
 #define IUI_MAX_BLOCKING_REGIONS (IUI_MAX_WINDOWS + 16)
 #endif
+
+/* Labeled widgets per frame that Tab can reach; up to 1.5 times as many get
+ * distinct IDs when their label repeats in one scope
+ */
 #ifndef IUI_MAX_FOCUSABLE_WIDGETS
-#define IUI_MAX_FOCUSABLE_WIDGETS 64
+#define IUI_MAX_FOCUSABLE_WIDGETS 256
 #endif
 #ifndef IUI_CLIP_STACK_SIZE
 #define IUI_CLIP_STACK_SIZE 8
