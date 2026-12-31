@@ -69,16 +69,18 @@ static picker_action picker_confirm_buttons(iui_context *ctx,
                                             float y)
 {
     const float spacing = 8.f, padding_h = 24.f, h = PICKER_BUTTON_HEIGHT;
-    float cancel_w = iui_get_text_width(ctx, "Cancel") + padding_h * 2.f;
-    float ok_w = iui_get_text_width(ctx, "OK") + padding_h * 2.f;
+    float cancel_tw = iui_get_text_width(ctx, "Cancel");
+    float ok_tw = iui_get_text_width(ctx, "OK");
+    float cancel_w = cancel_tw + padding_h * 2.f,
+          ok_w = ok_tw + padding_h * 2.f;
     float ok_x = right_x - ok_w;
     float cancel_x = ok_x - spacing - cancel_w;
 
     iui_state_t cancel =
         iui_dialog_button(ctx, (iui_rect_t) {cancel_x, y, cancel_w, h},
-                          h * 0.5f, "Cancel", false);
+                          h * 0.5f, "Cancel", cancel_tw, false);
     iui_state_t ok = iui_dialog_button(ctx, (iui_rect_t) {ok_x, y, ok_w, h},
-                                       h * 0.5f, "OK", true);
+                                       h * 0.5f, "OK", ok_tw, true);
 
     if (iui_overlay_clicked(ctx, cancel))
         return PICKER_ACTION_CANCEL;
@@ -104,22 +106,6 @@ static iui_state_t picker_nav_button(iui_context *ctx,
                        ctx->colors.on_surface);
     iui_draw_line_soft(ctx, tip_x, cy, tail_x, cy + arrow, 2.f,
                        ctx->colors.on_surface);
-    return state;
-}
-
-/* Selectable box with a centered label (time segments, AM/PM toggle).
- * @text_h is the height used to center the label vertically.
- */
-static iui_state_t picker_toggle_box(iui_context *ctx,
-                                     iui_rect_t rect,
-                                     const char *label,
-                                     uint32_t bg,
-                                     uint32_t fg)
-{
-    iui_state_t state = iui_get_component_state(ctx, rect, false);
-    iui_emit_box(ctx, rect, 8.f, bg);
-    iui_draw_hover_layer(ctx, rect, 8.f, fg, state);
-    iui_draw_text_centered(ctx, rect, label, fg);
     return state;
 }
 
@@ -310,10 +296,9 @@ bool iui_date_picker(iui_context *ctx,
     float dialog_w = grid_w + padding * 2.f;
     float dialog_h = padding + nav_h + IUI_DATE_PICKER_WEEKDAY_HEIGHT + grid_h +
                      padding + PICKER_BUTTON_HEIGHT + padding;
-    iui_rect_t dialog = {(screen_width - dialog_w) * 0.5f,
-                         (screen_height - dialog_h) * 0.5f, dialog_w, dialog_h};
-    iui_modal_surface(ctx, dialog, IUI_DIALOG_CORNER_RADIUS, screen_width,
-                      screen_height);
+    iui_rect_t dialog =
+        iui_modal_surface(ctx, dialog_w, dialog_h, IUI_DIALOG_CORNER_RADIUS,
+                          screen_width, screen_height);
 
     float nav_y = dialog.y + padding;
     date_picker_nav(ctx, picker,
@@ -411,7 +396,9 @@ static void time_picker_toggle(iui_context *ctx,
     uint32_t fg =
         active ? (tertiary ? c->on_tertiary_container : c->on_primary_container)
                : (tertiary ? c->on_surface_variant : c->on_surface);
-    if (iui_overlay_pressed(ctx, picker_toggle_box(ctx, rect, label, bg, fg)))
+    iui_state_t state = iui_label_button(
+        ctx, rect, 8.f, label, iui_get_text_width(ctx, label), true, bg, fg);
+    if (iui_overlay_pressed(ctx, state))
         *target = value;
 }
 
@@ -563,10 +550,9 @@ bool iui_time_picker(iui_context *ctx,
                      PICKER_BUTTON_HEIGHT + padding;
     if (!picker->use_24h)
         dialog_w += IUI_TIME_PICKER_AMPM_WIDTH + padding;
-    iui_rect_t dialog = {(screen_width - dialog_w) * 0.5f,
-                         (screen_height - dialog_h) * 0.5f, dialog_w, dialog_h};
-    iui_modal_surface(ctx, dialog, IUI_SHAPE_EXTRA_LARGE, screen_width,
-                      screen_height);
+    iui_rect_t dialog =
+        iui_modal_surface(ctx, dialog_w, dialog_h, IUI_SHAPE_EXTRA_LARGE,
+                          screen_width, screen_height);
 
     float x = dialog.x + padding, header_y = dialog.y + padding;
     time_picker_header(

@@ -15,11 +15,9 @@ static bool nav_fab(iui_context *ctx,
                     const char *icon)
 {
     iui_state_t state = iui_get_component_state(ctx, rect, false);
-    iui_emit_box(ctx, rect, fab.corner, ctx->colors.primary_container);
-    iui_draw_hover_layer(ctx, rect, fab.corner,
-                         ctx->colors.on_primary_container, state);
+    uint32_t content = iui_fab_container(ctx, rect, fab.corner, state);
     iui_draw_icon(ctx, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f,
-                  fab.icon, icon, ctx->colors.on_primary_container);
+                  fab.icon, icon, content);
     return state == IUI_STATE_PRESSED;
 }
 
@@ -165,11 +163,12 @@ bool iui_nav_rail_item(iui_context *ctx,
             float label_y = item_y + (item_height - ctx->font_height) * 0.5f;
             iui_internal_draw_text(ctx, label_x, label_y, label, label_color);
         } else {
-            float label_width = iui_get_text_width(ctx, label);
-            float label_x = state->x + (rail_width - label_width) * 0.5f;
             /* 4dp gap below the indicator bottom */
             float label_y = indicator_y + IUI_NAV_RAIL_INDICATOR_HEIGHT + 4.f;
-            iui_internal_draw_text(ctx, label_x, label_y, label, label_color);
+            iui_draw_text_centered(
+                ctx,
+                (iui_rect_t) {state->x, label_y, rail_width, ctx->font_height},
+                label, label_color);
         }
     }
 
@@ -281,11 +280,11 @@ bool iui_nav_bar_item(iui_context *ctx,
     if (label) {
         float label_y = item_y + 12.f + IUI_NAV_BAR_INDICATOR_HEIGHT +
                         IUI_NAV_BAR_LABEL_GAP;
-        float label_width = iui_get_text_width(ctx, label);
-        float label_x = item_x + (item_width - label_width) * 0.5f;
         uint32_t label_color =
             selected ? ctx->colors.on_surface : ctx->colors.on_surface_variant;
-        iui_internal_draw_text(ctx, label_x, label_y, label, label_color);
+        iui_draw_text_centered(
+            ctx, (iui_rect_t) {item_x, label_y, item_width, ctx->font_height},
+            label, label_color);
     }
 
     state->item_count++;
@@ -352,11 +351,8 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     iui_rect_t drawer_rect = {animated_x, y, drawer_width, height};
 
     if (state->modal) {
-        iui_rect_t screen_rect = {0, 0, 10000.f, height};
-        uint8_t scrim_alpha =
-            (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
-        iui_emit_box(ctx, screen_rect, 0.f,
-                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, 10000.f, height},
+                       state->anim_progress);
 
         /* A left press on the scrim closes the drawer and is consumed so it
          * does not reach the content behind it.
@@ -610,11 +606,8 @@ bool iui_side_sheet_begin(iui_context *ctx,
 
     /* Draw scrim for modal sheet */
     if (state->modal && state->anim_progress > 0.01f) {
-        iui_rect_t screen_rect = {0, 0, screen_width, screen_height};
-        uint8_t scrim_alpha =
-            (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
-        iui_emit_box(ctx, screen_rect, 0.f,
-                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                       state->anim_progress);
 
         /* A left press on the scrim closes the sheet and is consumed so it does
          * not reach the content behind it, as for the drawer and bottom sheet.

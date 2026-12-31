@@ -19,11 +19,12 @@ static bool fab_draw(iui_context *ctx,
 
     iui_fab_metrics_t fab = iui_fab_metrics(size);
     float fab_w = fab.size, fab_h = fab.size;
-    float corner_radius = fab.corner, icon_size = fab.icon;
+    float corner_radius = fab.corner, icon_size = fab.icon, label_w = 0.f;
 
     /* Extended FAB: width from content, pill shape */
     if (label) {
-        fab_w = IUI_FAB_EXTENDED_PADDING * 2.f + iui_get_text_width(ctx, label);
+        label_w = iui_get_text_width(ctx, label);
+        fab_w = IUI_FAB_EXTENDED_PADDING * 2.f + label_w;
         if (icon)
             fab_w += icon_size + IUI_FAB_EXTENDED_GAP;
         fab_h = IUI_FAB_EXTENDED_HEIGHT;
@@ -38,10 +39,9 @@ static bool fab_draw(iui_context *ctx,
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
     /* MD3 FAB: primary_container at elevation 3 */
-    uint32_t content_color = ctx->colors.on_primary_container;
     iui_draw_shadow(ctx, fab_rect, corner_radius, IUI_ELEVATION_3);
-    iui_emit_box(ctx, fab_rect, corner_radius, ctx->colors.primary_container);
-    iui_draw_hover_layer(ctx, fab_rect, corner_radius, content_color, state);
+    uint32_t content_color =
+        iui_fab_container(ctx, fab_rect, corner_radius, state);
 
     float center_y = y + fab_h * 0.5f;
     if (label) {
@@ -52,9 +52,9 @@ static bool fab_draw(iui_context *ctx,
                           icon_size, icon, content_color);
             content_x += icon_size + IUI_FAB_EXTENDED_GAP;
         }
-        iui_internal_draw_text(ctx, content_x,
-                               center_y - ctx->font_height * 0.5f, label,
-                               content_color);
+        iui_internal_draw_text_w(ctx, content_x,
+                                 center_y - ctx->font_height * 0.5f, label,
+                                 label_w, content_color);
     } else if (icon) {
         iui_draw_icon(ctx, x + fab_w * 0.5f, center_y, icon_size, icon,
                       content_color);

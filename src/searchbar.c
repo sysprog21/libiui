@@ -1,5 +1,7 @@
 /* Search Bar component implementation */
 
+#include <float.h>
+
 #include "internal.h"
 
 /* Width of the first @len bytes of @text, for caret placement. @len is clamped
@@ -16,6 +18,37 @@ static float prefix_width(iui_context *ctx, const char *text, size_t len)
     memcpy(temp, text, len);
     temp[len] = '\0';
     return iui_get_text_width(ctx, temp);
+}
+
+/* Draw @text at (@x, @y), or @placeholder when it is empty, and the caret
+ * before byte @cursor in its visible blink phase if @caret, no further right
+ * than @max_caret_x
+ */
+static void search_draw_text(iui_context *ctx,
+                             float x,
+                             float y,
+                             const char *text,
+                             const char *placeholder,
+                             bool caret,
+                             size_t cursor,
+                             float max_caret_x)
+{
+    if (text[0])
+        iui_internal_draw_text(ctx, x, y, text, ctx->colors.on_surface);
+    else if (placeholder)
+        iui_internal_draw_text(ctx, x, y, placeholder,
+                               ctx->colors.on_surface_variant);
+
+    /* Blink phase advanced by iui_begin_frame() */
+    if (!caret || ctx->cursor_blink >= 0.5f)
+        return;
+    float caret_x = x + prefix_width(ctx, text, cursor);
+    if (caret_x > max_caret_x)
+        caret_x = max_caret_x;
+    iui_emit_box(
+        ctx,
+        (iui_rect_t) {caret_x, y, IUI_TEXTFIELD_CURSOR_WIDTH, ctx->font_height},
+        0.f, ctx->colors.primary);
 }
 
 /* MD3 Search Bar
@@ -93,13 +126,16 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     /* Text area start position */
     float text_x_start = bar_rect.x + padding_h + icon_size + icon_gap;
 
-    /* Hit rect for trailing icon click */
-    iui_rect_t trailing_hit_rect = {
-        .x = trailing_icon_x - icon_size * 0.5f - 4.f,
-        .y = bar_rect.y + (bar_height - 48.f) * 0.5f, /* 48dp touch target */
-        .width = icon_size + 8.f,
-        .height = 48.f,
-    };
+    /* The trailing icon's state layer covers the icon itself; its hit rect adds
+     * 4dp on each side and the full touch target height.
+     */
+    iui_rect_t trail_layer_rect = {trailing_icon_x - icon_size * 0.5f,
+                                   icon_cy - icon_size * 0.5f, icon_size,
+                                   icon_size};
+    iui_rect_t trailing_hit_rect = trail_layer_rect;
+    trailing_hit_rect.x -= 4.f;
+    trailing_hit_rect.width += 8.f;
+    iui_expand_touch_target_h(&trailing_hit_rect, IUI_ICON_BUTTON_TOUCH_TARGET);
 
     /* Hit-test through iui_get_component_state() so an active modal or overlay
      * above the bar blocks clearing and focusing it.
@@ -164,42 +200,17 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     iui_draw_icon(ctx, leading_icon_x, icon_cy, icon_size, lead_icon,
                   ctx->colors.on_surface_variant);
 
-    /* Draw text or placeholder */
+    /* Text or placeholder, and the caret (kept in the text area) when focused
+     */
     float text_y = bar_rect.y + (bar_height - ctx->font_height) * 0.5f;
-    has_text = (buffer[0] != '\0'); /* Update after potential clear */
-
-    if (has_text) {
-        /* Draw actual text */
-        iui_internal_draw_text(ctx, text_x_start, text_y, buffer,
-                               ctx->colors.on_surface);
-    } else if (placeholder) {
-        /* Draw placeholder */
-        iui_internal_draw_text(ctx, text_x_start, text_y, placeholder,
-                               ctx->colors.on_surface_variant);
-    }
-
-    /* Draw cursor when focused (blink phase advanced by iui_begin_frame) */
-    if (has_focus && ctx->cursor_blink < 0.5f) {
-        float cursor_x = text_x_start + prefix_width(ctx, buffer, *cursor);
-
-        /* Clamp cursor to text area */
-        float max_cursor_x = bar_rect.x + bar_rect.width - padding_h - 2.f;
-        if (trail_icon)
-            max_cursor_x -= icon_size + icon_gap;
-        if (cursor_x > max_cursor_x)
-            cursor_x = max_cursor_x;
-
-        iui_rect_t cursor_rect = {cursor_x, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
-                                  ctx->font_height};
-        iui_emit_box(ctx, cursor_rect, 0.f, ctx->colors.primary);
-    }
+    float max_cursor_x = bar_rect.x + bar_rect.width - padding_h - 2.f;
+    if (trail_icon)
+        max_cursor_x -= icon_size + icon_gap;
+    search_draw_text(ctx, text_x_start, text_y, buffer, placeholder, has_focus,
+                     *cursor, max_cursor_x);
 
     /* Draw trailing icon (if present) */
     if (trail_icon) {
-        /* State layer covers the icon itself, not the larger hit area */
-        iui_rect_t trail_layer_rect = {trailing_icon_x - icon_size * 0.5f,
-                                       icon_cy - icon_size * 0.5f, icon_size,
-                                       icon_size};
         iui_draw_hover_layer(ctx, trail_layer_rect, icon_size * 0.5f,
                              ctx->colors.on_surface, trail_state);
         iui_draw_icon(ctx, trailing_icon_x, icon_cy, icon_size, trail_icon,
@@ -257,28 +268,15 @@ bool iui_search_view_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, search, search->open))
         return false;
 
-    /* Full screen bounds */
-    iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
-    iui_register_blocking_region(ctx, screen_bounds);
-
-    /* Draw full-screen surface background */
-    iui_emit_box(ctx, screen_bounds, 0.f, ctx->colors.surface);
-
     /* Header dimensions */
     float header_h = IUI_SEARCH_VIEW_HEADER_HEIGHT;
     float padding = IUI_SEARCH_VIEW_PADDING;
     float icon_size = IUI_SEARCH_VIEW_ICON_SIZE;
-    float touch_target = 48.f;
+    float touch_target = IUI_ICON_BUTTON_TOUCH_TARGET;
 
-    /* Back arrow button on the left */
-    iui_rect_t back_rect = {padding, (header_h - touch_target) * 0.5f,
-                            touch_target, touch_target};
-    iui_state_t back_state = iui_icon_action(
-        ctx, back_rect, "arrow_back", icon_size, ctx->colors.on_surface_variant,
-        ctx->colors.on_surface_variant);
-
-    /* Handle back click */
-    if (iui_overlay_clicked(ctx, back_state)) {
+    /* Surface with the back arrow button on the left */
+    if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
+                               padding, "arrow_back", icon_size)) {
         iui_search_view_close(search);
         iui_overlay_modal_end(ctx, search, false);
         return false;
@@ -312,24 +310,10 @@ bool iui_search_view_begin(iui_context *ctx,
     float text_x = field_x + padding;
     float text_y = field_y + (field_h - ctx->font_height) * 0.5f;
 
-    /* Draw text or placeholder */
+    /* Text or placeholder, and the caret */
     bool has_text = (search->query[0] != '\0');
-    if (has_text) {
-        iui_internal_draw_text(ctx, text_x, text_y, search->query,
-                               ctx->colors.on_surface);
-    } else if (placeholder) {
-        iui_internal_draw_text(ctx, text_x, text_y, placeholder,
-                               ctx->colors.on_surface_variant);
-    }
-
-    /* Draw cursor (blink phase advanced by iui_begin_frame) */
-    if (ctx->cursor_blink < 0.5f) {
-        float cursor_x =
-            text_x + prefix_width(ctx, search->query, search->cursor);
-        iui_rect_t cursor_rect = {cursor_x, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
-                                  ctx->font_height};
-        iui_emit_box(ctx, cursor_rect, 0.f, ctx->colors.primary);
-    }
+    search_draw_text(ctx, text_x, text_y, search->query, placeholder, true,
+                     search->cursor, FLT_MAX);
 
     /* Draw clear button if text present */
     if (has_text) {

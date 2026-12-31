@@ -1577,6 +1577,46 @@ static void test_search_view_suggestion_full_width(void)
     PASS();
 }
 
+/* Renderer text_width calls, counted */
+static int g_text_width_calls;
+static float counting_text_width(const char *text, void *user)
+{
+    g_text_width_calls++;
+    return mock_text_width(text, user);
+}
+
+/* A focused field scrolled to its end measures its text once per frame, not
+ * once to clamp the scroll and again to place the caret
+ */
+static void test_textfield_measures_text_once(void)
+{
+    TEST(textfield_measures_text_once);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.text_width = counting_text_width;
+
+    enum { LEN = 500 };
+    static char text[LEN + 1];
+    memset(text, 'a', LEN);
+    text[LEN] = '\0';
+    iui_edit_state state = {.cursor = LEN};
+    ctx->focused_edit = text;
+    for (int frame = 0; frame < 3; frame++) {
+        g_text_width_calls = 0;
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        iui_textfield(ctx, text, sizeof(text), &state, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(state.scroll_offset > 0.f);
+    ASSERT_TRUE(g_text_width_calls <= LEN + 16);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_input_tests(void)
@@ -1614,6 +1654,7 @@ void run_input_tests(void)
     test_textfield_with_selection();
     SECTION_END();
 
+    test_textfield_measures_text_once();
     SECTION_BEGIN("UTF-8 String Handling");
     test_utf8_codepoint_length();
     test_utf8_continuation_detection();

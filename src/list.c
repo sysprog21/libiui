@@ -149,9 +149,10 @@ static void draw_trailing_element(iui_context *ctx,
     case IUI_LIST_TRAILING_TEXT:
         if (item->trailing_text) {
             float text_width = iui_get_text_width(ctx, item->trailing_text);
-            iui_internal_draw_text(
-                ctx, x - text_width, cy - ctx->font_height * 0.5f,
-                item->trailing_text, ctx->colors.on_surface_variant);
+            iui_internal_draw_text_w(ctx, x - text_width,
+                                     cy - ctx->font_height * 0.5f,
+                                     item->trailing_text, text_width,
+                                     ctx->colors.on_surface_variant);
         }
         break;
 
@@ -249,13 +250,9 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
 
     /* Determine text colors */
     uint32_t headline_color =
-        item->disabled
-            ? iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA)
-            : ctx->colors.on_surface;
+        iui_dim_if_disabled(ctx->colors.on_surface, item->disabled);
     uint32_t supporting_color =
-        item->disabled ? iui_state_layer(ctx->colors.on_surface_variant,
-                                         IUI_STATE_DISABLE_ALPHA)
-                       : ctx->colors.on_surface_variant;
+        iui_dim_if_disabled(ctx->colors.on_surface_variant, item->disabled);
 
     /* Draw leading element */
     bool leading_clicked = false;

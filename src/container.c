@@ -250,8 +250,9 @@ bool iui_snackbar(iui_context *ctx,
 
     /* Draw message text */
     float text_y = snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, snackbar_x + padding_h, text_y,
-                           snackbar->message, ctx->colors.inverse_on_surface);
+    iui_internal_draw_text_w(ctx, snackbar_x + padding_h, text_y,
+                             snackbar->message, message_width,
+                             ctx->colors.inverse_on_surface);
 
     /* Draw action button if present */
     if (snackbar->action_label) {
@@ -270,14 +271,8 @@ bool iui_snackbar(iui_context *ctx,
         bool released = iui_release_action(ctx, action_rect, &action_state);
 
         /* Draw hover state layer */
-        if (action_state != IUI_STATE_DEFAULT) {
-            uint8_t alpha = action_state == IUI_STATE_PRESSED
-                                ? IUI_STATE_PRESS_ALPHA
-                                : IUI_STATE_HOVER_ALPHA;
-            uint32_t layer_color =
-                iui_state_layer(ctx->colors.inverse_primary, alpha);
-            iui_emit_box(ctx, action_rect, corner_radius, layer_color);
-        }
+        iui_draw_hover_layer(ctx, action_rect, corner_radius,
+                             ctx->colors.inverse_primary, action_state);
 
         /* Draw action text */
         float action_text_x = action_x + action_padding;
@@ -349,7 +344,8 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     state->scroll_y = clamp_float(0.f, max_scroll_y, state->scroll_y);
 
     /* Apply scroll wheel input if mouse is within viewport */
-    if (iui_pointer_in(ctx, viewport)) {
+    if ((ctx->scroll_wheel_dx != 0.f || ctx->scroll_wheel_dy != 0.f) &&
+        iui_pointer_in(ctx, viewport)) {
         state->scroll_x -= ctx->scroll_wheel_dx;
         state->scroll_y -= ctx->scroll_wheel_dy;
         state->scroll_x = clamp_float(0.f, max_scroll_x, state->scroll_x);
@@ -551,11 +547,8 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     float sheet_y = screen_height - current_height;
 
     if (state->modal) {
-        iui_rect_t scrim_rect = {0, 0, screen_width, screen_height};
-        uint8_t scrim_alpha =
-            (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
-        iui_emit_box(ctx, scrim_rect, 0.f,
-                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                       state->anim_progress);
 
         /* A left press on the scrim closes the sheet and is consumed so it does
          * not reach the content behind it.
@@ -695,9 +688,8 @@ void iui_tooltip(iui_context *ctx, const char *text)
         return;
 
     float text_width = iui_get_text_width(ctx, text);
-    float width = fminf(
-        IUI_TOOLTIP_MAX_WIDTH,
-        fmaxf(IUI_TOOLTIP_MIN_WIDTH, text_width + IUI_TOOLTIP_PADDING * 2));
+    float width = clamp_float(IUI_TOOLTIP_MIN_WIDTH, IUI_TOOLTIP_MAX_WIDTH,
+                              text_width + IUI_TOOLTIP_PADDING * 2);
     float height = fmaxf(IUI_TOOLTIP_MIN_HEIGHT,
                          ctx->font_height + IUI_TOOLTIP_PADDING * 2);
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
@@ -732,9 +724,8 @@ bool iui_tooltip_rich(iui_context *ctx,
     float text_width = iui_get_text_width(ctx, text);
     float action_width = action ? iui_get_text_width(ctx, action) : 0.f;
     float max_text_width = fmaxf(fmaxf(title_width, text_width), action_width);
-    float width = fminf(
-        IUI_TOOLTIP_MAX_WIDTH,
-        fmaxf(IUI_TOOLTIP_MIN_WIDTH, max_text_width + IUI_TOOLTIP_PADDING * 2));
+    float width = clamp_float(IUI_TOOLTIP_MIN_WIDTH, IUI_TOOLTIP_MAX_WIDTH,
+                              max_text_width + IUI_TOOLTIP_PADDING * 2);
 
     /* Calculate height based on content */
     float content_height = ctx->font_height; /* body text */
@@ -863,7 +854,7 @@ static bool draw_banner_action(iui_context *ctx,
                                float banner_height,
                                const char *label)
 {
-    float btn_width = iui_get_text_width(ctx, label) + 16.f;
+    float label_w = iui_get_text_width(ctx, label), btn_width = label_w + 16.f;
     *x -= btn_width;
 
     iui_rect_t btn_rect = {
@@ -878,9 +869,9 @@ static bool draw_banner_action(iui_context *ctx,
         iui_emit_box(ctx, btn_rect, 4.f, hover);
     }
 
-    float text_x = *x + (btn_width - iui_get_text_width(ctx, label)) * 0.5f;
-    iui_internal_draw_text(ctx, text_x, btn_rect.y + 4.f, label,
-                           ctx->colors.primary);
+    iui_draw_text_centered_w(
+        ctx, (iui_rect_t) {*x, btn_rect.y + 4.f, btn_width, ctx->font_height},
+        label, label_w, ctx->colors.primary);
     return clicked;
 }
 

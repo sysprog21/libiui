@@ -127,7 +127,8 @@ void iui_segmented(iui_context *ctx,
             /* Draw text after checkmark */
             float text_x = content_x + icon_size + gap,
                   text_y = seg_y + (seg_height - ctx->font_height) / 2.f;
-            iui_internal_draw_text(ctx, text_x, text_y, entries[i], text_color);
+            iui_internal_draw_text_w(ctx, text_x, text_y, entries[i], text_w,
+                                     text_color);
         } else {
             /* Unselected: just center the text */
             draw_align_text(ctx, &button_rect, entries[i], text_color,
@@ -159,8 +160,7 @@ static slider_colors slider_resolve_colors(const iui_context *ctx,
         return (slider_colors) {
             .active = track,
             .inactive = track,
-            .handle = iui_state_layer(ctx->colors.on_surface,
-                                      IUI_STATE_DISABLE_ALPHA),
+            .handle = iui_dimmed(ctx->colors.on_surface),
         };
     }
     return (slider_colors) {
@@ -183,9 +183,7 @@ static void slider_draw_labels(iui_context *ctx,
     if (!options || (!options->start_text && !options->end_text))
         return;
 
-    uint32_t color = disabled ? iui_state_layer(ctx->colors.on_surface,
-                                                IUI_STATE_DISABLE_ALPHA)
-                              : ctx->colors.on_surface;
+    uint32_t color = iui_dim_if_disabled(ctx->colors.on_surface, disabled);
     if (options->start_text)
         draw_align_text(ctx, &ctx->layout, options->start_text, color,
                         IUI_ALIGN_LEFT);
@@ -359,7 +357,7 @@ float iui_slider(iui_context *ctx,
      * encoding above (iui_slider_masked_id also avoids a zero ID).
      */
     uint32_t slider_id = iui_slider_masked_id(
-        iui_hash("slider", 6) ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
+        IUI_HASH_SLIDER ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
     iui_register_slider(ctx, slider_id);
 
     value = clamp_float(min, max, value);
@@ -500,8 +498,8 @@ bool iui_range_slider(iui_context *ctx,
     float high_x = slider_x(track_rect, min, max, high);
 
     /* IDs of the two thumbs */
-    uint32_t base_id = iui_hash("range_slider", 12) ^
-                       iui_hash_pos(ctx->layout.x, ctx->layout.y);
+    uint32_t base_id =
+        IUI_HASH_RANGE_SLIDER ^ iui_hash_pos(ctx->layout.x, ctx->layout.y);
     uint32_t id_low = iui_slider_masked_id(base_id);
     uint32_t id_high = iui_slider_masked_id(base_id ^ 0x12345678u);
     iui_register_slider(ctx, id_low);
@@ -795,7 +793,8 @@ bool iui_button_styled(iui_context *ctx,
         iui_draw_round_outline(ctx, button_rect, corner, border_width,
                                border_color, 0);
 
-    iui_internal_draw_text(ctx, text_pos.x, text_pos.y, label, text_color);
+    iui_internal_draw_text_w(ctx, text_pos.x, text_pos.y, label, text_width,
+                             text_color);
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
     iui_md3_track(IUI_MD3_COMP_BUTTON, touch_rect, corner);

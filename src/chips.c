@@ -216,7 +216,8 @@ bool iui_chip(iui_context *ctx,
 
     /* Draw label */
     float text_y = center_y - ctx->font_height * 0.5f;
-    iui_internal_draw_text(ctx, content_x, text_y, label, text_color);
+    iui_internal_draw_text_w(ctx, content_x, text_y, label, text_width,
+                             text_color);
 
     /* Draw trailing icon (close X for input chips) */
     if (has_trailing_icon) {

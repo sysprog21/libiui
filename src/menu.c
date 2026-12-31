@@ -139,13 +139,14 @@ bool iui_menu_add_item(iui_context *ctx,
 
     /* Calculate text color based on state */
     uint32_t text_color =
-        item->disabled
-            ? iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA)
-            : ctx->colors.on_surface;
+        iui_dim_if_disabled(ctx->colors.on_surface, item->disabled);
 
     /* Layout positions */
     float content_x = menu->x + IUI_MENU_PADDING_H,
           content_y = item_y + (item_h - ctx->font_height) * 0.5f;
+
+    /* An icon and its gap to the text */
+    float icon_w = IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
 
     /* Draw leading icon if present */
     if (item->leading_icon) {
@@ -153,44 +154,45 @@ bool iui_menu_add_item(iui_context *ctx,
               icon_y = item_y + item_h * 0.5f;
         iui_draw_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
                       item->leading_icon, text_color);
-        content_x += IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
+        content_x += icon_w;
     }
 
     /* Width this item needs: padding, icons with their gaps, the label and, one
-     * padding apart from it, the trailing text
+     * padding apart from it, the trailing text. The texts are measured once,
+     * for this and for drawing them.
      */
+    float text_width = item->text ? iui_get_text_width(ctx, item->text) : 0.f;
+    float trailing_width = item->trailing_text
+                               ? iui_get_text_width(ctx, item->trailing_text)
+                               : 0.f;
     float need = IUI_MENU_PADDING_H * 2.f;
-    float icon_w = IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
     if (item->leading_icon)
         need += icon_w;
     if (item->trailing_icon)
         need += icon_w;
     if (item->text)
-        need += iui_get_text_width(ctx, item->text);
+        need += text_width;
     if (item->trailing_text)
-        need +=
-            IUI_MENU_PADDING_H + iui_get_text_width(ctx, item->trailing_text);
+        need += IUI_MENU_PADDING_H + trailing_width;
     menu->content_width = fmaxf(menu->content_width, need);
 
     /* Draw text */
     if (item->text)
-        iui_internal_draw_text(ctx, content_x, content_y, item->text,
-                               text_color);
+        iui_internal_draw_text_w(ctx, content_x, content_y, item->text,
+                                 text_width, text_color);
 
     /* Draw trailing text (shortcuts) if present */
     if (item->trailing_text) {
-        float trailing_width = iui_get_text_width(ctx, item->trailing_text);
         float trailing_x =
             menu->x + menu->width - IUI_MENU_PADDING_H - trailing_width;
         if (item->trailing_icon)
-            trailing_x -= IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
+            trailing_x -= icon_w;
         /* Use muted color for shortcut text */
         uint32_t shortcut_color =
-            item->disabled ? iui_state_layer(ctx->colors.on_surface_variant,
-                                             IUI_STATE_DISABLE_ALPHA)
-                           : ctx->colors.on_surface_variant;
-        iui_internal_draw_text(ctx, trailing_x, content_y, item->trailing_text,
-                               shortcut_color);
+            iui_dim_if_disabled(ctx->colors.on_surface_variant, item->disabled);
+        iui_internal_draw_text_w(ctx, trailing_x, content_y,
+                                 item->trailing_text, trailing_width,
+                                 shortcut_color);
     }
 
     /* Draw trailing icon if present */

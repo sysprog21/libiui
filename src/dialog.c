@@ -24,25 +24,41 @@ static int dialog_count_buttons(const char *buttons)
     return count;
 }
 
-/* Copy the label at the start of the semicolon-separated list @p into @out, cut
- * on a code point boundary if @out cannot hold all of it, so the copy never
- * ends in a partial UTF-8 sequence. An empty label leaves @out empty.
- *
- * Returns where the next label starts, or NULL after the last one.
+/* Walk over the non-empty labels among the first @count of a
+ * semicolon-separated list, starting at @next (NULL after the last label)
  */
-static const char *dialog_next_label(const char *p, char *out, size_t out_size)
+typedef struct {
+    const char *next;
+    int index, count; /* position in the list of the next label */
+} dialog_labels;
+
+/* Copy the next non-empty label into @out, cut on a code point boundary if @out
+ * cannot hold all of it, so the copy never ends in a partial UTF-8 sequence.
+ *
+ * Returns the label's position in the list, empty labels counted, or -1 when no
+ * label is left.
+ */
+static int dialog_next_label(dialog_labels *it, char *out, size_t out_size)
 {
-    const char *end = strchr(p, ';');
-    size_t len = end ? (size_t) (end - p) : strlen(p);
-    if (len > out_size - 1) {
-        len = out_size - 1;
-        while (len > 0 && iui_utf8_is_continuation((unsigned char) p[len]))
-            len--;
+    while (it->next && it->index < it->count) {
+        const char *p = it->next, *end = strchr(p, ';');
+        size_t len = end ? (size_t) (end - p) : strlen(p);
+        it->next = end ? end + 1 : NULL;
+        int index = it->index++;
+        len = iui_utf8_clamp_pos(p, out_size - 1, len);
+        if (len == 0)
+            continue;
+        memcpy(out, p, len);
+        out[len] = '\0';
+        return index;
     }
-    memcpy(out, p, len);
-    out[len] = '\0';
-    return end ? end + 1 : NULL;
+    return -1;
 }
+
+/* Button label widths kept from sizing the dialog for drawing its buttons;
+ * labels past this many are measured again
+ */
+#define DIALOG_CACHED_WIDTHS 8
 
 void iui_dialog_show(iui_dialog_state *dialog,
                      const char *title,
@@ -95,14 +111,16 @@ int iui_dialog(iui_context *ctx,
 
     /* Total width of the buttons, walking the label list once */
     int btn_count = dialog->buttons ? dialog->button_count : 0;
+    const dialog_labels all_labels = {dialog->buttons, 0, btn_count};
+    dialog_labels it = all_labels;
     char btn_text[64];
+    float label_w[DIALOG_CACHED_WIDTHS] = {0};
     int labeled = 0;
-    const char *label = btn_count > 0 ? dialog->buttons : NULL;
-    for (int i = 0; i < btn_count && label; i++) {
-        label = dialog_next_label(label, btn_text, sizeof(btn_text));
-        if (!btn_text[0])
-            continue;
-        buttons_width += iui_get_text_width(ctx, btn_text) + IUI_DIALOG_PADDING;
+    while (dialog_next_label(&it, btn_text, sizeof(btn_text)) >= 0) {
+        float w = iui_get_text_width(ctx, btn_text);
+        if (labeled < DIALOG_CACHED_WIDTHS)
+            label_w[labeled] = w;
+        buttons_width += w + IUI_DIALOG_PADDING;
         labeled++;
     }
     if (labeled > 0)
@@ -126,11 +144,10 @@ int iui_dialog(iui_context *ctx,
                 IUI_DIALOG_PADDING; /* buttons + bottom padding */
 
     /* Center on screen, then draw scrim, shadow and container */
-    float dialog_x = (screen_width - dialog_w) * 0.5f;
-    float dialog_y = (screen_height - dialog_h) * 0.5f;
-    iui_rect_t dialog_bounds = {dialog_x, dialog_y, dialog_w, dialog_h};
     float corner = IUI_DIALOG_CORNER_RADIUS;
-    iui_modal_surface(ctx, dialog_bounds, corner, screen_width, screen_height);
+    iui_rect_t dialog_bounds = iui_modal_surface(
+        ctx, dialog_w, dialog_h, corner, screen_width, screen_height);
+    float dialog_x = dialog_bounds.x, dialog_y = dialog_bounds.y;
 
     /* Track component for MD3 validation */
     iui_md3_track(IUI_MD3_COMP_DIALOG, dialog_bounds, corner);
@@ -162,16 +179,19 @@ int iui_dialog(iui_context *ctx,
         dialog_y + dialog_h - IUI_DIALOG_PADDING - IUI_DIALOG_BUTTON_HEIGHT;
     float btn_x = dialog_x + dialog_w - IUI_DIALOG_PADDING - buttons_width;
     int clicked = -1;
-    label = btn_count > 0 ? dialog->buttons : NULL;
-    for (int i = 0; i < btn_count && label; i++) {
-        label = dialog_next_label(label, btn_text, sizeof(btn_text));
-        if (!btn_text[0])
-            continue;
-
-        float btn_w = iui_get_text_width(ctx, btn_text) + IUI_DIALOG_PADDING;
+    it = all_labels;
+    for (int k = 0;; k++) {
+        int i = dialog_next_label(&it, btn_text, sizeof(btn_text));
+        if (i < 0)
+            break;
+        float text_w = k < DIALOG_CACHED_WIDTHS
+                           ? label_w[k]
+                           : iui_get_text_width(ctx, btn_text);
+        float btn_w = text_w + IUI_DIALOG_PADDING;
         iui_rect_t btn_rect = {btn_x, btn_y, btn_w, IUI_DIALOG_BUTTON_HEIGHT};
-        iui_state_t state = iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL,
-                                              btn_text, i == btn_count - 1);
+        iui_state_t state =
+            iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL, btn_text, text_w,
+                              i == btn_count - 1);
 
         /* A click closes the dialog */
         if (iui_overlay_clicked(ctx, state)) {
@@ -248,7 +268,7 @@ static bool surface_content_begin(iui_context *ctx,
     /* iui_newline() indents rows by two paddings from the window edge */
     float inset = ctx->padding * 2.f;
     ctx->surface.window = (iui_window) {
-        .id = iui_hash_str("fullscreen_surface"),
+        .id = IUI_HASH_FULLSCREEN_SURFACE,
         .pos = {content.x - inset, content.y},
         .width = content.width + inset * 2.f,
         .height = content.height,
@@ -299,7 +319,6 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
     /* Header bar dimensions */
     float header_h = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT;
     float padding = IUI_FULLSCREEN_DIALOG_PADDING;
-    float touch_target = 48.f;
 
     /* Enter the surface first, so the surface and header are clipped to the
      * screen rather than to a window the dialog is begun in. Content lays out
@@ -319,20 +338,9 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
         return false;
     }
 
-    iui_register_blocking_region(ctx, screen_bounds);
-
-    /* Draw full-screen surface background */
-    iui_emit_box(ctx, screen_bounds, 0.f, ctx->colors.surface);
-
-    /* Close (X) icon button on the left */
-    iui_rect_t close_rect = {padding, (header_h - touch_target) * 0.5f,
-                             touch_target, touch_target};
-    iui_state_t close_state = iui_icon_action(ctx, close_rect, "close", 24.f,
-                                              ctx->colors.on_surface_variant,
-                                              ctx->colors.on_surface_variant);
-
-    /* Handle close click */
-    if (iui_overlay_clicked(ctx, close_state)) {
+    /* Surface with the close (X) icon button on the left */
+    if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
+                               padding, "close", IUI_ICON_BUTTON_ICON_SIZE)) {
         iui_fullscreen_dialog_close(dialog);
         surface_content_end(ctx);
         iui_overlay_modal_end(ctx, dialog, false);
@@ -341,7 +349,7 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
 
     /* Draw title after close icon */
     if (dialog->title) {
-        float title_x = padding + touch_target + padding * 0.5f;
+        float title_x = padding + IUI_ICON_BUTTON_TOUCH_TARGET + padding * 0.5f;
         float title_y = (header_h - ctx->font_height) * 0.5f;
         iui_internal_draw_text(ctx, title_x, title_y, dialog->title,
                                ctx->colors.on_surface);
@@ -382,7 +390,7 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
 
     /* First action is the primary (filled) one, the rest use text style */
     iui_state_t state = iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL, label,
-                                          dialog->action_count == 0);
+                                          text_w, dialog->action_count == 0);
     dialog->action_count++;
     return iui_overlay_clicked(ctx, state);
 }

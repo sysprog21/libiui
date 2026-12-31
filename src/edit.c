@@ -192,11 +192,11 @@ static void edit_move(const char *buffer,
 bool iui_edit_process(iui_context *ctx,
                       char *buffer,
                       size_t size,
+                      size_t *text_len,
                       iui_edit_state *state)
 {
     bool modified = false;
-    size_t len = strlen(buffer);
-    iui_edit_clamp(buffer, len, state);
+    size_t len = *text_len;
 
     /* Typed text replaces the selection */
     if (ctx->char_input >= 32) {
@@ -247,6 +247,8 @@ bool iui_edit_process(iui_context *ctx,
     default:
         break;
     }
+    if (modified)
+        *text_len = strlen(buffer);
     return modified;
 }
 
@@ -255,14 +257,16 @@ bool iui_edit_process_cursor(iui_context *ctx,
                              size_t size,
                              size_t *cursor)
 {
-    if (!iui_edit_buffer_valid(buffer, size))
+    size_t len = iui_edit_buffer_len(buffer, size);
+    if (len == SIZE_MAX)
         return false;
+    size_t pos = iui_utf8_clamp_pos(buffer, *cursor, len);
     iui_edit_state state = {
-        .cursor = *cursor,
-        .selection_start = *cursor,
-        .selection_end = *cursor,
+        .cursor = pos,
+        .selection_start = pos,
+        .selection_end = pos,
     };
-    bool modified = iui_edit_process(ctx, buffer, size, &state);
+    bool modified = iui_edit_process(ctx, buffer, size, &len, &state);
     *cursor = state.cursor;
     return modified;
 }

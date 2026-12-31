@@ -419,8 +419,8 @@ bool iui_begin_window(iui_context *ctx,
         return false;
 
     uint32_t id = iui_hash_str(name);
-    ctx->window_title_min_width =
-        iui_get_text_width(ctx, name) + ctx->padding * 2.f;
+    float title_w = iui_get_text_width(ctx, name);
+    ctx->window_title_min_width = title_w + ctx->padding * 2.f;
 
     /* already created? */
     for (uint32_t i = 0; i < ctx->num_windows; ++i) {
@@ -550,9 +550,10 @@ bool iui_begin_window(iui_context *ctx,
     ctx->layout.x += ctx->padding;
     ctx->layout.width -= 2.f * ctx->padding;
 
-    /* MD3: Title uses on_surface (headline style) */
-    draw_align_text(ctx, &title_rect, name, ctx->colors.on_surface,
-                    IUI_ALIGN_CENTER);
+    /* MD3: Title uses on_surface (headline style), centered */
+    iui_internal_draw_text_w(
+        ctx, title_rect.x + title_rect.width * .5f - title_w * .5f,
+        title_rect.y, name, title_w, ctx->colors.on_surface);
 
     /* draw resize handle */
     if (w->options & IUI_WINDOW_RESIZABLE)

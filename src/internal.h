@@ -577,6 +577,12 @@ static inline bool iui_drag_held(const iui_context *ctx)
 
 /* Core internal functions (core.c) */
 
+/* 32-bit FNV-1a parameters: the hash of no bytes, and the prime each byte is
+ * multiplied in with
+ */
+#define IUI_FNV_OFFSET_BASIS 0x811c9dc5u
+#define IUI_FNV_PRIME 0x01000193u
+
 /* Append bytes to an FNV-1a hash. */
 static inline uint32_t iui_hash_extend(uint32_t hash,
                                        const void *data,
@@ -584,36 +590,52 @@ static inline uint32_t iui_hash_extend(uint32_t hash,
 {
     const unsigned char *bytes = data;
     for (size_t i = 0; i < length; ++i)
-        hash = (hash ^ bytes[i]) * 0x01000193u;
+        hash = (hash ^ bytes[i]) * IUI_FNV_PRIME;
     return hash;
 }
 
 static inline uint32_t iui_hash(const void *data, size_t length)
 {
-    return iui_hash_extend(0x811c9dc5u, data, length);
+    return iui_hash_extend(IUI_FNV_OFFSET_BASIS, data, length);
 }
+
+/* iui_hash() of fixed names, precomputed so IDs built on them stay the same
+ * without hashing the name every frame
+ */
+#define IUI_HASH_SLIDER 0x6eac67fcu             /* "slider" */
+#define IUI_HASH_RANGE_SLIDER 0xa6c1a52eu       /* "range_slider" */
+#define IUI_HASH_FULLSCREEN_SURFACE 0x3270223cu /* "fullscreen_surface" */
 
 static inline uint32_t iui_hash_str(const char *str)
 {
     return str ? iui_hash(str, strlen(str)) : iui_hash(NULL, 0);
 }
 
+/* Append the four bytes of @value, least significant first. */
+static inline uint32_t iui_hash_u32(uint32_t hash, uint32_t value)
+{
+    for (int i = 0; i < 4; i++, value >>= 8)
+        hash = (hash ^ (value & 0xffu)) * IUI_FNV_PRIME;
+    return hash;
+}
+
 /* Quantize signed positions and hash the axes in order. */
 static inline uint32_t iui_hash_pos(float x, float y)
 {
     const float limit = 2000000.f;
-    int32_t coords[] = {
-        (int32_t) (clamp_float(-limit, limit, isnan(x) ? 0.f : x) * 1000.f),
-        (int32_t) (clamp_float(-limit, limit, isnan(y) ? 0.f : y) * 1000.f),
-    };
-    return iui_hash(coords, sizeof(coords));
+    int32_t qx =
+        (int32_t) (clamp_float(-limit, limit, isnan(x) ? 0.f : x) * 1000.f);
+    int32_t qy =
+        (int32_t) (clamp_float(-limit, limit, isnan(y) ? 0.f : y) * 1000.f);
+    return iui_hash_u32(iui_hash_u32(IUI_FNV_OFFSET_BASIS, (uint32_t) qx),
+                        (uint32_t) qy);
 }
 
 static inline uint32_t iui_id_seed(const iui_context *ctx)
 {
     if (ctx->id_stack_index > 0)
         return ctx->id_stack[ctx->id_stack_index - 1];
-    return 0x811c9dc5u;
+    return IUI_FNV_OFFSET_BASIS;
 }
 
 static inline uint32_t iui_label_id(const iui_context *ctx, const char *label)
@@ -623,25 +645,29 @@ static inline uint32_t iui_label_id(const iui_context *ctx, const char *label)
     return id ? id : 1;
 }
 
-/* Base identity of a labeled widget. Inside an iui_push_id() scope it is the
- * label within that scope, so it survives layout changes; outside any scope
- * the window and position are mixed in. iui_widget_register() makes the ID
- * unique within the frame.
+/* Base identity of a widget whose name key (iui_label_id()) is @key. Inside an
+ * iui_push_id() scope it is the key itself, so it survives layout changes;
+ * outside any scope the window and position are mixed in. iui_widget_register()
+ * makes the ID unique within the frame.
  */
+static inline uint32_t iui_widget_id_from_key(const iui_context *ctx,
+                                              uint32_t key,
+                                              iui_rect_t rect)
+{
+    if (ctx->id_stack_index > 0)
+        return key;
+
+    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+    uint32_t id =
+        iui_hash_u32(iui_hash_u32(key, window), iui_hash_pos(rect.x, rect.y));
+    return id ? id : 1;
+}
+
 static inline uint32_t iui_widget_id(const iui_context *ctx,
                                      const char *label,
                                      iui_rect_t rect)
 {
-    uint32_t id = iui_label_id(ctx, label);
-    if (ctx->id_stack_index > 0)
-        return id;
-
-    uint32_t key[] = {
-        ctx->current_window ? ctx->current_window->id : 0,
-        iui_hash_pos(rect.x, rect.y),
-    };
-    id = iui_hash_extend(id, key, sizeof(key));
-    return id ? id : 1;
+    return iui_widget_id_from_key(ctx, iui_label_id(ctx, label), rect);
 }
 
 /* Color blending - clamp t to [0,1] to prevent integer overflow */
@@ -667,6 +693,18 @@ static inline uint32_t lerp_color(uint32_t a, uint32_t b, float t)
 static inline uint32_t iui_state_layer(uint32_t base_color, uint8_t alpha)
 {
     return (base_color & 0x00FFFFFF) | ((uint32_t) alpha << 24);
+}
+
+/* @color at the MD3 disabled content opacity */
+static inline uint32_t iui_dimmed(uint32_t color)
+{
+    return iui_state_layer(color, IUI_STATE_DISABLE_ALPHA);
+}
+
+/* @color, dimmed if @disabled */
+static inline uint32_t iui_dim_if_disabled(uint32_t color, bool disabled)
+{
+    return disabled ? iui_dimmed(color) : color;
 }
 
 /* Fixed-point division by 255: (x * 257 + 128) >> 16 gives exact x/255 */
@@ -875,6 +913,15 @@ static inline bool iui_edit_buffer_valid(const char *buffer, size_t size)
     return buffer && size > 0 && memchr(buffer, '\0', size) != NULL;
 }
 
+/* Length of a caller-owned edit buffer, found without reading past its
+ * capacity, or SIZE_MAX if it is not a valid buffer (iui_edit_buffer_valid).
+ */
+static inline size_t iui_edit_buffer_len(const char *buffer, size_t size)
+{
+    const char *nul = buffer && size > 0 ? memchr(buffer, '\0', size) : NULL;
+    return nul ? (size_t) (nul - buffer) : SIZE_MAX;
+}
+
 /* Snap @pos, clamped to @len, back to a code point boundary */
 static inline size_t iui_utf8_clamp_pos(const char *buffer,
                                         size_t pos,
@@ -892,12 +939,16 @@ void iui_edit_normalize(iui_edit_state *state);
 void iui_edit_clamp(const char *buffer, size_t len, iui_edit_state *state);
 
 /* Apply this frame's typed character and editing key (arrows with Shift/Ctrl,
- * Home, End, Backspace, Delete) to @buffer. Typing replaces the selection.
+ * Home, End, Backspace, Delete) to @buffer, whose length *@len is updated.
+ * @state must be clamped to the text (iui_edit_clamp). Typing replaces the
+ * selection.
+ *
  * Returns true if the text changed. Callers clear the consumed input.
  */
 bool iui_edit_process(iui_context *ctx,
                       char *buffer,
                       size_t size,
+                      size_t *len,
                       iui_edit_state *state);
 
 /* iui_edit_process() for widgets that keep only a cursor (no selection).
@@ -911,11 +962,26 @@ bool iui_edit_process_cursor(iui_context *ctx,
 /* Text rendering helpers (implemented in draw.c) */
 float iui_get_text_width(iui_context *ctx, const char *text);
 float iui_get_codepoint_width(iui_context *ctx, uint32_t cp);
-void iui_internal_draw_text(iui_context *ctx,
-                            float x,
-                            float y,
-                            const char *text,
-                            uint32_t color);
+
+/* Draw @text with its top-left corner at (x, y). @width is its measured width,
+ * which ink-bounds tracking needs; pass a negative value to have it measured
+ * only when tracking is enabled.
+ */
+void iui_internal_draw_text_w(iui_context *ctx,
+                              float x,
+                              float y,
+                              const char *text,
+                              float width,
+                              uint32_t color);
+
+static inline void iui_internal_draw_text(iui_context *ctx,
+                                          float x,
+                                          float y,
+                                          const char *text,
+                                          uint32_t color)
+{
+    iui_internal_draw_text_w(ctx, x, y, text, -1.f, color);
+}
 void draw_align_text(iui_context *ctx,
                      const iui_rect_t *rect,
                      const char *text,
@@ -1482,15 +1548,25 @@ static inline void iui_draw_hover_layer(iui_context *ctx,
 }
 
 /* Draw @text centered horizontally and vertically inside @rect */
+static inline void iui_draw_text_centered_w(iui_context *ctx,
+                                            iui_rect_t rect,
+                                            const char *text,
+                                            float text_w,
+                                            uint32_t color)
+{
+    iui_internal_draw_text_w(ctx, rect.x + (rect.width - text_w) * 0.5f,
+                             rect.y + (rect.height - ctx->font_height) * 0.5f,
+                             text, text_w, color);
+}
+
+/* iui_draw_text_centered_w() measuring @text itself */
 static inline void iui_draw_text_centered(iui_context *ctx,
                                           iui_rect_t rect,
                                           const char *text,
                                           uint32_t color)
 {
-    float text_w = iui_get_text_width(ctx, text);
-    iui_internal_draw_text(ctx, rect.x + (rect.width - text_w) * 0.5f,
-                           rect.y + (rect.height - ctx->font_height) * 0.5f,
-                           text, color);
+    iui_draw_text_centered_w(ctx, rect, text, iui_get_text_width(ctx, text),
+                             color);
 }
 
 /* Step an overlay open/close animation toward 1 (open) or 0 (closed) */
@@ -1614,40 +1690,73 @@ static inline bool iui_release_action(iui_context *ctx,
     return iui_released_on(ctx, rect, *state);
 }
 
-/* Draw a centered modal surface (dialogs, pickers) for the modal owner drawing
- * now: block input behind @rect, then draw the scrim, elevation shadow and
- * container.
- */
-static inline void iui_modal_surface(iui_context *ctx,
-                                     iui_rect_t rect,
-                                     float corner,
-                                     float screen_width,
-                                     float screen_height)
+/* Scrim behind a modal sheet or drawer, faded in with its @progress (0-1) */
+static inline void iui_draw_scrim(iui_context *ctx,
+                                  iui_rect_t rect,
+                                  float progress)
 {
+    iui_emit_box(ctx, rect, 0.f,
+                 iui_state_layer(ctx->colors.scrim,
+                                 (uint8_t) (IUI_SCRIM_ALPHA * progress)));
+}
+
+/* Draw a @width x @height modal surface (dialogs, pickers) centered on the
+ * screen for the modal owner drawing now: block input behind it, then draw the
+ * scrim, elevation shadow and container.
+ *
+ * Returns the surface rectangle.
+ */
+static inline iui_rect_t iui_modal_surface(iui_context *ctx,
+                                           float width,
+                                           float height,
+                                           float corner,
+                                           float screen_width,
+                                           float screen_height)
+{
+    iui_rect_t rect = {(screen_width - width) * 0.5f,
+                       (screen_height - height) * 0.5f, width, height};
     iui_register_blocking_region(ctx, rect);
     iui_emit_box(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 0.f,
                  ctx->colors.scrim);
     iui_draw_shadow(ctx, rect, corner, IUI_ELEVATION_3);
     iui_emit_box(ctx, rect, corner, ctx->colors.surface_container_high);
+    return rect;
 }
 
-/* Draw a dialog action button (filled primary or text style) with a centered
- * label. Returns the interaction state; overlays act on it through
+/* Draw a button with a centered label @label_w wide in @fg, on a @bg container
+ * if @filled, with its state layer.
+ *
+ * Returns the interaction state; overlays act on it through
  * iui_overlay_clicked().
  */
+static inline iui_state_t iui_label_button(iui_context *ctx,
+                                           iui_rect_t rect,
+                                           float corner,
+                                           const char *label,
+                                           float label_w,
+                                           bool filled,
+                                           uint32_t bg,
+                                           uint32_t fg)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    if (filled)
+        iui_emit_box(ctx, rect, corner, bg);
+    iui_draw_hover_layer(ctx, rect, corner, fg, state);
+    iui_draw_text_centered_w(ctx, rect, label, label_w, fg);
+    return state;
+}
+
+/* Dialog action button: filled primary or text style */
 static inline iui_state_t iui_dialog_button(iui_context *ctx,
                                             iui_rect_t rect,
                                             float corner,
                                             const char *label,
+                                            float label_w,
                                             bool filled)
 {
-    iui_state_t state = iui_get_component_state(ctx, rect, false);
-    uint32_t fg = filled ? ctx->colors.on_primary : ctx->colors.primary;
-    if (filled)
-        iui_emit_box(ctx, rect, corner, ctx->colors.primary);
-    iui_draw_hover_layer(ctx, rect, corner, fg, state);
-    iui_draw_text_centered(ctx, rect, label, fg);
-    return state;
+    return iui_label_button(
+        ctx, rect, corner, label, label_w, filled, ctx->colors.primary,
+        filled ? ctx->colors.on_primary : ctx->colors.primary);
 }
 
 /* Draw a circular icon action (close, back, clear, ...) centered in @rect.
@@ -1666,6 +1775,32 @@ static inline iui_state_t iui_icon_action(iui_context *ctx,
     iui_draw_icon(ctx, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f,
                   icon_size, icon, icon_color);
     return state;
+}
+
+/* Paint the full-screen surface of the overlay drawing now (search view,
+ * full-screen dialog), blocking input on the whole screen, with a leading @icon
+ * action (close, back) at @padding in a header of @header_h.
+ *
+ * Returns true if that action was clicked; the click is consumed.
+ */
+static inline bool iui_fullscreen_surface(iui_context *ctx,
+                                          float screen_width,
+                                          float screen_height,
+                                          float header_h,
+                                          float padding,
+                                          const char *icon,
+                                          float icon_size)
+{
+    iui_rect_t screen = {0, 0, screen_width, screen_height};
+    iui_register_blocking_region(ctx, screen);
+    iui_emit_box(ctx, screen, 0.f, ctx->colors.surface);
+
+    float target = IUI_ICON_BUTTON_TOUCH_TARGET;
+    iui_rect_t rect = {padding, (header_h - target) * 0.5f, target, target};
+    return iui_overlay_clicked(ctx,
+                               iui_icon_action(ctx, rect, icon, icon_size,
+                                               ctx->colors.on_surface_variant,
+                                               ctx->colors.on_surface_variant));
 }
 
 /* MD3 FAB dimensions for a size variant (shared by FAB, navigation rail and
@@ -1691,6 +1826,20 @@ static inline iui_fab_metrics_t iui_fab_metrics(iui_fab_size_t size)
         return (iui_fab_metrics_t) {IUI_FAB_SIZE, IUI_FAB_CORNER_RADIUS,
                                     IUI_FAB_ICON_SIZE};
     }
+}
+
+/* Draw a FAB's primary container with its @state layer, and return the content
+ * (icon and label) color to draw on it. Elevation is the caller's.
+ */
+static inline uint32_t iui_fab_container(iui_context *ctx,
+                                         iui_rect_t rect,
+                                         float corner,
+                                         iui_state_t state)
+{
+    uint32_t content = ctx->colors.on_primary_container;
+    iui_emit_box(ctx, rect, corner, ctx->colors.primary_container);
+    iui_draw_hover_layer(ctx, rect, corner, content, state);
+    return content;
 }
 
 /* END shared widget helpers */

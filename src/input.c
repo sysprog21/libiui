@@ -23,9 +23,8 @@ static textfield_colors_t textfield_calc_colors(iui_context *ctx,
     };
 
     if (disabled) {
-        c.bg = iui_blend_color(
-            ctx->colors.surface_container,
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA));
+        c.bg = iui_blend_color(ctx->colors.surface_container,
+                               iui_dimmed(ctx->colors.on_surface));
         c.text = iui_state_layer(ctx->colors.on_surface, IUI_PLACEHOLDER_ALPHA);
         c.icon = iui_state_layer(ctx->colors.on_surface_variant,
                                  IUI_PLACEHOLDER_ALPHA);
@@ -103,18 +102,43 @@ static float textfield_codepoint_width(iui_context *ctx,
         ctx, masked ? '*' : iui_utf8_decode(buffer, pos, len));
 }
 
-/* Width of the first @pos bytes of @buffer as drawn, with no length limit */
-static float textfield_get_width_to_pos(iui_context *ctx,
-                                        const char *buffer,
-                                        size_t pos,
-                                        bool masked)
+/* Widths as drawn of the code points of @buffer (@len bytes) that start before
+ * each of the byte positions @pos[0..@n-1], measured in one walk. Password mode
+ * measures the '*' once.
+ */
+static void textfield_widths_to(iui_context *ctx,
+                                const char *buffer,
+                                size_t len,
+                                bool masked,
+                                const size_t *pos,
+                                float *width,
+                                int n)
 {
-    size_t len = strlen(buffer);
-    if (pos > len)
-        pos = len;
-    float width = 0.f;
-    for (size_t i = 0; i < pos; i = iui_utf8_next(buffer, i, len))
-        width += textfield_codepoint_width(ctx, buffer, i, len, masked);
+    float star = masked ? iui_get_codepoint_width(ctx, '*') : 0.f;
+    float w = 0.f;
+    unsigned pending = (1u << n) - 1;
+    for (size_t i = 0; pending; i = iui_utf8_next(buffer, i, len)) {
+        for (int k = 0; k < n; k++) {
+            if ((pending & (1u << k)) && (pos[k] <= i || i >= len)) {
+                width[k] = w;
+                pending &= ~(1u << k);
+            }
+        }
+        if (pending)
+            w += masked ? star
+                        : textfield_codepoint_width(ctx, buffer, i, len, false);
+    }
+}
+
+/* Width of the first @pos bytes of @buffer (@len bytes) as drawn */
+static float textfield_width_to(iui_context *ctx,
+                                const char *buffer,
+                                size_t len,
+                                size_t pos,
+                                bool masked)
+{
+    float width;
+    textfield_widths_to(ctx, buffer, len, masked, &pos, &width, 1);
     return width;
 }
 
@@ -125,6 +149,7 @@ static void textfield_draw_text(iui_context *ctx,
                                 float x,
                                 float y,
                                 const char *buffer,
+                                size_t len,
                                 bool masked,
                                 uint32_t color)
 {
@@ -133,7 +158,7 @@ static void textfield_draw_text(iui_context *ctx,
         return;
     }
 
-    size_t len = strlen(buffer), count = 0;
+    size_t count = 0;
     for (size_t i = 0; i < len; i = iui_utf8_next(buffer, i, len))
         count++;
 
@@ -326,7 +351,8 @@ static void textfield_update_drag(iui_context *ctx,
 }
 
 /* Pointer input: icon clicks, focus changes and click/drag selection.
- * Returns whether the field has focus afterwards.
+ * Returns whether the field has focus afterwards; *@hovered tells whether the
+ * pointer is over it with nothing above it taking the input.
  */
 static bool textfield_pointer(iui_context *ctx,
                               const char *buffer,
@@ -334,13 +360,15 @@ static bool textfield_pointer(iui_context *ctx,
                               iui_edit_state *state,
                               const iui_textfield_options *opts,
                               const textfield_geom_t *g,
-                              iui_textfield_result *result)
+                              iui_textfield_result *result,
+                              bool *hovered_out)
 {
     bool input_allowed = !iui_modal_blocks_input(ctx);
     bool pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
     bool has_focus = input_allowed && ctx->focused_edit == buffer;
     /* A modal or a surface above the field (standard sheet) takes the press */
     bool hovered = iui_pointer_in(ctx, g->field);
+    *hovered_out = hovered;
 
     if (opts->disabled) {
         /* A field disabled while focused gives up its focus */
@@ -379,28 +407,29 @@ static bool textfield_pointer(iui_context *ctx,
     return has_focus;
 }
 
-/* Scroll so the cursor stays inside the text area */
-static void textfield_scroll_to_cursor(iui_context *ctx,
-                                       const char *buffer,
-                                       iui_edit_state *state,
-                                       float text_w,
-                                       bool masked)
+/* Scroll so the cursor, @x into the text, stays inside the text area */
+static void textfield_scroll_to_cursor(iui_edit_state *state,
+                                       float x,
+                                       float text_w)
 {
-    float x = textfield_get_width_to_pos(ctx, buffer, state->cursor, masked);
     if (x < state->scroll_offset)
         state->scroll_offset = x;
     if (x > state->scroll_offset + text_w)
         state->scroll_offset = x - text_w;
 }
 
-/* Draw the selection highlight, text (or placeholder) and caret */
+/* Draw the selection highlight, text (or placeholder) and caret. @at holds the
+ * widths of the text before the cursor and the selection start and end.
+ */
 static void textfield_draw_content(iui_context *ctx,
                                    const char *buffer,
+                                   size_t len,
                                    const iui_edit_state *state,
                                    const iui_textfield_options *opts,
                                    const textfield_geom_t *g,
                                    bool has_focus,
-                                   uint32_t text_color)
+                                   uint32_t text_color,
+                                   const float at[3])
 {
     bool masked = opts->password_mode;
     float x = g->text_x - state->scroll_offset;
@@ -408,10 +437,8 @@ static void textfield_draw_content(iui_context *ctx,
 
     /* MD3 selection: primary at 40% when focused, 20% otherwise */
     if (state->selection_start != state->selection_end) {
-        float start = x + textfield_get_width_to_pos(
-                              ctx, buffer, state->selection_start, masked);
-        float end = x + textfield_get_width_to_pos(
-                            ctx, buffer, state->selection_end, masked);
+        float start = x + at[1];
+        float end = x + at[2];
         float visible_start = fmaxf(start, g->text_x);
         float visible_end = fminf(end, area_end);
         if (visible_end > visible_start) {
@@ -430,12 +457,11 @@ static void textfield_draw_content(iui_context *ctx,
             ctx, g->text_x, g->text_y, opts->placeholder,
             iui_state_layer(ctx->colors.on_surface, IUI_PLACEHOLDER_ALPHA));
     } else {
-        textfield_draw_text(ctx, x, g->text_y, buffer, masked, text_color);
+        textfield_draw_text(ctx, x, g->text_y, buffer, len, masked, text_color);
     }
 
     if (has_focus && !opts->disabled && ctx->cursor_blink < 0.5f) {
-        float caret =
-            x + textfield_get_width_to_pos(ctx, buffer, state->cursor, masked);
+        float caret = x + at[0];
         if (caret >= g->text_x && caret <= area_end) {
             iui_emit_box(
                 ctx,
@@ -454,8 +480,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
 {
     iui_textfield_result result = {0};
 
-    if (!ctx || !ctx->current_window || !state ||
-        !iui_edit_buffer_valid(buffer, size))
+    size_t len = iui_edit_buffer_len(buffer, size);
+    if (!ctx || !ctx->current_window || !state || len == SIZE_MAX)
         return result;
 
     /* Register this text field for per-frame tracking */
@@ -464,7 +490,6 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     iui_textfield_options opts =
         options ? *options : (iui_textfield_options) {0};
     bool masked = opts.password_mode;
-    size_t len = strlen(buffer);
     iui_edit_clamp(buffer, len, state);
 
     /* Track time since last click for multi-click detection */
@@ -474,33 +499,55 @@ iui_textfield_result iui_textfield(iui_context *ctx,
 
     textfield_geom_t g = textfield_geometry(ctx, &opts);
 
-    /* Clamp the scroll offset to the current text width */
-    float max_scroll = fmaxf(
-        0.f, textfield_get_width_to_pos(ctx, buffer, len, masked) - g.text_w);
-    state->scroll_offset = clamp_float(0.f, max_scroll, state->scroll_offset);
+    /* A press maps to a text position through the scroll offset: clamp it to
+     * the current text width first (a zero offset is always in range). On other
+     * frames the clamp waits for the measuring walk below.
+     */
+    if (state->scroll_offset != 0.f && (ctx->mouse_pressed & IUI_MOUSE_LEFT)) {
+        float max_scroll = fmaxf(
+            0.f, textfield_width_to(ctx, buffer, len, len, masked) - g.text_w);
+        state->scroll_offset =
+            clamp_float(0.f, max_scroll, state->scroll_offset);
+    }
 
-    bool has_focus =
-        textfield_pointer(ctx, buffer, len, state, &opts, &g, &result);
+    bool hovered;
+    bool has_focus = textfield_pointer(ctx, buffer, len, state, &opts, &g,
+                                       &result, &hovered);
     bool editable = has_focus && !opts.read_only;
 
     if (editable) {
         result.submitted = ctx->key_pressed == IUI_KEY_ENTER;
-        result.value_changed = iui_edit_process(ctx, buffer, size, state);
+        result.value_changed = iui_edit_process(ctx, buffer, size, &len, state);
         if (ctx->key_pressed != IUI_KEY_NONE || ctx->char_input != 0)
             ctx->cursor_blink = 0.f;
     }
-    if (has_focus)
-        textfield_scroll_to_cursor(ctx, buffer, state, g.text_w, masked);
 
-    bool hovered = iui_pointer_in(ctx, g.field);
+    /* Measure, in one walk, the text before the cursor and the selection edges
+     * for scrolling and drawing, and all of it when scrolled, to clamp the
+     * scroll to text that may have shrunk
+     */
+    iui_edit_normalize(state);
+    size_t at_pos[4] = {state->cursor, state->selection_start,
+                        state->selection_end, len};
+    float at[4] = {0.f, 0.f, 0.f, 0.f};
+    bool selected = state->selection_start != state->selection_end;
+    bool scrolled = state->scroll_offset != 0.f;
+    if (has_focus || selected || scrolled)
+        textfield_widths_to(ctx, buffer, len, masked, at_pos, at,
+                            scrolled ? 4 : (selected ? 3 : 1));
+    if (scrolled)
+        state->scroll_offset = clamp_float(0.f, fmaxf(0.f, at[3] - g.text_w),
+                                           state->scroll_offset);
+    if (has_focus)
+        textfield_scroll_to_cursor(state, at[0], g.text_w);
+
     textfield_colors_t colors =
         textfield_calc_colors(ctx, has_focus, hovered, opts.disabled);
     textfield_draw_background(ctx, g.field, opts.style, &colors);
     textfield_draw_icons(ctx, &opts, g.leading, g.trailing, g.icon_size,
                          colors.icon);
-    iui_edit_normalize(state);
-    textfield_draw_content(ctx, buffer, state, &opts, &g, has_focus,
-                           colors.text);
+    textfield_draw_content(ctx, buffer, len, state, &opts, &g, has_focus,
+                           colors.text, at);
 
     iui_newline(ctx);
 
@@ -863,12 +910,6 @@ bool iui_radio(iui_context *ctx,
 
 
 
-/* @color at the disabled opacity when @disabled */
-static uint32_t dropdown_dim(uint32_t color, bool disabled)
-{
-    return disabled ? iui_state_layer(color, IUI_STATE_DISABLE_ALPHA) : color;
-}
-
 /* Filled field: container, underline (2dp primary while open), state layer,
  * label, selected value and the open/close arrow
  */
@@ -885,35 +926,33 @@ static void dropdown_draw_field(iui_context *ctx,
     float bottom = field.y + field.height;
 
     iui_emit_box(ctx, field, corner,
-                 disabled ? dropdown_dim(c->surface_container_high, true)
+                 disabled ? iui_dimmed(c->surface_container_high)
                           : c->surface_container_highest);
     float line_h = is_open ? 2.f : 1.f;
     iui_emit_box(
         ctx, (iui_rect_t) {field.x, bottom - line_h, field.width, line_h}, 0.f,
         is_open    ? c->primary
-        : disabled ? dropdown_dim(c->on_surface, true)
+        : disabled ? iui_dimmed(c->on_surface)
                    : c->on_surface_variant);
-    if (!disabled && iui_state_is_interactive(state))
-        iui_emit_box(
-            ctx, field, corner,
-            iui_state_layer(c->on_surface, iui_state_get_alpha(state)));
+    if (!disabled)
+        iui_draw_hover_layer(ctx, field, corner, c->on_surface, state);
 
     /* Label on top, value at the bottom of the field */
     if (options->label)
-        iui_internal_draw_text(
-            ctx, field.x + pad, field.y + 8.f, options->label,
-            disabled  ? dropdown_dim(c->on_surface_variant, true)
-            : is_open ? c->primary
-                      : c->on_surface_variant);
+        iui_internal_draw_text(ctx, field.x + pad, field.y + 8.f,
+                               options->label,
+                               disabled  ? iui_dimmed(c->on_surface_variant)
+                               : is_open ? c->primary
+                                         : c->on_surface_variant);
     iui_internal_draw_text(ctx, field.x + pad, bottom - pad - ctx->font_height,
                            options->options[selected],
-                           dropdown_dim(c->on_surface, disabled));
+                           iui_dim_if_disabled(c->on_surface, disabled));
 
     float icon_size = IUI_MENU_ICON_SIZE;
     iui_draw_icon(ctx, field.x + field.width - pad - icon_size * 0.5f,
                   field.y + field.height * 0.5f, icon_size,
                   is_open ? "arrow_up" : "arrow_down",
-                  dropdown_dim(c->on_surface_variant, disabled));
+                  iui_dim_if_disabled(c->on_surface_variant, disabled));
 }
 
 /* Scrollable option list in @menu below the field.
@@ -933,7 +972,8 @@ static int dropdown_menu(iui_context *ctx,
      * remaining options into view.
      */
     float max_scroll = options->option_count * item_h - menu.height;
-    if (iui_pointer_in(ctx, iui_clip_visible(ctx, menu))) {
+    if ((ctx->scroll_wheel_dx != 0.f || ctx->scroll_wheel_dy != 0.f) &&
+        iui_pointer_in(ctx, iui_clip_visible(ctx, menu))) {
         ctx->dropdown_scroll -= ctx->scroll_wheel_dy;
         ctx->scroll_wheel_dx = 0;
         ctx->scroll_wheel_dy = 0;
@@ -944,32 +984,32 @@ static int dropdown_menu(iui_context *ctx,
     iui_emit_box(ctx, menu, corner, ctx->colors.surface_container);
     bool clipped = iui_push_clip(ctx, menu);
 
-    /* Draw the menu items that intersect the visible menu area */
+    /* Draw the menu items that intersect the visible menu area, starting
+     * one before the first scrolled into view
+     */
     int clicked = -1;
-    for (int i = 0; i < options->option_count; i++) {
+    float menu_bottom = menu.y + menu.height;
+    int first = (int) (ctx->dropdown_scroll / item_h) - 1;
+    for (int i = first > 0 ? first : 0; i < options->option_count; i++) {
         float item_y = menu.y + i * item_h - ctx->dropdown_scroll;
-        iui_rect_t item = {menu.x, item_y, menu.width, item_h};
-
-        /* Hit-test only the visible part of the item: inside the menu and
-         * the clip of the window or region the dropdown is drawn in
-         */
-        float top = fmaxf(item_y, menu.y);
-        float bottom = fminf(item_y + item_h, menu.y + menu.height);
-        if (bottom <= top)
+        if (item_y >= menu_bottom)
+            break;
+        if (item_y + item_h <= menu.y)
             continue;
-        iui_state_t state = iui_get_component_state(
-            ctx,
-            iui_clip_visible(
-                ctx, (iui_rect_t) {menu.x, top, menu.width, bottom - top}),
-            false);
+
+        /* Hit-test only the visible part of the item: the menu clip pushed
+         * above holds the clip of the window or region the dropdown is drawn
+         * in as well
+         */
+        iui_rect_t item = {menu.x, item_y, menu.width, item_h};
+        iui_state_t state =
+            iui_get_component_state(ctx, iui_clip_visible(ctx, item), false);
 
         /* Selected item has a subtle background; others a state layer */
         if (i == selected)
             iui_emit_box(ctx, item, 0.f, ctx->colors.secondary_container);
-        else if (iui_state_is_interactive(state))
-            iui_emit_box(ctx, item, 0.f,
-                         iui_state_layer(ctx->colors.on_surface,
-                                         iui_state_get_alpha(state)));
+        else
+            iui_draw_hover_layer(ctx, item, 0.f, ctx->colors.on_surface, state);
 
         iui_internal_draw_text(
             ctx, menu.x + ctx->spacing.md,
@@ -1062,7 +1102,8 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         iui_internal_draw_text(
             ctx, field_rect.x + ctx->spacing.md,
             field_rect.y + field_rect.height + 4.f, options->helper_text,
-            dropdown_dim(ctx->colors.on_surface_variant, options->disabled));
+            iui_dim_if_disabled(ctx->colors.on_surface_variant,
+                                options->disabled));
         total_h += ctx->font_height + 4.f;
     }
     ctx->layout.y += total_h + ctx->padding;

@@ -445,7 +445,8 @@ uint32_t iui_widget_register(iui_context *ctx,
                              const char *label,
                              iui_rect_t rect)
 {
-    uint32_t base = iui_widget_id(ctx, label, rect), id = base;
+    uint32_t key = iui_label_id(ctx, label);
+    uint32_t base = iui_widget_id_from_key(ctx, key, rect), id = base;
     for (uint32_t n = 1; frame_id_used(ctx, id); n++) {
         id = iui_hash_extend(base, &n, sizeof(n));
         if (!id)
@@ -457,7 +458,7 @@ uint32_t iui_widget_register(iui_context *ctx,
         ctx->frame_id_filter[(id >> 6) & 3] |= 1ull << (id & 63);
     }
 
-    register_focusable(ctx, id, iui_label_id(ctx, label));
+    register_focusable(ctx, id, key);
     return id;
 }
 

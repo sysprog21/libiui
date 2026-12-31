@@ -51,34 +51,50 @@ void iui_text_cache_clear(iui_context *ctx)
     memset(ctx->text_cache.entries, 0, sizeof(ctx->text_cache.entries));
 }
 
-/* Mix font_height bits into text hash to prevent cross-size cache poisoning.
- * Typography paths temporarily mutate ctx->font_height, so same text at
- * different sizes must hash to different slots.
+/* Hash @text and measure its length in one pass.
+ *
+ * Returns false when the text is too long to be a cache key. font_height bits
+ * are mixed in because typography paths temporarily change ctx->font_height, so
+ * the same text at different sizes must not share an entry.
  */
-static uint32_t text_cache_hash(const char *text, float font_height)
+static bool text_cache_key(const char *text,
+                           float font_height,
+                           uint32_t *hash,
+                           size_t *len)
 {
-    uint32_t h = iui_hash_str(text);
+    uint32_t h = IUI_FNV_OFFSET_BASIS;
+    size_t n = 0;
+    for (; text[n]; n++) {
+        if (n == IUI_TEXT_CACHE_KEY_SIZE - 1)
+            return false;
+        h = (h ^ (unsigned char) text[n]) * IUI_FNV_PRIME;
+    }
     uint32_t fh;
     memcpy(&fh, &font_height, sizeof(fh));
     h ^= fh * 2654435761u; /* Knuth multiplicative hash mixing */
-    if (h == 0)
-        h = 1;
-    return h;
+    *hash = h ? h : 1;
+    *len = n;
+    return true;
 }
 
-/* Find the matching entry or the least-used slot in its probe window. */
+/* Find the entry holding @text, or the slot to store it in: an empty one or the
+ * least-used one in its probe window. *@found tells which.
+ */
 static iui_text_cache_entry *text_cache_slot(iui_context *ctx,
                                              const char *text,
-                                             uint32_t hash)
+                                             size_t len,
+                                             uint32_t hash,
+                                             bool *found)
 {
     unsigned mask = IUI_TEXT_CACHE_SIZE - 1;
     iui_text_cache_entry *candidate = NULL;
     for (unsigned i = 0; i < IUI_TEXT_CACHE_PROBE_LEN; i++) {
         iui_text_cache_entry *entry =
             &ctx->text_cache.entries[(hash + i) & mask];
-        if (entry->hash == 0 ||
-            (entry->hash == hash && entry->font_height == ctx->font_height &&
-             strcmp(entry->text, text) == 0))
+        *found = entry->hash == hash &&
+                 entry->font_height == ctx->font_height &&
+                 memcmp(entry->text, text, len + 1) == 0;
+        if (*found || entry->hash == 0)
             return entry;
         if (!candidate || entry->hits < candidate->hits)
             candidate = entry;
@@ -120,11 +136,12 @@ float iui_get_text_width(iui_context *ctx, const char *text)
 
     iui_text_cache_entry *entry = NULL;
     uint32_t hash = 0;
-    if (ctx->text_cache.enabled && strlen(text) < IUI_TEXT_CACHE_KEY_SIZE) {
-        hash = text_cache_hash(text, ctx->font_height);
-        entry = text_cache_slot(ctx, text, hash);
-        if (entry->hash == hash && entry->font_height == ctx->font_height &&
-            strcmp(entry->text, text) == 0) {
+    size_t len = 0;
+    if (ctx->text_cache.enabled &&
+        text_cache_key(text, ctx->font_height, &hash, &len)) {
+        bool found;
+        entry = text_cache_slot(ctx, text, len, hash, &found);
+        if (found) {
             if (entry->hits < UINT8_MAX)
                 entry->hits++;
             if (ctx->text_cache.hits < INT_MAX)
@@ -145,7 +162,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
             .width = width,
             .hits = 1,
         };
-        strcpy(entry->text, text);
+        memcpy(entry->text, text, len + 1);
     }
     return width;
 }
@@ -167,20 +184,22 @@ float iui_get_codepoint_width(iui_context *ctx, uint32_t cp)
     return iui_codepoint_width_vec(cp, ctx->font_height);
 }
 
-void iui_internal_draw_text(iui_context *ctx,
-                            float x,
-                            float y,
-                            const char *text,
-                            uint32_t color)
+void iui_internal_draw_text_w(iui_context *ctx,
+                              float x,
+                              float y,
+                              const char *text,
+                              float width,
+                              uint32_t color)
 {
     if (!text)
         return;
     ctx->draw_count++; /* see iui_ink_bounds_extend() */
 
-    /* Track text bounding box in ink-bounds: (x, y) to (x + width, y + h) */
+    /* Track the text box (x, y) to (x + width, y + font height) */
     if (ctx->ink_bounds.enabled && *text) {
-        float tw = iui_get_text_width(ctx, text);
-        iui_ink_bounds_extend(ctx, x, y, tw, ctx->font_height);
+        if (width < 0.f)
+            width = iui_get_text_width(ctx, text);
+        iui_ink_bounds_extend(ctx, x, y, width, ctx->font_height);
     }
 
     if (ctx->renderer.draw_text)
@@ -195,25 +214,26 @@ void draw_align_text(iui_context *ctx,
                      uint32_t srgb_color,
                      iui_text_alignment_t alignment)
 {
-    if (alignment == IUI_ALIGN_LEFT)
+    if (alignment == IUI_ALIGN_LEFT) {
         iui_internal_draw_text(ctx, rect->x, rect->y, text, srgb_color);
-    else {
-        float text_width = iui_get_text_width(ctx, text);
-        if (alignment == IUI_ALIGN_RIGHT)
-            iui_internal_draw_text(ctx, rect->x + rect->width - text_width,
-                                   rect->y, text, srgb_color);
-        else
-            iui_internal_draw_text(
-                ctx, rect->x + rect->width * .5f - text_width * .5f, rect->y,
-                text, srgb_color);
+        return;
     }
+    float text_width = iui_get_text_width(ctx, text);
+    float x = alignment == IUI_ALIGN_RIGHT
+                  ? rect->x + rect->width - text_width
+                  : rect->x + rect->width * .5f - text_width * .5f;
+    iui_internal_draw_text_w(ctx, x, rect->y, text, text_width, srgb_color);
 }
 
 /* Text rendering - always available regardless of MODULE_BASIC */
 
-/* Format into the context string buffer, truncating to its size */
+/* Format into the context string buffer, truncating to its size. A format
+ * without conversions is already the text, so it is used as is.
+ */
 static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
 {
+    if (!strchr(fmt, '%'))
+        return fmt;
     vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
     return ctx->string_buffer;
 }
