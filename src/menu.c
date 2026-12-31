@@ -38,8 +38,16 @@ bool iui_menu_begin(iui_context *ctx,
                     iui_menu_state *menu,
                     const iui_menu_options *options)
 {
-    if (!ctx || !menu || !menu->open)
+    if (!ctx || !menu)
         return false;
+
+    /* Closed since the last frame (e.g. by iui_menu_close()): drop the modal
+     * this menu entered, otherwise it keeps blocking all other input.
+     */
+    if (!menu->open) {
+        iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
+        return false;
+    }
 
     /* Reset hover state each frame (updated by iui_menu_add_item) */
     menu->hovered_index = -1;
@@ -96,7 +104,7 @@ bool iui_menu_begin(iui_context *ctx,
     /* Enable modal blocking for click-outside-to-close.
      * This blocks input to widgets rendered before the menu.
      */
-    iui_begin_modal(ctx, "menu_modal");
+    iui_overlay_modal_begin(ctx, "menu_modal", &menu->modal_held);
 
     /* Register blocking region for input layer system */
     iui_register_blocking_region(ctx, bg_rect);
@@ -217,8 +225,14 @@ bool iui_menu_add_item(iui_context *ctx,
 
 void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
 {
-    if (!ctx || !menu || !menu->open)
+    if (!ctx || !menu)
         return;
+
+    /* An item handler closed the menu during this frame */
+    if (!menu->open) {
+        iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
+        return;
+    }
 
     /* Add bottom padding to final height */
     menu->height += IUI_MENU_PADDING_V;
@@ -249,7 +263,7 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
         /* Close on NEW click outside menu bounds */
         if (!mouse_in_menu && mouse_pressed) {
             iui_menu_close(menu);
-            iui_close_modal(ctx);
+            iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
         }
     }
 

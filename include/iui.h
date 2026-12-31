@@ -311,6 +311,7 @@ typedef struct {
     uint32_t id;           /* hash of menu identifier */
     int hovered_index;     /* currently hovered item index */
     int frames_since_open; /* prevents premature close */
+    bool modal_held;       /* internal: menu owns the active modal */
 } iui_menu_state;
 
 /* Dialog state structure for alert/confirmation dialogs
@@ -325,6 +326,7 @@ typedef struct {
     bool is_open;          /* true when dialog is visible */
     int frames_since_open; /* frame counter for open protection */
     int button_count;      /* parsed button count (internal) */
+    bool modal_held;       /* internal: dialog owns the active modal */
 } iui_dialog_state;
 
 /* Date picker state structure for calendar date selection
@@ -339,6 +341,7 @@ typedef struct {
     bool is_open;              /* true when picker is visible */
     int frames_since_open;     /* frame counter for open protection */
     bool confirmed;            /* true when user confirmed selection */
+    bool modal_held;           /* internal: picker owns the active modal */
 } iui_date_picker_state;
 
 /* Time picker state structure for clock time selection
@@ -355,6 +358,7 @@ typedef struct {
     int frames_since_open; /* frame counter for open protection */
     bool confirmed;        /* true when user confirmed selection */
     bool selecting_minute; /* true when selecting minute */
+    bool modal_held;       /* internal: picker owns the active modal */
 } iui_time_picker_state;
 
 /* Full-screen dialog state for immersive tasks
@@ -370,6 +374,7 @@ typedef struct {
     int action_count;      /* number of actions added this frame */
     float action_x;        /* next action button x position (internal) */
     float content_y;       /* content area start y (internal) */
+    bool modal_held;       /* internal: dialog owns the active modal */
 } iui_fullscreen_dialog_state;
 
 /* Search view state for full-screen search experience
@@ -385,6 +390,7 @@ typedef struct {
     int frames_since_open; /* frame counter for open protection (internal) */
     int suggestion_count;  /* suggestions added this frame (internal) */
     float suggestion_y;    /* next suggestion y position (internal) */
+    bool modal_held;       /* internal: view owns the active modal */
 } iui_search_view_state;
 
 /* Dropdown menu options for configuration */

@@ -2,6 +2,22 @@
 
 #include "internal.h"
 
+/* Width of the first @len bytes of @text, for caret placement. @len is clamped
+ * to the string length so a stale cursor cannot read past the text.
+ */
+static float prefix_width(iui_context *ctx, const char *text, size_t len)
+{
+    char temp[256];
+    size_t text_len = strlen(text);
+    if (len > text_len)
+        len = text_len;
+    if (len > sizeof(temp) - 1)
+        len = sizeof(temp) - 1;
+    memcpy(temp, text, len);
+    temp[len] = '\0';
+    return iui_get_text_width(ctx, temp);
+}
+
 /* MD3 Search Bar
  *
  * Search bar is a text input component with:
@@ -79,9 +95,16 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
         .height = 48.f,
     };
 
+    /* Hit-test through iui_get_component_state() so an active modal or overlay
+     * above the bar blocks clearing and focusing it.
+     */
+    iui_state_t state = iui_get_component_state(ctx, bar_rect, false);
+    iui_state_t trail_state =
+        trail_icon ? iui_get_component_state(ctx, trailing_hit_rect, false)
+                   : IUI_STATE_DEFAULT;
+
     /* Check trailing icon click first */
-    if (trail_icon && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&trailing_hit_rect, ctx->mouse_pos)) {
+    if (trail_state == IUI_STATE_PRESSED) {
         buffer[0] = '\0';
         *cursor = 0;
         result.cleared = true;
@@ -89,8 +112,7 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
 
     /* Focus handling */
     bool has_focus = (ctx->focused_edit == buffer);
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&bar_rect, ctx->mouse_pos) && !result.cleared) {
+    if (state == IUI_STATE_PRESSED && !result.cleared) {
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
@@ -113,9 +135,6 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
         ctx->key_pressed = IUI_KEY_NONE;
         ctx->char_input = 0;
     }
-
-    /* Get component state for hover effects */
-    iui_state_t state = iui_get_component_state(ctx, bar_rect, false);
 
     /* Draw container background (surface_container_high with full round
      * corners)
@@ -146,42 +165,24 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
     }
 
     /* Draw cursor when focused */
-    if (has_focus) {
-        ctx->cursor_blink += ctx->delta_time;
-        if (ctx->cursor_blink > 1.f)
-            ctx->cursor_blink -= 1.f;
+    /* Draw cursor when focused (blink phase advanced by iui_begin_frame) */
+    if (has_focus && ctx->cursor_blink < 0.5f) {
+        float cursor_x = text_x_start + prefix_width(ctx, buffer, *cursor);
 
-        if (ctx->cursor_blink < 0.5f) {
-            /* Calculate cursor x position */
-            size_t pos = *cursor;
-            char temp[256];
-            size_t copy_len = (pos < sizeof(temp) - 1) ? pos : sizeof(temp) - 1;
-            if (copy_len > 0)
-                strncpy(temp, buffer, copy_len);
-            temp[copy_len] = '\0';
+        /* Clamp cursor to text area */
+        float max_cursor_x = bar_rect.x + bar_rect.width - padding_h - 2.f;
+        if (trail_icon)
+            max_cursor_x -= icon_size + icon_gap;
+        if (cursor_x > max_cursor_x)
+            cursor_x = max_cursor_x;
 
-            float cursor_x = text_x_start + iui_get_text_width(ctx, temp);
-            float cursor_y = text_y;
-            float cursor_height = ctx->font_height;
-
-            /* Clamp cursor to text area */
-            float max_cursor_x = bar_rect.x + bar_rect.width - padding_h - 2.f;
-            if (trail_icon)
-                max_cursor_x -= icon_size + icon_gap;
-            if (cursor_x > max_cursor_x)
-                cursor_x = max_cursor_x;
-
-            iui_rect_t cursor_rect = {
-                cursor_x, cursor_y, IUI_TEXTFIELD_CURSOR_WIDTH, cursor_height};
-            iui_emit_box(ctx, cursor_rect, 0.f, ctx->colors.primary);
-        }
+        iui_rect_t cursor_rect = {cursor_x, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
+                                  ctx->font_height};
+        iui_emit_box(ctx, cursor_rect, 0.f, ctx->colors.primary);
     }
 
     /* Draw trailing icon (if present) */
     if (trail_icon) {
-        /* Check hover state on trailing icon for visual feedback */
-        iui_state_t trail_state =
-            iui_get_component_state(ctx, trailing_hit_rect, false);
         uint32_t trail_color = ctx->colors.on_surface_variant;
 
         /* Draw hover/press state layer on trailing icon area */
@@ -276,10 +277,8 @@ bool iui_search_view_begin(iui_context *ctx,
      * up the orphaned modal state to prevent blocking other modals.
      */
     if (!search->is_open) {
-        if (ctx->modal.active &&
-            ctx->modal.id == iui_hash_str("search_view_modal")) {
-            iui_close_modal(ctx);
-        }
+        iui_overlay_modal_release(ctx, "search_view_modal",
+                                  &search->modal_held);
         return false;
     }
 
@@ -292,7 +291,7 @@ bool iui_search_view_begin(iui_context *ctx,
     search->suggestion_count = 0;
 
     /* Begin modal blocking */
-    iui_begin_modal(ctx, "search_view_modal");
+    iui_overlay_modal_begin(ctx, "search_view_modal", &search->modal_held);
 
     /* Full screen bounds */
     iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
@@ -330,7 +329,8 @@ bool iui_search_view_begin(iui_context *ctx,
     /* Handle back click */
     if (search->frames_since_open >= 1 && back_state == IUI_STATE_PRESSED) {
         iui_search_view_close(search);
-        iui_close_modal(ctx);
+        iui_overlay_modal_release(ctx, "search_view_modal",
+                                  &search->modal_held);
         return false;
     }
 
@@ -370,20 +370,10 @@ bool iui_search_view_begin(iui_context *ctx,
                                ctx->colors.on_surface_variant);
     }
 
-    /* Draw cursor */
-    ctx->cursor_blink += ctx->delta_time;
-    if (ctx->cursor_blink > 1.f)
-        ctx->cursor_blink -= 1.f;
-
+    /* Draw cursor (blink phase advanced by iui_begin_frame) */
     if (ctx->cursor_blink < 0.5f) {
-        char temp[256];
-        size_t pos = search->cursor;
-        size_t copy_len = (pos < sizeof(temp) - 1) ? pos : sizeof(temp) - 1;
-        if (copy_len > 0)
-            strncpy(temp, search->query, copy_len);
-        temp[copy_len] = '\0';
-
-        float cursor_x = text_x + iui_get_text_width(ctx, temp);
+        float cursor_x =
+            text_x + prefix_width(ctx, search->query, search->cursor);
         iui_rect_t cursor_rect = {cursor_x, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
                                   ctx->font_height};
         iui_emit_box(ctx, cursor_rect, 0.f, ctx->colors.primary);
@@ -473,8 +463,15 @@ bool iui_search_view_suggestion(iui_context *ctx,
 
 void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
 {
-    if (!ctx || !search || !search->is_open)
+    if (!ctx || !search)
         return;
+
+    /* A suggestion handler closed the view during this frame */
+    if (!search->is_open) {
+        iui_overlay_modal_release(ctx, "search_view_modal",
+                                  &search->modal_held);
+        return;
+    }
 
     /* End modal blocking */
     iui_end_modal(ctx);

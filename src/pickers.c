@@ -102,8 +102,15 @@ bool iui_date_picker(iui_context *ctx,
                      float screen_width,
                      float screen_height)
 {
-    if (!ctx || !picker || !picker->is_open)
+    if (!ctx || !picker)
         return false;
+
+    /* Closed via iui_date_picker_close(): release the modal it still holds */
+    if (!picker->is_open) {
+        iui_overlay_modal_release(ctx, "date_picker_modal",
+                                  &picker->modal_held);
+        return false;
+    }
 
     /* Capture frame count BEFORE incrementing for click protection.
      * This ensures the first frame after opening (frames_active == 0) blocks
@@ -138,7 +145,7 @@ bool iui_date_picker(iui_context *ctx,
     float dialog_y = (screen_height - dialog_h) * 0.5f;
 
     /* Begin modal blocking */
-    iui_begin_modal(ctx, "date_picker_modal");
+    iui_overlay_modal_begin(ctx, "date_picker_modal", &picker->modal_held);
 
     /* Register blocking region for input layer system */
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
@@ -353,15 +360,15 @@ bool iui_date_picker(iui_context *ctx,
         if (cancel_state == IUI_STATE_PRESSED) {
             picker->confirmed = false;
             picker->is_open = false;
-            iui_close_modal(ctx);
-            iui_end_modal(ctx);
+            iui_overlay_modal_release(ctx, "date_picker_modal",
+                                      &picker->modal_held);
             return false;
         }
         if (ok_state == IUI_STATE_PRESSED) {
             picker->confirmed = true;
             picker->is_open = false;
-            iui_close_modal(ctx);
-            iui_end_modal(ctx);
+            iui_overlay_modal_release(ctx, "date_picker_modal",
+                                      &picker->modal_held);
             return true;
         }
     }
@@ -442,8 +449,15 @@ bool iui_time_picker(iui_context *ctx,
                      float screen_width,
                      float screen_height)
 {
-    if (!ctx || !picker || !picker->is_open)
+    if (!ctx || !picker)
         return false;
+
+    /* Closed via iui_time_picker_close(): release the modal it still holds */
+    if (!picker->is_open) {
+        iui_overlay_modal_release(ctx, "time_picker_modal",
+                                  &picker->modal_held);
+        return false;
+    }
 
     /* Capture frame count BEFORE incrementing for click protection.
      * This ensures the first frame after opening (frames_active == 0) blocks
@@ -475,7 +489,7 @@ bool iui_time_picker(iui_context *ctx,
     float dialog_y = (screen_height - dialog_h) * 0.5f;
 
     /* Begin modal blocking */
-    iui_begin_modal(ctx, "time_picker_modal");
+    iui_overlay_modal_begin(ctx, "time_picker_modal", &picker->modal_held);
 
     /* Register blocking region for input layer system */
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
@@ -790,8 +804,8 @@ bool iui_time_picker(iui_context *ctx,
         if (cancel_state == IUI_STATE_PRESSED) {
             picker->confirmed = false;
             picker->is_open = false;
-            iui_close_modal(ctx);
-            iui_end_modal(ctx);
+            iui_overlay_modal_release(ctx, "time_picker_modal",
+                                      &picker->modal_held);
             return false;
         }
         if (ok_state == IUI_STATE_PRESSED) {
@@ -805,8 +819,8 @@ bool iui_time_picker(iui_context *ctx,
                 }
             }
             picker->is_open = false;
-            iui_close_modal(ctx);
-            iui_end_modal(ctx);
+            iui_overlay_modal_release(ctx, "time_picker_modal",
+                                      &picker->modal_held);
             return true;
         }
     }

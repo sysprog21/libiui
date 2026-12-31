@@ -107,8 +107,14 @@ int iui_dialog(iui_context *ctx,
                float screen_width,
                float screen_height)
 {
-    if (!ctx || !dialog || !dialog->is_open)
+    if (!ctx || !dialog)
         return -1;
+
+    /* Closed via iui_dialog_close(): release the modal it still holds */
+    if (!dialog->is_open) {
+        iui_overlay_modal_release(ctx, "dialog_modal", &dialog->modal_held);
+        return -1;
+    }
 
     /* Capture frame count BEFORE incrementing for click protection.
      * This ensures the first frame after opening (frames_active == 0) blocks
@@ -164,7 +170,7 @@ int iui_dialog(iui_context *ctx,
     float dialog_y = (screen_height - dialog_h) * 0.5f;
 
     /* Begin modal blocking */
-    iui_begin_modal(ctx, "dialog_modal");
+    iui_overlay_modal_begin(ctx, "dialog_modal", &dialog->modal_held);
 
     /* Register blocking region for input layer system */
     iui_rect_t dialog_bounds = {dialog_x, dialog_y, dialog_w, dialog_h};
@@ -258,7 +264,8 @@ int iui_dialog(iui_context *ctx,
                 dialog->selected_button = i;
                 /* Auto-close dialog when button is clicked */
                 dialog->is_open = false;
-                iui_close_modal(ctx);
+                iui_overlay_modal_release(ctx, "dialog_modal",
+                                          &dialog->modal_held);
                 return result;
             }
 
@@ -319,10 +326,8 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
      * prevent blocking other modals.
      */
     if (!dialog->is_open) {
-        if (ctx->modal.active &&
-            ctx->modal.id == iui_hash_str("fullscreen_dialog_modal")) {
-            iui_close_modal(ctx);
-        }
+        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
+                                  &dialog->modal_held);
         return false;
     }
 
@@ -335,7 +340,8 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
     dialog->action_count = 0;
 
     /* Begin modal blocking */
-    iui_begin_modal(ctx, "fullscreen_dialog_modal");
+    iui_overlay_modal_begin(ctx, "fullscreen_dialog_modal",
+                            &dialog->modal_held);
 
     /* Full screen bounds */
     iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
@@ -373,7 +379,8 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
     /* Handle close click */
     if (dialog->frames_since_open >= 1 && close_state == IUI_STATE_PRESSED) {
         iui_fullscreen_dialog_close(dialog);
-        iui_close_modal(ctx);
+        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
+                                  &dialog->modal_held);
         return false;
     }
 
@@ -463,8 +470,15 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
 void iui_fullscreen_dialog_end(iui_context *ctx,
                                iui_fullscreen_dialog_state *dialog)
 {
-    if (!ctx || !dialog || !dialog->is_open)
+    if (!ctx || !dialog)
         return;
+
+    /* An action handler closed the dialog during this frame */
+    if (!dialog->is_open) {
+        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
+                                  &dialog->modal_held);
+        return;
+    }
 
     /* End modal blocking */
     iui_end_modal(ctx);

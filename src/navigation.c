@@ -654,19 +654,17 @@ bool iui_side_sheet_begin(iui_context *ctx,
     /* Close if fully hidden */
     if (!state->is_open && state->anim_progress < 0.01f) {
         state->anim_progress = 0.0f;
-        if (state->modal && ctx->modal.active &&
-            ctx->modal.id == iui_hash_str("side_sheet_modal")) {
-            iui_close_modal(ctx);
-        }
+        if (state->modal)
+            iui_modal_release(ctx, "side_sheet_modal");
         return false;
     }
 
-    if (state->modal && state->anim_progress > 0.0f) {
-        if (!ctx->modal.active ||
-            ctx->modal.id != iui_hash_str("side_sheet_modal")) {
-            iui_begin_modal(ctx, "side_sheet_modal");
-        }
-    }
+    /* Enter (or re-enter) the modal every frame: iui_begin_modal() is
+     * idempotent for the same id and re-enables input for the sheet content,
+     * which iui_end_modal() disabled at the end of the previous frame.
+     */
+    if (state->modal && state->anim_progress > 0.0f)
+        iui_begin_modal(ctx, "side_sheet_modal");
 
     /* For standard (non-modal) sheets, push an input layer to block clicks
      * to widgets underneath */
@@ -775,5 +773,5 @@ void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
         iui_end_modal(ctx);
 
     if (state->modal && !state->is_open && state->anim_progress < 0.01f)
-        iui_close_modal(ctx);
+        iui_modal_release(ctx, "side_sheet_modal");
 }

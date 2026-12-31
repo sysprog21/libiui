@@ -139,12 +139,7 @@ bool iui_top_app_bar(iui_context *ctx,
     /* Title typography and position based on variant */
     if (size == IUI_APPBAR_CENTER) {
         /* Center-aligned: title centered horizontally */
-        float text_w = 0.f;
-        if (title) {
-            text_w = ctx->renderer.text_width
-                         ? ctx->renderer.text_width(title, ctx->renderer.user)
-                         : (float) strlen(title) * ctx->font_height * 0.5f;
-        }
+        float text_w = title ? iui_get_text_width(ctx, title) : 0.f;
         title_x = bar_x + (bar_width - text_w) * 0.5f,
         title_y = bar_y + (bar_height - ctx->font_height) * 0.5f;
     } else if (size == IUI_APPBAR_MEDIUM || size == IUI_APPBAR_LARGE) {

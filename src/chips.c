@@ -115,10 +115,13 @@ static bool iui_chip_internal(iui_context *ctx,
         };
     }
 
-    /* Check if trailing icon was clicked (for input chips) */
+    /* Check if trailing icon was clicked (for input chips). Use the component
+     * state so an overlay above the chip blocks the remove action.
+     */
     bool trailing_clicked = false;
-    if (has_trailing_icon && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-        in_rect(&trailing_icon_rect, ctx->mouse_pos)) {
+    if (has_trailing_icon &&
+        iui_get_component_state(ctx, trailing_icon_rect, false) ==
+            IUI_STATE_PRESSED) {
         trailing_clicked = true;
         if (removed)
             *removed = true;

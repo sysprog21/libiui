@@ -1653,4 +1653,47 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
 
 #endif /* IUI_MD3_RUNTIME_VALIDATION */
 
+/* BEGIN shared widget helpers
+ *
+ * Small building blocks reused by the widget modules (basic, container, dialog,
+ * menu, navigation, pickers, searchbar, ...). They are static inline because
+ * the modules are compiled independently by Kconfig, so a helper cannot live in
+ * any single optional source file.
+ */
+
+/* Close the modal named @id if it is still active.
+ * Overlays call this when they find themselves closed (by the user, by a
+ * click handler, or by the caller clearing the state) so the modal does not
+ * outlive its widget and keep its input layer on the stack.
+ */
+static inline void iui_modal_release(iui_context *ctx, const char *id)
+{
+    if (ctx->modal.active && ctx->modal.id == iui_hash_str(id))
+        iui_close_modal(ctx);
+}
+
+/* Enter modal @id on behalf of an overlay and record that the overlay owns
+ * it, so a later iui_overlay_modal_release() only closes its own modal.
+ */
+static inline void iui_overlay_modal_begin(iui_context *ctx,
+                                           const char *id,
+                                           bool *held)
+{
+    iui_begin_modal(ctx, id);
+    *held = true;
+}
+
+/* Release modal @id if the overlay still owns it */
+static inline void iui_overlay_modal_release(iui_context *ctx,
+                                             const char *id,
+                                             bool *held)
+{
+    if (*held) {
+        iui_modal_release(ctx, id);
+        *held = false;
+    }
+}
+
+/* END shared widget helpers */
+
 #endif /* IUI_INTERNAL_H */

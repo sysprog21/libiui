@@ -358,6 +358,41 @@ static void test_search_bar_functions(void)
     PASS();
 }
 
+/* A modal opened above the search bar must block its clear icon */
+static void test_search_bar_clear_blocked_by_modal(void)
+{
+    TEST(search_bar_clear_blocked_by_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "query";
+    size_t cursor = 5;
+
+    /* Open a modal in a previous frame, then click the clear icon area */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_modal(ctx, "blocker");
+    iui_end_modal(ctx);
+    iui_end_frame(ctx);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_rect_t bar = iui_get_layout_rect(ctx);
+    iui_update_mouse_pos(ctx, bar.x + bar.width - 28.f, bar.y + 28.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_search_bar_result r =
+        iui_search_bar_ex(ctx, text, sizeof(text), &cursor, NULL, NULL, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    ASSERT_FALSE(r.cleared);
+    ASSERT_STR_EQ(text, "query");
+
+    iui_close_modal(ctx);
+    free(buffer);
+    PASS();
+}
+
 static void test_date_time_picker_functions(void)
 {
     TEST(date_time_picker_functions);
@@ -408,6 +443,7 @@ void run_new_component_tests(void)
     test_fab_extended_functions();
     test_tab_functions();
     test_search_bar_functions();
+    test_search_bar_clear_blocked_by_modal();
     test_date_time_picker_functions();
     SECTION_END();
 }

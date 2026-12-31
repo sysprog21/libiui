@@ -647,6 +647,49 @@ static void test_menu_item_basic(void)
     PASS();
 }
 
+/* Closing a menu from an item handler (or externally) must release the modal it
+ * entered; otherwise the modal and its input layer leak and block every widget
+ * for the rest of the session.
+ */
+static void test_menu_close_releases_modal(void)
+{
+    TEST(menu_close_releases_modal);
+
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    iui_menu_open(&menu, "test", 10.f, 20.f);
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    /* Simulate an item handler closing the menu mid-frame */
+    iui_menu_close(&menu);
+    iui_menu_end(ctx, &menu);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    iui_end_frame(ctx);
+
+    /* Closed between frames: the next begin releases the modal */
+    iui_menu_open(&menu, "test", 10.f, 20.f);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
+    iui_menu_end(ctx, &menu);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    iui_menu_close(&menu);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_FALSE(iui_menu_begin(ctx, &menu, NULL));
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Dialog Component Tests */
 
 static void test_dialog_show_close(void)
@@ -760,6 +803,34 @@ static void test_dialog_render(void)
     iui_dialog_close(&dialog);
     free(buffer);
 
+    PASS();
+}
+
+static void test_dialog_close_releases_modal(void)
+{
+    TEST(dialog_close_releases_modal);
+
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Confirm", "Are you sure?", "Cancel;OK");
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    /* Dismissed by the application rather than a button click */
+    iui_dialog_close(&dialog);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_dialog(ctx, &dialog, 800.f, 600.f), -1);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
     PASS();
 }
 
@@ -1083,6 +1154,7 @@ void run_menu_tests(void)
     test_menu_null_safety();
     test_menu_begin_end();
     test_menu_item_basic();
+    test_menu_close_releases_modal();
     SECTION_END();
 }
 
@@ -1093,5 +1165,6 @@ void run_dialog_tests(void)
     test_dialog_button_count();
     test_dialog_null_safety();
     test_dialog_render();
+    test_dialog_close_releases_modal();
     SECTION_END();
 }
