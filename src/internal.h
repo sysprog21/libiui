@@ -552,7 +552,7 @@ static inline bool iui_modal_blocks_input(const iui_context *ctx)
     return ctx->modal.depth > 0 && ctx->modal.rendering != ctx->modal.depth;
 }
 
-/* Core internal functions (iui_core.c) */
+/* Core internal functions (core.c) */
 
 /* Append bytes to an FNV-1a hash. */
 static inline uint32_t iui_hash_extend(uint32_t hash,
@@ -993,7 +993,7 @@ static inline bool iui_process_text_input(iui_context *ctx,
     return modified;
 }
 
-/* Text rendering helpers (implemented in iui_draw.c) */
+/* Text rendering helpers (implemented in draw.c) */
 float iui_get_text_width(iui_context *ctx, const char *text);
 float iui_get_codepoint_width(iui_context *ctx, uint32_t cp);
 void iui_internal_draw_text(iui_context *ctx,
@@ -1039,13 +1039,13 @@ float iui_codepoint_width_vec(uint32_t cp, float font_height);
  */
 float iui_text_width_vec(const char *text, float font_height);
 
-/* Typography, shape, and spacing token presets (defined in iui_core.c) */
+/* Typography, shape, and spacing token presets (defined in core.c) */
 extern const iui_typography_scale iui_typography_scale_default;
 extern const iui_typography_scale iui_typography_scale_dense;
 extern const iui_shape_tokens iui_shape_tokens_default;
 extern const iui_shape_tokens iui_shape_tokens_compact;
 
-/* Draw internal functions (iui_draw.c) */
+/* Draw internal functions (draw.c) */
 
 /* Draw a rectangle outline */
 void iui_draw_rect_outline(iui_context *ctx,
@@ -1103,11 +1103,6 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color);
 
-/* Icon drawing functions (iui_icons.c)
- *
- * Icon functions are static within iui_icons.c and only used by textfield/FAB
- */
-
 /* Event system functions (event.c) */
 
 /* Frame start: clear per-frame input state */
@@ -1164,7 +1159,7 @@ static inline void iui_modal_note_inside(iui_context *ctx)
 void iui_modal_frame_begin(iui_context *ctx);
 void iui_modal_frame_end(iui_context *ctx);
 
-/* Focus system functions (iui_core.c) */
+/* Focus system functions (core.c) */
 
 /* Identify a labeled focusable widget drawn at @rect and register it for
  * keyboard focus. Equal base IDs within one frame (a label repeated in the same
@@ -1177,10 +1172,6 @@ uint32_t iui_widget_register(iui_context *ctx,
                              iui_rect_t rect);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
-
-/* Layout internal functions (iui_layout.c) */
-
-/* Performance optimization functions (draw.c, layout.c) */
 
 /* Ink-bounds tracking - internal functions (draw.c)
  *

@@ -55,7 +55,7 @@ To maintain a uniform style across languages, run:
 * `clang-format -i *.{c,h}` to apply the project’s C/C++ formatting rules from the up-to-date .clang-format file.
 * `shfmt -w $(find . -type f -name "*.sh")` to clean and standardize all shell scripts.
 * `black .` to enforce a consistent, idiomatic layout for Python code.
-* `make format` to automatically run all three formatters.
+* `make indent` to run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/` (it does not run `shfmt` or `black`).
 
 ## Coding Style for Shell Script
 

@@ -22,28 +22,31 @@ The result is predictable memory usage, deterministic performance, and trivial p
 libiui implements the complete Material Design 3 specification, not an approximation.
 Every dimension, color token, state layer opacity,
 and motion curve follows the official guidelines published at [m3.material.io](https://m3.material.io/).
-The test suite validates 349 cases against the reference implementation in [material-components-android](https://github.com/material-components/material-components-android).
+The unit and headless test suites check these values against the reference implementation in [material-components-android](https://github.com/material-components/material-components-android).
 
 For embedded systems where every byte counts, libiui uses [Kconfig](https://github.com/sysprog21/Kconfiglib) to let you include only what you need.
-Disable animations, accessibility features, or vector drawing (lines, circles, arcs) to shrink the footprint.
+Disable widget modules you do not use, or features such as the easing API, accessibility helpers, or elevation shadows, to shrink the footprint.
 Enable them when targeting desktop or web where resources are plentiful.
 The same codebase scales from a microcontroller to a full-featured desktop application.
 
 | MD3 Aspect | Specification | Configurable |
 |------------|---------------|--------------|
 | Color system | 32 semantic tokens, light/dark themes | Always included |
-| Typography | MD3 type scale with built-in vector font | Always included |
-| Motion | Duration tokens, 7 easing curves | `CONFIG_FEATURE_ANIMATION` |
-| Elevation | Levels 0-5, dual shadows | Always included |
+| Typography | MD3 type scale (`iui_text_*` variants) | `CONFIG_FEATURE_TYPOGRAPHY` |
+| Font | Built-in single-line vector font | Always included |
+| Motion | Duration tokens | Always included |
+| Easing | 7 MD3 easing curves (`iui_ease`, `iui_motion_progress`) | `CONFIG_FEATURE_ANIMATION` |
+| Elevation | Levels 0-5, dual shadows | `CONFIG_FEATURE_SHADOWS` |
 | State layers | 8%/12%/12%/16%/38% opacity | Always included |
 | Dimensions | Button 40dp, FAB 56dp, Chip 32dp, 48dp touch targets | Always included |
-| Accessibility | WCAG 2.1 contrast ratios, focus indicators | `CONFIG_FEATURE_ACCESSIBILITY` |
-| Vector graphics | Lines, circles, arcs for custom drawing | `CONFIG_FEATURE_VECTOR` |
+| Accessibility | WCAG 2.1 contrast ratios, screen reader hints | `CONFIG_FEATURE_ACCESSIBILITY` |
+| Keyboard focus | Tab/Shift-Tab traversal, focus ring | `CONFIG_FEATURE_FOCUS` |
+| Vector graphics | Lines, circles, arcs for custom drawing | Always included |
 
 ## Use Cases
 Embedded systems: Runs on microcontrollers with limited RAM.
 The application controls all memory through a user-provided buffer.
-Kconfig lets you disable features like animation, accessibility, or vector graphics to fit tighter constraints.
+Kconfig lets you disable widget modules and features like easing, accessibility, or shadows to fit tighter constraints.
 
 Game engine integration: The callback-based renderer slots directly into existing rendering pipelines.
 No OpenGL, Vulkan, or DirectX assumptions.
@@ -81,7 +84,7 @@ The test suite verifies these values against the official specification.
 ## Quick Start
 ```shell
 make                 # Build library and demo
-make check           # Run 349 API tests
+make check           # Run unit and headless tests
 ./libiui_example     # Interactive demo
 ```
 
@@ -108,8 +111,11 @@ Available configuration options:
 | `CONFIG_PORT_HEADLESS` | Headless backend for CI and testing |
 | `CONFIG_PORT_WASM` | WebAssembly backend via Emscripten |
 | `CONFIG_FEATURE_ACCESSIBILITY` | WCAG contrast checking, screen reader hints |
-| `CONFIG_FEATURE_ANIMATION` | MD3 motion system with easing curves |
-| `CONFIG_FEATURE_VECTOR` | Line, circle, and arc drawing primitives |
+| `CONFIG_MODULE_*` | Widget modules (basic, input, container, list, navigation, overlay, selection, picker, search, action) |
+| `CONFIG_FEATURE_ANIMATION` | Public MD3 easing API |
+| `CONFIG_FEATURE_SHADOWS` | Elevation shadows (disabled: flat surfaces) |
+| `CONFIG_FEATURE_TYPOGRAPHY` | MD3 type scale (disabled: all `iui_text_*` variants use the default text size) |
+| `CONFIG_FEATURE_FOCUS` | Keyboard focus traversal and focus ring |
 
 A minimal embedded configuration disables optional features, yielding a smaller binary that still provides full MD3-compliant widgets.
 Use `make config` to customize for your target platform.
@@ -118,6 +124,7 @@ Use `make config` to customize for your target platform.
 libiui combines flexible layout with MD3 components in a single immediate-mode API:
 
 ```c
+#include <stdlib.h>
 #include "iui.h"
 
 /* During application initialization */
@@ -188,12 +195,15 @@ The file [tests/example.c](tests/example.c) demonstrates all 34 component types.
 iui_button(ctx, "First", IUI_ALIGN_LEFT);
 iui_button(ctx, "Second", IUI_ALIGN_LEFT);
 
-/* Flex: negative = ratio, positive = fixed px */
-iui_flex(ctx, 3, (float[]){-1, 100, -2}, 40, 4);
-iui_button(ctx, "1/3", IUI_ALIGN_LEFT);  iui_flex_next(ctx);
-iui_button(ctx, "100px", IUI_ALIGN_LEFT); iui_flex_next(ctx);
-iui_button(ctx, "2/3", IUI_ALIGN_LEFT);
-iui_flex_end(ctx);
+/* Box: one grow share, a fixed 100px slot, two grow shares */
+const iui_sizing_t sizes[] = {IUI_GROW(1), IUI_FIXED(100), IUI_GROW(2)};
+iui_box_begin(ctx, &(iui_box_config_t) {
+    .direction = IUI_DIR_ROW, .child_count = 3, .sizes = sizes, .gap = 4,
+});
+iui_box_next(ctx); iui_button(ctx, "1/3", IUI_ALIGN_LEFT);
+iui_box_next(ctx); iui_button(ctx, "100px", IUI_ALIGN_LEFT);
+iui_box_next(ctx); iui_button(ctx, "2/3", IUI_ALIGN_LEFT);
+iui_box_end(ctx);
 
 /* Grid: 4 cols, 60x40 cells, 4px gap */
 iui_grid_begin(ctx, 4, 60, 40, 4);
@@ -205,17 +215,19 @@ iui_grid_end(ctx);
 ```
 
 ## Vector Graphics
-When `CONFIG_FEATURE_VECTOR` is enabled, libiui provides primitives for custom drawing:
+libiui provides primitives for custom drawing.
+They forward to the renderer's optional `draw_line`, `draw_circle`, and `draw_arc` callbacks
+and return false when the renderer does not provide one (see `iui_has_vector_primitives()`).
 
 ```c
-/* Draw a line from (x1,y1) to (x2,y2) */
-iui_draw_line(ctx, x1, y1, x2, y2, color);
+/* Line from (x0,y0) to (x1,y1), 2px wide */
+iui_draw_line(ctx, x0, y0, x1, y1, 2.f, color);
 
-/* Draw a circle at (cx,cy) with radius r */
-iui_draw_circle(ctx, cx, cy, r, color);
+/* Circle at (cx,cy): fill color, stroke color (0 = none), stroke width */
+iui_draw_circle(ctx, cx, cy, r, fill, stroke, 1.5f);
 
-/* Draw an arc centered at (cx,cy) from angle start to end */
-iui_draw_arc(ctx, cx, cy, r, start_angle, end_angle, color);
+/* Arc around (cx,cy) from start to end angle in radians, 4px wide */
+iui_draw_arc(ctx, cx, cy, r, start_angle, end_angle, 4.f, color);
 ```
 
 These primitives enable custom icons, charts, gauges, and decorative elements while maintaining the immediate-mode philosophy.
@@ -232,9 +244,19 @@ iui_update_char(ctx, codepoint);
 ## Testing
 
 ```shell
-make check                           # 349 API tests
-make check SANITIZERS=1              # AddressSanitizer
-python3 scripts/headless-test.py     # Automated UI tests
+make check                # C unit tests and headless UI tests
+make check-unit           # C unit tests only
+make check-headless       # Headless UI and MD3 compliance tests only
+```
+
+To run the tests under AddressSanitizer and UBSan, enable `CONFIG_SANITIZERS`
+(Build Options in `make config`) and run `make check`.
+The test targets use their own all-modules configuration under `.build/test`
+and never modify `.config`.
+
+```shell
+python3 scripts/headless-test.py --list   # List headless tests
+python3 scripts/headless-test.py -t button -s   # Run one test, save a PNG
 ```
 
 ## License

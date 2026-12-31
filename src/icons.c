@@ -137,7 +137,7 @@ void iui_draw_textfield_icon(iui_context *ctx,
     }
 }
 
-/* FAB icon drawing */
+/* Named icon drawing, shared by FABs, icon buttons, chips, tabs and lists */
 
 /* Line-art icons: segments in units of half the icon size, from the center,
  * with a stroke-width multiplier.

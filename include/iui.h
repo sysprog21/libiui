@@ -323,7 +323,7 @@ typedef struct {
  * Modal clock dial picker with hour/minute selection
  */
 typedef struct {
-    int hour, minute;      /* selected time (hour/minute) */
+    int hour, minute;      /* selected time; hour is 0-23 once confirmed */
     bool is_pm;            /* AM/PM indicator (for 12H format) */
     bool use_24h;          /* true for 24H format, false for 12H */
     bool open;             /* true when picker is visible */
@@ -422,7 +422,7 @@ typedef struct {
 typedef struct {
     float x, y;     /* rail position */
     float height;   /* rail height */
-    bool expanded;  /* true = expanded (shows labels), false = collapsed */
+    bool expanded;  /* true = wide rail with labels beside icons; set by app */
     int item_count; /* number of items added */
     int selected;   /* currently selected item index */
     bool clipped;   /* internal: begin pushed a clip rect */
@@ -775,7 +775,10 @@ void iui_update_key(iui_context *ctx, int key);
 
 /* Updates text input character (for typing)
  * @ctx: current UI context
- * @codepoint: Unicode codepoint (ASCII subset supported)
+ * @codepoint: Unicode code point; the focused field inserts it as UTF-8.
+ *             Control characters (below 32) are ignored; surrogates and
+ *             values past U+10FFFF insert U+FFFD. One code point per frame:
+ *             a later call in the same frame replaces an earlier one.
  */
 void iui_update_char(iui_context *ctx, int codepoint);
 
@@ -1281,9 +1284,10 @@ bool iui_modal_should_close(const iui_context *ctx);
  * Provides keyboard navigation and visual focus indicators for accessibility
  *
  * Features:
- * - Tab/Shift+Tab navigation between focusable widgets
- * - Arrow keys for navigation within component groups
- * - Escape clears focus or closes modals
+ * - Tab/Shift+Tab navigation between focusable widgets, driven by the
+ *   application through iui_focus_next() and iui_focus_prev()
+ * - The library does not handle Escape; call iui_clear_focus() or close
+ *   the open overlay from the application's key handler
  * - Visual focus indicator: 3dp primary color ring with 2dp offset
  * - Focus state layer: 12% opacity
  *
@@ -1474,20 +1478,21 @@ bool iui_icon_button(iui_context *ctx,
  * - Icons: on_surface_variant
  *
  * Usage:
- * bool nav_clicked = iui_top_app_bar(ctx, "Page Title", appbar_small, 0.f);
- * if (iui_top_app_bar_action(ctx, "search")) handle_search();
- * if (iui_top_app_bar_action(ctx, "more_vert")) handle_menu();
- * if (nav_clicked) toggle_drawer();
+ *   bool nav_clicked = iui_top_app_bar(ctx, "Title", IUI_APPBAR_SMALL, 0.f);
+ *   if (iui_top_app_bar_action(ctx, "search")) handle_search();
+ *   if (iui_top_app_bar_action(ctx, "more_vert")) handle_menu();
+ *   if (nav_clicked) toggle_drawer();
  *
  * For collapsible variants, pass scroll_offset from scroll container:
- * bool nav = iui_top_app_bar(ctx, "Title", appbar_medium,
- * scroll_state.scroll_y);
+ *   bool nav = iui_top_app_bar(ctx, "Title", IUI_APPBAR_MEDIUM,
+ *                              scroll_state.scroll_y);
+ *
  * Note: Top App Bar occupies full layout width and advances the layout cursor.
  */
 
 /* Top App Bar
  * @title: displayed title text
- * @size: appbar_small, appbar_center, appbar_medium, or appbar_large
+ * @size: IUI_APPBAR_SMALL, _CENTER, _MEDIUM or _LARGE
  * @scroll_offset: scroll position for collapse animation (0.f for fixed bars)
  *
  * Returns true if navigation icon was clicked
@@ -2038,7 +2043,7 @@ bool iui_nav_rail_fab(iui_context *ctx,
 
 /* Navigation rail item
  * @icon: icon name (from icon set)
- * @label: text label (shown when expanded or on hover)
+ * @label: text label, below the icon or beside it when the rail is expanded
  * @index: item index for selection tracking
  *
  * Returns true if item was clicked
@@ -2212,18 +2217,17 @@ void iui_bottom_sheet_close(iui_bottom_sheet_state *state);
  * Reference: https://m3.material.io/components/bottom-app-bar
  *
  * Usage:
- * static int action_count = 0;
- * iui_bottom_app_bar_begin(ctx, 0, screen_height - IUI_BOTTOM_APP_BAR_HEIGHT,
- *                          screen_width);
- * if (iui_bottom_app_bar_action(ctx, "search"))
- *     handle_search();
- * if (iui_bottom_app_bar_action(ctx, "delete"))
- *     handle_delete();
- * if (iui_bottom_app_bar_action(ctx, "archive"))
- *     handle_archive();
- * if (iui_bottom_app_bar_fab(ctx, "add", fab_standard))
- *     handle_add();
- * iui_bottom_app_bar_end(ctx);
+ *   iui_bottom_app_bar_state bar = {0};
+ *   iui_bottom_app_bar_begin(ctx, &bar, 0,
+ *                            screen_height - IUI_BOTTOM_APP_BAR_HEIGHT,
+ *                            screen_width);
+ *   if (iui_bottom_app_bar_action(ctx, &bar, "search"))
+ *       handle_search();
+ *   if (iui_bottom_app_bar_action(ctx, &bar, "delete"))
+ *       handle_delete();
+ *   if (iui_bottom_app_bar_fab(ctx, &bar, "add", IUI_FAB_STANDARD))
+ *       handle_add();
+ *   iui_bottom_app_bar_end(ctx, &bar);
  */
 
 /* Bottom app bar state */
@@ -2317,8 +2321,9 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu);
 /* Dialog Component
  *
  * Pre-built dialog widget for alerts, confirmations, and simple user choices.
- * Auto-sizes based on content (min 320px, max 560px width)
- * Uses modal blocking internally and elevation_3 shadow
+ * Auto-sizes based on content (IUI_DIALOG_MIN_WIDTH to IUI_DIALOG_MAX_WIDTH,
+ * 280dp to 560dp by default). Uses modal blocking internally and elevation_3
+ * shadow
  *
  * Usage:
  *   static iui_dialog_state dialog = {0};
@@ -2620,16 +2625,16 @@ bool iui_date_picker(iui_context *ctx,
  * - Dial: surface_container_highest
  * - Selected number: on_primary with primary circle
  * - Selector hand: primary
- * - AM/PM toggle: secondary_container
+ * - AM/PM toggle: tertiary_container (selected)
  *
  * Usage:
- * static iui_time_picker_state picker = {0};
- * if (button_clicked)
- *     iui_time_picker_show(&picker, 14, 30, false);  // 2:30 PM, 12H format
- * if (iui_time_picker(ctx, &picker, screen_w, screen_h)) {
- *     printf("Selected: %02d:%02d %s\n", picker.hour, picker.minute,
- *            picker.use_24h ? "" : (picker.is_pm ? "PM" : "AM"));
- * }
+ *   static iui_time_picker_state picker = {0};
+ *   if (button_clicked)
+ *       iui_time_picker_show(&picker, 14, 30, false);  // 2:30 PM, 12H format
+ *   if (iui_time_picker(ctx, &picker, screen_w, screen_h)) {
+ *       // Confirmed time is always reported in 24H form (hour 0-23)
+ *       printf("Selected: %02d:%02d\n", picker.hour, picker.minute);
+ *   }
  */
 
 /* Show the time picker with initial time
@@ -2646,9 +2651,10 @@ void iui_time_picker_show(iui_time_picker_state *picker,
 void iui_time_picker_close(iui_time_picker_state *picker);
 
 /* Render the time picker modal
- * Returns true if user confirmed selection (picker.confirmed is set)
- * Call iui_time_picker_close() to dismiss, or read picker.hour/minute for
- * result
+ *
+ * Returns true on the frame the user confirmed (picker.confirmed is set and
+ * picker.hour is 0-23 in either format). While open, picker.hour holds the
+ * displayed hour, 1-12 with picker.is_pm in 12H format.
  */
 bool iui_time_picker(iui_context *ctx,
                      iui_time_picker_state *picker,
@@ -2915,8 +2921,9 @@ typedef enum iui_a11y_heading_level {
 } iui_a11y_heading_level_t;
 
 /* Accessibility hint structure
- * Provides semantic information for screen readers
- * Pass to widget functions or use iui_a11y_push/pop for regions
+ *
+ * Provides semantic information for screen readers. Fill one in and pass it to
+ * the iui_a11y_notify_*() calls or iui_a11y_describe().
  */
 typedef struct {
     const char *label;       /* Human-readable name (required for a11y) */
