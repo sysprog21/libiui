@@ -366,6 +366,7 @@ typedef struct {
     bool open;                         /* true when search view is visible */
     int frames_since_open; /* frame counter for open protection (internal) */
     float suggestion_y;    /* next suggestion y position (internal) */
+    float width;           /* view (screen) width (internal) */
     bool modal_held;       /* internal: view owns the active modal */
 } iui_search_view_state;
 
@@ -2689,25 +2690,31 @@ bool iui_time_picker(iui_context *ctx,
 
 /* Search Bar result structure */
 typedef struct {
-    bool value_changed; /* text was modified this frame */
-    bool submitted;     /* Enter key was pressed */
-    bool cleared;       /* clear button was clicked */
+    bool value_changed;    /* text was modified this frame */
+    bool submitted;        /* Enter key was pressed */
+    bool cleared;          /* default clear icon was clicked (buffer emptied) */
+    bool trailing_clicked; /* custom trailing_icon was clicked (text kept) */
 } iui_search_bar_result;
 
 /* Search Bar options (all optional) */
 typedef struct {
-    const char *placeholder;   /* text shown when the buffer is empty */
-    const char *leading_icon;  /* NULL = "search" */
-    const char *trailing_icon; /* NULL = clear icon, shown only with text */
+    const char *placeholder;  /* text shown when the buffer is empty */
+    const char *leading_icon; /* NULL = "search" */
+    /* NULL = clear icon, shown only with text. A custom icon (e.g. "mic") is
+     * always shown and reports trailing_clicked instead of clearing.
+     */
+    const char *trailing_icon;
 } iui_search_bar_options;
 
 /* Search Bar
- * @buffer:  user-provided buffer for text storage
- * @size:    size of the buffer in bytes
- * @cursor:  pointer to cursor position (updated by the widget)
+ * @buffer: user-provided buffer holding a NUL-terminated string; if no
+ *           terminator lies within @size bytes, the bar is not drawn
+ * @size: capacity of the buffer in bytes, terminator included
+ * @cursor: pointer to cursor position (updated by the widget)
  * @options: placeholder and icons (NULL = defaults, no placeholder)
  *
- * Returns result struct with value_changed, submitted, and cleared states
+ * Returns result struct with value_changed, submitted, cleared and
+ * trailing_clicked states
  */
 iui_search_bar_result iui_search_bar(iui_context *ctx,
                                      char *buffer,

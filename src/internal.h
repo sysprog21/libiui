@@ -657,14 +657,39 @@ static inline size_t iui_utf8_codepoint_len(unsigned char c)
     return 1;     /* Invalid: treat as single byte */
 }
 
-/* Advance to the next UTF-8 code point boundary.
- * Returns new byte position, clamped to len. */
+/* Advance to the next UTF-8 code point boundary. Skips the byte at @pos and the
+ * continuation bytes that follow it, at most as many as its lead byte claims,
+ * so a truncated sequence ends at the next non-continuation byte, matching
+ * iui_utf8_prev() and iui_utf8_clamp_pos().
+ * Returns new byte position, clamped to len.
+ */
 static inline size_t iui_utf8_next(const char *buffer, size_t pos, size_t len)
 {
     if (pos >= len)
         return len;
-    size_t cp_len = iui_utf8_codepoint_len((unsigned char) buffer[pos]);
-    return cp_len > len - pos ? len : pos + cp_len;
+    size_t end = pos + iui_utf8_codepoint_len((unsigned char) buffer[pos]);
+    for (pos++; pos < end && pos < len; pos++) {
+        if (!iui_utf8_is_continuation((unsigned char) buffer[pos]))
+            break;
+    }
+    return pos;
+}
+
+/* Start of the code point holding the byte at @pos, as iui_utf8_next() splits
+ * the text: a continuation byte belongs to the lead byte up to three bytes
+ * before it whose sequence covers it, and is a code point of its own (stray)
+ * otherwise.
+ */
+static inline size_t iui_utf8_start(const char *buffer, size_t pos)
+{
+    size_t lead = pos;
+    while (lead > 0 && pos - lead < 3 &&
+           iui_utf8_is_continuation((unsigned char) buffer[lead]))
+        lead--;
+    unsigned char c = (unsigned char) buffer[lead];
+    if (lead == pos || iui_utf8_is_continuation(c))
+        return pos;
+    return lead + iui_utf8_codepoint_len(c) > pos ? lead : pos;
 }
 
 /* Move to the previous UTF-8 code point boundary.
@@ -672,14 +697,7 @@ static inline size_t iui_utf8_next(const char *buffer, size_t pos, size_t len)
  */
 static inline size_t iui_utf8_prev(const char *buffer, size_t pos)
 {
-    if (pos == 0)
-        return 0;
-    /* Move back one byte */
-    pos--;
-    /* Skip continuation bytes to find leading byte */
-    while (pos > 0 && iui_utf8_is_continuation((unsigned char) buffer[pos]))
-        pos--;
-    return pos;
+    return pos == 0 ? 0 : iui_utf8_start(buffer, pos - 1);
 }
 
 /* Decode a UTF-8 code point at position with bounds checking.
@@ -793,15 +811,12 @@ static inline bool iui_edit_buffer_valid(const char *buffer, size_t size)
     return buffer && size > 0 && memchr(buffer, '\0', size) != NULL;
 }
 
+/* Snap @pos, clamped to @len, back to a code point boundary */
 static inline size_t iui_utf8_clamp_pos(const char *buffer,
                                         size_t pos,
                                         size_t len)
 {
-    if (pos > len)
-        pos = len;
-    while (pos > 0 && iui_utf8_is_continuation((unsigned char) buffer[pos]))
-        pos--;
-    return pos;
+    return pos >= len ? len : iui_utf8_start(buffer, pos);
 }
 
 /* Replace a span whose endpoints are UTF-8 boundaries. */

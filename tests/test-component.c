@@ -507,6 +507,40 @@ static void test_search_bar_clear_blocked_by_modal(void)
     PASS();
 }
 
+/* A search bar handed a buffer with no terminator inside @size reads nothing
+ * past it: the bar is skipped, like a text field with an invalid buffer.
+ */
+static void test_search_bar_unterminated_buffer(void)
+{
+    TEST(search_bar_unterminated_buffer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* "abcd" then a guard byte the bar must never reach */
+    char storage[5] = {'a', 'b', 'c', 'd', 'X'};
+    size_t cursor = 4;
+    ctx->renderer.draw_text = test_log_draw_text;
+    g_text_log_count = 0;
+    ctx->focused_edit = storage;
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    float y = ctx->layout.y;
+    iui_search_bar_result r = iui_search_bar(ctx, storage, 4, &cursor, NULL);
+    bool advanced = ctx->layout.y != y;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    ASSERT_FALSE(r.value_changed);
+    ASSERT_FALSE(advanced);
+    ASSERT_NULL(test_find_logged_text("abcdX"));
+    ASSERT_EQ(storage[4], 'X');
+
+    free(buffer);
+    PASS();
+}
+
 static void test_date_time_picker_functions(void)
 {
     TEST(date_time_picker_functions);
@@ -1447,6 +1481,7 @@ void run_new_component_tests(void)
     test_tab_functions();
     test_search_bar_functions();
     test_search_bar_clear_blocked_by_modal();
+    test_search_bar_unterminated_buffer();
     test_date_time_picker_functions();
     test_time_picker_24h_keeps_half_day();
     test_disabled_items_have_no_state_layer();

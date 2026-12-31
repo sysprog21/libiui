@@ -89,30 +89,64 @@ static void textfield_draw_icons(iui_context *ctx,
     }
 }
 
-/* Get text width up to position, handling password masking */
+/* Width of a code point as drawn: password mode shows one '*' per code point.
+ * Shared by caret placement and click-to-position so both measure the same
+ * glyphs.
+ */
+static float textfield_codepoint_width(iui_context *ctx,
+                                       const char *buffer,
+                                       size_t pos,
+                                       size_t len,
+                                       bool masked)
+{
+    return iui_get_codepoint_width(
+        ctx, masked ? '*' : iui_utf8_decode(buffer, pos, len));
+}
+
+/* Width of the first @pos bytes of @buffer as drawn, with no length limit */
 static float textfield_get_width_to_pos(iui_context *ctx,
                                         const char *buffer,
                                         size_t pos,
-                                        bool password_mode)
+                                        bool masked)
 {
-    if (pos == 0)
-        return 0.f;
+    size_t len = strlen(buffer);
+    if (pos > len)
+        pos = len;
+    float width = 0.f;
+    for (size_t i = 0; i < pos; i = iui_utf8_next(buffer, i, len))
+        width += textfield_codepoint_width(ctx, buffer, i, len, masked);
+    return width;
+}
 
-    char tmp[IUI_STRING_BUFFER_SIZE];
-    size_t buf_len = strlen(buffer);
-    /* Clamp pos to actual buffer length to prevent OOB read */
-    if (pos > buf_len)
-        pos = buf_len;
-    size_t len = pos < sizeof(tmp) - 1 ? pos : sizeof(tmp) - 1;
-
-    if (password_mode) {
-        for (size_t i = 0; i < len; i++)
-            tmp[i] = '*';
-    } else {
-        memcpy(tmp, buffer, len);
+/* Draw @buffer, or one '*' per code point in password mode. The mask is drawn
+ * in fixed-size runs, so text of any length is fully masked.
+ */
+static void textfield_draw_text(iui_context *ctx,
+                                float x,
+                                float y,
+                                const char *buffer,
+                                bool masked,
+                                uint32_t color)
+{
+    if (!masked) {
+        iui_internal_draw_text(ctx, x, y, buffer, color);
+        return;
     }
-    tmp[len] = '\0';
-    return iui_get_text_width(ctx, tmp);
+
+    size_t len = strlen(buffer), count = 0;
+    for (size_t i = 0; i < len; i = iui_utf8_next(buffer, i, len))
+        count++;
+
+    char run[64];
+    float star_width = iui_get_codepoint_width(ctx, '*');
+    while (count > 0) {
+        size_t n = count < sizeof(run) - 1 ? count : sizeof(run) - 1;
+        memset(run, '*', n);
+        run[n] = '\0';
+        iui_internal_draw_text(ctx, x, y, run, color);
+        x += star_width * (float) n;
+        count -= n;
+    }
 }
 
 iui_textfield_result iui_textfield(iui_context *ctx,
@@ -235,18 +269,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
             iui_state_layer(ctx->colors.on_surface, IUI_PLACEHOLDER_ALPHA));
     } else {
         /* Actual text (or masked for password mode) */
-        if (opts.password_mode && buffer[0] != '\0') {
-            size_t len = strlen(buffer);
-            char masked[IUI_STRING_BUFFER_SIZE];
-            size_t mask_len =
-                len < sizeof(masked) - 1 ? len : sizeof(masked) - 1;
-            for (size_t i = 0; i < mask_len; i++)
-                masked[i] = '*';
-            masked[mask_len] = '\0';
-            iui_internal_draw_text(ctx, text_x, text_y, masked, colors.text);
-        } else {
-            iui_internal_draw_text(ctx, text_x, text_y, buffer, colors.text);
-        }
+        textfield_draw_text(ctx, text_x, text_y, buffer, opts.password_mode,
+                            colors.text);
     }
 
     /* Draw cursor when focused */
@@ -290,7 +314,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
 static size_t iui_find_cursor_from_x(iui_context *ctx,
                                      const char *buffer,
                                      float text_x_start,
-                                     float click_x)
+                                     float click_x,
+                                     bool masked)
 {
     size_t len = strlen(buffer), best_pos = 0;
     if (len == 0)
@@ -301,12 +326,11 @@ static size_t iui_find_cursor_from_x(iui_context *ctx,
     size_t pos = 0;
 
     while (pos < len) {
-        /* Decode codepoint at current position */
-        uint32_t cp = iui_utf8_decode(buffer, pos, len);
         size_t next_pos = iui_utf8_next(buffer, pos, len);
 
-        /* Accumulate width for this codepoint */
-        cumulative_x += iui_get_codepoint_width(ctx, cp);
+        /* Accumulate width for this codepoint as drawn */
+        cumulative_x +=
+            textfield_codepoint_width(ctx, buffer, pos, len, masked);
 
         /* Check if this boundary is closer to click position */
         float dist = fabsf(click_x - cumulative_x);
@@ -658,7 +682,8 @@ static void textfield_update_drag(iui_context *ctx,
                                   const char *buffer,
                                   iui_edit_state *state,
                                   float text_x,
-                                  bool focused)
+                                  bool focused,
+                                  bool masked)
 {
     if (!focused || (ctx->mouse_released & IUI_MOUSE_LEFT)) {
         state->is_dragging = false;
@@ -669,7 +694,7 @@ static void textfield_update_drag(iui_context *ctx,
 
     size_t anchor = state->last_click_pos;
     size_t pos = iui_find_cursor_from_x(
-        ctx, buffer, text_x, ctx->mouse_pos.x + state->scroll_offset);
+        ctx, buffer, text_x, ctx->mouse_pos.x + state->scroll_offset, masked);
     state->cursor = pos;
     state->selection_start = pos < anchor ? pos : anchor;
     state->selection_end = pos < anchor ? anchor : pos;
@@ -733,7 +758,8 @@ bool iui_edit_with_selection(iui_context *ctx,
 
         /* Calculate click position in text */
         float click_x = ctx->mouse_pos.x + state->scroll_offset;
-        size_t click_pos = iui_find_cursor_from_x(ctx, buffer, text_x, click_x);
+        size_t click_pos =
+            iui_find_cursor_from_x(ctx, buffer, text_x, click_x, false);
 
         textfield_select_click(buffer, len, state, click_pos);
     } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && !hovered && has_focus) {
@@ -743,7 +769,7 @@ bool iui_edit_with_selection(iui_context *ctx,
         state->is_dragging = false;
     }
 
-    textfield_update_drag(ctx, buffer, state, text_x, has_focus);
+    textfield_update_drag(ctx, buffer, state, text_x, has_focus, false);
 
     /* Handle keyboard input when focused and auto-scroll to keep cursor visible
      */
@@ -901,17 +927,8 @@ iui_textfield_result iui_textfield_with_selection(
                             leading_icon_width - trailing_icon_width;
 
     /* Calculate total text width for scroll */
-    float total_text_width;
-    if (opts.password_mode && buffer[0] != '\0') {
-        char masked[IUI_STRING_BUFFER_SIZE];
-        size_t mask_len = len < sizeof(masked) - 1 ? len : sizeof(masked) - 1;
-        for (size_t i = 0; i < mask_len; i++)
-            masked[i] = '*';
-        masked[mask_len] = '\0';
-        total_text_width = iui_get_text_width(ctx, masked);
-    } else {
-        total_text_width = iui_get_text_width(ctx, buffer);
-    }
+    float total_text_width =
+        textfield_get_width_to_pos(ctx, buffer, len, opts.password_mode);
     float max_scroll = fmaxf(0.f, total_text_width - text_area_width);
 
     /* Clamp scroll offset */
@@ -945,8 +962,8 @@ iui_textfield_result iui_textfield_with_selection(
 
             /* Click-to-position with selection support */
             float click_x = ctx->mouse_pos.x + state->scroll_offset;
-            size_t click_pos =
-                iui_find_cursor_from_x(ctx, buffer, text_x_start, click_x);
+            size_t click_pos = iui_find_cursor_from_x(
+                ctx, buffer, text_x_start, click_x, opts.password_mode);
 
             textfield_select_click(buffer, len, state, click_pos);
         } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && !hovered &&
@@ -961,7 +978,8 @@ iui_textfield_result iui_textfield_with_selection(
         has_focus = false;
     }
 
-    textfield_update_drag(ctx, buffer, state, text_x_start, has_focus);
+    textfield_update_drag(ctx, buffer, state, text_x_start, has_focus,
+                          opts.password_mode);
 
     /* Handle keyboard input when focused (skip if read_only or disabled) */
     if (has_focus && !opts.read_only && !opts.disabled) {
@@ -1030,15 +1048,9 @@ iui_textfield_result iui_textfield_with_selection(
         iui_internal_draw_text(
             ctx, text_x_start, text_y, opts.placeholder,
             iui_state_layer(ctx->colors.on_surface, IUI_PLACEHOLDER_ALPHA));
-    } else if (opts.password_mode && buffer[0] != '\0') {
-        char masked[IUI_STRING_BUFFER_SIZE];
-        size_t mask_len = len < sizeof(masked) - 1 ? len : sizeof(masked) - 1;
-        for (size_t i = 0; i < mask_len; i++)
-            masked[i] = '*';
-        masked[mask_len] = '\0';
-        iui_internal_draw_text(ctx, draw_text_x, text_y, masked, colors.text);
     } else {
-        iui_internal_draw_text(ctx, draw_text_x, text_y, buffer, colors.text);
+        textfield_draw_text(ctx, draw_text_x, text_y, buffer,
+                            opts.password_mode, colors.text);
     }
 
     /* Draw cursor when focused */

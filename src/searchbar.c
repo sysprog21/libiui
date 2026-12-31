@@ -40,7 +40,11 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
 {
     iui_search_bar_result result = {0};
 
-    if (!ctx || !ctx->current_window || !buffer || !cursor || size == 0)
+    /* The text is drawn and measured as a C string: without a terminator within
+     * @size, that would read past the buffer.
+     */
+    if (!ctx || !ctx->current_window || !cursor ||
+        !iui_edit_buffer_valid(buffer, size))
         return result;
 
     /* Register this text field for per-frame tracking */
@@ -105,8 +109,13 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
         trail_icon ? iui_get_component_state(ctx, trailing_hit_rect, false)
                    : IUI_STATE_DEFAULT;
 
-    /* Check trailing icon click first */
-    if (trail_state == IUI_STATE_PRESSED) {
+    /* Check trailing icon click first: the default icon clears the text, a
+     * custom one is reported to the caller.
+     */
+    bool trail_pressed = (trail_state == IUI_STATE_PRESSED);
+    if (trail_pressed && trailing_icon) {
+        result.trailing_clicked = true;
+    } else if (trail_pressed) {
         buffer[0] = '\0';
         *cursor = 0;
         result.cleared = true;
@@ -114,7 +123,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
 
     /* Focus handling */
     bool has_focus = (ctx->focused_edit == buffer);
-    if (state == IUI_STATE_PRESSED && !result.cleared) {
+    if (state == IUI_STATE_PRESSED && !trail_pressed) {
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
@@ -354,8 +363,9 @@ bool iui_search_view_begin(iui_context *ctx,
         }
     }
 
-    /* Store suggestion start y position */
+    /* Suggestions span the view below the header */
     search->suggestion_y = header_h;
+    search->width = screen_width;
 
     return true;
 }
@@ -372,10 +382,8 @@ bool iui_search_view_suggestion(iui_context *ctx,
     float item_h = IUI_SEARCH_VIEW_SUGGESTION_HEIGHT;
     float icon_size = IUI_SEARCH_VIEW_ICON_SIZE;
 
-    float item_y = search->suggestion_y;
-    float item_w = ctx->layout.width + padding * 2.f;
-
-    iui_rect_t item_rect = {0, item_y, item_w, item_h};
+    iui_rect_t item_rect = {0, search->suggestion_y, search->width, item_h};
+    float item_y = item_rect.y;
 
     /* Get interaction state */
     iui_state_t state = iui_get_component_state(ctx, item_rect, false);

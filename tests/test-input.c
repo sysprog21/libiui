@@ -640,6 +640,32 @@ static void test_utf8_navigation(void)
     PASS();
 }
 
+/* A lead byte whose continuation bytes are missing must not swallow the
+ * characters after it: next stops where prev and clamp_pos agree.
+ */
+static void test_utf8_next_truncated_sequence(void)
+{
+    TEST(utf8_next_truncated_sequence);
+
+    /* 3-byte lead followed by one continuation byte, then ASCII "ab" */
+    const char *s =
+        "\xE6\x97"
+        "ab";
+    size_t len = strlen(s);
+    ASSERT_EQ(iui_utf8_next(s, 0, len), 2);
+    ASSERT_EQ(iui_utf8_next(s, 2, len), 3);
+    ASSERT_EQ(iui_utf8_prev(s, 2), 0);
+    ASSERT_EQ(iui_utf8_clamp_pos(s, 2, len), 2);
+
+    /* 4-byte lead with no continuation at all */
+    const char *t =
+        "\xF0"
+        "xyz";
+    ASSERT_EQ(iui_utf8_next(t, 0, strlen(t)), 1);
+
+    PASS();
+}
+
 static void test_utf8_decode(void)
 {
     TEST(utf8_decode);
@@ -927,6 +953,191 @@ static void test_input_update_functions(void)
     PASS();
 }
 
+/* Password masking draws one '*' per code point, places the caret and maps
+ * clicks against the asterisks, and has no length limit. The mock renderer
+ * measures 8px per byte, so a 2-byte 'é' is twice as wide as '*'.
+ */
+static char g_masked_text[64];
+static void capture_text(float x,
+                         float y,
+                         const char *text,
+                         uint32_t color,
+                         void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    snprintf(g_masked_text, sizeof(g_masked_text), "%s", text);
+}
+
+static void test_password_mask_per_codepoint(void)
+{
+    TEST(password_mask_per_codepoint);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_text;
+
+    char pw[16] = "\xC3\xA9\xC3\xA9\xC3\xA9"; /* three 'é' */
+    size_t cursor = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_textfield(ctx, pw, sizeof(pw), &cursor,
+                  &(iui_textfield_options) {.password_mode = true});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_STR_EQ(g_masked_text, "***");
+
+    free(buffer);
+    PASS();
+}
+
+static void test_password_click_maps_to_mask(void)
+{
+    TEST(password_click_maps_to_mask);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char pw[16] = "\xC3\xA9\xC3\xA9\xC3\xA9";
+    iui_edit_state state = {0};
+    iui_textfield_options opts = {.password_mode = true};
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (frame == 1) {
+            /* Two asterisks into the text: after the second code point */
+            float text_x = ctx->layout.x + ctx->padding;
+            iui_update_mouse_pos(ctx, text_x + 2.f * 8.f,
+                                 ctx->layout.y + IUI_TEXTFIELD_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_textfield_with_selection(ctx, pw, sizeof(pw), &state, &opts);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_EQ(state.cursor, 4);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_textfield_caret_past_string_buffer(void)
+{
+    TEST(textfield_caret_past_string_buffer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    enum { LONG_LEN = IUI_STRING_BUFFER_SIZE + 1000 };
+    static char text[LONG_LEN + 1];
+    memset(text, 'a', LONG_LEN);
+    text[LONG_LEN] = '\0';
+    iui_edit_state state = {.cursor = LONG_LEN};
+    float area = 0.f;
+
+    ctx->focused_edit = text;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    area = ctx->layout.width - ctx->padding * 2.f;
+    iui_textfield_with_selection(ctx, text, sizeof(text), &state, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* Auto-scroll keeps the caret at the far end of all LONG_LEN glyphs */
+    ASSERT_NEAR(state.scroll_offset, 8.f * LONG_LEN - area, 0.5f);
+
+    free(buffer);
+    PASS();
+}
+
+/* Click the search bar's trailing icon in a 400px window */
+static iui_search_bar_result click_search_trailing(iui_context *ctx,
+                                                   char *buf,
+                                                   size_t size,
+                                                   size_t *cursor,
+                                                   const char *trailing)
+{
+    iui_search_bar_options opts = {.trailing_icon = trailing};
+    iui_search_bar_result r = {0};
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (frame == 1) {
+            iui_rect_t bar = iui_get_layout_rect(ctx);
+            iui_update_mouse_pos(ctx,
+                                 bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
+                                     IUI_SEARCH_BAR_ICON_SIZE * 0.5f,
+                                 bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        r = iui_search_bar(ctx, buf, size, cursor, &opts);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    return r;
+}
+
+/* A custom trailing icon is the caller's action, not a clear button */
+static void test_search_bar_custom_trailing_icon(void)
+{
+    TEST(search_bar_custom_trailing_icon);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "query";
+    size_t cursor = 5;
+    iui_search_bar_result r =
+        click_search_trailing(ctx, text, sizeof(text), &cursor, "mic");
+    ASSERT_TRUE(r.trailing_clicked);
+    ASSERT_FALSE(r.cleared);
+    ASSERT_STR_EQ(text, "query");
+    ASSERT_EQ(cursor, 5);
+
+    /* The default icon still clears */
+    r = click_search_trailing(ctx, text, sizeof(text), &cursor, NULL);
+    ASSERT_TRUE(r.cleared);
+    ASSERT_FALSE(r.trailing_clicked);
+    ASSERT_STR_EQ(text, "");
+
+    free(buffer);
+    PASS();
+}
+
+/* Search view suggestions span the whole view, wherever the layout is */
+static void test_search_view_suggestion_full_width(void)
+{
+    TEST(search_view_suggestion_full_width);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_search_view_state search = {0};
+    iui_search_view_open(&search);
+    bool clicked = false;
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 2) {
+            /* Near the right edge of the 800px view, on the suggestion row */
+            iui_update_mouse_pos(ctx, 760.f,
+                                 IUI_SEARCH_VIEW_HEADER_HEIGHT +
+                                     IUI_SEARCH_VIEW_SUGGESTION_HEIGHT * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Narrow", 0, 0, 200, 300, 0);
+        if (iui_search_view_begin(ctx, &search, 800.f, 600.f, "Search")) {
+            clicked = iui_search_view_suggestion(ctx, &search, NULL, "One");
+            iui_search_view_end(ctx, &search);
+        }
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(clicked);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_input_tests(void)
@@ -959,6 +1170,12 @@ void run_input_tests(void)
     test_utf8_codepoint_length();
     test_utf8_continuation_detection();
     test_utf8_navigation();
+    test_utf8_next_truncated_sequence();
+    test_password_mask_per_codepoint();
+    test_password_click_maps_to_mask();
+    test_textfield_caret_past_string_buffer();
+    test_search_bar_custom_trailing_icon();
+    test_search_view_suggestion_full_width();
     test_utf8_decode();
     test_utf8_encode();
     test_utf8_strlen();
