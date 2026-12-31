@@ -93,6 +93,29 @@ bool iui_menu_begin(iui_context *ctx,
     return true;
 }
 
+/* Draw menu item text @text of width @w at (@x, @y), cut to the @avail px after
+ * @x within the item @row.
+ */
+static void menu_text(iui_context *ctx,
+                      float x,
+                      float y,
+                      const char *text,
+                      float w,
+                      float avail,
+                      iui_rect_t row,
+                      uint32_t color)
+{
+    if (w <= avail) {
+        iui_internal_draw_text_w(ctx, x, y, text, w, color);
+        return;
+    }
+    if (avail <= 0.f ||
+        !iui_push_clip(ctx, (iui_rect_t) {x, row.y, avail, row.height}))
+        return;
+    iui_internal_draw_text_w(ctx, x, y, text, w, color);
+    iui_pop_clip(ctx);
+}
+
 bool iui_menu_add_item(iui_context *ctx,
                        iui_menu_state *menu,
                        const iui_menu_item *item)
@@ -170,24 +193,32 @@ bool iui_menu_add_item(iui_context *ctx,
         need += IUI_MENU_PADDING_H + trailing_width;
     menu->content_width = fmaxf(menu->content_width, need);
 
-    /* Draw text */
-    if (item->text)
-        iui_internal_draw_text_w(ctx, content_x, content_y, item->text,
-                                 text_width, text_color);
+    /* The menu may be capped narrower than the item needs. The shortcut is
+     * right-aligned before the trailing icon but starts no further left than
+     * the label; the label gets what is left before it. Each is cut to its own
+     * space.
+     */
+    float text_end = menu->x + menu->width - IUI_MENU_PADDING_H;
+    if (item->trailing_icon)
+        text_end -= icon_w;
+    float label_end = text_end;
 
     /* Draw trailing text (shortcuts) if present */
     if (item->trailing_text) {
-        float trailing_x =
-            menu->x + menu->width - IUI_MENU_PADDING_H - trailing_width;
-        if (item->trailing_icon)
-            trailing_x -= icon_w;
+        float trailing_x = fmaxf(content_x, text_end - trailing_width);
+        label_end = trailing_x - IUI_MENU_PADDING_H;
         /* Use muted color for shortcut text */
         uint32_t shortcut_color =
             iui_dim_if_disabled(ctx->colors.on_surface_variant, item->disabled);
-        iui_internal_draw_text_w(ctx, trailing_x, content_y,
-                                 item->trailing_text, trailing_width,
-                                 shortcut_color);
+        menu_text(ctx, trailing_x, content_y, item->trailing_text,
+                  trailing_width, text_end - trailing_x, item_rect,
+                  shortcut_color);
     }
+
+    /* Draw text */
+    if (item->text)
+        menu_text(ctx, content_x, content_y, item->text, text_width,
+                  label_end - content_x, item_rect, text_color);
 
     /* Draw trailing icon if present */
     if (item->trailing_icon) {

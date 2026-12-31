@@ -276,8 +276,8 @@ typedef struct {
 
 /* Menu options for customization */
 typedef struct {
-    float min_width; /* minimum menu width (0 = use default 200) */
-    float max_width; /* maximum menu width (0 = use default 400) */
+    float min_width; /* minimum menu width (0 = IUI_MENU_MIN_WIDTH, 112) */
+    float max_width; /* maximum menu width (0 = IUI_MENU_MAX_WIDTH, 280) */
 } iui_menu_options;
 
 /* Menu state structure (user-provided for menu lifecycle) */
@@ -794,9 +794,12 @@ void iui_update_modifiers(iui_context *ctx, uint8_t modifiers);
  *
  * A button both pressed and released in one call is a click: the press came
  * first. Report edges in event order, updating the pointer position before each
- * press, so the release of one click and the press of the next are never merged
- * into one call; split that way, the button stays held and the release is not
- * attributed to the new press.
+ * press and each release, so the release of one click and the press of the next
+ * are never merged into one call; split that way, the button stays held and the
+ * release is not attributed to the new press. The positions recorded at the
+ * left press and release decide where the click started and ended (a modal, for
+ * one, is dismissed only by a click that started and ended outside it), however
+ * the pointer moves before the frame.
  */
 void iui_update_mouse_buttons(iui_context *ctx,
                               uint8_t pressed,
@@ -1158,9 +1161,15 @@ float iui_motion_progress(float elapsed,
 /* Component state helper functions
  *
  * Get the current state of a component based on bounds and interaction.
- * Returns IUI_STATE_DEFAULT while input to it is blocked: a modal is open and
- * the component is not part of the top modal's content, or a sheet or drawer
- * drawn over it in the previous frame covers the pointer.
+ * IUI_STATE_PRESSED is reported on the frame of a left press made on it, tested
+ * at the position saved for the press, since the pointer may have moved on
+ * before the frame ran; IUI_STATE_HOVERED follows the live pointer. Both count
+ * only the part of @bounds the current clip shows, and a point covered by a
+ * window, sheet or drawer drawn over the component in the previous frame does
+ * not reach it.
+ *
+ * Returns IUI_STATE_DEFAULT while input to it is blocked, for instance while a
+ * modal is open and the component is not part of the top modal's content.
  */
 iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,

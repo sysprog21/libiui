@@ -3796,6 +3796,73 @@ static void test_menu_width_fits_items(void)
     PASS();
 }
 
+/* Open @menu with @item and draw it for two frames, leaving the draw logs of
+ * the second; then close it.
+ */
+static void menu_settle(iui_context *ctx,
+                        iui_menu_state *menu,
+                        const iui_menu_item *item)
+{
+    iui_menu_open(menu, 10.f, 10.f);
+    for (int frame = 0; frame < 2; frame++) {
+        g_text_log_count = 0;
+        g_text_clip[0] = g_text_clip[2] = 0;
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_menu_begin(ctx, menu, NULL)) {
+            iui_menu_add_item(ctx, menu, item);
+            iui_menu_end(ctx, menu);
+        }
+        iui_end_frame(ctx);
+    }
+    iui_menu_close(menu);
+}
+
+/* In a menu capped at its max width, a label and a shortcut too long for it are
+ * each cut to their own space: they do not overlap, and neither runs past the
+ * menu.
+ */
+static void test_menu_long_label_and_shortcut(void)
+{
+    TEST(menu_long_label_and_shortcut);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* 30 and 25 characters at 8px: 240 and 200px, more than 280 holds */
+    iui_menu_item item = {
+        .text = "Label that is much too long ..",
+        .trailing_text = "Shortcut much too long ..",
+    };
+    iui_menu_state menu = {0};
+    ctx->renderer.draw_text = test_log_draw_text;
+    menu_settle(ctx, &menu, &item);
+    const test_text_entry *sc =
+        test_find_logged_text("Shortcut much too long ..");
+    float shortcut_x = sc ? sc->x : -1.f;
+    float left = menu.x, right = menu.x + menu.width;
+    ctx->renderer.draw_text = test_capture_text_clip;
+    g_text_clip_first = 'L';
+    menu_settle(ctx, &menu, &item);
+    float label_min = g_text_clip[0], label_max = g_text_clip[2];
+
+    /* A shortcut wider than the menu holds starts at the label position and is
+     * cut at the menu edge
+     */
+    item.trailing_text = "Shortcut far wider than the menu ..";
+    g_text_clip_first = 'S';
+    menu_settle(ctx, &menu, &item);
+    float wide_min = g_text_clip[0], wide_max = g_text_clip[2];
+    free(buffer);
+
+    ASSERT_NEAR(menu.width, IUI_MENU_MAX_WIDTH, 0.01f);
+    ASSERT_TRUE(shortcut_x + 200.f <= right - IUI_MENU_PADDING_H + 0.5f);
+    ASSERT_TRUE(label_min >= left);
+    ASSERT_TRUE(label_max <= shortcut_x);
+    ASSERT_TRUE(wide_min >= left + IUI_MENU_PADDING_H - 1.f);
+    ASSERT_TRUE(wide_max > wide_min && wide_max <= right);
+    PASS();
+}
+
 void run_menu_tests(void)
 {
     SECTION_BEGIN("Menu Component");
@@ -3808,6 +3875,7 @@ void run_menu_tests(void)
     test_menu_consumes_dismissal_click();
     test_menu_item_ignores_opening_press();
     test_menu_width_fits_items();
+    test_menu_long_label_and_shortcut();
     SECTION_END();
 }
 
