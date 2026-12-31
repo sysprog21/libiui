@@ -2,11 +2,6 @@
 
 #include "internal.h"
 
-/* MD3 Runtime Validation - global state (when enabled) */
-#ifdef IUI_MD3_RUNTIME_VALIDATION
-iui_md3_validation_state_t g_md3_validation;
-#endif
-
 #ifdef CONFIG_FEATURE_ANIMATION
 /* Cubic Bezier Easing Functions
  *

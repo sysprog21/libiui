@@ -369,6 +369,9 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     /* Age open modal owners and reset their per-click tracking */
     iui_modal_frame_begin(ctx);
 
+    /* MD3 runtime validation checks each frame on its own */
+    iui_md3_frame_begin(ctx);
+
     /* Input layer system: swap double buffers for new frame */
     iui_input_layer_frame_begin(ctx);
 

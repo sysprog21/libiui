@@ -304,7 +304,6 @@ static iui_md3_tracked_t fab_frame(iui_context *ctx,
                                    const char *label,
                                    bool *clicked)
 {
-    iui_md3_frame_begin(1.f);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     bool hit = label ? iui_fab_extended(ctx, 100, 100, "add", label)
@@ -314,7 +313,7 @@ static iui_md3_tracked_t fab_frame(iui_context *ctx,
     if (clicked)
         *clicked = hit;
     iui_md3_tracked_t none = {0};
-    return g_md3_validation.count > 0 ? g_md3_validation.components[0] : none;
+    return ctx->md3.count > 0 ? ctx->md3.components[0] : none;
 }
 
 /* Segmented buttons render at 40dp and accept presses across the 48dp touch
@@ -331,7 +330,6 @@ static void test_segmented_touch_target(void)
     uint32_t selected = 0;
     float pill_y = 0.f;
     for (int frame = 0; frame < 2; frame++) {
-        iui_md3_frame_begin(1.f);
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
         iui_rect_t row = iui_get_layout_rect(ctx);
@@ -345,7 +343,7 @@ static void test_segmented_touch_target(void)
         iui_end_window(ctx);
         iui_end_frame(ctx);
 
-        iui_md3_tracked_t t = g_md3_validation.components[0];
+        iui_md3_tracked_t t = ctx->md3.components[0];
         ASSERT_EQ(t.type, IUI_MD3_COMP_SEGMENTED);
         ASSERT_EQ(t.violations, MD3_OK);
         ASSERT_NEAR(t.bounds.height, IUI_SEGMENTED_TOUCH_TARGET, 0.001f);

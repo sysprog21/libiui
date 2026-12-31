@@ -438,11 +438,10 @@ static void test_slider_labelled_click(void)
     /* Frame 1: find the label row and, via the MD3 tracker, the thumb */
     iui_rect_t label_row;
     iui_update_mouse_pos(ctx, 0, 299);
-    iui_md3_frame_begin(1.f);
     float value = slider_frame(ctx, 0.f, &opts, &label_row);
     ASSERT_NEAR(value, 0.f, 0.001f);
-    ASSERT_EQ(g_md3_validation.count, 1);
-    iui_md3_tracked_t thumb = g_md3_validation.components[0];
+    ASSERT_EQ(ctx->md3.count, 1);
+    iui_md3_tracked_t thumb = ctx->md3.components[0];
     ASSERT_EQ(thumb.type, IUI_MD3_COMP_SLIDER);
     float track_y = thumb.bounds.y + thumb.bounds.height * 0.5f;
     ASSERT_TRUE(track_y > label_row.y + label_row.height);

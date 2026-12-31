@@ -559,7 +559,7 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     }
 
     /* MD3 runtime validation: track rendered textfield dimensions */
-    iui_md3_track(IUI_MD3_COMP_TEXTFIELD, g.field, ctx->corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_TEXTFIELD, g.field, ctx->corner);
 
     return result;
 }
@@ -834,7 +834,7 @@ bool iui_switch(iui_context *ctx,
                            ctx->colors.on_surface);
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
-    iui_md3_track(IUI_MD3_COMP_SWITCH, touch_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_SWITCH, touch_rect, corner);
 
     iui_newline(ctx);
     return toggled;
@@ -865,7 +865,7 @@ bool iui_checkbox(iui_context *ctx, const char *label, bool *checked)
     };
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_CHECKBOX, hit_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_CHECKBOX, hit_rect, corner);
 
     return toggle_base(ctx, label, box_rect, hit_rect, corner, checked, 0,
                        false, checkbox_draw, NULL);
@@ -896,7 +896,7 @@ bool iui_radio(iui_context *ctx,
     };
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_RADIO, hit_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_RADIO, hit_rect, corner);
 
     return toggle_base(ctx, label, circle_rect, hit_rect, corner, group_value,
                        button_value, true, radio_draw, NULL);

@@ -165,25 +165,21 @@
 #ifndef IUI_TAB_ICON_LABEL_GAP
 #define IUI_TAB_ICON_LABEL_GAP 4.f
 #endif
-#ifndef IUI_TAB_HORIZONTAL_PADDING
-#define IUI_TAB_HORIZONTAL_PADDING 16.f
-#endif
 
-/* Date Picker - material-components-android/datepicker/res/values/dimens.xml */
+/* Date Picker - m3.material.io date picker specs; the day is a 40dp circle in a
+ * 48dp touch cell (DatePickerModalTokens in Compose Material 3)
+ */
 #ifndef IUI_DATE_PICKER_DAY_WIDTH
-#define IUI_DATE_PICKER_DAY_WIDTH 36.f
+#define IUI_DATE_PICKER_DAY_WIDTH 40.f
 #endif
 #ifndef IUI_DATE_PICKER_DAY_HEIGHT
-#define IUI_DATE_PICKER_DAY_HEIGHT 32.f
+#define IUI_DATE_PICKER_DAY_HEIGHT 40.f
 #endif
 #ifndef IUI_DATE_PICKER_TOUCH_TARGET
 #define IUI_DATE_PICKER_TOUCH_TARGET 48.f /* MD3 minimum touch target */
 #endif
 #ifndef IUI_DATE_PICKER_DAY_CORNER
-#define IUI_DATE_PICKER_DAY_CORNER 15.f
-#endif
-#ifndef IUI_DATE_PICKER_HEADER_HEIGHT
-#define IUI_DATE_PICKER_HEADER_HEIGHT 64.f
+#define IUI_DATE_PICKER_DAY_CORNER 20.f /* full: half the day size */
 #endif
 #ifndef IUI_DATE_PICKER_WEEKDAY_HEIGHT
 #define IUI_DATE_PICKER_WEEKDAY_HEIGHT 24.f
@@ -418,9 +414,6 @@
 #ifndef IUI_NAV_DRAWER_WIDTH
 #define IUI_NAV_DRAWER_WIDTH 280.f /* standard width on mobile */
 #endif
-#ifndef IUI_NAV_DRAWER_WIDTH_TABLET
-#define IUI_NAV_DRAWER_WIDTH_TABLET 320.f /* width on tablet */
-#endif
 #ifndef IUI_NAV_DRAWER_ITEM_HEIGHT
 #define IUI_NAV_DRAWER_ITEM_HEIGHT 56.f
 #endif
@@ -462,12 +455,6 @@
 #endif
 #ifndef IUI_LIST_PADDING_H
 #define IUI_LIST_PADDING_H 16.f
-#endif
-#ifndef IUI_LIST_LEADING_PADDING
-#define IUI_LIST_LEADING_PADDING 16.f
-#endif
-#ifndef IUI_LIST_TRAILING_PADDING
-#define IUI_LIST_TRAILING_PADDING 24.f
 #endif
 #ifndef IUI_LIST_TEXT_INDENT
 #define IUI_LIST_TEXT_INDENT \
@@ -668,9 +655,6 @@
 #ifndef IUI_TOOLTIP_OFFSET
 #define IUI_TOOLTIP_OFFSET 8.f /* gap from anchor */
 #endif
-#ifndef IUI_TOOLTIP_DELAY
-#define IUI_TOOLTIP_DELAY 0.5f /* seconds before showing */
-#endif
 
 /* Badge - https://m3.material.io/components/badges/specs */
 #ifndef IUI_BADGE_DOT_SIZE
@@ -712,9 +696,6 @@
 #endif
 #ifndef IUI_TABLE_CELL_PADDING
 #define IUI_TABLE_CELL_PADDING 16.f
-#endif
-#ifndef IUI_TABLE_CHECKBOX_COLUMN_WIDTH
-#define IUI_TABLE_CHECKBOX_COLUMN_WIDTH 66.f
 #endif
 #ifndef IUI_TABLE_DIVIDER_HEIGHT
 #define IUI_TABLE_DIVIDER_HEIGHT 1.f

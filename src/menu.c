@@ -82,7 +82,7 @@ bool iui_menu_begin(iui_context *ctx,
     iui_emit_box(ctx, bg_rect, corner, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_MENU, bg_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_MENU, bg_rect, corner);
 
     /* Reset height counter for this frame (will be accumulated by items) */
     menu->height = IUI_MENU_PADDING_V;

@@ -11,6 +11,8 @@ Usage:
   python3 scripts/gen-md3-validate.py
 """
 
+import argparse
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -35,6 +37,8 @@ VIOLATION_FLAGS = (
     "GAP",
     "INDICATOR",
     "WIDTH_LOW",
+    "HEIGHT_HIGH",
+    "WIDTH_HIGH",
 )
 
 
@@ -81,6 +85,8 @@ HELPER_FUNCS = """\
 static inline md3_violation_t md3_check_exact(int px, float dp, int tol, float scale)
 {
     int expected = md3_dp_to_px(scale, dp);
+    if (px < 0)
+        return MD3_SIZE_MISMATCH; /* expected >= 0: px - expected could overflow */
     int diff = px - expected;
     return (diff < -tol || diff > tol) ? MD3_SIZE_MISMATCH : MD3_OK;
 }
@@ -90,6 +96,13 @@ static inline md3_violation_t md3_check_min(int px, float dp, float scale, md3_v
 {
     int min = md3_dp_to_px(scale, dp);
     return (px < min) ? flag : MD3_OK;
+}
+
+/* Maximum size check with configurable flag */
+static inline md3_violation_t md3_check_max(int px, float dp, float scale, md3_violation_t flag)
+{
+    int max = md3_dp_to_px(scale, dp);
+    return (px > max) ? flag : MD3_OK;
 }
 """
 
@@ -572,11 +585,18 @@ def generate_header(spec: Spec) -> str:
                 )
             )
         elif comp.min_width is not None:
+            # Both bounds when the DSL gives a maximum as well
+            body = (
+                f"md3_check_min(width_px, {comp.min_width:.1f}f, scale, MD3_WIDTH_LOW)"
+            )
+            if comp.max_width is not None:
+                body += (
+                    f" |\n           md3_check_max(width_px, "
+                    f"{comp.max_width:.1f}f, scale, MD3_WIDTH_HIGH)"
+                )
             lines.append(
                 emit_func(
-                    f"{fn}_width",
-                    "int width_px, float scale",
-                    f"    return md3_check_min(width_px, {comp.min_width:.1f}f, scale, MD3_WIDTH_LOW);",
+                    f"{fn}_width", "int width_px, float scale", f"    return {body};"
                 )
             )
 
@@ -778,19 +798,17 @@ def generate_header(spec: Spec) -> str:
                 emit_func(
                     f"{fn}_max_height",
                     "int height_px, float scale",
-                    f"    int max_h = md3_dp_to_px(scale, {comp.max_height:.1f}f);\n"
-                    f"    return (height_px > max_h) ? MD3_HEIGHT_LOW : MD3_OK;",
+                    f"    return md3_check_max(height_px, {comp.max_height:.1f}f, scale, MD3_HEIGHT_HIGH);",
                 )
             )
 
-        # Max width (already exists for some components)
-        if comp.max_width is not None and comp.min_width is None:
+        # Max width (also folded into _width when there is a min_width)
+        if comp.max_width is not None:
             lines.append(
                 emit_func(
                     f"{fn}_max_width",
                     "int width_px, float scale",
-                    f"    int max_w = md3_dp_to_px(scale, {comp.max_width:.1f}f);\n"
-                    f"    return (width_px > max_w) ? MD3_WIDTH_LOW : MD3_OK;",
+                    f"    return md3_check_max(width_px, {comp.max_width:.1f}f, scale, MD3_WIDTH_HIGH);",
                 )
             )
 
@@ -1330,21 +1348,27 @@ def generate_tests(spec: Spec) -> str:
                     f"Max height {dp}dp",
                     f"ASSERT_EQ({fn}_max_height({dp}, 1.f), MD3_OK);",
                     f"ASSERT_EQ({fn}_max_height({dp - 10}, 1.f), MD3_OK);",
-                    f"ASSERT_TRUE({fn}_max_height({dp + 1}, 1.f) & MD3_HEIGHT_LOW);",
+                    f"ASSERT_TRUE({fn}_max_height({dp + 1}, 1.f) & MD3_HEIGHT_HIGH);",
+                    f"ASSERT_FALSE({fn}_max_height({dp + 1}, 1.f) & MD3_HEIGHT_LOW);",
                 )
             )
 
-        # Max width (only if min_width is not set)
-        if comp.max_width is not None and comp.min_width is None:
+        # Max width, and the upper bound of _width when it has a minimum
+        if comp.max_width is not None:
             dp = int(comp.max_width)
-            lines.extend(
-                emit_test(
-                    f"Max width {dp}dp",
-                    f"ASSERT_EQ({fn}_max_width({dp}, 1.f), MD3_OK);",
-                    f"ASSERT_EQ({fn}_max_width({dp - 10}, 1.f), MD3_OK);",
-                    f"ASSERT_TRUE({fn}_max_width({dp + 1}, 1.f) & MD3_WIDTH_LOW);",
-                )
-            )
+            asserts = [
+                f"ASSERT_EQ({fn}_max_width({dp}, 1.f), MD3_OK);",
+                f"ASSERT_EQ({fn}_max_width({dp - 10}, 1.f), MD3_OK);",
+                f"ASSERT_TRUE({fn}_max_width({dp + 1}, 1.f) & MD3_WIDTH_HIGH);",
+                f"ASSERT_FALSE({fn}_max_width({dp + 1}, 1.f) & MD3_WIDTH_LOW);",
+            ]
+            if comp.min_width is not None and comp.width_exact is None:
+                asserts += [
+                    f"ASSERT_EQ({fn}_width({dp}, 1.f), MD3_OK);",
+                    f"ASSERT_EQ({fn}_width({dp + 1}, 1.f), MD3_WIDTH_HIGH);",
+                    f"ASSERT_EQ({fn}_width({dp * 2 + 2}, 2.f), MD3_WIDTH_HIGH);",
+                ]
+            lines.extend(emit_test(f"Max width {dp}dp", *asserts))
 
         # Selector size
         if comp.selector_size is not None:
@@ -1426,7 +1450,20 @@ def generate_tests(spec: Spec) -> str:
 # =============================================================================
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """Replace @path with @text so that no reader sees a partial file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def main():
+    parser = argparse.ArgumentParser(
+        description="Generate the MD3 validators and their tests from "
+        "src/md3-spec.dsl. Takes no arguments."
+    )
+    parser.parse_args()
+
     script_dir = Path(__file__).parent
     project_root = script_dir.parent
 
@@ -1443,13 +1480,13 @@ def main():
     print(f"Parsed {len(spec.components)} components from DSL")
 
     # Generate violation flags enum (single source of truth)
-    flags_path.write_text(generate_flags_file())
+    write_atomic(flags_path, generate_flags_file())
     print(f"Generated: {flags_path}")
 
-    header_path.write_text(generate_header(spec))
+    write_atomic(header_path, generate_header(spec))
     print(f"Generated: {header_path}")
 
-    tests_path.write_text(generate_tests(spec))
+    write_atomic(tests_path, generate_tests(spec))
     print(f"Generated: {tests_path}")
 
     print("Done!")

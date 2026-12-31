@@ -49,7 +49,7 @@ void iui_segmented(iui_context *ctx,
     /* Track the touch area for MD3 validation */
     iui_rect_t touch_band = {seg_x_start, seg_y, ctx->layout.width, seg_height};
     iui_expand_touch_target_h(&touch_band, IUI_SEGMENTED_TOUCH_TARGET);
-    iui_md3_track(IUI_MD3_COMP_SEGMENTED, touch_band, pill_radius);
+    iui_md3_track(ctx, IUI_MD3_COMP_SEGMENTED, touch_band, pill_radius);
 
     /* Selected segment highlight with animation (*selected is in range) */
     float sel_x =
@@ -435,7 +435,8 @@ float iui_slider(iui_context *ctx,
 
     /* MD3 validation uses the final thumb's touch target */
     touch_rect = slider_thumb_touch(thumb_x, center_y, half_size);
-    iui_md3_track(IUI_MD3_COMP_SLIDER, touch_rect, touch_rect.height * .5f);
+    iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_rect,
+                  touch_rect.height * .5f);
 
     slider_draw_track(ctx, track_rect, track_rect.x, thumb_x, &colors);
     if (!disabled) {
@@ -594,7 +595,7 @@ bool iui_range_slider(iui_context *ctx,
     slider_draw_thumb(ctx, high_x, center_y,
                       dragging_high ? pressed_half : half, colors.handle);
 
-    iui_md3_track(IUI_MD3_COMP_SLIDER, touch_low, touch_low.height * 0.5f);
+    iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_low, touch_low.height * 0.5f);
     iui_newline(ctx);
 
     state->value_low = low;
@@ -756,6 +757,6 @@ bool iui_button_styled(iui_context *ctx,
                              colors.text);
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
-    iui_md3_track(IUI_MD3_COMP_BUTTON, touch_rect, corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, touch_rect, corner);
     return clicked;
 }

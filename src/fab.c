@@ -62,13 +62,13 @@ static bool fab_draw(iui_context *ctx,
 
     /* MD3 runtime validation: track rendered FAB dimensions */
     if (label)
-        iui_md3_track(IUI_MD3_COMP_BUTTON, fab_rect, corner_radius);
+        iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, fab_rect, corner_radius);
     else if (size == IUI_FAB_LARGE)
-        iui_md3_track(IUI_MD3_COMP_FAB_LARGE, fab_rect, corner_radius);
+        iui_md3_track(ctx, IUI_MD3_COMP_FAB_LARGE, fab_rect, corner_radius);
     else if (size == IUI_FAB_SMALL)
-        iui_md3_track(IUI_MD3_COMP_FAB_SMALL, fab_rect, corner_radius);
+        iui_md3_track(ctx, IUI_MD3_COMP_FAB_SMALL, fab_rect, corner_radius);
     else
-        iui_md3_track(IUI_MD3_COMP_FAB, fab_rect, corner_radius);
+        iui_md3_track(ctx, IUI_MD3_COMP_FAB, fab_rect, corner_radius);
 
     return state == IUI_STATE_PRESSED;
 }

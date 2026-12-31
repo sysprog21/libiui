@@ -18,6 +18,7 @@ Usage:
   python3 scripts/headless-test.py -t button   # Run specific test
   python3 scripts/headless-test.py --list      # List all available tests
   python3 scripts/headless-test.py --md3       # Run MD3 spec validation only
+  python3 scripts/headless-test.py --dsl X     # Validate another MD3 DSL file
   python3 scripts/headless-test.py -s          # Save screenshots
   python3 scripts/headless-test.py --lib X.a   # Use a prebuilt library
   python3 scripts/headless-test.py -v          # Verbose output
@@ -26,14 +27,13 @@ Usage:
 """
 
 import argparse
-import re
+import importlib.util
 import struct
 import subprocess
 import sys
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 PROJECT_ROOT = Path(__file__).parent.parent
 BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
@@ -91,92 +91,22 @@ IUI_SHM_STATUS_OK = 1
 IUI_SHM_STATUS_ERROR = 2
 
 # =============================================================================
-# MD3 DSL Parser (shared with gen-md3-validate.py)
+# MD3 DSL Parser (from gen-md3-validate.py, which generates the validators)
 # =============================================================================
 
 
-@dataclass
-class Component:
-    name: str
-    height_min: Optional[float] = None
-    height_exact: Optional[float] = None
-    height_tolerance: int = 0
-    size_exact: Optional[float] = None
-    size_tolerance: int = 0
-    touch_target: Optional[float] = None
-    corner_radius: Optional[float] = None
-    corner_radius_token: Optional[str] = None
-    track_height: Optional[float] = None
-    track_width: Optional[float] = None
-    thumb_size: Optional[float] = None
-    icon_size: Optional[float] = None
-    padding_h: Optional[float] = None
+def _load_md3_generator():
+    """Import scripts/gen-md3-validate.py, whose name is not a module name."""
+    path = Path(__file__).with_name("gen-md3-validate.py")
+    spec = importlib.util.spec_from_file_location("gen_md3_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
+    spec.loader.exec_module(module)
+    return module
 
 
-@dataclass
-class Spec:
-    components: dict = field(default_factory=dict)
-    grid_unit: float = 4.0
-
-
-COMPONENT_PROPS = [
-    (r"height\s+MIN\s+(\d+(?:\.\d+)?)", "height_min", float),
-    (r"height\s+EXACT\s+(\d+(?:\.\d+)?)\s*(?:±(\d+))?", "height_exact", float),
-    (r"size\s+EXACT\s+(\d+(?:\.\d+)?)\s*(?:±(\d+))?", "size_exact", float),
-    (r"touch_target\s+(\d+(?:\.\d+)?)", "touch_target", float),
-    (r"corner_radius\s+@shape\.(\w+)", "corner_radius_token", str),
-    (r"corner_radius\s+(\d+(?:\.\d+)?)", "corner_radius", float),
-    (r"track_height\s+(\d+(?:\.\d+)?)", "track_height", float),
-    (r"track_width\s+(\d+(?:\.\d+)?)", "track_width", float),
-    (r"thumb_size\s+(\d+(?:\.\d+)?)", "thumb_size", float),
-    (r"icon_size\s+(\d+(?:\.\d+)?)", "icon_size", float),
-    (r"padding_h\s+(\d+(?:\.\d+)?)", "padding_h", float),
-]
-
-
-def parse_dsl(content: str) -> Spec:
-    """Parse the MD3 DSL content."""
-    spec = Spec()
-    current_component = None
-    current_block = None
-
-    for line in content.split("\n"):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-
-        if m := re.match(r"COMPONENT\s+(\w+)\s*\{", line):
-            current_component = Component(name=m.group(1))
-            spec.components[m.group(1)] = current_component
-            continue
-
-        if m := re.match(r"GLOBAL\s+grid_unit\s+(\d+(?:\.\d+)?)", line):
-            spec.grid_unit = float(m.group(1))
-            continue
-        if re.match(r"GLOBAL\s+(state_layer|shape|typography)\s*\{", line):
-            current_block = "skip"
-            continue
-
-        if line == "}":
-            if current_block:
-                current_block = None
-            else:
-                current_component = None
-            continue
-
-        if current_block == "skip":
-            continue
-
-        if current_component:
-            for pattern, attr, conv in COMPONENT_PROPS:
-                if m := re.match(pattern, line):
-                    setattr(current_component, attr, conv(m.group(1)))
-                    if attr in ("height_exact", "size_exact") and m.lastindex >= 2:
-                        tol_attr = attr.replace("_exact", "_tolerance")
-                        setattr(current_component, tol_attr, int(m.group(2) or 0))
-                    break
-
-    return spec
+parse_dsl = _load_md3_generator().parse_dsl
+MD3_DSL_PATH = PROJECT_ROOT / "src" / "md3-spec.dsl"  # overridden via --dsl
 
 
 # =============================================================================
@@ -634,6 +564,11 @@ SPEC_CONST_MAP = {
     },
     "dialog": {
         "min_width": ("IUI_DIALOG_MIN_WIDTH", 280),
+        "max_width": ("IUI_DIALOG_MAX_WIDTH", 560),
+    },
+    "date_picker_day": {
+        "size_exact": ("IUI_DATE_PICKER_DAY_WIDTH", 40),
+        "corner_radius": ("IUI_DATE_PICKER_DAY_CORNER", 20),
     },
     "nav_bar": {
         "height_exact": ("IUI_NAV_BAR_HEIGHT", 80),
@@ -667,24 +602,29 @@ SPEC_CONST_MAP = {
 }
 
 
-def generate_md3_checks(spec: Spec) -> str:
-    """Generate C code for MD3 dimension validation."""
+def generate_md3_checks(spec) -> str:
+    """Generate C code for MD3 dimension validation.
+
+    Every mapped value yields a check: one that fails when the DSL lacks the
+    value or no longer matches the MD3 reference, else one that compares the
+    iui-spec.h constant with it.
+    """
     checks = []
 
-    for name, comp in spec.components.items():
-        mapping = SPEC_CONST_MAP.get(name, {})
-        if not mapping:
-            continue
-
+    for name, mapping in SPEC_CONST_MAP.items():
+        comp = spec.components.get(name)
         for attr, (const_name, expected) in mapping.items():
-            val = getattr(comp, attr, None)
+            label = f"{name}_{attr}"
+            val = getattr(comp, attr, None) if comp else None
             if val is None:
-                continue
-
-            # Verify DSL value matches expected
-            if abs(val - expected) < 0.1:
+                checks.append(f'    check("{label} (missing from DSL)", 1);')
+            elif abs(val - expected) >= 0.1:
                 checks.append(
-                    f'    check("{name}_{attr}", (int){const_name} == {int(expected)} ? 0 : 1);'
+                    f'    check("{label} (DSL {val:g} != MD3 {expected})", 2);'
+                )
+            else:
+                checks.append(
+                    f'    check("{label}", {const_name} == {expected:.1f}f ? 0 : 4);'
                 )
 
     return "\n".join(checks)
@@ -692,11 +632,10 @@ def generate_md3_checks(spec: Spec) -> str:
 
 def run_md3_tests(verbose=False):
     """Run MD3 specification validation tests."""
-    dsl_path = PROJECT_ROOT / "src" / "md3-spec.dsl"
-    if not dsl_path.exists():
-        return False, {"error": "md3-spec.dsl not found"}
+    if not MD3_DSL_PATH.exists():
+        return False, {"error": f"{MD3_DSL_PATH} not found"}
 
-    spec = parse_dsl(dsl_path.read_text())
+    spec = parse_dsl(MD3_DSL_PATH.read_text())
     checks = generate_md3_checks(spec)
 
     if not checks:
@@ -799,10 +738,8 @@ int main(int argc, char **argv) {
         iui_port_apply_input(ctx, &in);
 
         g_iui_port.begin_frame(port);
+        /* Also starts runtime MD3 validation for this frame */
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
-
-        /* Initialize runtime MD3 validation for this frame */
-        iui_md3_frame_begin(1.0f);
 
         /* Use larger window to accommodate MD3 components */
         iui_begin_window(ctx, "Test", 10, 10, 580, 580, 0);
@@ -871,8 +808,8 @@ int main(int argc, char **argv) {
         g_iui_port.end_frame(port);
 
         /* Check for MD3 violations after rendering */
-        int frame_violations = iui_md3_get_violations();
-        int frame_tracked = iui_md3_get_tracked_count();
+        int frame_violations = iui_md3_get_violations(ctx);
+        int frame_tracked = iui_md3_get_tracked_count(ctx);
         total_violations += frame_violations;
         total_tracked = frame_tracked; /* Track last frame count */
 
@@ -891,7 +828,7 @@ int main(int argc, char **argv) {
                 "HEIGHT", "WIDTH", "TOUCH_TARGET", "CORNER_RADIUS"
             };
             for (int i = 0; i < frame_tracked; i++) {
-                const iui_md3_tracked_t *t = iui_md3_get_tracked(i);
+                const iui_md3_tracked_t *t = iui_md3_get_tracked(ctx, i);
                 if (t && t->violations != 0) {
                     const char *tname = (t->type < 29) ? type_names[t->type] : "UNKNOWN";
                     printf("  VIOLATION: %s size=%.0fx%.0f ", tname, t->bounds.width, t->bounds.height);
@@ -952,7 +889,6 @@ def run_md3_runtime_tests(verbose=False):
     try:
         out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
-        return False, {"error": "timeout"}
         return False, {"error": "timeout"}
 
     tracked = 0
@@ -1364,6 +1300,9 @@ def main():
     parser.add_argument("--clean", action="store_true", help="Clean build artifacts")
     parser.add_argument("--md3", action="store_true", help="Run MD3 spec validation")
     parser.add_argument(
+        "--dsl", help="MD3 spec DSL to validate (default: src/md3-spec.dsl)"
+    )
+    parser.add_argument(
         "--lib", help=f"Prebuilt headless libiui.a (default: build {TEST_LIB_TARGET})"
     )
     parser.add_argument(
@@ -1399,6 +1338,10 @@ def main():
             shutil.rmtree(BUILD_DIR)
         print("Cleaned build directory.")
         return 0
+
+    global MD3_DSL_PATH
+    if args.dsl:
+        MD3_DSL_PATH = Path(args.dsl)
 
     # Determine library path
     global LIB_PATH

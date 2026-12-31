@@ -45,7 +45,7 @@ void iui_nav_rail_begin(iui_context *ctx,
     iui_emit_box(ctx, rail_rect, 0.f, ctx->colors.surface);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_NAV_RAIL, rail_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_NAV_RAIL, rail_rect, 0.f);
 
     /* Push clip for rail content; end pops only what was pushed */
     state->clipped = iui_push_clip(ctx, rail_rect);
@@ -117,7 +117,7 @@ bool iui_nav_rail_item(iui_context *ctx,
                                          IUI_NAV_RAIL_INDICATOR_HEIGHT};
             iui_emit_box(ctx, indicator_rect, IUI_NAV_RAIL_CORNER_RADIUS,
                          ctx->colors.secondary_container);
-            iui_md3_track(IUI_MD3_COMP_NAV_RAIL_INDICATOR, indicator_rect,
+            iui_md3_track(ctx, IUI_MD3_COMP_NAV_RAIL_INDICATOR, indicator_rect,
                           IUI_NAV_RAIL_CORNER_RADIUS);
         } else {
             iui_rect_t indicator_rect = {indicator_x, indicator_y,
@@ -125,7 +125,7 @@ bool iui_nav_rail_item(iui_context *ctx,
                                          IUI_NAV_RAIL_INDICATOR_HEIGHT};
             iui_emit_box(ctx, indicator_rect, IUI_NAV_RAIL_CORNER_RADIUS,
                          ctx->colors.secondary_container);
-            iui_md3_track(IUI_MD3_COMP_NAV_RAIL_INDICATOR, indicator_rect,
+            iui_md3_track(ctx, IUI_MD3_COMP_NAV_RAIL_INDICATOR, indicator_rect,
                           IUI_NAV_RAIL_CORNER_RADIUS);
         }
     }
@@ -214,7 +214,7 @@ void iui_nav_bar_begin(iui_context *ctx,
     iui_emit_box(ctx, bar_rect, 0.f, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_NAV_BAR, bar_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_NAV_BAR, bar_rect, 0.f);
 
     /* Push clip for bar content; end pops only what was pushed */
     state->clipped = iui_push_clip(ctx, bar_rect);
@@ -368,7 +368,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     iui_emit_box(ctx, drawer_rect, 0.f, ctx->colors.surface);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_NAV_DRAWER, drawer_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_NAV_DRAWER, drawer_rect, 0.f);
 
     /* Register blocking region */
     iui_register_blocking_region(ctx, drawer_rect);
@@ -493,7 +493,7 @@ void iui_bottom_app_bar_begin(iui_context *ctx,
     iui_emit_box(ctx, bar_rect, 0.f, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_BOTTOM_APP_BAR, bar_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_BOTTOM_APP_BAR, bar_rect, 0.f);
 
     /* Push clip for bar content; end pops only what was pushed */
     state->clipped = iui_push_clip(ctx, bar_rect);
@@ -660,7 +660,7 @@ bool iui_side_sheet_begin(iui_context *ctx,
     state->clipped = iui_push_clip(ctx, sheet_rect);
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_SIDE_SHEET, sheet_rect, 0.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_SIDE_SHEET, sheet_rect, 0.f);
 
     return true;
 }

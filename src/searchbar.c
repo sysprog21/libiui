@@ -218,7 +218,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     }
 
     /* Track component for MD3 validation */
-    iui_md3_track(IUI_MD3_COMP_SEARCH_BAR, bar_rect, corner_radius);
+    iui_md3_track(ctx, IUI_MD3_COMP_SEARCH_BAR, bar_rect, corner_radius);
 
     /* Advance layout cursor */
     ctx->layout.y += bar_height + ctx->padding;

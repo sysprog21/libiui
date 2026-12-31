@@ -128,13 +128,23 @@ static void test_carousel_dimensions(void)
     PASS();
 }
 
-static void test_date_picker_day_32dp(void)
+static void test_date_picker_day_40dp(void)
 {
-    TEST(date_picker_day_32dp);
-    /* MD3 spec: Date picker day cell height = 32dp */
-    ASSERT_NEAR(IUI_DATE_PICKER_DAY_HEIGHT, 32.f, 0.001f);
-    ASSERT_NEAR(IUI_DATE_PICKER_DAY_WIDTH, 36.f, 0.001f);
-    ASSERT_NEAR(IUI_DATE_PICKER_DAY_CORNER, 15.f, 0.001f);
+    TEST(date_picker_day_40dp);
+    /* MD3 spec: Date picker day = 40dp circle (full corner) */
+    ASSERT_NEAR(IUI_DATE_PICKER_DAY_HEIGHT, 40.f, 0.001f);
+    ASSERT_NEAR(IUI_DATE_PICKER_DAY_WIDTH, 40.f, 0.001f);
+    ASSERT_NEAR(IUI_DATE_PICKER_DAY_CORNER, 20.f, 0.001f);
+    ASSERT_TRUE(IUI_DATE_PICKER_DAY_WIDTH <= IUI_DATE_PICKER_TOUCH_TARGET);
+    PASS();
+}
+
+static void test_dialog_width_280_560dp(void)
+{
+    TEST(dialog_width_280_560dp);
+    /* MD3 spec: Basic dialog width = 280dp to 560dp */
+    ASSERT_NEAR(IUI_DIALOG_MIN_WIDTH, 280.f, 0.001f);
+    ASSERT_NEAR(IUI_DIALOG_MAX_WIDTH, 560.f, 0.001f);
     PASS();
 }
 
@@ -1233,6 +1243,134 @@ static void test_md3_validate_state_alpha(void)
     PASS();
 }
 
+/* Runtime Validation Frames */
+
+/* iui_begin_frame() starts MD3 runtime validation afresh without the caller
+ * asking: tracking and the violation count restart, sizes are checked at scale
+ * 1, and a frame with more components than IUI_MD3_MAX_TRACKED still checks and
+ * counts them all.
+ */
+static void test_md3_runtime_frame(void)
+{
+    TEST(md3_runtime_frame);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    const iui_rect_t ok = {0, 0, 100, 48}, low = {0, 0, 100, 10};
+
+    /* Stale state from before: a full tracker */
+    ctx->md3.count = IUI_MD3_MAX_TRACKED;
+    ctx->md3.total_violations = 5;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_EQ(iui_md3_get_tracked_count(ctx), 0);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 0);
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, ok, 20.f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 0);
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, low, 20.f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 1);
+
+    for (int i = 0; i < IUI_MD3_MAX_TRACKED; i++)
+        iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, ok, 20.f);
+    ASSERT_EQ(iui_md3_get_tracked_count(ctx), IUI_MD3_MAX_TRACKED);
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, low, 20.f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 2);
+    iui_end_frame(ctx);
+
+    /* A tracker used after the frame still checks sizes */
+    iui_md3_track(ctx, IUI_MD3_COMP_BUTTON, low, 20.f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 3);
+
+    /* Real widgets: each frame tracks its own buttons */
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "MD3", 0, 0, 400, 600, 0);
+        for (int i = 0; i < 4; i++)
+            iui_button(ctx, i ? "More" : "First", IUI_ALIGN_CENTER);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        ASSERT_EQ(iui_md3_get_tracked_count(ctx), 4);
+        ASSERT_EQ(iui_md3_get_violations(ctx), 0);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Each context keeps its own validation results: beginning a frame of another
+ * context neither erases them nor adds to them.
+ */
+static void test_md3_validation_per_context(void)
+{
+    TEST(md3_validation_per_context);
+    void *buf_a = malloc(iui_min_memory_size());
+    void *buf_b = malloc(iui_min_memory_size());
+    iui_context *a = create_test_context(buf_a, false);
+    iui_context *b = create_test_context(buf_b, false);
+    ASSERT_NOT_NULL(a);
+    ASSERT_NOT_NULL(b);
+    const iui_rect_t ok = {0, 0, 100, 48}, low = {0, 0, 100, 10};
+
+    iui_begin_frame(a, 1.f / 60.f);
+    iui_md3_track(a, IUI_MD3_COMP_BUTTON, low, 20.f);
+    iui_begin_frame(b, 1.f / 60.f);
+    iui_md3_track(b, IUI_MD3_COMP_BUTTON, ok, 20.f);
+    iui_md3_track(b, IUI_MD3_COMP_BUTTON, ok, 20.f);
+    int a_violations = iui_md3_get_violations(a);
+    int a_tracked = iui_md3_get_tracked_count(a);
+    int b_violations = iui_md3_get_violations(b);
+    int b_tracked = iui_md3_get_tracked_count(b);
+    iui_end_frame(b);
+    iui_end_frame(a);
+    free(buf_a);
+    free(buf_b);
+
+    ASSERT_EQ(a_violations, 1);
+    ASSERT_EQ(a_tracked, 1);
+    ASSERT_EQ(b_violations, 0);
+    ASSERT_EQ(b_tracked, 2);
+    PASS();
+}
+
+/* Components with both a minimum and a maximum width are held to both, and a
+ * size above a maximum is reported as too high, not too low.
+ */
+static void test_md3_max_bounds(void)
+{
+    TEST(md3_max_bounds);
+    ASSERT_EQ(md3_check_dialog_width(280, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_dialog_width(560, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_dialog_width(279, 1.f), MD3_WIDTH_LOW);
+    ASSERT_EQ(md3_check_dialog_width(600, 1.f), MD3_WIDTH_HIGH);
+    ASSERT_EQ(md3_check_tooltip_width(201, 1.f), MD3_WIDTH_HIGH);
+    ASSERT_EQ(md3_check_menu_width(401, 1.f), MD3_WIDTH_HIGH);
+    ASSERT_EQ(md3_check_dropdown_max_height(281, 1.f), MD3_HEIGHT_HIGH);
+
+    /* The runtime tracker applies the upper bound to rendered dialogs */
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_md3_track(ctx, IUI_MD3_COMP_DIALOG, (iui_rect_t) {0, 0, 600, 300},
+                  28.f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 1);
+    ASSERT_TRUE(iui_md3_get_tracked(ctx, 0)->violations & MD3_WIDTH_HIGH);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* A negative size never matches an exact size, including INT_MIN, for which
+ * px - expected would overflow.
+ */
+static void test_md3_exact_negative(void)
+{
+    TEST(md3_exact_negative);
+    ASSERT_EQ(md3_check_exact(INT_MIN, 40.f, 0, 1.f), MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_exact(-1, 0.f, 1, 1.f), MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_exact(40, 40.f, 0, 1.f), MD3_OK);
+    PASS();
+}
+
 /* Test Runner */
 
 void run_spec_tests(void)
@@ -1249,7 +1387,8 @@ void run_spec_tests(void)
     test_search_bar_height_56dp();
     test_side_sheet_dimensions();
     test_carousel_dimensions();
-    test_date_picker_day_32dp();
+    test_date_picker_day_40dp();
+    test_dialog_width_280_560dp();
     test_menu_item_height();
     test_switch_dimensions_32dp();
     test_textfield_height_56dp();
@@ -1363,6 +1502,10 @@ void run_spec_tests(void)
     test_md3_validate_nan_and_overflow();
     test_md3_validate_bitmask();
     test_md3_validate_state_alpha();
+    test_md3_runtime_frame();
+    test_md3_validation_per_context();
+    test_md3_max_bounds();
+    test_md3_exact_negative();
     SECTION_END();
 
     /* DSL-generated MD3 component validation tests */

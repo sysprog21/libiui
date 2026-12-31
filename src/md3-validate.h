@@ -138,44 +138,6 @@ static inline md3_violation_t md3_check_state_alpha(uint8_t alpha,
 }
 #endif
 
-/* Debug reporting - enable with MD3_VALIDATION_VERBOSE for test diagnostics */
-#ifdef MD3_VALIDATION_VERBOSE
-#include <stdio.h>
-static inline void md3_report(const char *component, md3_violation_t v)
-{
-    if (v == MD3_OK)
-        return;
-    fprintf(stderr, "[MD3] %s:", component);
-    if (v & MD3_HEIGHT_LOW)
-        fprintf(stderr, " HEIGHT_LOW");
-    if (v & MD3_SIZE_MISMATCH)
-        fprintf(stderr, " SIZE_MISMATCH");
-    if (v & MD3_TOUCH_TARGET)
-        fprintf(stderr, " TOUCH_TARGET");
-    if (v & MD3_GRID_ALIGN)
-        fprintf(stderr, " GRID_ALIGN");
-    if (v & MD3_STATE_OPACITY)
-        fprintf(stderr, " STATE_OPACITY");
-    if (v & MD3_CORNER_RADIUS)
-        fprintf(stderr, " CORNER_RADIUS");
-    if (v & MD3_THUMB_SIZE)
-        fprintf(stderr, " THUMB_SIZE");
-    if (v & MD3_ICON_SIZE)
-        fprintf(stderr, " ICON_SIZE");
-    if (v & MD3_PADDING)
-        fprintf(stderr, " PADDING");
-    if (v & MD3_GAP)
-        fprintf(stderr, " GAP");
-    if (v & MD3_INDICATOR)
-        fprintf(stderr, " INDICATOR");
-    if (v & MD3_WIDTH_LOW)
-        fprintf(stderr, " WIDTH_LOW");
-    fprintf(stderr, "\n");
-}
-#else
-#define md3_report(component, v) ((void) 0)
-#endif
-
 /* Include extended validators generated from DSL */
 #include "md3-validate-gen.inc"
 

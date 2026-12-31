@@ -141,9 +141,21 @@ MD3_GENERATED := $(MD3_GEN_FLAGS) $(MD3_GEN_HEADER) $(MD3_GEN_TESTS)
 .PHONY: gen-md3
 gen-md3: $(MD3_GENERATED)
 
+define md3-gen
+@echo "  GEN     MD3 validation (from DSL)"
+@python3 $(MD3_GEN_SCRIPT)
+endef
+
+# One generator run writes all three files. GNU Make 4.3 and later know that
+# from a grouped target; older ones run the recipe once per stale file, which
+# is safe because the generator replaces each file atomically.
+ifneq ($(filter grouped-target,$(.FEATURES)),)
+$(MD3_GENERATED) &: $(MD3_DSL) $(MD3_GEN_SCRIPT)
+	$(md3-gen)
+else
 $(MD3_GENERATED): $(MD3_DSL) $(MD3_GEN_SCRIPT)
-	@echo "  GEN     MD3 validation (from DSL)"
-	@python3 $(MD3_GEN_SCRIPT)
+	$(md3-gen)
+endif
 
 ifeq ($(CONFIG_DEMO_EXAMPLE),y)
     target-y += libiui_example

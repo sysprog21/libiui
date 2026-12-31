@@ -325,6 +325,65 @@ typedef struct {
     bool slider_seen;          /* the active slider was drawn this frame */
 } iui_field_tracking;
 
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+/* MD3 runtime validation types (see "MD3 Runtime Validation" below) */
+
+/* Maximum tracked components per frame for validation */
+#ifndef IUI_MD3_MAX_TRACKED
+#define IUI_MD3_MAX_TRACKED 64
+#endif
+
+/* Component type identifiers for tracking */
+typedef enum {
+    IUI_MD3_COMP_BUTTON,
+    IUI_MD3_COMP_FAB_SMALL,
+    IUI_MD3_COMP_FAB,
+    IUI_MD3_COMP_FAB_LARGE,
+    IUI_MD3_COMP_CHIP,
+    IUI_MD3_COMP_TEXTFIELD,
+    IUI_MD3_COMP_SWITCH,
+    IUI_MD3_COMP_SLIDER,
+    IUI_MD3_COMP_TAB,
+    IUI_MD3_COMP_CHECKBOX,
+    IUI_MD3_COMP_RADIO,
+    IUI_MD3_COMP_SEGMENTED,
+    IUI_MD3_COMP_SEARCH_BAR,
+    IUI_MD3_COMP_SIDE_SHEET,
+    IUI_MD3_COMP_CAROUSEL,
+    IUI_MD3_COMP_NAV_RAIL,
+    IUI_MD3_COMP_NAV_RAIL_INDICATOR,
+    IUI_MD3_COMP_NAV_DRAWER,
+    IUI_MD3_COMP_NAV_BAR,
+    IUI_MD3_COMP_BOTTOM_APP_BAR,
+    IUI_MD3_COMP_MENU,
+    IUI_MD3_COMP_LIST_ITEM_ONE_LINE,
+    IUI_MD3_COMP_LIST_ITEM_TWO_LINE,
+    IUI_MD3_COMP_LIST_ITEM_THREE_LINE,
+    IUI_MD3_COMP_SNACKBAR,
+    IUI_MD3_COMP_CARD,
+    IUI_MD3_COMP_DIALOG,
+    IUI_MD3_COMP_BOTTOM_SHEET,
+    IUI_MD3_COMP_TOOLTIP,
+    IUI_MD3_COMP_BANNER,
+    IUI_MD3_COMP_COUNT
+} iui_md3_comp_type_t;
+
+/* Tracked component instance for validation */
+typedef struct {
+    iui_md3_comp_type_t type;
+    iui_rect_t bounds;   /* Rendered bounds */
+    float corner_radius; /* Applied corner radius */
+    md3_violation_t violations;
+} iui_md3_tracked_t;
+
+/* Per-frame MD3 validation state, one per context */
+typedef struct {
+    iui_md3_tracked_t components[IUI_MD3_MAX_TRACKED];
+    int count;
+    int total_violations;
+} iui_md3_validation_state_t;
+#endif /* IUI_MD3_RUNTIME_VALIDATION */
+
 /* Full iui_context definition
  *
  * Layout optimized for cache locality based on access frequency analysis.
@@ -483,6 +542,11 @@ struct iui_context {
     iui_ink_bounds_t ink_bounds;
     iui_text_cache_state text_cache;
     iui_field_tracking field_tracking;
+
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+    /* MD3 runtime validation of this context's frame */
+    iui_md3_validation_state_t md3;
+#endif
 };
 
 /* Inline helper functions */
@@ -1307,83 +1371,23 @@ void iui_field_tracking_frame_end(iui_context *ctx);
 
 #ifdef IUI_MD3_RUNTIME_VALIDATION
 
-/* Maximum tracked components per frame for validation */
-#ifndef IUI_MD3_MAX_TRACKED
-#define IUI_MD3_MAX_TRACKED 64
-#endif
-
-/* Component type identifiers for tracking */
-typedef enum {
-    IUI_MD3_COMP_BUTTON,
-    IUI_MD3_COMP_FAB_SMALL,
-    IUI_MD3_COMP_FAB,
-    IUI_MD3_COMP_FAB_LARGE,
-    IUI_MD3_COMP_CHIP,
-    IUI_MD3_COMP_TEXTFIELD,
-    IUI_MD3_COMP_SWITCH,
-    IUI_MD3_COMP_SLIDER,
-    IUI_MD3_COMP_TAB,
-    IUI_MD3_COMP_CHECKBOX,
-    IUI_MD3_COMP_RADIO,
-    IUI_MD3_COMP_SEGMENTED,
-    IUI_MD3_COMP_SEARCH_BAR,
-    IUI_MD3_COMP_SIDE_SHEET,
-    IUI_MD3_COMP_CAROUSEL,
-    IUI_MD3_COMP_NAV_RAIL,
-    IUI_MD3_COMP_NAV_RAIL_INDICATOR,
-    IUI_MD3_COMP_NAV_DRAWER,
-    IUI_MD3_COMP_NAV_BAR,
-    IUI_MD3_COMP_BOTTOM_APP_BAR,
-    IUI_MD3_COMP_MENU,
-    IUI_MD3_COMP_LIST_ITEM_ONE_LINE,
-    IUI_MD3_COMP_LIST_ITEM_TWO_LINE,
-    IUI_MD3_COMP_LIST_ITEM_THREE_LINE,
-    IUI_MD3_COMP_SNACKBAR,
-    IUI_MD3_COMP_CARD,
-    IUI_MD3_COMP_DIALOG,
-    IUI_MD3_COMP_BOTTOM_SHEET,
-    IUI_MD3_COMP_TOOLTIP,
-    IUI_MD3_COMP_BANNER,
-    IUI_MD3_COMP_COUNT
-} iui_md3_comp_type_t;
-
-/* Tracked component instance for validation */
-typedef struct {
-    iui_md3_comp_type_t type;
-    iui_rect_t bounds;   /* Rendered bounds */
-    float corner_radius; /* Applied corner radius */
-    md3_violation_t violations;
-} iui_md3_tracked_t;
-
-/* Per-frame MD3 validation state */
-typedef struct {
-    iui_md3_tracked_t components[IUI_MD3_MAX_TRACKED];
-    int count;
-    int total_violations;
-    float scale; /* DPI scale factor */
-} iui_md3_validation_state_t;
-
-/* Global validation state (thread-local in multi-threaded builds) */
-extern iui_md3_validation_state_t g_md3_validation;
-
-/* Begin frame validation - resets tracking */
-static inline void iui_md3_frame_begin(float scale)
+/* Begin frame validation of @ctx - resets its tracking. iui_begin_frame() calls
+ * it.
+ */
+static inline void iui_md3_frame_begin(iui_context *ctx)
 {
-    g_md3_validation.count = 0;
-    g_md3_validation.total_violations = 0;
-    g_md3_validation.scale = (scale > 0.f) ? scale : 1.f;
+    ctx->md3.count = 0;
+    ctx->md3.total_violations = 0;
 }
 
-/* Track a rendered component and validate against MD3 spec */
-static inline void iui_md3_track(iui_md3_comp_type_t type,
+/* Track a component @ctx rendered and validate against MD3 spec */
+static inline void iui_md3_track(iui_context *ctx,
+                                 iui_md3_comp_type_t type,
                                  iui_rect_t bounds,
                                  float corner)
 {
-    if (g_md3_validation.count >= IUI_MD3_MAX_TRACKED)
-        return;
-
     md3_violation_t v = MD3_OK;
-    float scale = g_md3_validation.scale;
+    const float scale = 1.f; /* layout uses one pixel per dp */
     int h = md3_round_px(bounds.height);
     int w = md3_round_px(bounds.width);
 
@@ -1493,45 +1497,54 @@ static inline void iui_md3_track(iui_md3_comp_type_t type,
         break;
     }
 
-    iui_md3_tracked_t *t =
-        &g_md3_validation.components[g_md3_validation.count++];
+    if (v != MD3_OK)
+        ctx->md3.total_violations++;
+
+    /* Past IUI_MD3_MAX_TRACKED a component is still checked, but not kept */
+    if (ctx->md3.count >= IUI_MD3_MAX_TRACKED)
+        return;
+    iui_md3_tracked_t *t = &ctx->md3.components[ctx->md3.count++];
     t->type = type;
     t->bounds = bounds;
     t->corner_radius = corner;
     t->violations = v;
-
-    if (v != MD3_OK)
-        g_md3_validation.total_violations++;
 }
 
-/* Get validation results for current frame */
-static inline int iui_md3_get_violations(void)
+/* Get validation results for the current frame of @ctx */
+static inline int iui_md3_get_violations(const iui_context *ctx)
 {
-    return g_md3_validation.total_violations;
+    return ctx->md3.total_violations;
 }
 
 /* Get tracked component count */
-static inline int iui_md3_get_tracked_count(void)
+static inline int iui_md3_get_tracked_count(const iui_context *ctx)
 {
-    return g_md3_validation.count;
+    return ctx->md3.count;
 }
 
 /* Get tracked component by index */
-static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
+static inline const iui_md3_tracked_t *iui_md3_get_tracked(
+    const iui_context *ctx,
+    int index)
 {
-    if (index < 0 || index >= g_md3_validation.count)
+    if (index < 0 || index >= ctx->md3.count)
         return NULL;
-    return &g_md3_validation.components[index];
+    return &ctx->md3.components[index];
 }
 
 #else /* !IUI_MD3_RUNTIME_VALIDATION */
 
 /* No-op stubs when validation disabled */
-#define iui_md3_frame_begin(scale) ((void) 0)
-#define iui_md3_track(type, bounds, corner) ((void) 0)
-#define iui_md3_get_violations() (0)
-#define iui_md3_get_tracked_count() (0)
-#define iui_md3_get_tracked(index) ((void *) 0)
+#define iui_md3_frame_begin(ctx) ((void) (ctx))
+#define iui_md3_track(ctx, type, bounds, corner) \
+    do {                                         \
+        (void) (ctx);                            \
+        (void) (bounds);                         \
+        (void) (corner);                         \
+    } while (0)
+#define iui_md3_get_violations(ctx) (0)
+#define iui_md3_get_tracked_count(ctx) (0)
+#define iui_md3_get_tracked(ctx, index) ((void *) 0)
 
 #endif /* IUI_MD3_RUNTIME_VALIDATION */
 
