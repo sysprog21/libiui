@@ -859,7 +859,7 @@ void iui_badge_number(iui_context *ctx,
      * Example outputs: "1", "99", "999", "999+" */
     int effective_max = (max_count > 0 && max_count < 1000) ? max_count : 999;
 
-    char badge_text[8];
+    char badge_text[16]; /* sized for any int so snprintf never truncates */
     if (count > effective_max)
         snprintf(badge_text, sizeof(badge_text), "%d+", effective_max);
     else
