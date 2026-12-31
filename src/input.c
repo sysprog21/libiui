@@ -934,8 +934,8 @@ static int dropdown_menu(iui_context *ctx,
     iui_emit_box(ctx, menu, corner, ctx->colors.surface_container);
     bool clipped = iui_push_clip(ctx, menu);
 
-    /* Draw the menu items that intersect the visible menu area, starting
-     * one before the first scrolled into view
+    /* Draw the menu items that intersect the visible menu area, starting one
+     * before the first scrolled into view
      */
     int clicked = -1;
     float menu_bottom = menu.y + menu.height;
@@ -948,8 +948,8 @@ static int dropdown_menu(iui_context *ctx,
             continue;
 
         /* Hit-test only the visible part of the item: the menu clip pushed
-         * above holds the clip of the window or region the dropdown is drawn
-         * in as well
+         * above holds the clip of the window or region the dropdown is drawn in
+         * as well
          */
         iui_rect_t item = {menu.x, item_y, menu.width, item_h};
         iui_state_t state =
@@ -1015,9 +1015,12 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         iui_overlay_modal_release(ctx, owner);
         is_open = draw_menu = false;
     } else if (!is_open && state == IUI_STATE_PRESSED) {
+        /* The menu shows on the frame it opens: begin drawing it now. The
+         * consumed press cannot pick an option or count as outside it.
+         */
         iui_consume_left_click(ctx);
-        if (iui_overlay_modal_open(ctx, owner)) {
-            is_open = true;
+        if (iui_overlay_modal_begin(ctx, owner)) {
+            is_open = draw_menu = true;
             /* Scroll so the current selection is in view */
             ctx->dropdown_scroll = clamp_float(
                 0.f, content_h - menu_h, (selected + 1) * item_h - menu_h);

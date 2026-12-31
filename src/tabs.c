@@ -62,6 +62,7 @@ int iui_tabs(iui_context *ctx,
     /* Draw each tab */
     int new_selected = selected;
     float tab_x = tabs_x;
+    float selected_label_w = 0.f; /* for the primary indicator */
 
     for (int i = 0; i < count; i++) {
         if (!labels[i]) {
@@ -92,6 +93,9 @@ int iui_tabs(iui_context *ctx,
         /* Determine text/icon colors based on selection state */
         uint32_t content_color =
             is_selected ? ctx->colors.primary : ctx->colors.on_surface_variant;
+        float label_w = iui_get_text_width(ctx, labels[i]);
+        if (is_selected)
+            selected_label_w = label_w;
 
         if (icons && icons[i]) {
             /* Tab with icon + label (stacked vertically) */
@@ -110,10 +114,12 @@ int iui_tabs(iui_context *ctx,
             iui_rect_t label_rect = {
                 tab_x, content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP,
                 tab_width, ctx->font_height};
-            iui_draw_text_centered(ctx, label_rect, labels[i], content_color);
+            iui_draw_text_centered_w(ctx, label_rect, labels[i], label_w,
+                                     content_color);
         } else {
             /* Label only (centered in the tab) */
-            iui_draw_text_centered(ctx, tab_rect, labels[i], content_color);
+            iui_draw_text_centered_w(ctx, tab_rect, labels[i], label_w,
+                                     content_color);
         }
         if (clipped)
             iui_pop_clip(ctx);
@@ -142,11 +148,11 @@ int iui_tabs(iui_context *ctx,
      * tab's content (at least IUI_TAB_INDICATOR_MIN_WIDTH), 3dp, rounded top
      * corners. Secondary tabs: the full tab width, 2dp, square.
      */
+    bool primary = style == IUI_TAB_PRIMARY;
     float indicator_width = tab_width;
     float indicator_height = IUI_TAB_SECONDARY_INDICATOR_HEIGHT;
-    if (style == IUI_TAB_PRIMARY) {
-        float content_w =
-            labels[selected] ? iui_get_text_width(ctx, labels[selected]) : 0.f;
+    if (primary) {
+        float content_w = selected_label_w;
         if (icons && icons[selected])
             content_w = fmaxf(content_w, IUI_TAB_ICON_SIZE);
         indicator_width =
@@ -157,7 +163,7 @@ int iui_tabs(iui_context *ctx,
     float indicator_y = tabs_y + tab_height - indicator_height;
     iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
                                  indicator_height};
-    if (style == IUI_TAB_PRIMARY && iui_push_clip(ctx, indicator_rect)) {
+    if (primary && iui_push_clip(ctx, indicator_rect)) {
         /* Round only the top: draw twice as tall and cut off the bottom */
         iui_rect_t rounded = indicator_rect;
         rounded.height *= 2.f;

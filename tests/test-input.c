@@ -1182,6 +1182,37 @@ static void test_dropdown_draws_arrow(void)
     PASS();
 }
 
+/* The menu shows on the frame its field is pressed, not one frame later, and
+ * the opening press does not pick the option under it
+ */
+static void test_dropdown_menu_draws_on_open(void)
+{
+    TEST(dropdown_menu_draws_on_open);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    int selected = 0;
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    iui_update_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    g_text_log_count = 0;
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
+    ASSERT_EQ(selected, 0);
+
+    /* Still open after the release */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    g_text_log_count = 0;
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
+    ASSERT_EQ(selected, 0);
+
+    free(buffer);
+    PASS();
+}
+
 /* The menu is capped at IUI_DROPDOWN_MENU_MAX_HEIGHT; options beyond it must be
  * reachable by scrolling, and only the visible part of the menu takes clicks.
  */
@@ -1892,6 +1923,7 @@ void run_input_tests(void)
     test_modal_blocks_background_textfield();
     test_dropdown_long_list_scrolls();
     test_dropdown_draws_arrow();
+    test_dropdown_menu_draws_on_open();
     test_two_dropdowns_are_independent();
     test_consumed_click_lost_release();
     test_release_then_press_in_one_frame();

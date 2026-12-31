@@ -165,13 +165,8 @@ bool iui_menu_add_item(iui_context *ctx,
     float trailing_width = item->trailing_text
                                ? iui_get_text_width(ctx, item->trailing_text)
                                : 0.f;
-    float need = IUI_MENU_PADDING_H * 2.f;
-    if (item->leading_icon)
-        need += icon_w;
-    if (item->trailing_icon)
-        need += icon_w;
-    if (item->text)
-        need += text_width;
+    int icons = (item->leading_icon != NULL) + (item->trailing_icon != NULL);
+    float need = IUI_MENU_PADDING_H * 2.f + icon_w * (float) icons + text_width;
     if (item->trailing_text)
         need += IUI_MENU_PADDING_H + trailing_width;
     menu->content_width = fmaxf(menu->content_width, need);
