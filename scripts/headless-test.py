@@ -880,7 +880,7 @@ int main(int argc, char **argv) {
         /* Only report on first frame to avoid duplicate output */
         if (frame_violations > 0 && total_violations == frame_violations) {
             static const char *type_names[] = {
-                "BUTTON", "FAB", "FAB_LARGE", "CHIP", "TEXTFIELD",
+                "BUTTON", "FAB_SMALL", "FAB", "FAB_LARGE", "CHIP", "TEXTFIELD",
                 "SWITCH", "SLIDER", "TAB", "CHECKBOX", "RADIO", "SEGMENTED",
                 "SEARCH_BAR", "SIDE_SHEET", "CAROUSEL", "NAV_RAIL",
                 "NAV_RAIL_INDICATOR", "NAV_DRAWER",

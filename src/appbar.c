@@ -2,30 +2,17 @@
 
 #include "internal.h"
 
-/* App bar icon button (navigation or action). It reports a click on release
- * and shows the press layer while held, so a drag off the icon cancels.
+/* App bar icon button (navigation or action). It reports a click on release,
+ * so a drag off the icon cancels.
  */
 static bool appbar_icon_button(iui_context *ctx,
                                iui_rect_t rect,
                                const char *icon,
                                uint32_t color)
 {
-    /* Check in_rect first (cheap) then input blocking (respects modals) */
-    bool hovered =
-        in_rect(&rect, ctx->mouse_pos) && iui_should_process_input(ctx, rect);
-    if (hovered) {
-        uint8_t alpha = (ctx->mouse_held & IUI_MOUSE_LEFT)
-                            ? IUI_STATE_PRESS_ALPHA
-                            : IUI_STATE_HOVER_ALPHA;
-        iui_emit_box(ctx, rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                     iui_state_layer(color, alpha));
-    }
-
-    iui_draw_icon(ctx, rect.x + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                  rect.y + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                  IUI_APPBAR_ICON_SIZE, icon, color);
-
-    return hovered && (ctx->mouse_released & IUI_MOUSE_LEFT);
+    iui_state_t state =
+        iui_icon_action(ctx, rect, icon, IUI_APPBAR_ICON_SIZE, color, color);
+    return state != IUI_STATE_DEFAULT && (ctx->mouse_released & IUI_MOUSE_LEFT);
 }
 
 /* Top App Bar
@@ -94,20 +81,17 @@ bool iui_top_app_bar(iui_context *ctx,
         bg_color = theme->surface;
     }
 
-    /* Draw background (no corner radius for app bar) */
     iui_rect_t bar_rect = {bar_x, bar_y, bar_width, bar_height};
+
+    /* Elevation shadow once scrolled (Level 2), drawn first so the bar covers
+     * it and only the part outside the bar shows. The threshold keeps it from
+     * flickering in at the very start of a scroll.
+     */
+    if (collapse_progress > IUI_APPBAR_SHADOW_THRESHOLD)
+        iui_draw_shadow(ctx, bar_rect, 0.f, IUI_ELEVATION_2);
+
+    /* Draw background (no corner radius for app bar) */
     iui_emit_box(ctx, bar_rect, 0.f, bg_color);
-
-    /* Draw elevation shadow if scrolled (Level 2) */
-    if (collapse_progress > 0.f) {
-        iui_rect_t shadow_rect = {bar_x, bar_y, bar_width, bar_height};
-
-        /* Only draw shadow after scroll threshold to avoid flicker at start.
-         * This threshold ensures shadow appears smoothly as user scrolls.
-         */
-        if (collapse_progress > IUI_APPBAR_SHADOW_THRESHOLD)
-            iui_draw_shadow(ctx, shadow_rect, 0.f, IUI_ELEVATION_2);
-    }
 
     /* Navigation icon (leading) */
     float nav_x = bar_x + IUI_APPBAR_PADDING_H,

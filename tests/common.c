@@ -173,6 +173,34 @@ void reset_counters(void)
     g_draw_arc_calls = 0;
 }
 
+/* Text draw log */
+
+test_text_entry g_text_log[TEST_TEXT_LOG_SIZE];
+int g_text_log_count;
+
+void test_log_draw_text(float x,
+                        float y,
+                        const char *text,
+                        uint32_t color,
+                        void *user)
+{
+    mock_draw_text(x, y, text, color, user);
+    if (!text || g_text_log_count >= TEST_TEXT_LOG_SIZE)
+        return;
+    test_text_entry *e = &g_text_log[g_text_log_count++];
+    e->x = x, e->y = y;
+    snprintf(e->text, sizeof(e->text), "%s", text);
+}
+
+const test_text_entry *test_find_logged_text(const char *text)
+{
+    for (int i = g_text_log_count - 1; i >= 0; i--) {
+        if (!strcmp(g_text_log[i].text, text))
+            return &g_text_log[i];
+    }
+    return NULL;
+}
+
 /* Test Context Factory */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims)

@@ -91,9 +91,6 @@ int iui_tabs(iui_context *ctx,
         uint32_t content_color =
             is_selected ? ctx->colors.primary : ctx->colors.on_surface_variant;
 
-        /* Calculate content position (centered) */
-        float text_width = iui_get_text_width(ctx, labels[i]);
-
         if (icons && icons[i]) {
             /* Tab with icon + label (stacked vertically) */
             float icon_size = IUI_TAB_ICON_SIZE;
@@ -108,18 +105,13 @@ int iui_tabs(iui_context *ctx,
                           content_color);
 
             /* Draw label below icon */
-            float label_x = tab_x + (tab_width - text_width) * 0.5f,
-                  label_y =
-                      content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP;
-            iui_internal_draw_text(ctx, label_x, label_y, labels[i],
-                                   content_color);
+            iui_rect_t label_rect = {
+                tab_x, content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP,
+                tab_width, ctx->font_height};
+            iui_draw_text_centered(ctx, label_rect, labels[i], content_color);
         } else {
-            /* Label only (centered vertically) */
-            float content_y = tabs_y + tab_height * 0.5f;
-            float label_x = tab_x + (tab_width - text_width) * 0.5f,
-                  label_y = content_y - ctx->font_height * 0.5f;
-            iui_internal_draw_text(ctx, label_x, label_y, labels[i],
-                                   content_color);
+            /* Label only (centered in the tab) */
+            iui_draw_text_centered(ctx, tab_rect, labels[i], content_color);
         }
 
         /* Handle click to change selection */

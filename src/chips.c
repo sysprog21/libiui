@@ -287,7 +287,7 @@ bool iui_chip(iui_context *ctx,
 
     /* Draw state layer for hover/press feedback */
     if (!trailing_clicked)
-        iui_draw_state_layer(ctx, chip_rect, corner_radius, text_color, state);
+        iui_draw_hover_layer(ctx, chip_rect, corner_radius, text_color, state);
 
     /* Draw content */
     float content_x = chip_rect.x + padding_start;

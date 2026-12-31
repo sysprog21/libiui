@@ -563,24 +563,6 @@ iui_state_t iui_get_component_state(iui_context *ctx,
 
 /* MD3 State Layers and Shadows */
 
-/* Draw MD3 state layer overlay based on component state */
-void iui_draw_state_layer(iui_context *ctx,
-                          iui_rect_t bounds,
-                          float corner_radius,
-                          uint32_t content_color,
-                          iui_state_t state)
-{
-    uint8_t alpha = iui_state_get_alpha(state);
-    if (alpha == 0)
-        return;
-
-    /* Create state layer color with appropriate alpha */
-    uint32_t layer_color = iui_state_layer(content_color, alpha);
-
-    /* Draw the state layer overlay */
-    iui_emit_box(ctx, bounds, corner_radius, layer_color);
-}
-
 /* MD3 Elevation Shadow System
  *
  * Multi-layer shadow rendering following Material Design 3 guidelines
@@ -757,6 +739,16 @@ static void apply_clip(iui_context *ctx)
     ctx->current_clip = clip;
     ctx->renderer.set_clip_rect(clip.minx, clip.miny, clip.maxx, clip.maxy,
                                 ctx->renderer.user);
+}
+
+bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
+{
+    if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+        return false;
+
+    ctx->clip.stack[ctx->clip.depth++] = rect;
+    apply_clip(ctx);
+    return true;
 }
 
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect)

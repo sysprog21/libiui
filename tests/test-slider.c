@@ -299,6 +299,51 @@ static void test_slider_drag_interaction(void)
     PASS();
 }
 
+/* Right edge of the last box drawn in the active track color */
+static float g_active_end;
+static uint32_t g_active_color;
+
+static void capture_active_track(iui_rect_t rect,
+                                 float r,
+                                 uint32_t color,
+                                 void *user)
+{
+    (void) r, (void) user;
+    if (color == g_active_color)
+        g_active_end = rect.x + rect.width;
+}
+
+/* While a thumb is dragged or animating, the active track ends at the thumb
+ * drawn in the same frame, not where the thumb was before the input.
+ */
+static void test_slider_track_follows_thumb(void)
+{
+    TEST(slider_track_follows_thumb);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = capture_active_track;
+    g_active_color = 0xFF112233;
+    iui_slider_options opts = {.active_track_color = g_active_color};
+
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    float value = slider_frame(ctx, 50.f, &opts, &row);
+    float y = slider_track_y(row);
+
+    /* Grab the thumb, then drag it to 80% */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, &opts, NULL);
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
+    value = slider_frame(ctx, value, &opts, NULL);
+    ASSERT_NEAR(value, 80.f, 1.f);
+    ASSERT_NEAR(g_active_end, slider_track_x(row, value / 100.f), 0.5f);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_slider_disabled_no_interaction(void)
 {
     TEST(slider_disabled_no_interaction);
@@ -443,6 +488,7 @@ void run_slider_tests(void)
     test_slider_zero_step();
     /* Interaction tests */
     test_slider_drag_interaction();
+    test_slider_track_follows_thumb();
     test_slider_disabled_no_interaction();
     test_slider_click_to_value();
     test_slider_labelled_click();

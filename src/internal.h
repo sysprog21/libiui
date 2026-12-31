@@ -987,12 +987,11 @@ void iui_draw_rect_outline(iui_context *ctx,
                            float width,
                            uint32_t color);
 
-/* Draw MD3 state layer overlay based on component state */
-void iui_draw_state_layer(iui_context *ctx,
-                          iui_rect_t bounds,
-                          float corner_radius,
-                          uint32_t content_color,
-                          iui_state_t state);
+/* Push @rect as the clip without intersecting it with the current one, for
+ * decorations that may extend past their container (slider value bubble). Pair
+ * with iui_pop_clip(); returns false if the clip stack is full.
+ */
+bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect);
 
 /* Draw focus ring around a rect (called internally by widgets)
  *
@@ -1198,6 +1197,7 @@ bool iui_textfield_is_registered(const iui_context *ctx, const void *buffer);
 /* Component type identifiers for tracking */
 typedef enum {
     IUI_MD3_COMP_BUTTON,
+    IUI_MD3_COMP_FAB_SMALL,
     IUI_MD3_COMP_FAB,
     IUI_MD3_COMP_FAB_LARGE,
     IUI_MD3_COMP_CHIP,
@@ -1278,6 +1278,10 @@ static inline void iui_md3_track(iui_md3_comp_type_t type,
     case IUI_MD3_COMP_FAB:
         v |= md3_check_fab(h, scale);
         v |= md3_check_touch_target(w, h, scale);
+        break;
+    case IUI_MD3_COMP_FAB_SMALL:
+        /* Visually below 48dp; the hit area is expanded separately */
+        v |= md3_check_fab_small(h, scale);
         break;
     case IUI_MD3_COMP_FAB_LARGE:
         v |= md3_check_fab_large(h, scale);
@@ -1405,6 +1409,8 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
 /* Convenience macros for widget instrumentation */
 #define IUI_MD3_TRACK_BUTTON(rect, corner) \
     iui_md3_track(IUI_MD3_COMP_BUTTON, rect, corner)
+#define IUI_MD3_TRACK_FAB_SMALL(rect, corner) \
+    iui_md3_track(IUI_MD3_COMP_FAB_SMALL, rect, corner)
 #define IUI_MD3_TRACK_FAB(rect, corner) \
     iui_md3_track(IUI_MD3_COMP_FAB, rect, corner)
 #define IUI_MD3_TRACK_FAB_LARGE(rect, corner) \
@@ -1472,6 +1478,7 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
 #define iui_md3_get_tracked(index) ((void *) 0)
 
 #define IUI_MD3_TRACK_BUTTON(rect, corner) ((void) 0)
+#define IUI_MD3_TRACK_FAB_SMALL(rect, corner) ((void) 0)
 #define IUI_MD3_TRACK_FAB(rect, corner) ((void) 0)
 #define IUI_MD3_TRACK_FAB_LARGE(rect, corner) ((void) 0)
 #define IUI_MD3_TRACK_CHIP(rect, corner) ((void) 0)
@@ -1514,9 +1521,8 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
 /* Overlay open/close animation speed (progress units per second) */
 #define IUI_OVERLAY_ANIM_SPEED 8.f
 
-/* Draw a hover/press state layer over @bounds.
- * Unlike iui_draw_state_layer(), this draws nothing for the disabled state:
- * MD3 conveys "disabled" by dimming content, not by an overlay.
+/* Draw a hover/press state layer over @bounds. Nothing is drawn for the
+ * disabled state: MD3 conveys "disabled" by dimming content, not by an overlay.
  */
 static inline void iui_draw_hover_layer(iui_context *ctx,
                                         iui_rect_t bounds,

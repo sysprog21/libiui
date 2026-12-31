@@ -1353,11 +1353,11 @@ bool iui_button_styled(iui_context *ctx,
  * - Elevation: Level 3 (elevation_3)
  *
  * Usage:
- * Standard FAB with add icon
- * if (iui_fab(ctx, x, y, "add", IUI_FAB_STANDARD)) handle_add();
+ *   // Standard FAB with add icon
+ *   if (iui_fab(ctx, x, y, "add", IUI_FAB_STANDARD)) handle_add();
  *
- * Extended FAB with icon and label
- * if (iui_fab_extended(ctx, x, y, "edit", "New message")) handle_compose();
+ *   // Extended FAB with icon and label
+ *   if (iui_fab_extended(ctx, x, y, "edit", "New message")) handle_compose();
  *
  * Icon names: "add", "edit", "check", "close", "search", "favorite", "share"
  *
@@ -1417,13 +1417,13 @@ bool iui_fab_extended(iui_context *ctx,
  * - Outlined: on_surface_variant icon, outline border
  *
  * Usage:
- * Standard icon button
- * if (iui_icon_button(ctx, "settings", IUI_ICON_BUTTON_STANDARD, NULL))
- *     handle_settings();
+ *   // Standard icon button
+ *   if (iui_icon_button(ctx, "settings", IUI_ICON_BUTTON_STANDARD, NULL))
+ *       handle_settings();
  *
- * Toggle icon button (selected state)
- * static bool bookmarked = false;
- * iui_icon_button(ctx, "favorite", IUI_ICON_BUTTON_FILLED, &bookmarked);
+ *   // Toggle icon button (selected state)
+ *   static bool bookmarked = false;
+ *   iui_icon_button(ctx, "favorite", IUI_ICON_BUTTON_FILLED, &bookmarked);
  */
 /* Icon names: "add", "edit", "check", "close", "search", "favorite", "share",
  * "settings", "menu", "more_vert", "arrow_back", "arrow_forward"
@@ -1441,7 +1441,7 @@ typedef enum iui_icon_button_style {
 } iui_icon_button_style_t;
 
 /* Icon button
- * @style:    visual variant
+ * @style: visual variant
  * @selected: toggle state, flipped on click; NULL for a plain (non-toggle)
  *            button
  * Returns true if clicked this frame

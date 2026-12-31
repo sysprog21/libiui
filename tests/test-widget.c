@@ -138,11 +138,7 @@ static void test_slider_returns_untouched_value(void)
     END_TEST_WINDOW();
 }
 
-/* KNOWN BUG, not registered in run_widget_tests(): iui_slider() rounds to
- * multiples of @step counted from 0 instead of from @min, so with min = 3 and
- * step = 2 an untouched value of 3 (the minimum) comes back as 4 and 5 as 6.
- * Register this test once the quantization is anchored at min.
- */
+/* Steps count from @min: with min = 3 and step = 2 the values are 3, 5, 7. */
 static void test_slider_step_anchored_at_min(void)
 {
     BEGIN_TEST_WINDOW(slider_step_anchored_at_min);
@@ -409,6 +405,60 @@ static void test_range_slider_stacked_thumbs(void)
     PASS();
 }
 
+/* Drag a 0..100 range slider from the exact center of a thumb at @value
+ * (computed as the slider computes it) to @to_frac of its row width
+ */
+static void drag_range_slider_from_value(iui_context *ctx,
+                                         iui_range_slider_state *rs,
+                                         float value,
+                                         float to_frac)
+{
+    for (int frame = 0; frame < 12; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        float margin = ctx->layout.width * 0.05f;
+        float track_x = ctx->layout.x + margin;
+        float track_w = ctx->layout.width - margin * 2.f;
+        float from = (value - 0.f) / (100.f - 0.f) * track_w + track_x;
+        float to = ctx->layout.x + ctx->layout.width * to_frac;
+        float x =
+            frame <= 1 ? from : from + (to - from) * (float) (frame - 1) / 9.f;
+        float y = ctx->layout.y + ctx->layout.height * 0.5f;
+        iui_update_mouse_pos(ctx, x, y);
+        if (frame == 1)
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        if (frame == 11)
+            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+}
+
+/* Thumbs stacked at an end and pressed at their exact shared center: the press
+ * takes the thumb that can move away from that end.
+ */
+static void test_range_slider_stacked_exact_center(void)
+{
+    TEST(range_slider_stacked_exact_center);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_range_slider_state rs = {.value_low = 100.f, .value_high = 100.f};
+    drag_range_slider_from_value(ctx, &rs, 100.f, 0.4f);
+    ASSERT_NEAR(rs.value_high, 100.f, 0.001f);
+    ASSERT_TRUE(rs.value_low < 70.f);
+
+    rs = (iui_range_slider_state) {.value_low = 0.f, .value_high = 0.f};
+    drag_range_slider_from_value(ctx, &rs, 0.f, 0.6f);
+    ASSERT_NEAR(rs.value_low, 0.f, 0.001f);
+    ASSERT_TRUE(rs.value_high > 30.f);
+
+    free(buffer);
+    PASS();
+}
+
 /* The list item type comes from its options; zero means one line */
 static void test_list_item_type_in_options(void)
 {
@@ -503,7 +553,7 @@ void run_widget_tests(void)
     test_slider_min_greater_than_max();
     test_slider_step_larger_than_range();
     test_slider_returns_untouched_value();
-    (void) test_slider_step_anchored_at_min; /* KNOWN BUG, see above */
+    test_slider_step_anchored_at_min();
     test_segmented_empty_entries();
     test_segmented_selected_out_of_range();
     test_edit_cursor_beyond_length();
@@ -513,6 +563,7 @@ void run_widget_tests(void)
     test_widgets_null_context();
     test_toggles_null_state();
     test_range_slider_stacked_thumbs();
+    test_range_slider_stacked_exact_center();
     test_list_item_type_in_options();
     test_same_label_buttons_hover_independently();
     SECTION_END();

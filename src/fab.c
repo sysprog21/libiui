@@ -5,18 +5,19 @@
 /* Floating Action Button (FAB) */
 
 /* Draw a FAB at (@x, @y). @label selects the extended (pill) variant, whose
- * width follows its content; otherwise @fab gives the square dimensions.
+ * width follows its content; otherwise @size gives the square dimensions.
  */
 static bool fab_draw(iui_context *ctx,
                      float x,
                      float y,
-                     iui_fab_metrics_t fab,
+                     iui_fab_size_t size,
                      const char *icon,
                      const char *label)
 {
     if (!ctx)
         return false;
 
+    iui_fab_metrics_t fab = iui_fab_metrics(size);
     float fab_w = fab.size, fab_h = fab.size;
     float corner_radius = fab.corner, icon_size = fab.icon;
 
@@ -62,8 +63,10 @@ static bool fab_draw(iui_context *ctx,
     /* MD3 runtime validation: track rendered FAB dimensions */
     if (label)
         IUI_MD3_TRACK_BUTTON(fab_rect, corner_radius);
-    else if (fab.size >= IUI_FAB_LARGE_SIZE - 1.f)
+    else if (size == IUI_FAB_LARGE)
         IUI_MD3_TRACK_FAB_LARGE(fab_rect, corner_radius);
+    else if (size == IUI_FAB_SMALL)
+        IUI_MD3_TRACK_FAB_SMALL(fab_rect, corner_radius);
     else
         IUI_MD3_TRACK_FAB(fab_rect, corner_radius);
 
@@ -76,7 +79,7 @@ bool iui_fab(iui_context *ctx,
              const char *icon,
              iui_fab_size_t size)
 {
-    return fab_draw(ctx, x, y, iui_fab_metrics(size), icon, NULL);
+    return fab_draw(ctx, x, y, size, icon, NULL);
 }
 
 /* Extended FAB with label */
@@ -88,7 +91,7 @@ bool iui_fab_extended(iui_context *ctx,
 {
     if (!label)
         return false; /* Extended FAB requires a label */
-    return fab_draw(ctx, x, y, iui_fab_metrics(IUI_FAB_STANDARD), icon, label);
+    return fab_draw(ctx, x, y, IUI_FAB_STANDARD, icon, label);
 }
 
 /* Icon buttons */
@@ -143,8 +146,13 @@ bool iui_icon_button(iui_context *ctx,
     float corner_radius = IUI_ICON_BUTTON_CORNER_RADIUS;
     bool draw_container = false, draw_outline = false;
 
-    /* Toggle buttons pass a state pointer; plain buttons pass NULL */
-    bool is_selected = selected && *selected;
+    /* Toggle buttons pass a state pointer; plain buttons pass NULL. Per MD3,
+     * plain filled and tonal buttons use the same colors as a selected toggle;
+     * the surface_container_highest colors are only for an unselected toggle.
+     */
+    bool is_selected = selected ? *selected
+                                : (style == IUI_ICON_BUTTON_FILLED ||
+                                   style == IUI_ICON_BUTTON_TONAL);
 
     switch (style) {
     case IUI_ICON_BUTTON_FILLED:
@@ -204,7 +212,7 @@ bool iui_icon_button(iui_context *ctx,
         iui_draw_rect_outline(ctx, button_rect, 1.f, outline_color);
 
     /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, button_rect, corner_radius, icon_color, state);
+    iui_draw_hover_layer(ctx, button_rect, corner_radius, icon_color, state);
 
     /* Draw icon centered in button */
     float icon_cx = button_rect.x + button_rect.width * 0.5f;

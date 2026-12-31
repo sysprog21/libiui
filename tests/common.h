@@ -246,6 +246,26 @@ void mock_draw_arc(float cx,
                    void *user);
 void reset_counters(void);
 
+/* Text draw log
+ * Install test_log_draw_text as renderer.draw_text to record every string
+ * drawn (truncated to 31 bytes) with its origin. Clear g_text_log_count to
+ * start over; entries past TEST_TEXT_LOG_SIZE are dropped.
+ */
+#define TEST_TEXT_LOG_SIZE 64
+typedef struct {
+    float x, y;
+    char text[32];
+} test_text_entry;
+extern test_text_entry g_text_log[TEST_TEXT_LOG_SIZE];
+extern int g_text_log_count;
+void test_log_draw_text(float x,
+                        float y,
+                        const char *text,
+                        uint32_t color,
+                        void *user);
+/* Last logged entry whose text is @text, or NULL */
+const test_text_entry *test_find_logged_text(const char *text);
+
 /* Test Context Factory (declaration) */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims);

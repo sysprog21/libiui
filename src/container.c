@@ -848,9 +848,7 @@ void iui_badge_number(iui_context *ctx,
                  ctx->colors.error);
 
     /* Draw badge text centered */
-    float text_x = x + (width - text_width) * 0.5f;
-    float text_y = y + (height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, text_x, text_y, badge_text,
+    iui_draw_text_centered(ctx, (iui_rect_t) {x, y, width, height}, badge_text,
                            ctx->colors.on_error);
 }
 
@@ -1208,26 +1206,18 @@ bool iui_carousel_item(iui_context *ctx,
     iui_emit_box(ctx, item_rect, IUI_CAROUSEL_CORNER_RADIUS, bg_color);
 
     /* State layer */
-    iui_draw_state_layer(ctx, item_rect, IUI_CAROUSEL_CORNER_RADIUS,
+    iui_draw_hover_layer(ctx, item_rect, IUI_CAROUSEL_CORNER_RADIUS,
                          ctx->colors.on_surface, comp_state);
 
-    /* Image placeholder area */
-    if (image_label) {
-        float text_y = item_y + state->item_height * 0.4f;
-        float text_width = iui_get_text_width(ctx, image_label);
-        float text_x = item_x + (state->item_width - text_width) * 0.5f;
-        iui_internal_draw_text(ctx, text_x, text_y, image_label,
+    /* Image placeholder and title lines, centered horizontally */
+    iui_rect_t line = {item_x, item_y + state->item_height * 0.4f,
+                       state->item_width, ctx->font_height};
+    if (image_label)
+        iui_draw_text_centered(ctx, line, image_label,
                                ctx->colors.on_surface_variant);
-    }
-
-    /* Title area */
-    if (title) {
-        float text_y = item_y + state->item_height * 0.8f;
-        float text_width = iui_get_text_width(ctx, title);
-        float text_x = item_x + (state->item_width - text_width) * 0.5f;
-        iui_internal_draw_text(ctx, text_x, text_y, title,
-                               ctx->colors.on_surface);
-    }
+    line.y = item_y + state->item_height * 0.8f;
+    if (title)
+        iui_draw_text_centered(ctx, line, title, ctx->colors.on_surface);
 
     state->item_count++;
 

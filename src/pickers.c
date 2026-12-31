@@ -113,16 +113,13 @@ static iui_state_t picker_nav_button(iui_context *ctx,
 static iui_state_t picker_toggle_box(iui_context *ctx,
                                      iui_rect_t rect,
                                      const char *label,
-                                     float text_h,
                                      uint32_t bg,
                                      uint32_t fg)
 {
     iui_state_t state = iui_get_component_state(ctx, rect, false);
     iui_emit_box(ctx, rect, 8.f, bg);
     iui_draw_hover_layer(ctx, rect, 8.f, fg, state);
-    float text_w = iui_get_text_width(ctx, label);
-    iui_internal_draw_text(ctx, rect.x + (rect.width - text_w) * 0.5f,
-                           rect.y + (rect.height - text_h) * 0.5f, label, fg);
+    iui_draw_text_centered(ctx, rect, label, fg);
     return state;
 }
 
@@ -509,27 +506,24 @@ bool iui_time_picker(iui_context *ctx,
     float minute_box_x = hour_box_x + time_box_w + colon_w;
     float time_box_y = header_y + (header_h - time_box_h) * 0.5f;
 
-    /* Hour and minute boxes (selectable); the active one is highlighted.
-     * Labels are centered for the 2x display type size.
-     */
+    /* Hour and minute boxes (selectable); the active one is highlighted */
     bool minute_active = picker->selecting_minute;
-    float display_h = ctx->font_height * 2.f;
     iui_state_t hour_state = picker_toggle_box(
         ctx, (iui_rect_t) {hour_box_x, time_box_y, time_box_w, time_box_h},
-        hour_str, display_h,
+        hour_str,
         !minute_active ? ctx->colors.primary_container
                        : ctx->colors.surface_container_highest,
         !minute_active ? ctx->colors.on_primary_container
                        : ctx->colors.on_surface);
 
     /* Colon */
-    float colon_y = time_box_y + (time_box_h - display_h) * 0.5f;
+    float colon_y = time_box_y + (time_box_h - ctx->font_height) * 0.5f;
     iui_internal_draw_text(ctx, hour_box_x + time_box_w, colon_y, ":",
                            ctx->colors.on_surface);
 
     iui_state_t minute_state = picker_toggle_box(
         ctx, (iui_rect_t) {minute_box_x, time_box_y, time_box_w, time_box_h},
-        minute_str, display_h,
+        minute_str,
         minute_active ? ctx->colors.primary_container
                       : ctx->colors.surface_container_highest,
         minute_active ? ctx->colors.on_primary_container
@@ -556,7 +550,6 @@ bool iui_time_picker(iui_context *ctx,
             time_box_y + (time_box_h - ampm_total_height) * 0.5f;
         iui_state_t am_state = picker_toggle_box(
             ctx, (iui_rect_t) {ampm_x, ampm_start_y, ampm_width, ampm_h}, "AM",
-            ctx->font_height,
             !picker->is_pm ? ctx->colors.tertiary_container
                            : ctx->colors.surface_container_highest,
             !picker->is_pm ? ctx->colors.on_tertiary_container
@@ -565,7 +558,7 @@ bool iui_time_picker(iui_context *ctx,
             ctx,
             (iui_rect_t) {ampm_x, ampm_start_y + ampm_h + ampm_gap, ampm_width,
                           ampm_h},
-            "PM", ctx->font_height,
+            "PM",
             picker->is_pm ? ctx->colors.tertiary_container
                           : ctx->colors.surface_container_highest,
             picker->is_pm ? ctx->colors.on_tertiary_container
