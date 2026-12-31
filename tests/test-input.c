@@ -5,6 +5,7 @@
  */
 
 #include "common.h"
+#include "port.h"
 
 /* Mouse Input Tests */
 
@@ -1140,6 +1141,199 @@ static void test_consumed_click_lost_release(void)
     PASS();
 }
 
+/* A release and a new press of the same button reported in order within one
+ * frame end with the button held, and the release keeps the press position of
+ * the click it ends rather than taking the new press's.
+ */
+static void test_release_then_press_in_one_frame(void)
+{
+    TEST(release_then_press_in_one_frame);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 200.f, 50.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 10.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* A click in one call releases the press it reports */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    iui_update_mouse_pos(ctx, 30.f, 40.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 30.f, 0.01f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* A port batching the release of a consumed scrim press with the next press
+ * (SDL polls both before the frame) must hand them over in event order: the
+ * stale release is stripped, the new press stays held, and the press keeps its
+ * own position even if the pointer moved on before the frame.
+ */
+
+/* Press, release, press in one port batch (a fast double click): the first
+ * click shows both edges and the second press leaves the button held, so a drag
+ * started by it works without waiting for another press.
+ */
+static void test_port_batched_double_click_stays_held(void)
+{
+    TEST(port_batched_double_click_stays_held);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 40.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 40.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 42.f, 41.f);
+    in.mouse_x = 42.f, in.mouse_y = 41.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The button is still physically down: the next frame keeps it held */
+    in = (iui_port_input) {0};
+    in.mouse_x = 80.f, in.mouse_y = 41.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The first click keeps its own press position, the second press its own,
+     * and a press filled in by hand lands at the pointer.
+     */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 80.f, 41.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 10.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 10.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 200.f, 50.f);
+    in.mouse_x = 210.f, in.mouse_y = 55.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 10.f, 0.01f);
+    ASSERT_NEAR(ctx->left_release_press_pos.y, 12.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 50.f, 0.01f);
+    ASSERT_NEAR(ctx->mouse_pos.x, 210.f, 0.01f);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* Other buttons pressed together with a repeated one are still queued */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 210.f, 55.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT, true, 30.f,
+                          30.f);
+    ASSERT_EQ(in.mouse_pressed & IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    ASSERT_EQ(in.pressed_again, IUI_MOUSE_LEFT);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_held & IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    iui_end_frame(ctx);
+
+    in = (iui_port_input) {0};
+    in.mouse_released = IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {.mouse_x = 300.f, .mouse_y = 70.f};
+    in.mouse_pressed = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 300.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 70.f, 0.01f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_port_batched_release_then_press(void)
+{
+    TEST(port_batched_release_then_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 12.f, 12.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 200.f, 50.f);
+    in.mouse_x = 220.f, in.mouse_y = 60.f; /* motion after the press */
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.y, 50.f, 0.01f);
+    ASSERT_NEAR(ctx->mouse_pos.x, 220.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* Unconsumed: both edges show, the button stays held, and the release
+     * belongs to the click pressed at (200, 50)
+     */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 220.f, 60.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 300.f, 70.f);
+    in.mouse_x = 300.f, in.mouse_y = 70.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_LEFT);
+    ASSERT_NEAR(ctx->left_release_press_pos.x, 200.f, 0.01f);
+    ASSERT_NEAR(ctx->left_press_pos.x, 300.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* A quick click (press then release) in one batch is still one click */
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 220.f, 60.f);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 30.f, 40.f);
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 30.f, 40.f);
+    in.mouse_x = 30.f, in.mouse_y = 40.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Password masking draws one '*' per code point, places the caret and maps
  * clicks against the asterisks, and has no length limit. The mock renderer
  * measures 8px per byte, so a 2-byte 'é' is twice as wide as '*'.
@@ -1344,6 +1538,9 @@ void run_input_tests(void)
     test_modal_blocks_background_textfield();
     test_two_dropdowns_are_independent();
     test_consumed_click_lost_release();
+    test_release_then_press_in_one_frame();
+    test_port_batched_release_then_press();
+    test_port_batched_double_click_stays_held();
     SECTION_END();
 
     SECTION_BEGIN("Text Selection");

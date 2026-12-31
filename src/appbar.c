@@ -15,7 +15,7 @@ static bool appbar_icon_button(iui_context *ctx,
         iui_icon_action(ctx, rect, icon, IUI_APPBAR_ICON_SIZE, color, color);
     return state != IUI_STATE_DEFAULT &&
            (ctx->mouse_released & IUI_MOUSE_LEFT) &&
-           in_rect(&rect, ctx->left_press_pos);
+           in_rect(&rect, ctx->left_release_press_pos);
 }
 
 /* Top App Bar

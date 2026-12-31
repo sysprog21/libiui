@@ -788,6 +788,12 @@ void iui_update_modifiers(iui_context *ctx, uint8_t modifiers);
 /* Accumulates mouse button edges until iui_end_frame()
  * @pressed: buttons pressed this frame
  * @released: buttons released this frame
+ *
+ * A button both pressed and released in one call is a click: the press came
+ * first. Report edges in event order, updating the pointer position before each
+ * press, so the release of one click and the press of the next are never merged
+ * into one call; split that way, the button stays held and the release is not
+ * attributed to the new press.
  */
 void iui_update_mouse_buttons(iui_context *ctx,
                               uint8_t pressed,

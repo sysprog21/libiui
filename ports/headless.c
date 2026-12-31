@@ -63,6 +63,7 @@ struct iui_port_ctx {
     /* Simulated input for testing */
     iui_port_input queued_input;
     iui_port_input pending_input; /* Set by test harness */
+    iui_port_key_queue keys;      /* SHM keys and text not handed out yet */
 
     /* Callbacks (stored for get_renderer_callbacks) */
     iui_renderer_t render_ops;
@@ -404,7 +405,9 @@ static bool headless_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    iui_port_consume_input(&ctx->queued_input, &ctx->pending_input);
+    /* One SHM key or code point per frame, oldest first */
+    iui_port_take_frame_input(&ctx->queued_input, &ctx->pending_input,
+                              &ctx->keys);
 
     /* Update delta time.
      *
@@ -562,8 +565,8 @@ void iui_headless_inject_click(iui_port_ctx *ctx, float x, float y)
         return;
     ctx->pending_input.mouse_x = x;
     ctx->pending_input.mouse_y = y;
-    ctx->pending_input.mouse_pressed |= IUI_MOUSE_LEFT;
-    ctx->pending_input.mouse_released = IUI_MOUSE_LEFT;
+    iui_port_queue_button(&ctx->pending_input, IUI_MOUSE_LEFT, true, x, y);
+    iui_port_queue_button(&ctx->pending_input, IUI_MOUSE_LEFT, false, x, y);
 }
 
 void iui_headless_inject_key(iui_port_ctx *ctx, int key)
@@ -1105,35 +1108,30 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
             break;
 
         case IUI_SHM_EVENT_MOUSE_CLICK:
-            ctx->pending_input.mouse_x = ev->x;
-            ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_pressed |= ev->key;
-            ctx->pending_input.mouse_released |= ev->key;
-            break;
-
         case IUI_SHM_EVENT_MOUSE_DOWN:
-            ctx->pending_input.mouse_x = ev->x;
-            ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_pressed |= ev->key;
-            break;
-
         case IUI_SHM_EVENT_MOUSE_UP:
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
-            ctx->pending_input.mouse_released |= ev->key;
+            if (ev->type != IUI_SHM_EVENT_MOUSE_UP)
+                iui_port_queue_button(&ctx->pending_input, (uint8_t) ev->key,
+                                      true, ev->x, ev->y);
+            if (ev->type != IUI_SHM_EVENT_MOUSE_DOWN)
+                iui_port_queue_button(&ctx->pending_input, (uint8_t) ev->key,
+                                      false, ev->x, ev->y);
             break;
 
+        /* Keys and text queue up and are handed out one per frame */
         case IUI_SHM_EVENT_KEY_PRESS:
-            ctx->pending_input.key = (int) ev->key;
+            iui_port_key_queue_push(&ctx->keys, (iui_key_code_t) ev->key, 0, 0);
             break;
 
         case IUI_SHM_EVENT_TEXT_INPUT:
-            ctx->pending_input.text = ev->text;
+            iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0, ev->text);
             break;
 
         case IUI_SHM_EVENT_SCROLL:
-            ctx->pending_input.scroll_x = ev->x;
-            ctx->pending_input.scroll_y = ev->y;
+            ctx->pending_input.scroll_x += ev->x;
+            ctx->pending_input.scroll_y += ev->y;
             break;
 
         default:

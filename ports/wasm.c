@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "port-sw.h"
 #include "port.h"
 
 /* WebAssembly port context */
@@ -37,18 +36,12 @@ struct iui_port_ctx {
     double last_frame_time;
     float delta_time;
 
-    /* Queued input (from JavaScript event handlers) */
-    iui_port_input queued_input;
-    uint8_t buttons_down; /* iui_mouse_button_t pressed on the canvas */
-
-    /* DPI scale (for reporting only - rendering uses logical coordinates) */
-    float scale;
-
-    /* Rasterizer context (shared with port-sw.h) */
-    iui_raster_ctx_t raster;
-
-    /* Vector path state (shared with port-sw.h) */
-    iui_path_state_t path;
+    /* Input queued by JavaScript event handlers, and this frame's input taken
+     * from it by poll_events
+     */
+    iui_port_input queued_input, frame_input;
+    iui_port_key_queue keys; /* keys and text not handed out yet */
+    uint8_t buttons_down;    /* iui_mouse_button_t pressed on the canvas */
 
     /* Callbacks */
     iui_renderer_t render_ops;
@@ -221,18 +214,8 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
 
     ctx->width = width;
     ctx->height = height;
-    ctx->scale = 1.0f;
     ctx->running = true;
     ctx->exit_requested = false;
-
-
-
-    /* Initialize path state */
-    iui_path_reset(&ctx->path);
-
-    /* Get device pixel ratio from JavaScript */
-    ctx->scale =
-        (float) EM_ASM_DOUBLE({ return window.devicePixelRatio || 1.0; });
 
     /* Store global context for JavaScript callbacks */
     g_wasm_ctx = ctx;
@@ -309,7 +292,11 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
     if (ctx->delta_time > 0.1f)
         ctx->delta_time = IUI_PORT_FRAME_DT;
 
-    /* Events are injected via exported functions, no polling needed */
+    /* Events were injected through the exported functions since the last frame:
+     * take them, with one queued key or code point, for this frame
+     */
+    iui_port_take_frame_input(&ctx->frame_input, &ctx->queued_input,
+                              &ctx->keys);
     return ctx->running;
 }
 
@@ -328,7 +315,7 @@ static void wasm_get_input(iui_port_ctx *ctx, iui_port_input *input)
 {
     if (!ctx || !input)
         return;
-    iui_port_consume_input(input, &ctx->queued_input);
+    *input = ctx->frame_input;
 }
 
 static void wasm_begin_frame(iui_port_ctx *ctx)
@@ -463,10 +450,8 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
 
     g_wasm_ctx->queued_input.mouse_x = (float) x;
     g_wasm_ctx->queued_input.mouse_y = (float) y;
-    if (down)
-        g_wasm_ctx->queued_input.mouse_pressed |= iui_button;
-    else
-        g_wasm_ctx->queued_input.mouse_released |= iui_button;
+    iui_port_queue_button(&g_wasm_ctx->queued_input, iui_button, down != 0,
+                          (float) x, (float) y);
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -482,22 +467,19 @@ void iui_wasm_scroll(float dx, float dy)
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_key(int keycode, int modifiers)
 {
-    if (!g_wasm_ctx || g_wasm_ctx->queued_input.key != IUI_KEY_NONE)
+    if (!g_wasm_ctx)
         return;
-
-    g_wasm_ctx->queued_input.key = (iui_key_code_t) keycode;
-    g_wasm_ctx->queued_input.modifiers = (uint8_t) modifiers;
+    iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
+                            (uint8_t) modifiers, 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_char(int codepoint)
 {
-    if (!g_wasm_ctx)
+    if (!g_wasm_ctx || codepoint <= 0)
         return;
-
-    if (g_wasm_ctx->queued_input.text == 0) {
-        g_wasm_ctx->queued_input.text = (uint32_t) codepoint;
-    }
+    iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
+                            (uint32_t) codepoint);
 }
 
 
@@ -519,8 +501,7 @@ void iui_wasm_shutdown(void)
 {
     if (!g_wasm_ctx)
         return;
-    g_wasm_ctx->running = false;
-    g_wasm_ctx->exit_requested = true;
+    iui_port_request_exit(&g_wasm_ctx->running, &g_wasm_ctx->exit_requested);
 }
 
 /* Global Backend Instance */

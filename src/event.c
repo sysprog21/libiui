@@ -34,8 +34,15 @@ void iui_update_mouse_buttons(iui_context *ctx,
             ctx->suppress_left_release = false;
         }
     }
+
+    /* Both edges in one call are a click: the press came first. Across calls
+     * the order is kept: a release followed by a new press leaves the button
+     * held, and the release keeps the press position of its own click.
+     */
     if (pressed & IUI_MOUSE_LEFT)
         ctx->left_press_pos = ctx->mouse_pos;
+    if (released & IUI_MOUSE_LEFT)
+        ctx->left_release_press_pos = ctx->left_press_pos;
     ctx->mouse_pressed |= pressed;
     ctx->mouse_released |= released;
     /* Update held buttons: add newly pressed, remove newly released */

@@ -348,6 +348,10 @@ struct iui_context {
     uint8_t mouse_pressed, mouse_held, mouse_released, modifiers;
     bool suppress_left_release;
     iui_vec2 left_press_pos; /* pointer position at the latest left press */
+    /* Press position of the left click released this frame. It differs from
+     * left_press_pos when a release and the next press share a frame.
+     */
+    iui_vec2 left_release_press_pos;
 
     /* WARM PATH - Modal and Input Layer */
     iui_modal_state modal;
@@ -1771,7 +1775,7 @@ static inline bool iui_release_action(iui_context *ctx,
     *state = iui_get_component_state(ctx, rect, false);
     return *state != IUI_STATE_DEFAULT &&
            (ctx->mouse_released & IUI_MOUSE_LEFT) &&
-           in_rect(&rect, ctx->left_press_pos);
+           in_rect(&rect, ctx->left_release_press_pos);
 }
 
 /* Begin a centered modal surface (dialogs, pickers): enter the modal, block

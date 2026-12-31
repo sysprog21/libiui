@@ -42,8 +42,11 @@ struct iui_port_ctx {
     bool running;
     bool exit_requested;
 
-    /* Queued input (from poll_events) */
-    iui_port_input queued_input;
+    /* Input queued by the events of poll_events, and this frame's input taken
+     * from it at its end
+     */
+    iui_port_input queued_input, frame_input;
+    iui_port_key_queue keys; /* keys and text not handed out yet */
 
     /* Callbacks (stored for get_renderer_callbacks) */
     iui_renderer_t render_ops;
@@ -659,13 +662,11 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    iui_port_reset_input(&ctx->queued_input);
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
         case SDL_QUIT:
-            ctx->running = false;
-            ctx->exit_requested = true;
+            iui_port_request_exit(&ctx->running, &ctx->exit_requested);
             break;
 
         case SDL_WINDOWEVENT:
@@ -688,85 +689,78 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
 
         case SDL_MOUSEBUTTONDOWN:
-            ctx->queued_input.mouse_x = (float) event.button.x;
-            ctx->queued_input.mouse_y = (float) event.button.y;
-            if (event.button.button == SDL_BUTTON_LEFT) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_LEFT;
-            } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_RIGHT;
-            } else if (event.button.button == SDL_BUTTON_MIDDLE) {
-                ctx->queued_input.mouse_pressed |= IUI_MOUSE_MIDDLE;
-            }
-            break;
-
-        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEBUTTONUP: {
+            bool down = event.type == SDL_MOUSEBUTTONDOWN;
+            float x = (float) event.button.x, y = (float) event.button.y;
             /* Preserve click position on quick clicks (down+up same frame) */
-            if (ctx->queued_input.mouse_pressed == 0) {
-                ctx->queued_input.mouse_x = (float) event.button.x;
-                ctx->queued_input.mouse_y = (float) event.button.y;
+            if (down || ctx->queued_input.mouse_pressed == 0) {
+                ctx->queued_input.mouse_x = x;
+                ctx->queued_input.mouse_y = y;
             }
-            if (event.button.button == SDL_BUTTON_LEFT) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_LEFT;
-            } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_RIGHT;
-            } else if (event.button.button == SDL_BUTTON_MIDDLE) {
-                ctx->queued_input.mouse_released |= IUI_MOUSE_MIDDLE;
-            }
+            uint8_t button = 0;
+            if (event.button.button == SDL_BUTTON_LEFT)
+                button = IUI_MOUSE_LEFT;
+            else if (event.button.button == SDL_BUTTON_RIGHT)
+                button = IUI_MOUSE_RIGHT;
+            else if (event.button.button == SDL_BUTTON_MIDDLE)
+                button = IUI_MOUSE_MIDDLE;
+            iui_port_queue_button(&ctx->queued_input, button, down, x, y);
             break;
+        }
 
         case SDL_KEYDOWN: {
             SDL_Keycode key = event.key.keysym.sym;
-
-            /* First key per frame only */
-            if (ctx->queued_input.key != 0)
+            iui_key_code_t code = IUI_KEY_NONE;
+            if (key == SDLK_BACKSPACE) {
+                code = IUI_KEY_BACKSPACE;
+            } else if (key == SDLK_DELETE) {
+                code = IUI_KEY_DELETE;
+            } else if (key == SDLK_LEFT) {
+                code = IUI_KEY_LEFT;
+            } else if (key == SDLK_RIGHT) {
+                code = IUI_KEY_RIGHT;
+            } else if (key == SDLK_HOME) {
+                code = IUI_KEY_HOME;
+            } else if (key == SDLK_END) {
+                code = IUI_KEY_END;
+            } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                code = IUI_KEY_ENTER;
+            } else if (key == SDLK_TAB) {
+                code = IUI_KEY_TAB;
+            } else if (key == SDLK_ESCAPE) {
+                code = IUI_KEY_ESCAPE;
+            } else if (key == SDLK_UP) {
+                code = IUI_KEY_UP;
+            } else if (key == SDLK_DOWN) {
+                code = IUI_KEY_DOWN;
+            }
+            if (code == IUI_KEY_NONE)
                 break;
 
-            if (key == SDLK_BACKSPACE) {
-                ctx->queued_input.key = IUI_KEY_BACKSPACE;
-            } else if (key == SDLK_DELETE) {
-                ctx->queued_input.key = IUI_KEY_DELETE;
-            } else if (key == SDLK_LEFT) {
-                ctx->queued_input.key = IUI_KEY_LEFT;
-            } else if (key == SDLK_RIGHT) {
-                ctx->queued_input.key = IUI_KEY_RIGHT;
-            } else if (key == SDLK_HOME) {
-                ctx->queued_input.key = IUI_KEY_HOME;
-            } else if (key == SDLK_END) {
-                ctx->queued_input.key = IUI_KEY_END;
-            } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
-                ctx->queued_input.key = IUI_KEY_ENTER;
-            } else if (key == SDLK_TAB) {
-                ctx->queued_input.key = IUI_KEY_TAB;
-            } else if (key == SDLK_ESCAPE) {
-                ctx->queued_input.key = IUI_KEY_ESCAPE;
-            } else if (key == SDLK_UP) {
-                ctx->queued_input.key = IUI_KEY_UP;
-            } else if (key == SDLK_DOWN) {
-                ctx->queued_input.key = IUI_KEY_DOWN;
-            }
-            if (ctx->queued_input.key != IUI_KEY_NONE) {
-                Uint16 mod = event.key.keysym.mod;
-                if (mod & KMOD_CTRL)
-                    ctx->queued_input.modifiers |= IUI_MOD_CTRL;
-                if (mod & KMOD_SHIFT)
-                    ctx->queued_input.modifiers |= IUI_MOD_SHIFT;
-                if (mod & KMOD_ALT)
-                    ctx->queued_input.modifiers |= IUI_MOD_ALT;
-            }
+            uint8_t modifiers = 0;
+            Uint16 mod = event.key.keysym.mod;
+            if (mod & KMOD_CTRL)
+                modifiers |= IUI_MOD_CTRL;
+            if (mod & KMOD_SHIFT)
+                modifiers |= IUI_MOD_SHIFT;
+            if (mod & KMOD_ALT)
+                modifiers |= IUI_MOD_ALT;
+            iui_port_key_queue_push(&ctx->keys, code, modifiers, 0);
             break;
         }
 
         case SDL_TEXTINPUT:
-            /* First text event per frame only */
-            if (ctx->queued_input.text == 0 && event.text.text[0] != '\0') {
-                /* Decode the first code point with SDL's converter. "UCS-4" is
-                 * big-endian by definition, so swap it to host order.
+            if (event.text.text[0] != '\0') {
+                /* Queue every code point, decoded with SDL's converter. "UCS-4"
+                 * is big-endian by definition, so swap it to host order.
                  */
                 const char *text = event.text.text;
                 Uint32 *ucs4 = (Uint32 *) SDL_iconv_string(
                     "UCS-4", "UTF-8", text, SDL_strlen(text) + 1);
                 if (ucs4) {
-                    ctx->queued_input.text = SDL_SwapBE32(ucs4[0]);
+                    for (size_t i = 0; ucs4[i] != 0; i++)
+                        iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0,
+                                                SDL_SwapBE32(ucs4[i]));
                     SDL_free(ucs4);
                 }
             }
@@ -779,6 +773,10 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
         }
     }
+
+    /* This frame's events, with one key or code point, oldest first */
+    iui_port_take_frame_input(&ctx->frame_input, &ctx->queued_input,
+                              &ctx->keys);
 
     /* Update delta time */
     Uint64 now = SDL_GetPerformanceCounter();
@@ -808,7 +806,7 @@ static void sdl2_get_input(iui_port_ctx *ctx, iui_port_input *input)
 {
     if (!ctx || !input)
         return;
-    *input = ctx->queued_input;
+    *input = ctx->frame_input;
 }
 
 static void sdl2_begin_frame(iui_port_ctx *ctx)

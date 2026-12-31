@@ -44,6 +44,17 @@
 extern "C" {
 #endif
 
+/* Calculate adaptive segment count for Bezier curves based on Manhattan
+ * distance
+ */
+#define IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y)    \
+    ((int) fminf(fmaxf((fabsf((p1x) - (p0x)) + fabsf((p1y) - (p0y)) +  \
+                        fabsf((p2x) - (p1x)) + fabsf((p2y) - (p1y)) +  \
+                        fabsf((p3x) - (p2x)) + fabsf((p3y) - (p2y))) * \
+                           0.15f,                                      \
+                       4.f),                                           \
+                 12.f))
+
 /* Color Manipulation (ARGB32 format) */
 
 static inline uint8_t iui_color_alpha(uint32_t c)

@@ -181,7 +181,89 @@ static void test_shm_event_indices_bounded(void)
     ASSERT_NEAR(taken_x, 5.f, 0.001f);
     PASS();
 }
+
+/* Keys and text sent in one SHM batch arrive one per frame in order, none lost;
+ * scroll deltas add up.
+ */
+static void test_shm_input_queues(void)
+{
+    TEST(shm_input_queues);
+    char name[64];
+    port_shm_name(name, sizeof(name), "keys");
+    shm_unlink(name);
+    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    ASSERT_NOT_NULL(port);
+    ASSERT_TRUE(iui_headless_enable_shm(port, name));
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'a'},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'b'},
+        {.type = IUI_SHM_EVENT_KEY_PRESS, .key = IUI_KEY_BACKSPACE},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'c'},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = 1.f},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = 2.f},
+    };
+    for (unsigned i = 0; i < 6; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 6;
+
+    /* The batch is read during the first poll and applies from the next */
+    iui_port_input in;
+    g_iui_port.poll_events(port);
+    uint32_t text[4];
+    int key[4];
+    float scroll = 0.f;
+    for (int f = 0; f < 4; f++) {
+        g_iui_port.poll_events(port);
+        g_iui_port.get_input(port, &in);
+        text[f] = in.text;
+        key[f] = in.key;
+        scroll += in.scroll_y;
+    }
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(key[2], IUI_KEY_BACKSPACE);
+    ASSERT_EQ(text[2], 0u);
+    ASSERT_EQ(text[3], (uint32_t) 'c');
+    ASSERT_EQ(in.text, 0u);
+    ASSERT_EQ(in.key, IUI_KEY_NONE);
+    ASSERT_NEAR(scroll, 3.f, 0.001f);
+    PASS();
+}
 #endif /* !_WIN32 */
+
+/* The port key queue keeps order and drops only on overflow */
+static void test_port_key_queue(void)
+{
+    TEST(port_key_queue);
+    static iui_port_key_queue q;
+    memset(&q, 0, sizeof(q));
+    for (unsigned i = 0; i < IUI_PORT_KEY_QUEUE_SIZE; i++)
+        ASSERT_TRUE(iui_port_key_queue_push(&q, IUI_KEY_NONE, 0, 'a' + i % 26));
+    ASSERT_FALSE(iui_port_key_queue_push(&q, IUI_KEY_ENTER, 0, 0));
+    ASSERT_FALSE(iui_port_key_queue_push(&q, IUI_KEY_NONE, 0, 0));
+
+    iui_port_input in = {0};
+    for (unsigned i = 0; i < IUI_PORT_KEY_QUEUE_SIZE; i++) {
+        /* Nothing is taken while the frame already holds input */
+        iui_port_key_queue_pop(&q, &in);
+        ASSERT_EQ(in.text, (uint32_t) ('a' + i % 26));
+        iui_port_key_queue_pop(&q, &in);
+        ASSERT_EQ(q.count, IUI_PORT_KEY_QUEUE_SIZE - i - 1);
+        iui_port_reset_input(&in);
+    }
+    ASSERT_TRUE(iui_port_key_queue_push(&q, IUI_KEY_TAB, IUI_MOD_SHIFT, 0));
+    iui_port_key_queue_pop(&q, &in);
+    ASSERT_EQ(in.key, IUI_KEY_TAB);
+    ASSERT_EQ(in.modifiers, IUI_MOD_SHIFT);
+    PASS();
+}
 
 void run_port_tests(void)
 {
@@ -190,6 +272,8 @@ void run_port_tests(void)
     test_shm_private_object();
     test_shm_screenshot_confined();
     test_shm_event_indices_bounded();
+    test_shm_input_queues();
 #endif
+    test_port_key_queue();
     SECTION_END();
 }

@@ -1900,6 +1900,24 @@ static void test_modal_blocks_overlay_actions(void)
         iui_begin_frame(ctx, 0.016f);
         ASSERT_FALSE(iui_snackbar(ctx, &bar, 800.f, 600.f));
         iui_end_frame(ctx);
+
+        /* The release of a press elsewhere, delivered in the frame of a new
+         * press on the action, does not click it before its own release
+         */
+        iui_update_mouse_pos(ctx, 5.f, 5.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 0.016f);
+        iui_end_frame(ctx);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_update_mouse_pos(ctx, snackbar_x, 600.f - 16.f - 24.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_FALSE(iui_snackbar(ctx, &bar, 800.f, 600.f));
+        iui_end_frame(ctx);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_TRUE(iui_snackbar(ctx, &bar, 800.f, 600.f));
+        iui_end_frame(ctx);
     }
 
     float banner_x = -1.f;
