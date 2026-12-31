@@ -51,22 +51,20 @@ void iui_segmented(iui_context *ctx,
     iui_expand_touch_target_h(&touch_band, IUI_SEGMENTED_TOUCH_TARGET);
     iui_md3_track(IUI_MD3_COMP_SEGMENTED, touch_band, pill_radius);
 
-    /* Selected segment highlight with animation */
-    if (*selected < num_entries) {
-        float sel_x = (ctx->animation.widget == selected)
-                          ? lerp_float(ctx->animation.value_key0,
-                                       ctx->animation.value_key1,
-                                       ease_out_back(ctx->animation.t))
-                          : seg_x_start + seg_width * (*selected);
+    /* Selected segment highlight with animation (*selected is in range) */
+    float sel_x =
+        (ctx->animation.widget == selected)
+            ? lerp_float(ctx->animation.value_key0, ctx->animation.value_key1,
+                         ease_out_back(ctx->animation.t))
+            : seg_x_start + seg_width * (*selected);
 
-        /* Corner radius only for first/last segments */
-        float corner = 0.f;
-        if (*selected == 0 || *selected == num_entries - 1)
-            corner = pill_radius;
+    /* Corner radius only for first/last segments */
+    float corner = 0.f;
+    if (*selected == 0 || *selected == num_entries - 1)
+        corner = pill_radius;
 
-        iui_emit_box(ctx, (iui_rect_t) {sel_x, seg_y, seg_width, seg_height},
-                     corner, ctx->colors.secondary_container);
-    }
+    iui_emit_box(ctx, (iui_rect_t) {sel_x, seg_y, seg_width, seg_height},
+                 corner, ctx->colors.secondary_container);
 
     /* Draw each segment */
     float seg_x = seg_x_start;
@@ -614,16 +612,64 @@ bool iui_button(iui_context *ctx,
     return iui_button_styled(ctx, label, alignment, IUI_BUTTON_TONAL);
 }
 
-/* MD3 styled button with configurable appearance.
- *
- * Button Layout:
- *   1. Compute button rect based on mode (grid vs flow layout)
- *   2. Apply MD3 dimensions: 40dp height, pill-shaped corners
- *   3. Register for focus navigation with unique widget ID
- *   4. Expand touch target to 48dp minimum for accessibility
- *   5. Apply style-specific colors (filled/tonal/outlined/text)
- *   6. Draw state layer overlay for hover/focus/press feedback
- *   7. Render centered label text
+/* Button colors per style; a zero background means none (outlined, text) */
+typedef struct {
+    uint32_t bg, text, hover;
+} button_colors;
+
+static button_colors button_resolve_colors(const iui_context *ctx,
+                                           iui_button_style_t style)
+{
+    const iui_theme_t *c = &ctx->colors;
+    switch (style) {
+    case IUI_BUTTON_FILLED:
+        return (button_colors) {
+            c->primary, c->on_primary,
+            iui_state_layer(c->on_primary, IUI_STATE_HOVER_ALPHA)};
+    case IUI_BUTTON_OUTLINED:
+    case IUI_BUTTON_TEXT:
+        return (button_colors) {
+            0, c->primary,
+            iui_state_layer(c->primary, IUI_STATE_HOVER_ALPHA / 2)};
+    case IUI_BUTTON_ELEVATED:
+        return (button_colors) {
+            c->surface_container_high, c->primary,
+            iui_state_layer(c->primary, IUI_STATE_HOVER_ALPHA / 3)};
+    case IUI_BUTTON_TONAL:
+    default:
+        return (button_colors) {
+            c->surface_container, c->on_surface,
+            iui_state_layer(c->on_surface, IUI_STATE_HOVER_ALPHA)};
+    }
+}
+
+/* Button rect: the whole cell in a grid, otherwise a 40dp pill (shorter in
+ * short rows) as wide as the label plus padding, aligned in the row. *@corner
+ * receives the pill radius.
+ */
+static iui_rect_t button_place(const iui_context *ctx,
+                               float text_width,
+                               iui_text_alignment_t alignment,
+                               float *corner)
+{
+    if (ctx->in_grid) {
+        *corner = ctx->layout.height * 0.5f;
+        return ctx->layout;
+    }
+
+    float h = fminf(IUI_BUTTON_HEIGHT, ctx->row_height);
+    float w = text_width + 2.f * ctx->padding;
+    float x = ctx->layout.x;
+    if (alignment == IUI_ALIGN_CENTER)
+        x = ctx->layout.x + ctx->layout.width * .5f - w * .5f;
+    else if (alignment != IUI_ALIGN_LEFT)
+        x = ctx->layout.x + ctx->layout.width - w;
+    *corner = h * 0.5f;
+    return (iui_rect_t) {x, ctx->layout.y + (ctx->row_height - h) * 0.5f, w, h};
+}
+
+/* MD3 styled button: a focusable pill with a 48dp touch target, colored by
+ * @style, with hover/focus state layers and a press animation.
  *
  * Returns true if button was clicked this frame.
  */
@@ -635,138 +681,46 @@ bool iui_button_styled(iui_context *ctx,
     if (!ctx || !ctx->current_window || !label)
         return false;
 
-    /* Modal blocking is handled centrally by iui_get_component_state() which
-     * returns IUI_STATE_DEFAULT when modal is active and rendering=false.
-     */
-
-    bool clicked = false;
     float text_width = iui_get_text_width(ctx, label);
-
-    iui_rect_t button_rect;
     float corner;
-
-    /* In grid mode, use full cell dimensions */
-    if (ctx->in_grid) {
-        button_rect = (iui_rect_t) {
-            .x = ctx->layout.x,
-            .y = ctx->layout.y,
-            .width = ctx->layout.width,
-            .height = ctx->layout.height,
-        };
-        corner =
-            ctx->layout.height * 0.5f; /* Use layout height for grid mode */
-    } else {
-        /* MD3 spec: button height = 40dp, scale down for smaller rows */
-        float btn_height = fminf(IUI_BUTTON_HEIGHT, ctx->row_height);
-        /* MD3: Use pill-shaped corners (height/2) for buttons */
-        corner = btn_height * 0.5f;
-        button_rect = (iui_rect_t) {
-            .y = ctx->layout.y + (ctx->row_height - btn_height) * 0.5f,
-            .height = btn_height,
-            .width = text_width + 2.f * ctx->padding,
-        };
-
-        switch (alignment) {
-        case IUI_ALIGN_LEFT:
-            button_rect.x = ctx->layout.x;
-            break;
-        case IUI_ALIGN_CENTER:
-            button_rect.x = ctx->layout.x + ctx->layout.width * .5f -
-                            button_rect.width * .5f;
-            break;
-        default:
-            button_rect.x =
-                ctx->layout.x + ctx->layout.width - button_rect.width;
-            break;
-        }
-    }
+    iui_rect_t button_rect = button_place(ctx, text_width, alignment, &corner);
 
     /* Register as focusable widget for keyboard navigation */
     uint32_t widget_id = iui_widget_register(ctx, label, button_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
-    /* Center text in button */
+    /* Label centered in the button before any press animation shrinks it */
     iui_vec2 text_pos = {
         button_rect.x + (button_rect.width - text_width) * .5f,
         button_rect.y + (button_rect.height - ctx->font_height) * .5f,
     };
 
-    /* Expand touch target for accessibility (48dp minimum per MD3) */
     iui_rect_t touch_rect = button_rect;
     iui_expand_touch_target_h(&touch_rect, IUI_BUTTON_MIN_TOUCH_TARGET);
-
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
-    /* A new press can restart an animation already in progress. */
-    if (state == IUI_STATE_PRESSED ||
-        (is_focused && ctx->key_pressed == IUI_KEY_ENTER)) {
-        clicked = true;
+    /* A click or Enter on the focused button; a new press can restart an
+     * animation already in progress.
+     */
+    bool enter = is_focused && ctx->key_pressed == IUI_KEY_ENTER;
+    bool clicked = state == IUI_STATE_PRESSED || enter;
+    if (clicked)
         ctx->animation = (iui_animation) {.button_id = widget_id};
-        if (is_focused && ctx->key_pressed == IUI_KEY_ENTER)
-            ctx->key_pressed = IUI_KEY_NONE;
-    }
+    if (enter)
+        ctx->key_pressed = IUI_KEY_NONE;
 
-    /* Determine colors based on button style */
-    uint32_t bg_color = 0;
-    uint32_t text_color = 0;
-    uint32_t border_color = 0;
-    float border_width = 0.f;
-    uint32_t hover_layer = 0;
+    button_colors colors = button_resolve_colors(ctx, style);
+    uint32_t bg_color = colors.bg;
+    bool animating = ctx->animation.button_id == widget_id;
 
-    switch (style) {
-    case IUI_BUTTON_FILLED:
-        bg_color = ctx->colors.primary;
-        text_color = ctx->colors.on_primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.on_primary, IUI_STATE_HOVER_ALPHA);
-        break;
-    case IUI_BUTTON_OUTLINED:
-        bg_color = 0; /* transparent background */
-        text_color = ctx->colors.primary;
-        border_color = ctx->colors.outline;
-        border_width = 1.f;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 2);
-        break;
-    case IUI_BUTTON_TEXT:
-        bg_color = 0; /* transparent background */
-        text_color = ctx->colors.primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 2);
-        break;
-    case IUI_BUTTON_ELEVATED:
-        bg_color = ctx->colors.surface_container_high;
-        text_color = ctx->colors.primary;
-        hover_layer =
-            iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA / 3);
-        break;
-    case IUI_BUTTON_TONAL:
-    default:
-        bg_color = ctx->colors.surface_container;
-        text_color = ctx->colors.on_surface;
-        hover_layer =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_HOVER_ALPHA);
-        break;
-    }
-
-    if (ctx->animation.button_id == widget_id) {
-        /* Press animation: flash appropriate color then fade */
-        bg_color = lerp_color(
-            (style == IUI_BUTTON_FILLED)
-                ? ctx->colors.primary
-                : ((style == IUI_BUTTON_OUTLINED || style == IUI_BUTTON_TEXT)
-                       ? 0
-                       : (style == IUI_BUTTON_ELEVATED
-                              ? ctx->colors.surface_container_high
-                              : ctx->colors.surface_container)),
-            bg_color, ease_in_expo(ctx->animation.t));
+    if (animating) {
+        /* Press animation: the button briefly shrinks */
         expand_rect(&button_rect, -ease_impulse(ctx->animation.t) * 2.f);
     } else if (state == IUI_STATE_HOVERED) {
-        /* Apply hover state layer for the button style */
+        /* Blend the hover layer from the second hovered frame on */
         if (ctx->hovered_button_id == widget_id) {
-            /* Blend hover state layer */
             if (bg_color != 0)
-                bg_color = iui_blend_color(bg_color, hover_layer);
+                bg_color = iui_blend_color(bg_color, colors.hover);
         } else {
             ctx->hovered_button_id = widget_id;
         }
@@ -774,40 +728,34 @@ bool iui_button_styled(iui_context *ctx,
         ctx->hovered_button_id = 0;
     }
 
-    /* Apply focus state layer (12% opacity per MD3) */
+    /* Focus state layer (12% opacity per MD3) */
     uint32_t focus_layer = 0;
-    if (is_focused && ctx->animation.button_id != widget_id) {
+    if (is_focused && !animating) {
         focus_layer =
             iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA);
         if (bg_color != 0)
             bg_color = iui_blend_color(bg_color, focus_layer);
     }
 
-    /* Draw focus ring when focused (before button background) */
     if (is_focused)
         iui_draw_focus_ring(ctx, button_rect, corner);
 
-    if (bg_color != 0) {
+    /* Buttons without a background still show the focus or hover layer */
+    if (bg_color != 0)
         iui_emit_box(ctx, button_rect, corner, bg_color);
-    } else if (is_focused && focus_layer != 0) {
-        /* MD3: Show focus state layer for text/outlined buttons (no bg) */
+    else if (focus_layer != 0)
         iui_emit_box(ctx, button_rect, corner, focus_layer);
-    } else if (state == IUI_STATE_HOVERED && hover_layer != 0) {
-        /* MD3: Text buttons show state layer on hover (no bg, but visible
-         * hover) */
-        iui_emit_box(ctx, button_rect, corner, hover_layer);
-    }
+    else if (state == IUI_STATE_HOVERED && colors.hover != 0)
+        iui_emit_box(ctx, button_rect, corner, colors.hover);
 
-    /* Draw border if specified (for outlined buttons) */
-    if (border_width > 0.f)
-        iui_draw_round_outline(ctx, button_rect, corner, border_width,
-                               border_color, 0);
+    if (style == IUI_BUTTON_OUTLINED)
+        iui_draw_round_outline(ctx, button_rect, corner, 1.f,
+                               ctx->colors.outline, 0);
 
     iui_internal_draw_text_w(ctx, text_pos.x, text_pos.y, label, text_width,
-                             text_color);
+                             colors.text);
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
     iui_md3_track(IUI_MD3_COMP_BUTTON, touch_rect, corner);
-
     return clicked;
 }

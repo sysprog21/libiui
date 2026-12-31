@@ -126,7 +126,8 @@ static void textfield_widths_to(iui_context *ctx,
         }
         if (pending)
             w += masked ? star
-                        : textfield_codepoint_width(ctx, buffer, i, len, false);
+                        : iui_get_codepoint_width(
+                              ctx, iui_utf8_decode(buffer, i, len));
     }
 }
 

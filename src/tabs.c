@@ -9,9 +9,7 @@ int iui_tabs(iui_context *ctx,
              const char *const *icons,
              iui_tab_style_t style)
 {
-    if (!ctx || !labels || count <= 0)
-        return selected;
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window || !labels || count <= 0)
         return selected;
 
     /* Clamp selected to valid range */

@@ -80,6 +80,40 @@ static void test_chip_input_removal(void)
     PASS();
 }
 
+/* An input chip may be drawn without a removed flag: a press on its remove icon
+ * is then ignored instead of written through NULL. The same sweep with a flag
+ * proves the presses reach the icon.
+ */
+static void test_chip_input_without_flag(void)
+{
+    TEST(chip_input_without_flag);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    bool hit = false;
+    for (int pass = 0; pass < 2; pass++) {
+        for (float x = 0.f; x < 400.f; x += 4.f) {
+            bool removed = false;
+            iui_begin_frame(ctx, 1.0f / 60.0f);
+            iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+            iui_rect_t row = iui_get_layout_rect(ctx);
+            iui_update_mouse_pos(ctx, x, row.y + row.height * 0.5f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            iui_chip(ctx, "Input", IUI_CHIP_INPUT, NULL,
+                     pass ? &removed : NULL);
+            iui_end_window(ctx);
+            iui_end_frame(ctx);
+            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            hit |= removed;
+        }
+    }
+    ASSERT_TRUE(hit);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_chip_suggestion_basic(void)
 {
     TEST(chip_suggestion_basic);
@@ -389,6 +423,7 @@ void run_chip_tests(void)
     test_chip_assist_basic();
     test_chip_filter_states();
     test_chip_input_removal();
+    test_chip_input_without_flag();
     test_chip_suggestion_basic();
     test_chip_suggestion_icon();
     test_chip_null_context();
