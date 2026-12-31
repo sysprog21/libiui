@@ -277,6 +277,10 @@ typedef struct {
     bool open;           /* true when menu is visible */
     float x, y;          /* menu position */
     float width, height; /* computed menu dimensions */
+    /* internal: widest item measured so far this frame; the next frame's width
+     * fits it, within the min and max widths
+     */
+    float content_width;
 } iui_menu_state;
 
 /* Dialog state structure for alert/confirmation dialogs
@@ -1416,7 +1420,9 @@ bool iui_fab_extended(iui_context *ctx,
  *   iui_icon_button(ctx, "favorite", IUI_ICON_BUTTON_FILLED, &bookmarked);
  */
 /* Icon names: "add", "edit", "check", "close", "search", "favorite", "share",
- * "settings", "menu", "more_vert", "arrow_back", "arrow_forward"
+ * "compose", "settings", "menu", "more_vert", "more_horiz", "arrow_back",
+ * "arrow_forward", "arrow_up", "arrow_down", "arrow_right", "bookmark",
+ * "delete"; any other name draws a dot.
  *
  * Note: Icon buttons participate in layout (unlike FAB which is positioned
  * absolutely).
@@ -2253,6 +2259,10 @@ void iui_menu_close(iui_menu_state *menu);
 /* Begin menu rendering.
  * @options: optional customization (NULL = use defaults)
  *
+ * The menu is as wide as its widest item (icons, label and trailing text),
+ * between the min and max widths. Like its height, the width is measured while
+ * the items are drawn and applies from the next frame on.
+ *
  * Returns true if menu is open and should be rendered. Must be paired with
  * iui_menu_end() when returns true
  */
@@ -2461,7 +2471,8 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search);
  * Features:
  * - TextField-style container with dropdown arrow
  * - Floating label support
- * - Menu appears below field when clicked
+ * - Menu appears below field when clicked; lists taller than 280dp scroll
+ *   with the mouse wheel
  * - Selected option shown in field
  * - Helper text support
  *

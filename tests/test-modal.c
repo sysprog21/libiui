@@ -2154,6 +2154,62 @@ void run_textfield_icon_tests(void)
     SECTION_END();
 }
 
+/* Draw @menu with one item for two frames; returns its width */
+static float menu_width_for(iui_context *ctx,
+                            iui_menu_state *menu,
+                            const iui_menu_item *item)
+{
+    iui_menu_open(menu, 10.f, 10.f);
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_menu_begin(ctx, menu, NULL)) {
+            iui_menu_add_item(ctx, menu, item);
+            iui_menu_end(ctx, menu);
+        }
+        iui_end_frame(ctx);
+    }
+    iui_menu_close(menu);
+    iui_begin_frame(ctx, 0.016f);
+    if (iui_menu_begin(ctx, menu, NULL))
+        iui_menu_end(ctx, menu);
+    iui_end_frame(ctx);
+    return menu->width;
+}
+
+/* A menu widens to fit its widest item (label and shortcut), within the max
+ * width, so long labels do not run past the surface
+ */
+static void test_menu_width_fits_items(void)
+{
+    TEST(menu_width_fits_items);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    /* Short items keep the minimum width */
+    ASSERT_NEAR(menu_width_for(ctx, &menu, &(iui_menu_item) {.text = "Open"}),
+                IUI_MENU_MIN_WIDTH, 0.01f);
+
+    /* 16 + 6 characters at 8px, padding on both sides and between them */
+    iui_menu_item wide = {
+        .text = "Export as PDF...",
+        .trailing_text = "Ctrl+E",
+    };
+    float expect = 8.f * 22.f + IUI_MENU_PADDING_H * 3.f;
+    ASSERT_NEAR(menu_width_for(ctx, &menu, &wide), expect, 0.01f);
+
+    /* Never past the max width */
+    iui_menu_item huge = {
+        .text = "A label much longer than any menu should ever be shown",
+        .leading_icon = "add",
+    };
+    ASSERT_NEAR(menu_width_for(ctx, &menu, &huge), IUI_MENU_MAX_WIDTH, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
 void run_menu_tests(void)
 {
     SECTION_BEGIN("Menu Component");
@@ -2165,6 +2221,7 @@ void run_menu_tests(void)
     test_menu_replacement_owns_modal();
     test_menu_consumes_dismissal_click();
     test_menu_item_ignores_opening_press();
+    test_menu_width_fits_items();
     SECTION_END();
 }
 

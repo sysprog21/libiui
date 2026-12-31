@@ -302,10 +302,10 @@
 
 /* Menu - https://m3.material.io/components/menus/specs */
 #ifndef IUI_MENU_MIN_WIDTH
-#define IUI_MENU_MIN_WIDTH 200.f
+#define IUI_MENU_MIN_WIDTH 112.f
 #endif
 #ifndef IUI_MENU_MAX_WIDTH
-#define IUI_MENU_MAX_WIDTH 400.f
+#define IUI_MENU_MAX_WIDTH 280.f
 #endif
 #ifndef IUI_MENU_ITEM_HEIGHT
 #define IUI_MENU_ITEM_HEIGHT 40.f

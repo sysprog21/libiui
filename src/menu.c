@@ -12,8 +12,10 @@ void iui_menu_open(iui_menu_state *menu, float x, float y)
     menu->open = true;
     menu->x = x;
     menu->y = y;
-    menu->width = 0.f; /* Will be computed in iui_menu_begin */
+    /* Measured again by the items, from the first frame on */
+    menu->width = 0.f;
     menu->height = 0.f;
+    menu->content_width = 0.f;
 }
 
 void iui_menu_close(iui_menu_state *menu)
@@ -47,11 +49,13 @@ bool iui_menu_begin(iui_context *ctx,
                           ? options->max_width
                           : IUI_MENU_MAX_WIDTH;
 
-    /* Use min_width as the starting width */
-    if (menu->width < min_width)
-        menu->width = min_width;
+    /* Fit the widest item measured last frame, within the limits; the items
+     * measure again for the next frame
+     */
+    menu->width = fmaxf(min_width, menu->content_width);
     if (menu->width > max_width)
         menu->width = max_width;
+    menu->content_width = 0.f;
 
     /* The background is drawn before the items are known, so use this
      * menu's height from the previous frame (iui_menu_open() zeroes it),
@@ -156,6 +160,22 @@ bool iui_menu_add_item(iui_context *ctx,
                       item->leading_icon, text_color);
         content_x += IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
     }
+
+    /* Width this item needs: padding, icons with their gaps, the label and, one
+     * padding apart from it, the trailing text
+     */
+    float need = IUI_MENU_PADDING_H * 2.f;
+    float icon_w = IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
+    if (item->leading_icon)
+        need += icon_w;
+    if (item->trailing_icon)
+        need += icon_w;
+    if (item->text)
+        need += iui_get_text_width(ctx, item->text);
+    if (item->trailing_text)
+        need +=
+            IUI_MENU_PADDING_H + iui_get_text_width(ctx, item->trailing_text);
+    menu->content_width = fmaxf(menu->content_width, need);
 
     /* Draw text */
     if (item->text)

@@ -392,6 +392,7 @@ struct iui_context {
         float action_x, bar_y, bar_height;
     } appbar;
 
+    float dropdown_scroll; /* scroll offset of the open dropdown menu */
 
     /* COOL PATH - Scroll State */
     iui_scroll_state *active_scroll;

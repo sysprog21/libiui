@@ -863,47 +863,158 @@ bool iui_radio(iui_context *ctx,
 
 
 
+/* @color at the disabled opacity when @disabled */
+static uint32_t dropdown_dim(uint32_t color, bool disabled)
+{
+    return disabled ? iui_state_layer(color, IUI_STATE_DISABLE_ALPHA) : color;
+}
+
+/* Filled field: container, underline (2dp primary while open), state layer,
+ * label, selected value and the open/close arrow
+ */
+static void dropdown_draw_field(iui_context *ctx,
+                                const iui_dropdown_options *options,
+                                iui_rect_t field,
+                                iui_state_t state,
+                                int selected,
+                                bool is_open)
+{
+    const iui_theme_t *c = &ctx->colors;
+    bool disabled = options->disabled;
+    float corner = IUI_DROPDOWN_CORNER_RADIUS, pad = ctx->spacing.md;
+    float bottom = field.y + field.height;
+
+    iui_emit_box(ctx, field, corner,
+                 disabled ? dropdown_dim(c->surface_container_high, true)
+                          : c->surface_container_highest);
+    float line_h = is_open ? 2.f : 1.f;
+    iui_emit_box(
+        ctx, (iui_rect_t) {field.x, bottom - line_h, field.width, line_h}, 0.f,
+        is_open    ? c->primary
+        : disabled ? dropdown_dim(c->on_surface, true)
+                   : c->on_surface_variant);
+    if (!disabled && iui_state_is_interactive(state))
+        iui_emit_box(
+            ctx, field, corner,
+            iui_state_layer(c->on_surface, iui_state_get_alpha(state)));
+
+    /* Label on top, value at the bottom of the field */
+    if (options->label)
+        iui_internal_draw_text(
+            ctx, field.x + pad, field.y + 8.f, options->label,
+            disabled  ? dropdown_dim(c->on_surface_variant, true)
+            : is_open ? c->primary
+                      : c->on_surface_variant);
+    iui_internal_draw_text(ctx, field.x + pad, bottom - pad - ctx->font_height,
+                           options->options[selected],
+                           dropdown_dim(c->on_surface, disabled));
+
+    float icon_size = IUI_MENU_ICON_SIZE;
+    iui_draw_icon(ctx, field.x + field.width - pad - icon_size * 0.5f,
+                  field.y + field.height * 0.5f, icon_size,
+                  is_open ? "arrow_up" : "arrow_down",
+                  dropdown_dim(c->on_surface_variant, disabled));
+}
+
+/* Scrollable option list in @menu below the field. Returns the option
+ * clicked, or -1, having already released the menu's modal (owned by the
+ * selection pointer) in that case.
+ */
+static int dropdown_menu(iui_context *ctx,
+                         const iui_dropdown_options *options,
+                         iui_rect_t menu,
+                         int selected)
+{
+    float item_h = IUI_DROPDOWN_ITEM_HEIGHT,
+          corner = IUI_DROPDOWN_CORNER_RADIUS;
+    iui_register_blocking_region(ctx, menu);
+
+    /* The menu is capped at IUI_DROPDOWN_MENU_MAX_HEIGHT; the wheel scrolls the
+     * remaining options into view.
+     */
+    float max_scroll = options->option_count * item_h - menu.height;
+    if (in_rect(&menu, ctx->mouse_pos) && iui_should_process_input(ctx, menu)) {
+        ctx->dropdown_scroll -= ctx->scroll_wheel_dy;
+        ctx->scroll_wheel_dx = 0;
+        ctx->scroll_wheel_dy = 0;
+    }
+    ctx->dropdown_scroll = clamp_float(0.f, max_scroll, ctx->dropdown_scroll);
+
+    iui_draw_shadow(ctx, menu, corner, IUI_ELEVATION_3);
+    iui_emit_box(ctx, menu, corner, ctx->colors.surface_container);
+    bool clipped = iui_push_clip(ctx, menu);
+
+    /* Draw the menu items that intersect the visible menu area */
+    int clicked = -1;
+    for (int i = 0; i < options->option_count; i++) {
+        float item_y = menu.y + i * item_h - ctx->dropdown_scroll;
+        iui_rect_t item = {menu.x, item_y, menu.width, item_h};
+
+        /* Hit-test only the visible part of the item */
+        float top = fmaxf(item_y, menu.y);
+        float bottom = fminf(item_y + item_h, menu.y + menu.height);
+        if (bottom <= top)
+            continue;
+        iui_state_t state = iui_get_component_state(
+            ctx, (iui_rect_t) {menu.x, top, menu.width, bottom - top}, false);
+
+        /* Selected item has a subtle background; others a state layer */
+        if (i == selected)
+            iui_emit_box(ctx, item, 0.f, ctx->colors.secondary_container);
+        else if (iui_state_is_interactive(state))
+            iui_emit_box(ctx, item, 0.f,
+                         iui_state_layer(ctx->colors.on_surface,
+                                         iui_state_get_alpha(state)));
+
+        iui_internal_draw_text(
+            ctx, menu.x + ctx->spacing.md,
+            item_y + (item_h - ctx->font_height) * 0.5f, options->options[i],
+            i == selected ? ctx->colors.on_secondary_container
+                          : ctx->colors.on_surface);
+        /* Choosing an option closes the menu */
+        if (state == IUI_STATE_PRESSED) {
+            clicked = i;
+            iui_consume_left_click(ctx);
+            iui_overlay_modal_release(ctx, options->selected_index);
+        }
+    }
+
+    if (clipped)
+        iui_pop_clip(ctx);
+    return clicked;
+}
+
 bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
 {
     if (!ctx || !ctx->current_window || !options || !options->options ||
         options->option_count <= 0 || !options->selected_index)
         return false;
 
-    bool selection_changed = false;
+    /* Clamp the selected index to the options */
     int selected = *options->selected_index;
-
-    /* Clamp selected index to valid range */
-    if (selected < 0) {
-        selected = 0;
-        *options->selected_index = selected;
-    }
-    if (selected >= options->option_count) {
-        selected = options->option_count - 1;
+    if (selected < 0 || selected >= options->option_count) {
+        selected = selected < 0 ? 0 : options->option_count - 1;
         *options->selected_index = selected;
     }
 
-    /* Calculate dropdown field rect */
-    float field_h = IUI_DROPDOWN_HEIGHT;
-    float corner = IUI_DROPDOWN_CORNER_RADIUS;
-    float padding = ctx->spacing.md;      /* 16dp standard padding */
-    float icon_size = IUI_MENU_ICON_SIZE; /* 24dp standard icon size */
-
-    iui_rect_t field_rect = {
-        .x = ctx->layout.x,
-        .y = ctx->layout.y,
-        .width = ctx->layout.width,
-        .height = field_h,
-    };
+    iui_rect_t field_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
+                             IUI_DROPDOWN_HEIGHT};
 
     /* The selection pointer identifies this dropdown, so two dropdowns on
      * screen never draw or close each other's menu.
      */
     const void *owner = options->selected_index;
+    float item_h = IUI_DROPDOWN_ITEM_HEIGHT;
+    float content_h = options->option_count * item_h;
+    float menu_h = fminf(content_h, IUI_DROPDOWN_MENU_MAX_HEIGHT);
 
     bool is_open = iui_overlay_modal_owns(ctx, owner);
     if (is_open)
         iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner);
 
+    /* A field press closes an open menu or opens a closed one; disabling closes
+     * it as well.
+     */
     iui_state_t state =
         iui_get_component_state(ctx, field_rect, options->disabled);
     bool draw_menu = is_open;
@@ -911,132 +1022,28 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         if (state == IUI_STATE_PRESSED)
             iui_consume_left_click(ctx);
         iui_overlay_modal_release(ctx, owner);
-        is_open = false;
-        draw_menu = false;
+        is_open = draw_menu = false;
     } else if (!is_open && state == IUI_STATE_PRESSED) {
         iui_consume_left_click(ctx);
         if (iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner)) {
             iui_overlay_modal_end(ctx, owner);
             is_open = true;
+            /* Scroll so the current selection is in view */
+            ctx->dropdown_scroll = clamp_float(
+                0.f, content_h - menu_h, (selected + 1) * item_h - menu_h);
         }
     }
 
-    /* Draw field background */
-    uint32_t bg_color =
-        options->disabled ? iui_state_layer(ctx->colors.surface_container_high,
-                                            IUI_STATE_DISABLE_ALPHA)
-                          : ctx->colors.surface_container_highest;
-    iui_emit_box(ctx, field_rect, corner, bg_color);
+    dropdown_draw_field(ctx, options, field_rect, state, selected, is_open);
 
-    /* Draw underline indicator for filled style */
-    if (!is_open) {
-        uint32_t line_color = options->disabled
-                                  ? iui_state_layer(ctx->colors.on_surface,
-                                                    IUI_STATE_DISABLE_ALPHA)
-                                  : ctx->colors.on_surface_variant;
-        iui_rect_t underline = {field_rect.x, field_rect.y + field_h - 1.f,
-                                field_rect.width, 1.f};
-        iui_emit_box(ctx, underline, 0.f, line_color);
-    } else {
-        /* Draw active indicator (2px primary underline) */
-        iui_rect_t underline = {field_rect.x, field_rect.y + field_h - 2.f,
-                                field_rect.width, 2.f};
-        iui_emit_box(ctx, underline, 0.f, ctx->colors.primary);
-    }
-
-    /* Draw state layer */
-    if (!options->disabled && iui_state_is_interactive(state)) {
-        uint32_t layer_color =
-            iui_state_layer(ctx->colors.on_surface, iui_state_get_alpha(state));
-        iui_emit_box(ctx, field_rect, corner, layer_color);
-    }
-
-    /* Draw floating label */
-    if (options->label) {
-        uint32_t label_color =
-            options->disabled ? iui_state_layer(ctx->colors.on_surface_variant,
-                                                IUI_STATE_DISABLE_ALPHA)
-                              : (is_open ? ctx->colors.primary
-                                         : ctx->colors.on_surface_variant);
-        /* Label floats above when there's a selection */
-        float label_y = field_rect.y + 8.f;
-        iui_internal_draw_text(ctx, field_rect.x + padding, label_y,
-                               options->label, label_color);
-    }
-
-    /* Draw selected value text */
-    uint32_t text_color =
-        options->disabled
-            ? iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA)
-            : ctx->colors.on_surface;
-    float text_y = field_rect.y + field_h - padding - ctx->font_height;
-    if (selected >= 0 && selected < options->option_count) {
-        iui_internal_draw_text(ctx, field_rect.x + padding, text_y,
-                               options->options[selected], text_color);
-    }
-
-    /* Draw dropdown arrow icon */
-    float arrow_x =
-        field_rect.x + field_rect.width - padding - icon_size * 0.5f;
-    float arrow_cy = field_rect.y + field_h * 0.5f;
-    const char *arrow_icon = is_open ? "arrow_up" : "arrow_down";
-    uint32_t icon_color = options->disabled
-                              ? iui_state_layer(ctx->colors.on_surface_variant,
-                                                IUI_STATE_DISABLE_ALPHA)
-                              : ctx->colors.on_surface_variant;
-    iui_draw_icon(ctx, arrow_x, arrow_cy, icon_size, arrow_icon, icon_color);
-
+    bool selection_changed = false;
     if (draw_menu) {
-        /* Calculate menu height (capped at max) */
-        float item_h = IUI_DROPDOWN_ITEM_HEIGHT;
-        float menu_h = options->option_count * item_h;
-        if (menu_h > IUI_DROPDOWN_MENU_MAX_HEIGHT)
-            menu_h = IUI_DROPDOWN_MENU_MAX_HEIGHT;
-
-        iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_h,
+        iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_rect.height,
                                 field_rect.width, menu_h};
-        iui_register_blocking_region(ctx, menu_rect);
-
-        /* Draw menu shadow and background */
-        iui_draw_shadow(ctx, menu_rect, corner, IUI_ELEVATION_3);
-        iui_emit_box(ctx, menu_rect, corner, ctx->colors.surface_container);
-
-        /* Draw menu items */
-        for (int i = 0; i < options->option_count; i++) {
-            float item_y = menu_rect.y + i * item_h;
-            iui_rect_t item_rect = {menu_rect.x, item_y, menu_rect.width,
-                                    item_h};
-
-            iui_state_t item_state =
-                iui_get_component_state(ctx, item_rect, false);
-
-            /* Draw selection/hover background */
-            if (i == selected) {
-                /* Selected item has subtle background */
-                iui_emit_box(ctx, item_rect, 0.f,
-                             ctx->colors.secondary_container);
-            } else if (iui_state_is_interactive(item_state)) {
-                uint32_t layer_color = iui_state_layer(
-                    ctx->colors.on_surface, iui_state_get_alpha(item_state));
-                iui_emit_box(ctx, item_rect, 0.f, layer_color);
-            }
-
-            /* Draw item text */
-            float item_text_y = item_y + (item_h - ctx->font_height) * 0.5f;
-            uint32_t item_text_color = (i == selected)
-                                           ? ctx->colors.on_secondary_container
-                                           : ctx->colors.on_surface;
-            iui_internal_draw_text(ctx, menu_rect.x + padding, item_text_y,
-                                   options->options[i], item_text_color);
-
-            /* Handle item click */
-            if (item_state == IUI_STATE_PRESSED &&
-                in_rect(&menu_rect, ctx->mouse_pos)) {
-                *options->selected_index = i;
-                selection_changed = (i != selected);
-                iui_consume_left_click(ctx);
-                iui_overlay_modal_release(ctx, owner);
-            }
+        int clicked = dropdown_menu(ctx, options, menu_rect, selected);
+        if (clicked >= 0) {
+            *options->selected_index = clicked;
+            selection_changed = clicked != selected;
         }
 
         /* Only the top owner handles clicks outside its menu */
@@ -1051,21 +1058,15 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         iui_overlay_modal_end(ctx, owner);
     }
 
-    /* Draw helper text if provided */
+    /* Helper text below the field */
+    float total_h = field_rect.height;
     if (options->helper_text) {
-        uint32_t helper_color =
-            options->disabled ? iui_state_layer(ctx->colors.on_surface_variant,
-                                                IUI_STATE_DISABLE_ALPHA)
-                              : ctx->colors.on_surface_variant;
-        float helper_y = field_rect.y + field_h + 4.f;
-        iui_internal_draw_text(ctx, field_rect.x + padding, helper_y,
-                               options->helper_text, helper_color);
-    }
-
-    /* Advance layout */
-    float total_h = field_h;
-    if (options->helper_text)
+        iui_internal_draw_text(
+            ctx, field_rect.x + ctx->spacing.md,
+            field_rect.y + field_rect.height + 4.f, options->helper_text,
+            dropdown_dim(ctx->colors.on_surface_variant, options->disabled));
         total_h += ctx->font_height + 4.f;
+    }
     ctx->layout.y += total_h + ctx->padding;
 
     return selection_changed;

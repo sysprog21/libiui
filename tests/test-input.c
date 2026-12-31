@@ -1047,6 +1047,76 @@ static iui_rect_t dropdown_frame(iui_context *ctx, int *first, int *second)
     return field;
 }
 
+/* The dropdown's open/close indicator is an arrow drawn with strokes, not the
+ * filled dot iui_draw_icon() falls back to for unknown names.
+ */
+static void test_dropdown_draws_arrow(void)
+{
+    TEST(dropdown_draws_arrow);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    reset_counters();
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(g_draw_circle_calls, 0);
+    ASSERT_EQ(g_draw_line_calls, 2);
+
+    /* Open: the arrow flips but stays a stroked arrow */
+    test_simulate_click(ctx, field.x + 20.f, field.y + 20.f);
+    dropdown_frame(ctx, &selected, NULL);
+    reset_counters();
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(g_draw_circle_calls, 0);
+    ASSERT_EQ(g_draw_line_calls, 2);
+
+    free(buffer);
+    PASS();
+}
+
+/* The menu is capped at IUI_DROPDOWN_MENU_MAX_HEIGHT; options beyond it must be
+ * reachable by scrolling, and only the visible part of the menu takes clicks.
+ */
+static void test_dropdown_long_list_scrolls(void)
+{
+    TEST(dropdown_long_list_scrolls);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ASSERT_TRUE(10 * IUI_DROPDOWN_ITEM_HEIGHT > IUI_DROPDOWN_MENU_MAX_HEIGHT);
+
+    int selected = 0;
+    iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
+    float menu_y = field.y + IUI_DROPDOWN_HEIGHT;
+    float menu_bottom = menu_y + IUI_DROPDOWN_MENU_MAX_HEIGHT;
+
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    /* Scroll to the end, then click the last visible row */
+    iui_update_mouse_pos(ctx, field.x + 5.f, menu_y + 10.f);
+    iui_update_scroll(ctx, 0.f, -1000.f);
+    dropdown_frame(ctx, &selected, NULL);
+    test_simulate_click(ctx, field.x + 5.f, menu_bottom - 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(selected, 9);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    /* Reopened with "9" selected, the menu starts scrolled to it; a click just
+     * below the menu is outside and selects nothing.
+     */
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    test_simulate_click(ctx, field.x + 5.f, menu_bottom + 5.f);
+    dropdown_frame(ctx, &selected, NULL);
+    ASSERT_EQ(selected, 9);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
 
 /* Each dropdown is identified by its selection pointer: opening the first must
  * not open, close or redirect the second, and vice versa.
@@ -1524,6 +1594,8 @@ void run_input_tests(void)
     test_input_update_functions();
     test_dropdown_consumes_field_and_outside_clicks();
     test_modal_blocks_background_textfield();
+    test_dropdown_long_list_scrolls();
+    test_dropdown_draws_arrow();
     test_two_dropdowns_are_independent();
     test_consumed_click_lost_release();
     test_release_then_press_in_one_frame();

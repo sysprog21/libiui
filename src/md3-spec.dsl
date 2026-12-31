@@ -301,8 +301,8 @@ COMPONENT bottom_app_bar {
 # === Menu Components ===
 
 COMPONENT menu {
-    min_width 200
-    max_width 400
+    min_width 112
+    max_width 280
     corner_radius @shape.extra_small
     padding_v 8
     padding_h 12

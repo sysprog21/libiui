@@ -220,6 +220,15 @@ static const line_icon line_icons[] = {
          {-.4f, -.4f, -.35f, .6f, 1},
          {.4f, -.4f, .35f, .6f, 1},
          {-.35f, .6f, .35f, .6f, 1}),
+    /* Down and up chevrons (dropdown fields) */
+    ICON("arrow_down",
+         "expand_more",
+         {-.4f, -.2f, 0, .2f, 1},
+         {0, .2f, .4f, -.2f, 1}),
+    ICON("arrow_up",
+         "expand_less",
+         {-.4f, .2f, 0, -.2f, 1},
+         {0, -.2f, .4f, .2f, 1}),
     /* Right chevron (for submenus) */
     ICON("arrow_right",
          "chevron",
