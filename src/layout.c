@@ -365,6 +365,7 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     ctx->cursor_blink += fmodf(delta_time, 1.f);
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;
+    ctx->progress_clock += delta_time;
 
     /* Age open modal owners and reset their per-click tracking */
     iui_modal_frame_begin(ctx);
@@ -475,7 +476,9 @@ bool iui_begin_window(iui_context *ctx,
             w->height = w->min_height;
     }
 
-    /* resize */
+    /* resize. A move or resize grabs the window where it was pressed, so motion
+     * delivered with the press already moves it.
+     */
     iui_rect_t handle_rect = {
         w->pos.x + w->width - ctx->corner,
         w->pos.y + w->height - ctx->corner,
@@ -487,7 +490,7 @@ bool iui_begin_window(iui_context *ctx,
         ctx->resizing_window = w;
         ctx->dragging_offset =
             iui_vec2_sub(iui_vec2_add(w->pos, (iui_vec2) {w->width, w->height}),
-                         ctx->mouse_pos);
+                         iui_hit_pos(ctx));
     }
 
     /* The move or resize ends with the button, or when a modal opens over this
@@ -517,7 +520,7 @@ bool iui_begin_window(iui_context *ctx,
     if (!(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w &&
         iui_get_component_state(ctx, title_rect, false) == IUI_STATE_PRESSED) {
         ctx->dragging_window = w;
-        ctx->dragging_offset = iui_vec2_sub(ctx->mouse_pos, w->pos);
+        ctx->dragging_offset = iui_vec2_sub(iui_hit_pos(ctx), w->pos);
     }
 
     if (ctx->dragging_window == w) {

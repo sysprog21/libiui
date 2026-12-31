@@ -438,6 +438,12 @@ struct iui_context {
     /* WARM PATH - Text Editing (ptr -> size_t -> float to avoid padding) */
     const void *focused_edit; /* buffer of the focused text field */
     size_t selection_start;
+
+    /* Seconds since init, advanced by iui_begin_frame(): the time base of the
+     * indeterminate progress indicators, which no input resets. A double keeps
+     * sub-millisecond steps for years of uptime.
+     */
+    double progress_clock;
     float cursor_blink;
 
     /* WARM PATH - Clipping */
@@ -486,6 +492,15 @@ struct iui_context {
     } appbar;
 
     float dropdown_scroll; /* scroll offset of the open dropdown menu */
+
+    /* Rich tooltip kept open while the pointer moves from its anchor onto it:
+     * the widget ID of the tooltip shown last frame and the area covering its
+     * anchor row and the tooltip.
+     */
+    struct {
+        uint32_t id;
+        iui_rect_t hold;
+    } rich_tooltip;
 
     /* COOL PATH - Scroll State */
     iui_scroll_state *active_scroll;
@@ -1187,6 +1202,14 @@ void iui_draw_round_outline(iui_context *ctx,
  * with iui_pop_clip(); returns false if the clip stack is full.
  */
 bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect);
+
+/* Clip the content of a surface at the screen edge (drawer, side or bottom
+ * sheet) to @rect, as iui_push_clip() does but not intersected with the current
+ * clip: such a surface lies above the window it may be begun in, so that
+ * window's clip does not bound it. Pair with iui_pop_clip(); returns false if
+ * the clip stack is full.
+ */
+bool iui_push_edge_clip(iui_context *ctx, iui_rect_t rect);
 
 /* Apply the top of the clip stack (or no clip when empty) to the renderer and
  * the ink bounds

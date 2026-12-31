@@ -503,6 +503,68 @@ static void test_sheet_drag_stops_under_modal(void)
     PASS();
 }
 
+/* The sheet drag is anchored where the handle was pressed: motion delivered
+ * with the press already resizes the sheet.
+ */
+static void test_sheet_drag_from_press_point(void)
+{
+    TEST(sheet_drag_from_press_point);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_update_mouse_pos(ctx, 400.f, 310.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, 400.f, 260.f);
+    iui_begin_frame(ctx, 0.016f);
+    if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
+        iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_frame(ctx);
+    free(buffer);
+
+    ASSERT_NEAR(sheet.height, 350.f, 0.01f);
+    PASS();
+}
+
+/* Dragging a sheet down to dismiss it keeps its configured height: it reopens
+ * at 300px, not at the minimum it was dragged to, and the closing animation
+ * starts at the dragged height
+ */
+static void test_sheet_drag_dismiss_keeps_height(void)
+{
+    TEST(sheet_drag_dismiss_keeps_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    /* Press on the handle at y=310, drag to the bottom, release */
+    float ys[] = {310.f, 600.f, 600.f};
+    for (int frame = 0; frame < 3; frame++) {
+        iui_update_mouse_pos(ctx, 400.f, ys[frame]);
+        if (frame == 0)
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        if (frame == 2)
+            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 0.f);
+        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
+            iui_bottom_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+    ASSERT_FALSE(sheet.open);
+    ASSERT_NEAR(sheet.height, 300.f, 0.01f);
+    ASSERT_NEAR(sheet.height * sheet.anim_progress, sheet.min_height, 0.5f);
+
+    iui_bottom_sheet_open(&sheet);
+    ASSERT_NEAR(sheet.height, 300.f, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
 /* Widgets drawn before a standard sheet and covered by it do not receive the
  * click; the sheet's own content does.
  */
@@ -714,6 +776,61 @@ static void test_modal_sheet_blocks_and_consumes_scrim_click(void)
     PASS();
 }
 
+/* A sheet begun inside a smaller window sits at the screen edge: its content
+ * below the window takes the pointer
+ */
+static void test_sheet_in_window_not_clipped_to_it(void)
+{
+    TEST(sheet_in_window_not_clipped_to_it);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 200.f, .open = true, .anim_progress = 1.f};
+    iui_rect_t item = {100.f, 500.f, 50.f, 30.f};
+    iui_update_mouse_pos(ctx, 120.f, 510.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    iui_state_t state = iui_get_component_state(ctx, item, false);
+    iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(state, IUI_STATE_HOVERED);
+
+    free(buffer);
+    PASS();
+}
+
+/* A sheet begun inside a window is dragged by its handle outside that window:
+ * the handle takes the pointer under the sheet's own clip
+ */
+static void test_sheet_in_window_drags_by_handle(void)
+{
+    TEST(sheet_in_window_drags_by_handle);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 200.f, .open = true, .anim_progress = 1.f};
+    /* The sheet top is at y=400, below the 300px window */
+    iui_update_mouse_pos(ctx, 100.f, 410.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, 100.f, 360.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
+        iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_NEAR(sheet.height, 250.f, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
 /* Runner function */
 void run_bottom_sheet_tests(void)
 {
@@ -738,6 +855,8 @@ void run_bottom_sheet_tests(void)
     /* Interaction */
     test_bottom_sheet_drag_handle();
     test_sheet_drag_stops_under_modal();
+    test_sheet_drag_dismiss_keeps_height();
+    test_sheet_drag_from_press_point();
     test_bottom_sheet_scrim_click();
     test_bottom_sheet_content_scroll();
 
@@ -752,6 +871,8 @@ void run_bottom_sheet_tests(void)
     test_closed_modal_sheet_does_not_block_sibling();
     test_standard_sheet_blocks_textfield_underneath();
     test_modal_sheet_blocks_and_consumes_scrim_click();
+    test_sheet_in_window_not_clipped_to_it();
+    test_sheet_in_window_drags_by_handle();
 
     SECTION_END();
 }

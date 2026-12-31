@@ -716,6 +716,32 @@ static void test_modal_drawer_scrim_covers_offset_drawer(void)
     PASS();
 }
 
+/* A drawer begun inside a smaller window sits at the screen edge: its content
+ * below the window takes the pointer
+ */
+static void test_drawer_in_window_not_clipped_to_it(void)
+{
+    TEST(drawer_in_window_not_clipped_to_it);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
+    iui_rect_t item = {20.f, 500.f, 100.f, 30.f};
+    iui_update_mouse_pos(ctx, 40.f, 510.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_state_t state = iui_get_component_state(ctx, item, false);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(state, IUI_STATE_HOVERED);
+
+    free(buffer);
+    PASS();
+}
+
 void run_navigation_tests(void)
 {
     SECTION_BEGIN("Navigation Components");
@@ -732,6 +758,7 @@ void run_navigation_tests(void)
     test_nav_drawer_basic();
     test_nav_drawer_divider_between_items();
     test_nav_drawer_closed();
+    test_drawer_in_window_not_clipped_to_it();
 
     /* Nav Rail tests */
     test_nav_rail_basic();

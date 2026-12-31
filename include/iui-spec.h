@@ -58,6 +58,16 @@
 #define IUI_DURATION_LONG_2 0.500f /* 500ms - Full-screen */
 #endif
 
+/* Indeterminate progress indicators: one cycle of the linear bar sweep and one
+ * rotation of the circular arc, in seconds
+ */
+#ifndef IUI_PROGRESS_LINEAR_PERIOD
+#define IUI_PROGRESS_LINEAR_PERIOD 2.0f
+#endif
+#ifndef IUI_PROGRESS_CIRCULAR_PERIOD
+#define IUI_PROGRESS_CIRCULAR_PERIOD 1.5f
+#endif
+
 /* MD3 Component Dimensions (dp) */
 
 /* Slider - https://m3.material.io/components/sliders/specs */

@@ -66,6 +66,14 @@ void iui_card_begin(iui_context *ctx,
 
 /* Progress indicators */
 
+/* Position in [0, 1) within the current cycle of @period seconds */
+static float progress_phase(const iui_context *ctx, float period)
+{
+    if (!(period > 0.f))
+        return 0.f;
+    return (float) (fmod(ctx->progress_clock, period) / period);
+}
+
 void iui_progress_linear(iui_context *ctx,
                          float value,
                          float max,
@@ -93,12 +101,13 @@ void iui_progress_linear(iui_context *ctx,
     float filled_width = bar_rect.width * progress_ratio;
 
     if (indeterminate) {
-        /* For indeterminate state, show animated moving bar */
-        float bar_width = bar_rect.width * 0.3f; /* 30% of total width */
-        float offset = fmodf(ctx->cursor_blink * 3.f, 1.1f) *
-                       bar_rect.width; /* Animation based on time */
+        /* Indeterminate: a bar 30% of the track wide sweeps from fully left of
+         * the track to fully right of it once per period, on its own clock
+         */
+        float bar_width = bar_rect.width * 0.3f;
+        float phase = progress_phase(ctx, IUI_PROGRESS_LINEAR_PERIOD);
         float anim_x =
-            bar_rect.x + fmodf(offset, bar_rect.width + bar_width) - bar_width;
+            bar_rect.x - bar_width + phase * (bar_rect.width + bar_width);
 
         /* Draw indeterminate progress bar */
         if (anim_x < bar_rect.x + bar_rect.width &&
@@ -141,27 +150,33 @@ void iui_progress_circular(iui_context *ctx,
     float center_y = ctx->layout.y + size * 0.5f;
     float radius = size * 0.5f - 2; /* Account for stroke width */
 
+    /* Too small to hold the 2dp stroke: keep the space, draw nothing */
+    if (!(radius > 0.f)) {
+        ctx->layout.y += size > 0.f ? size : 0.f;
+        return;
+    }
+
     /* Draw background circle (track) */
     iui_draw_circle(ctx, center_x, center_y, radius, 0, /* No fill */
                     iui_state_layer(ctx->colors.surface_container, 0xFF), 1.f);
 
     /* Draw progress arc */
     float progress_ratio = clamp_float(0.f, 1.f, value / max);
-    float end_angle;
+    float start_angle = 0.f, end_angle;
 
     if (indeterminate) {
-        /* For indeterminate state, show a moving arc segment */
-        float time_offset = ctx->cursor_blink * 2.f; /* Speed control */
-        float start_angle = fmodf(time_offset, 2.f * IUI_PI); /* Moving start */
-        end_angle = start_angle + 1.5f; /* Fixed arc length for indeterminate */
+        /* A fixed-length arc rotating once per period, on its own clock */
+        start_angle =
+            progress_phase(ctx, IUI_PROGRESS_CIRCULAR_PERIOD) * 2.f * IUI_PI;
+        end_angle = start_angle + 1.5f;
     } else {
         /* For determinate state, go from 0 to calculated angle */
         end_angle = progress_ratio * 2.f * IUI_PI;
     }
 
-    if (end_angle > 0) {
-        iui_draw_arc(ctx, center_x, center_y, radius, 0, end_angle, 2.f,
-                     ctx->colors.primary);
+    if (end_angle > start_angle) {
+        iui_draw_arc(ctx, center_x, center_y, radius, start_angle, end_angle,
+                     2.f, ctx->colors.primary);
     }
 
     /* Advance layout by the size of the circular indicator */
@@ -406,15 +421,18 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
      * when a modal opens over the region
      */
     if (ctx->scroll_dragging == state &&
-        ((ctx->mouse_released & IUI_MOUSE_LEFT) || !iui_drag_held(ctx)))
+        (!scrollable_y || (ctx->mouse_released & IUI_MOUSE_LEFT) ||
+         !iui_drag_held(ctx)))
         ctx->scroll_dragging = NULL;
 
     if (scrollable_y) {
         float scrollbar_width = IUI_SCROLLBAR_W;
         float track_height = ctx->scroll_viewport.height;
-        float thumb_height =
+        /* At least 20px, but never taller than a short track */
+        float thumb_height = fminf(
+            track_height,
             fmaxf(20.f, track_height *
-                            (ctx->scroll_viewport.height / state->content_h));
+                            (ctx->scroll_viewport.height / state->content_h)));
         float thumb_y_range = track_height - thumb_height;
         float max_scroll = state->content_h - ctx->scroll_viewport.height;
         float scroll_ratio =
@@ -438,21 +456,23 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
 
         bool is_dragging = (ctx->scroll_dragging == state);
 
-        /* Left mouse button starts drag */
-        if (iui_get_component_state(ctx, thumb_rect, false) ==
-            IUI_STATE_PRESSED) {
+        /* Left mouse button starts drag. A thumb filling a short track has no
+         * travel: dragging it could only map to the top, so it does not start a
+         * drag.
+         */
+        bool pressed = iui_get_component_state(ctx, thumb_rect, false) ==
+                       IUI_STATE_PRESSED;
+        if (pressed && thumb_y_range > 0.f) {
             ctx->scroll_dragging = state;
-            ctx->scroll_drag_offset = ctx->mouse_pos.y - thumb_rect.y;
+            ctx->scroll_drag_offset = iui_hit_pos(ctx).y - thumb_rect.y;
             is_dragging = true;
         }
 
-        if (is_dragging) {
+        if (is_dragging && thumb_y_range > 0.f) {
             float new_thumb_y = ctx->mouse_pos.y - ctx->scroll_drag_offset;
             new_thumb_y = clamp_float(
                 track_rect.y, track_rect.y + thumb_y_range, new_thumb_y);
-            float new_ratio = (thumb_y_range > 0.f)
-                                  ? (new_thumb_y - track_rect.y) / thumb_y_range
-                                  : 0.f;
+            float new_ratio = (new_thumb_y - track_rect.y) / thumb_y_range;
             state->scroll_y = new_ratio * max_scroll;
             thumb_y = new_thumb_y;
             thumb_rect.y = thumb_y;
@@ -560,8 +580,12 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         iui_push_layer(ctx, &state->layer_id);
     }
 
-    /* Draw sheet background with rounded top corners */
+    /* Draw sheet background with rounded top corners. Like the content, the
+     * surface and its drag handle are clipped to the sheet, not to a window it
+     * is begun in, so the handle shows and takes the pointer everywhere.
+     */
     iui_rect_t sheet_rect = {0, sheet_y, screen_width, current_height + 100.f};
+    bool surface_clipped = iui_push_edge_clip(ctx, sheet_rect);
     iui_emit_box(ctx, sheet_rect, IUI_BOTTOM_SHEET_CORNER_RADIUS,
                  ctx->colors.surface_container_low);
 
@@ -585,9 +609,12 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     if (!state->dragging &&
         iui_get_component_state(ctx, drag_area, false) == IUI_STATE_PRESSED) {
         state->dragging = true;
-        state->drag_start_y = ctx->mouse_pos.y;
+        /* Anchored where it was pressed: motion since then counts */
+        state->drag_start_y = iui_hit_pos(ctx).y;
         state->drag_start_height = state->height;
     }
+    if (surface_clipped)
+        iui_pop_clip(ctx);
 
     if (state->dragging && iui_drag_held(ctx)) {
         float drag_delta = state->drag_start_y - ctx->mouse_pos.y;
@@ -600,8 +627,19 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
          */
         state->dragging = false;
         if (!iui_modal_blocks_input(ctx) &&
-            state->height < state->min_height + 50.f)
+            state->height < state->min_height + 50.f) {
+            /* Dismissed: give back the height from before the drag, so the
+             * sheet reopens at that height and not at the minimum. Scale the
+             * progress so the closing animation starts where the drag ended.
+             */
+            float dragged = state->height, before = state->drag_start_height;
             state->open = false;
+            if (before > 0.f) {
+                state->anim_progress =
+                    fminf(1.f, state->anim_progress * dragged / before);
+                state->height = before;
+            }
+        }
     }
 
     /* Register blocking region */
@@ -612,7 +650,8 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
                       IUI_BOTTOM_SHEET_DRAG_HANDLE_HEIGHT;
     iui_rect_t content_rect = {0, content_y, screen_width,
                                current_height - (content_y - sheet_y)};
-    if (!iui_push_clip(ctx, content_rect)) {
+    /* Clip content to the sheet, not to a window it is begun in */
+    if (!iui_push_edge_clip(ctx, content_rect)) {
         /* Roll back what begin entered; end will not be called */
         iui_remove_layer(ctx, state->layer_id);
         iui_overlay_modal_end(ctx, state, true);
@@ -642,13 +681,14 @@ void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
  */
 
 /* Tooltips anchor to the row of the preceding widget (typically a button in the
- * same grid cell or row) and only show while it is hovered.
+ * same grid cell or row) and only show while it is hovered, with no modal or
+ * surface (a standard sheet or drawer) above it taking the pointer.
  */
 static bool tooltip_anchor_hovered(const iui_context *ctx)
 {
     iui_rect_t anchor_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
                               ctx->row_height};
-    return in_rect(&anchor_rect, ctx->mouse_pos);
+    return iui_pointer_in(ctx, anchor_rect);
 }
 
 /* Place a @width x @height tooltip centered below the anchor row, clamped
@@ -713,8 +753,24 @@ bool iui_tooltip_rich(iui_context *ctx,
     if (!ctx || !text || !ctx->current_window)
         return false;
 
-    if (!tooltip_anchor_hovered(ctx))
+    /* Stay open while the pointer is on the anchor row or, for the tooltip
+     * shown last frame, anywhere between the anchor and the tooltip, so its
+     * action can be reached and clicked. With neither, and no tooltip kept
+     * open, there is no need to identify this one.
+     */
+    bool hovered = tooltip_anchor_hovered(ctx);
+    if (!hovered && !ctx->rich_tooltip.id)
         return false;
+    iui_rect_t anchor = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
+                         ctx->row_height};
+    uint32_t id = iui_widget_id(ctx, text, anchor);
+    bool held = ctx->rich_tooltip.id == id &&
+                iui_pointer_in(ctx, ctx->rich_tooltip.hold);
+    if (!hovered && !held) {
+        if (ctx->rich_tooltip.id == id)
+            ctx->rich_tooltip.id = 0;
+        return false;
+    }
 
     bool action_clicked = false;
 
@@ -736,6 +792,15 @@ bool iui_tooltip_rich(iui_context *ctx,
 
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
     float x = tooltip_rect.x, y = tooltip_rect.y;
+
+    float hold_x = fminf(anchor.x, x), hold_y = fminf(anchor.y, y);
+    ctx->rich_tooltip.id = id;
+    ctx->rich_tooltip.hold = (iui_rect_t) {
+        hold_x,
+        hold_y,
+        fmaxf(anchor.x + anchor.width, x + width) - hold_x,
+        fmaxf(anchor.y + anchor.height, y + height) - hold_y,
+    };
 
     /* Draw background */
     iui_emit_box(ctx, tooltip_rect, IUI_TOOLTIP_CORNER_RADIUS,
@@ -808,8 +873,8 @@ void iui_badge_number(iui_context *ctx,
     if (!ctx || !ctx->current_window || count <= 0)
         return;
 
-    /* Clamp max_count to 999 so the label is at most "999+".
-     * Example outputs: "1", "99", "999", "999+"
+    /* Clamp max_count to 999 so the label is at most "999+". Example outputs:
+     * "1", "99", "999", "999+"
      */
     int effective_max = (max_count > 0 && max_count < 1000) ? max_count : 999;
 
@@ -938,11 +1003,11 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     if (msg_max_width < ctx->font_height)
         msg_max_width = ctx->font_height;
     iui_rect_t msg_clip = {content_x, banner_rect.y, msg_max_width, height};
-    if (iui_push_clip(ctx, msg_clip)) {
-        iui_internal_draw_text(ctx, content_x, text_y, options->message,
-                               ctx->colors.on_surface);
+    bool clipped = iui_push_clip(ctx, msg_clip);
+    iui_internal_draw_text(ctx, content_x, text_y, options->message,
+                           ctx->colors.on_surface);
+    if (clipped)
         iui_pop_clip(ctx);
-    }
 
     if (options->action2) {
         if (draw_banner_action(ctx, &action_x, banner_rect.y, height,
@@ -980,8 +1045,9 @@ void iui_table_begin(iui_context *ctx,
 {
     if (!state)
         return;
-    /* Invalid arguments leave an empty table so later header/cell calls
-     * become no-ops instead of reusing stale column widths.
+
+    /* Invalid arguments leave an empty table so later header/cell calls become
+     * no-ops instead of reusing stale column widths.
      */
     state->cols = 0;
     if (!ctx || !ctx->current_window || cols <= 0 ||
@@ -1133,7 +1199,8 @@ void iui_table_row_end(iui_context *ctx, iui_table_state *state)
 
 void iui_table_end(iui_context *ctx, const iui_table_state *state)
 {
-    if (!ctx || !ctx->current_window || !state)
+    /* An empty table (invalid begin) has no rows to move the layout past */
+    if (!ctx || !ctx->current_window || !state || state->cols == 0)
         return;
 
     /* Update layout position to after table */
@@ -1153,8 +1220,8 @@ void iui_carousel_begin(iui_context *ctx,
     state->item_count = 0;
     state->item_width = IUI_CAROUSEL_ITEM_WIDTH;
 
-    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative).
-     * On failure the viewport is empty and items are skipped.
+    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative). On
+     * failure the viewport is empty and items are skipped.
      */
     iui_rect_t viewport = iui_scroll_begin(ctx, &state->scroll, width, height);
 
@@ -1208,7 +1275,6 @@ bool iui_carousel_item(iui_context *ctx,
 
     /* Update layout position for next item */
     ctx->layout.x += state->item_width;
-    ctx->layout.height = state->item_height;
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_CAROUSEL, item_rect,

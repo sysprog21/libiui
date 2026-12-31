@@ -133,6 +133,104 @@ static void test_progress_indicators(void)
     PASS();
 }
 
+/* Start angle of the last arc drawn */
+static float g_arc_start;
+static void capture_arc(float cx,
+                        float cy,
+                        float radius,
+                        float start,
+                        float end,
+                        float width,
+                        uint32_t color,
+                        void *user)
+{
+    (void) cx, (void) cy, (void) radius, (void) end;
+    (void) width, (void) color, (void) user;
+    g_arc_start = start;
+}
+
+/* Draw one 1/10 s frame of an indeterminate circular indicator; returns the
+ * start angle of its arc
+ */
+static float circular_frame(iui_context *ctx)
+{
+    g_arc_start = -1.f;
+    iui_begin_frame(ctx, 0.1f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_progress_circular(ctx, 0, 100, 50, true);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return g_arc_start;
+}
+
+/* Indeterminate indicators run on their own clock: the circular arc rotates by
+ * the same step every frame, and a keystroke (which restarts the caret blink)
+ * does not move it back. The linear bar sits mid-track at half period.
+ */
+static void test_progress_indeterminate_clock(void)
+{
+    TEST(progress_indeterminate_clock);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_arc = capture_arc;
+
+    float step = 2.f * IUI_PI * 0.1f / IUI_PROGRESS_CIRCULAR_PERIOD;
+    float prev = circular_frame(ctx);
+    ASSERT_NEAR(prev, step, 1e-3);
+    for (int i = 0; i < 4; i++) {
+        /* What typing in a text field does to the blink phase */
+        ctx->cursor_blink = 0.f;
+        float now = circular_frame(ctx);
+        ASSERT_NEAR(now - prev, step, 1e-3);
+        prev = now;
+    }
+
+    /* Linear: half a period in, the bar is centered on the track */
+    void *buffer2 = malloc(iui_min_memory_size());
+    iui_context *ctx2 = create_test_context(buffer2, false);
+    ASSERT_NOT_NULL(ctx2);
+    iui_begin_frame(ctx2, IUI_PROGRESS_LINEAR_PERIOD * 0.5f);
+    iui_begin_window(ctx2, "Test", 0, 0, 400, 300, 0);
+    float x = ctx2->layout.x, w = ctx2->layout.width;
+    iui_progress_linear(ctx2, 0, 100, true);
+    iui_end_window(ctx2);
+    iui_end_frame(ctx2);
+    ASSERT_NEAR(g_last_box_w, w * 0.3f, 0.5f);
+    ASSERT_NEAR(g_last_box_x + g_last_box_w * 0.5f, x + w * 0.5f, 0.5f);
+
+    free(buffer2);
+    free(buffer);
+    PASS();
+}
+
+/* A circular indicator too small for its stroke draws no circle or arc with a
+ * negative radius, but still takes its space
+ */
+static void test_progress_circular_tiny(void)
+{
+    TEST(progress_circular_tiny);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    reset_counters();
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    float y = ctx->layout.y;
+    iui_progress_circular(ctx, 50, 100, 2.f, false);
+    iui_progress_circular(ctx, 0, 100, 4.f, true);
+    float advance = ctx->layout.y - y;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(g_draw_circle_calls, 0);
+    ASSERT_EQ(g_draw_arc_calls, 0);
+    ASSERT_NEAR(advance, 6.f, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
 /* Button Styled Variants Tests */
 
 static void test_button_styled_variants(void)
@@ -1549,6 +1647,68 @@ static void test_plain_tooltip(void)
     PASS();
 }
 
+/* A tooltip whose anchor is covered by a standard bottom sheet does not show:
+ * the sheet, not the anchor, has the pointer
+ */
+static void test_tooltip_hidden_under_sheet(void)
+{
+    TEST(tooltip_hidden_under_sheet);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_bottom_sheet_state sheet = {
+        .height = 500.f, .open = true, .anim_progress = 1.f};
+    bool shown = false;
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 200, 400, 300, 0);
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 5.f, row.y + 5.f);
+        g_text_log_count = 0;
+        iui_tooltip(ctx, "Tip");
+        shown = test_find_logged_text("Tip") != NULL;
+        iui_end_window(ctx);
+        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
+            iui_bottom_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+    ASSERT_FALSE(shown);
+
+    free(buffer);
+    PASS();
+}
+
+/* A banner always shows its message: with the clip stack full it is drawn
+ * unclipped rather than dropped
+ */
+static void test_banner_message_with_full_clip_stack(void)
+{
+    TEST(banner_message_with_full_clip_stack);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    int pushed = 0;
+    while (iui_push_clip_unbounded(ctx, (iui_rect_t) {0, 0, 400, 300}))
+        pushed++;
+    g_text_log_count = 0;
+    iui_banner(ctx, &(iui_banner_options) {.message = "Offline"});
+    bool drawn = test_find_logged_text("Offline") != NULL;
+    while (pushed-- > 0)
+        iui_pop_clip(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(drawn);
+
+    free(buffer);
+    PASS();
+}
+
 /* Tables size flex columns from the space fixed columns leave, place header and
  * cell text in their columns, format cells printf-style, stripe odd rows, and
  * move the layout below the table.
@@ -1626,6 +1786,10 @@ static void test_table_layout(void)
     iui_table_cell(ctx, &t, "C");
     ASSERT_EQ(g_draw_box_calls, 0);
     ASSERT_EQ(g_draw_text_calls, 0);
+    /* Its end leaves the layout alone instead of jumping to a stale row */
+    float y = ctx->layout.y;
+    iui_table_end(ctx, &t);
+    ASSERT_NEAR(ctx->layout.y, y, 0.001f);
 
     END_TEST_WINDOW();
 }
@@ -1667,6 +1831,8 @@ void run_new_component_tests(void)
     test_switch_component();
     test_card_components();
     test_progress_indicators();
+    test_progress_indeterminate_clock();
+    test_progress_circular_tiny();
     test_button_styled_variants();
     test_outlined_buttons_round_corners();
     test_typography_scale();
@@ -1695,6 +1861,8 @@ void run_new_component_tests(void)
     test_bottom_app_bar_actions_and_fab();
     test_badges();
     test_plain_tooltip();
+    test_tooltip_hidden_under_sheet();
+    test_banner_message_with_full_clip_stack();
     test_table_layout();
     test_list_divider();
     SECTION_END();

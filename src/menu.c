@@ -56,10 +56,10 @@ bool iui_menu_begin(iui_context *ctx,
         menu->width = max_width;
     menu->content_width = 0.f;
 
-    /* The background is drawn before the items are known, so use this
-     * menu's height from the previous frame (iui_menu_open() zeroes it),
-     * or estimate ~4 items on the first frame. Keeping it per menu avoids
-     * one menu inheriting another menu's height when they are switched.
+    /* The background is drawn before the items are known, so use this menu's
+     * height from the previous frame (iui_menu_open() zeroes it), or estimate
+     * ~4 items on the first frame. Keeping it per menu avoids one menu
+     * inheriting another menu's height when they are switched.
      */
     float bg_height =
         (menu->height > 0.f)

@@ -1688,6 +1688,11 @@ void iui_progress_linear(iui_context *ctx,
                          float value,
                          float max,
                          bool indeterminate);
+
+/* Circular progress indicator @size tall, centered in the layout row. Needs
+ * vector primitives; a @size too small for the 2dp stroke (4 or less) only
+ * advances the layout.
+ */
 void iui_progress_circular(iui_context *ctx,
                            float value,
                            float max,
@@ -1720,13 +1725,18 @@ bool iui_snackbar(iui_context *ctx,
 /* Tooltip
  *
  * Reference: https://m3.material.io/components/tooltips
- * Plain tooltips display brief labels for UI elements on hover/focus.
+ *
+ * Plain tooltips display brief labels for UI elements on hover. A tooltip
+ * anchors to the row at the current layout position, normally the widget just
+ * drawn in the same grid cell or row, and shows only while that row is hovered.
  *
  * Usage:
- * if (button_hovered)
- *     iui_tooltip(ctx, "Save document");
+ *   iui_button(ctx, "Save", IUI_ALIGN_CENTER);
+ *   iui_tooltip(ctx, "Save document");
  *
- * Rich tooltips support title, message, and optional action button.
+ * Rich tooltips support title, message, and optional action button. A rich
+ * tooltip stays open while the pointer moves from its anchor onto it, so the
+ * action can be clicked.
  */
 
 /* Display a plain tooltip near the current layout position
@@ -2174,14 +2184,17 @@ void iui_carousel_end(iui_context *ctx, iui_carousel_state *state);
 
 /* Bottom sheet state - persistent across frames */
 typedef struct {
-    bool open;           /* Whether sheet is visible */
-    bool modal;          /* Modal or standard sheet */
-    float height;        /* Current height; set it directly when not dragging */
-    float min_height;    /* Minimum draggable height */
-    float max_height;    /* Maximum draggable height */
-    float anim_progress; /* Animation progress 0-1 */
-    bool dragging;       /* Currently being dragged */
-    float drag_start_y;  /* Y position when drag started */
+    bool open;  /* Whether sheet is visible */
+    bool modal; /* Modal or standard sheet */
+    /* Current height; set it directly when not dragging. A drag that dismisses
+     * the sheet restores the height it had before the drag.
+     */
+    float height;
+    float min_height;        /* Minimum draggable height */
+    float max_height;        /* Maximum draggable height */
+    float anim_progress;     /* Animation progress 0-1 */
+    bool dragging;           /* Currently being dragged */
+    float drag_start_y;      /* Y position when drag started */
     float drag_start_height; /* Height when drag started */
     int layer_id;            /* internal: input layer ID of a standard sheet */
 } iui_bottom_sheet_state;

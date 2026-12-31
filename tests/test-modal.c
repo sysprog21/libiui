@@ -2069,6 +2069,71 @@ static void test_fullscreen_dialog_content_layout(void)
     PASS();
 }
 
+static float g_action_x, g_action_y;
+static void capture_action_text(float x,
+                                float y,
+                                const char *text,
+                                uint32_t color,
+                                void *user)
+{
+    (void) color, (void) user;
+    if (!strcmp(text, "Undo"))
+        g_action_x = x, g_action_y = y;
+}
+
+/* Draw a button row and a rich tooltip anchored to it */
+static bool rich_tooltip_frame(iui_context *ctx)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 400, 0);
+    iui_button(ctx, "Anchor", IUI_ALIGN_LEFT);
+    bool clicked = iui_tooltip_rich(ctx, "Title", "Body", "Undo");
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* The pointer leaves the anchor to reach the action below it: the tooltip must
+ * stay open so the action can be pressed and released.
+ */
+static void test_rich_tooltip_action_reachable(void)
+{
+    TEST(rich_tooltip_action_reachable);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_action_text;
+
+    /* Hover the anchor row to show the tooltip */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 400, 0);
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_pos(ctx, row.x + 10.f, row.y + 5.f);
+    g_action_x = g_action_y = -1.f;
+    ASSERT_FALSE(rich_tooltip_frame(ctx));
+    ASSERT_TRUE(g_action_y > row.y + row.height);
+
+    /* Move through the gap onto the action, then press and release */
+    iui_update_mouse_pos(ctx, g_action_x + 4.f, row.y + row.height + 2.f);
+    ASSERT_FALSE(rich_tooltip_frame(ctx));
+    iui_update_mouse_pos(ctx, g_action_x + 4.f, g_action_y + 4.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    ASSERT_FALSE(rich_tooltip_frame(ctx));
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    ASSERT_TRUE(rich_tooltip_frame(ctx));
+
+    /* Leaving both anchor and tooltip closes it */
+    iui_update_mouse_pos(ctx, 390.f, 390.f);
+    g_action_y = -1.f;
+    rich_tooltip_frame(ctx);
+    ASSERT_TRUE(g_action_y < 0.f);
+
+    free(buffer);
+    PASS();
+}
+
 static float g_dial_cx, g_dial_cy;
 static void capture_hand(float x0,
                          float y0,
@@ -2619,6 +2684,48 @@ static void test_consume_left_click_ends_drags(void)
         ASSERT_EQ(scroll.scroll_y, 0.f);
     }
 
+    free(buffer);
+    PASS();
+}
+
+/* A window move, a window resize and a scrollbar drag grab where they were
+ * pressed: motion delivered with the press already moves, grows or scrolls.
+ */
+static void test_drags_from_press_point(void)
+{
+    TEST(drags_from_press_point);
+    void *buffer = malloc(iui_min_memory_size());
+    static const char *names[] = {"FromTitle", "FromResize", "FromThumb"};
+    const float x = 400.f, y = 300.f;
+    for (int part = DRAG_TITLE; part <= DRAG_THUMB; part++) {
+        iui_context *ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        iui_scroll_state scroll = {0};
+        iui_vec2 pos = drag_window_pos(ctx, part, x, y);
+        iui_update_mouse_pos(ctx, 780.f, 20.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_vec2 origin = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_end_frame(ctx);
+
+        /* Pressed, then moved by (30, 20) before the frame */
+        iui_update_mouse_pos(ctx, x, y);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_update_mouse_pos(ctx, x + 30.f, y + 20.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_vec2 now = drag_window(ctx, names[part], pos.x, pos.y, &scroll);
+        iui_window *w = ctx->windows + ctx->num_windows - 1;
+        iui_end_frame(ctx);
+
+        if (part == DRAG_TITLE) {
+            ASSERT_NEAR(now.x, origin.x + 30.f, 0.01f);
+            ASSERT_NEAR(now.y, origin.y + 20.f, 0.01f);
+        } else if (part == DRAG_RESIZE) {
+            ASSERT_NEAR(w->width, 250.f, 0.01f);
+            ASSERT_NEAR(w->height, 220.f, 0.01f);
+        } else {
+            ASSERT_TRUE(scroll.scroll_y > 0.f);
+        }
+    }
     free(buffer);
     PASS();
 }
@@ -3632,6 +3739,7 @@ void run_modal_tests(void)
     test_fullscreen_dialog_inside_scroll();
     test_overlay_skips_content_on_full_stack();
     test_fullscreen_dialog_content_layout();
+    test_rich_tooltip_action_reachable();
     test_time_picker_24h_inner_ring();
     SECTION_END();
 }
@@ -3900,6 +4008,7 @@ void run_overlay_click_tests(void)
     test_pickers_consume_confirm_click();
     test_search_view_consumes_click();
     test_consume_left_click_ends_drags();
+    test_drags_from_press_point();
     test_dialog_click_ends_window_drag();
     test_modal_blocks_window_drag_and_scroll();
     test_modal_stops_drag_in_progress();

@@ -81,11 +81,11 @@ static bool text_cache_key(const char *text,
 }
 
 /* The cache keeps up to IUI_TEXT_CACHE_SIZE entries, any text in any entry: an
- * open-addressing index of twice as many slots maps a hash to its entry. A new
- * text replaces an entry that the current frame has not used, found by a clock
- * hand. Once a frame draws more distinct texts than the cache holds, the rest
- * are measured uncached, so the texts that are cached stay cached instead of
- * evicting each other in turn.
+ * open-addressing index of four times as many slots maps a hash to its entry. A
+ * new text replaces an entry that the current frame has not used, found by a
+ * clock hand. Once a frame draws more distinct texts than the cache holds, the
+ * rest are measured uncached, so the texts that are cached stay cached instead
+ * of evicting each other in turn.
  */
 #define TEXT_CACHE_INDEX_MASK (IUI_TEXT_CACHE_INDEX_SIZE - 1)
 
@@ -916,22 +916,38 @@ bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
     return true;
 }
 
+/* A NaN anywhere or an infinite origin clips everything: fmaxf() and fminf() in
+ * iui_clip_visible() drop a NaN operand, which would widen the clip to the
+ * parent's edge. An infinite size still reaches that edge.
+ */
+static iui_rect_t clip_finite(iui_rect_t rect)
+{
+    if (isnan(rect.width) || isnan(rect.height) || !isfinite(rect.x) ||
+        !isfinite(rect.y))
+        return (iui_rect_t) {0};
+    return rect;
+}
+
+/* Push @rect, or an empty clip if it has no area */
+static bool push_clip_area(iui_context *ctx, iui_rect_t rect)
+{
+    if (!(rect.width > 0.f && rect.height > 0.f))
+        rect = (iui_rect_t) {0};
+    return iui_push_clip_unbounded(ctx, rect);
+}
+
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect)
 {
     if (!ctx)
         return false;
+    return push_clip_area(ctx, iui_clip_visible(ctx, clip_finite(rect)));
+}
 
-    /* A NaN anywhere or an infinite origin clips everything: fmaxf() and
-     * fminf() in iui_clip_visible() drop a NaN operand, which would widen the
-     * clip to the parent's edge. An infinite size still reaches that edge.
-     */
-    if (isnan(rect.width) || isnan(rect.height) || !isfinite(rect.x) ||
-        !isfinite(rect.y))
-        rect = (iui_rect_t) {0};
-    rect = iui_clip_visible(ctx, rect);
-    if (!(rect.width > 0.f && rect.height > 0.f))
-        rect = (iui_rect_t) {0};
-    return iui_push_clip_unbounded(ctx, rect);
+bool iui_push_edge_clip(iui_context *ctx, iui_rect_t rect)
+{
+    if (!ctx)
+        return false;
+    return push_clip_area(ctx, clip_finite(rect));
 }
 
 void iui_pop_clip(iui_context *ctx)
