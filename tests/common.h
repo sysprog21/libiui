@@ -347,5 +347,6 @@ void run_navigation_tests(void);
 void run_bottom_sheet_tests(void);
 void run_box_tests(void);
 void run_render_cache_tests(void);
+void run_port_tests(void);
 
 #endif /* TEST_COMMON_H */

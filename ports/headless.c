@@ -104,6 +104,10 @@ struct iui_port_ctx {
         int fd;
 #endif
         uint32_t last_cmd_seq; /* Last processed command sequence */
+        /* Directory screenshots requested through SHM are saved in, empty when
+         * that command is refused
+         */
+        char screenshot_dir[256];
     } shm;
 };
 
@@ -684,6 +688,8 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
         return false;
 
     int width = ctx->width, height = ctx->height;
+    if (width <= 0 || height <= 0)
+        return false;
     size_t max_block_size = UINT16_MAX;
 
     /* Fit row filters and deflate overhead within a single IDAT chunk. */
@@ -884,7 +890,13 @@ static uint64_t get_timestamp_ns(void)
     LARGE_INTEGER freq, count;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&count);
-    return (uint64_t) (count.QuadPart * 1000000000ULL / freq.QuadPart);
+
+    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
+     * about 30 minutes at a 10 MHz counter
+     */
+    uint64_t ticks = (uint64_t) count.QuadPart;
+    uint64_t hz = (uint64_t) freq.QuadPart;
+    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -901,9 +913,12 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     if (!ctx || !shm_name || ctx->shm.enabled)
         return false;
 
-    /* Store SHM name */
+    /* A portable name: '/' then at least one more character, and no other '/'
+     * (Windows uses what follows the '/')
+     */
     size_t name_len = strlen(shm_name);
-    if (name_len >= sizeof(ctx->shm.name))
+    if (name_len < 2 || name_len >= sizeof(ctx->shm.name) ||
+        shm_name[0] != '/' || strchr(shm_name + 1, '/'))
         return false;
     memcpy(ctx->shm.name, shm_name, name_len + 1);
 
@@ -920,6 +935,14 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     if (!hMapFile)
         return false;
 
+    /* A mapping someone else already created under this name may be open to
+     * them: refuse it rather than publish the framebuffer in it.
+     */
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(hMapFile);
+        return false;
+    }
+
     ctx->shm.base =
         MapViewOfFile(hMapFile, FILE_MAP_ALL_ACCESS, 0, 0, ctx->shm.size);
     if (!ctx->shm.base) {
@@ -932,11 +955,21 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     off_t mapping_size = (off_t) ctx->shm.size;
     if (mapping_size < 0 || (uintmax_t) mapping_size != ctx->shm.size)
         return false;
-    int fd = shm_open(shm_name, O_CREAT | O_RDWR, 0666);
+
+    /* Create a fresh object only this user can open. An object left by a crash
+     * is replaced; one another user created (to read the framebuffer or send
+     * commands) cannot be unlinked, so that fails rather than being adopted.
+     */
+    int fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0 && errno == EEXIST && shm_unlink(shm_name) == 0)
+        fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
     if (fd < 0)
         return false;
 
-    if (ftruncate(fd, mapping_size) < 0) {
+    struct stat st;
+    if (fstat(fd, &st) < 0 || st.st_uid != geteuid() ||
+        (st.st_mode & 077) != 0 || st.st_size != 0 ||
+        ftruncate(fd, mapping_size) < 0) {
         close(fd);
         shm_unlink(shm_name);
         return false;
@@ -1012,6 +1045,20 @@ void iui_headless_disable_shm(iui_port_ctx *ctx)
 #endif
 }
 
+/* Set the directory for screenshots requested through SHM. */
+bool iui_headless_set_shm_screenshot_dir(iui_port_ctx *ctx, const char *dir)
+{
+    if (!ctx)
+        return false;
+    size_t len = dir ? strlen(dir) : 0;
+    if (len >= sizeof(ctx->shm.screenshot_dir))
+        return false;
+    if (len)
+        memcpy(ctx->shm.screenshot_dir, dir, len);
+    ctx->shm.screenshot_dir[len] = '\0';
+    return true;
+}
+
 /* Check if shared memory mode is enabled. */
 bool iui_headless_shm_enabled(iui_port_ctx *ctx)
 {
@@ -1034,12 +1081,22 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         return;
 
     iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
-    iui_shm_event_t *events = iui_shm_get_events(ctx->shm.base);
+    const iui_shm_event_t *events = iui_shm_get_events(ctx->shm.base);
 
-    /* Process all pending events */
-    while (hdr->event_read_idx != hdr->event_write_idx) {
-        uint32_t idx = hdr->event_read_idx % IUI_SHM_EVENT_RING_SIZE;
-        const iui_shm_event_t *ev = &events[idx];
+    /* The peer owns the indices: read them once, and treat more pending events
+     * than the ring holds as a broken writer whose events are dropped.
+     */
+    uint32_t read = hdr->event_read_idx, write = hdr->event_write_idx;
+    uint32_t pending = write - read;
+    if (pending > IUI_SHM_EVENT_RING_SIZE) {
+        hdr->event_read_idx = write;
+        return;
+    }
+
+    for (; pending > 0; pending--) {
+        /* A copy, so the peer cannot change an event while it is handled */
+        iui_shm_event_t copy = events[read % IUI_SHM_EVENT_RING_SIZE];
+        const iui_shm_event_t *ev = &copy;
 
         switch (ev->type) {
         case IUI_SHM_EVENT_MOUSE_MOVE:
@@ -1084,7 +1141,7 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         }
 
         /* Advance read index */
-        hdr->event_read_idx++;
+        hdr->event_read_idx = ++read;
     }
 #else
     (void) ctx;
@@ -1108,13 +1165,26 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
     hdr->response_status = IUI_SHM_STATUS_PENDING;
 
     switch (hdr->command) {
-    case IUI_SHM_CMD_SCREENSHOT:
-        if (memchr(hdr->command_path, '\0', sizeof(hdr->command_path)) &&
-            iui_headless_save_screenshot(ctx, hdr->command_path))
-            hdr->response_status = IUI_SHM_STATUS_OK;
-        else
-            hdr->response_status = IUI_SHM_STATUS_ERROR;
+    case IUI_SHM_CMD_SCREENSHOT: {
+        /* The peer names a file, not a path: it lands in the screenshot
+         * directory the host chose. Copy it first, so it cannot change between
+         * the check and the use.
+         */
+        char name[sizeof(hdr->command_path)];
+        memcpy(name, hdr->command_path, sizeof(name));
+        char path[sizeof(ctx->shm.screenshot_dir) + sizeof(name) + 1];
+        bool ok = ctx->shm.screenshot_dir[0] != '\0' &&
+                  memchr(name, '\0', sizeof(name)) && name[0] != '\0' &&
+                  !strchr(name, '/') && !strchr(name, '\\') &&
+                  strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+        if (ok) {
+            snprintf(path, sizeof(path), "%s/%s", ctx->shm.screenshot_dir,
+                     name);
+            ok = iui_headless_save_screenshot(ctx, path);
+        }
+        hdr->response_status = ok ? IUI_SHM_STATUS_OK : IUI_SHM_STATUS_ERROR;
         break;
+    }
 
     case IUI_SHM_CMD_RESET_STATS:
         iui_headless_reset_stats(ctx);

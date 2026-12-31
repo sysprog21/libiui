@@ -30,7 +30,7 @@
  *   assert magic == 0x49554953  # "SIUI"
  *
  *   # Inject mouse click
- *   event = struct.pack("<IffII", 1, 100.0, 200.0, 1, 0)  # MOUSE_CLICK
+ *   event = struct.pack("<IffII", 2, 100.0, 200.0, 1, 0)  # MOUSE_CLICK
  *   # Write to event ring buffer...
  *   ```
  *
@@ -80,7 +80,7 @@ typedef enum {
 /* Command Types for synchronous operations */
 typedef enum {
     IUI_SHM_CMD_NONE = 0,
-    IUI_SHM_CMD_SCREENSHOT = 1,  /* Save screenshot to path */
+    IUI_SHM_CMD_SCREENSHOT = 1,  /* Save screenshot as a file name */
     IUI_SHM_CMD_RESET_STATS = 2, /* Reset statistics counters */
     IUI_SHM_CMD_EXIT = 3,        /* Request graceful exit */
     IUI_SHM_CMD_GET_STATS = 4,   /* Copy stats to response area */
@@ -143,8 +143,11 @@ typedef struct {
     uint32_t response_seq;    /* Set to command_seq when processed */
     uint32_t response_status; /* iui_shm_status */
 
-    /* Command parameters (offset 88) */
-    char command_path[128]; /* Path for screenshot command */
+    /* Command parameters (offset 88) File name (no directory) for the
+     * screenshot command, saved in the directory set with
+     * iui_headless_set_shm_screenshot_dir()
+     */
+    char command_path[128];
 
     /* Padding to 256 bytes */
     uint8_t _reserved[40];
@@ -179,10 +182,23 @@ static inline uint32_t *iui_shm_get_framebuffer(void *shm_base)
 
 /* Enable shared memory mode with specified name (e.g., "/libiui_shm")
  *
- * Returns true on success. The name should start with '/' for POSIX shm_open
- * compatibility.
+ * The name starts with '/' and holds no other '/'. On POSIX the object is
+ * created anew, readable and writable only by the calling user; a stale one
+ * this user left is replaced, and one owned by another user makes this fail.
+ * Pick a name other users cannot guess or claim first, e.g. one that includes
+ * the user or process ID.
+ *
+ * Returns true on success.
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name);
+
+/* Let IUI_SHM_CMD_SCREENSHOT save into @dir (NULL or "" refuses the command,
+ * the default). The peer can only name a file in it: names holding '/' or '\',
+ * and "." or "..", are refused.
+ *
+ * Returns false if @dir is too long.
+ */
+bool iui_headless_set_shm_screenshot_dir(iui_port_ctx *ctx, const char *dir);
 
 /* Disable shared memory mode and unmap/unlink the shared memory */
 void iui_headless_disable_shm(iui_port_ctx *ctx);

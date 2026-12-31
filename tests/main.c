@@ -72,6 +72,7 @@ int main(int argc, char **argv)
     run_navigation_tests();
     run_bottom_sheet_tests();
     run_box_tests();
+    run_port_tests();
 
     /* Summary */
     if (g_tests_failed == 0) {
