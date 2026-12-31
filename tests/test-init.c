@@ -1,8 +1,8 @@
 /*
  * Initialization & Configuration Tests
  *
- * Tests for iui_init(), iui_config_t validation, memory requirements,
- * and bounds/limit enforcement.
+ * Tests for iui_init(), iui_config_t validation, memory requirements, and
+ * bounds/limit enforcement.
  */
 
 #include "common.h"

@@ -222,6 +222,7 @@ static void test_appbar_padding_16dp(void)
 }
 
 /* Touch Target Tests (Accessibility)
+ *
  * MD3 requires minimum 48dp touch target for interactive components
  */
 
@@ -277,6 +278,7 @@ static void test_touch_target_appbar_48dp(void)
 }
 
 /* State Layer Opacity Tests
+ *
  * MD3 spec: https://m3.material.io/foundations/interaction/states
  */
 
@@ -321,6 +323,7 @@ static void test_state_layer_disabled_38_percent(void)
 }
 
 /* Animation Duration Token Tests
+ *
  * MD3 spec: https://m3.material.io/styles/motion
  */
 
@@ -405,6 +408,7 @@ static void test_duration_long_2_500ms(void)
 }
 
 /* Easing Function Tests
+ *
  * MD3 spec: https://m3.material.io/styles/motion/easing-and-duration
  */
 
@@ -430,6 +434,7 @@ static void test_easing_emphasized_midpoint(void)
 }
 
 /* WCAG Accessibility Contrast Tests
+ *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
  */
 
@@ -492,7 +497,9 @@ static void test_contrast_ratio_order_independent(void)
 static void test_wcag_aa_normal_threshold(void)
 {
     TEST(wcag_aa_normal_threshold);
+
     /* WCAG AA normal text requires 4.5:1 contrast
+     *
      * Black on white passes (21:1)
      */
     ASSERT_TRUE(iui_wcag_aa_normal(0xFF000000, 0xFFFFFFFF));
@@ -504,7 +511,9 @@ static void test_wcag_aa_normal_threshold(void)
 static void test_wcag_aa_large_threshold(void)
 {
     TEST(wcag_aa_large_threshold);
+
     /* WCAG AA large text requires 3:1 contrast
+     *
      * Mid-gray on white should pass for large text but fail for normal
      * 0xFF777777 on white: ratio ~4.48:1 - passes AA large
      */
@@ -515,12 +524,15 @@ static void test_wcag_aa_large_threshold(void)
 static void test_wcag_aaa_normal_threshold(void)
 {
     TEST(wcag_aaa_normal_threshold);
+
     /* WCAG AAA normal text requires 7:1 contrast
+     *
      * Black on white passes (21:1)
      */
     ASSERT_TRUE(iui_wcag_aaa_normal(0xFF000000, 0xFFFFFFFF));
-    /* Dark gray on white at exactly 7:1 boundary
-     * 0xFF595959 is approximately 7:1 on white
+
+    /* Dark gray on white at exactly 7:1 boundary. 0xFF595959 is approximately
+     * 7:1 on white
      */
     float ratio = iui_contrast_ratio(0xFF595959, 0xFFFFFFFF);
     ASSERT_TRUE(ratio >= 6.5f); /* Close to threshold */
@@ -612,7 +624,9 @@ static void test_theme_validate_null(void)
 }
 
 /* Screen Reader Accessibility Tests
+ *
  * Reference: https://m3.material.io/foundations/accessible-design
+ *
  * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/
  */
 
@@ -920,6 +934,7 @@ static void test_a11y_push_pop(void)
 }
 
 /* MD3 Validation API Tests
+ *
  * Tests the validation functions in md3-validate.h
  */
 

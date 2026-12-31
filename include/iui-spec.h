@@ -1,20 +1,24 @@
-/* MD3 Component Specifications
+/*
+ * MD3 Component Specifications
+ *
  * Reference: Material Design 3 (MD3)
  *            https://m3.material.io/
  *
- * This header contains all MD3 dimension constants (in dp).
- * Include before iui.h to override defaults with custom values.
+ * This header contains all MD3 dimension constants (in dp). Include before
+ * iui.h to override defaults with custom values.
  *
  * Usage:
- * #define IUI_FAB_SIZE 64.f   // Override before including
- * #include "iui.h"
+ *   #define IUI_FAB_SIZE 64.f   // Override before including
+ *   #include "iui.h"
  */
 
 #ifndef IUI_SPEC_H_
 #define IUI_SPEC_H_
 
 /* MD3 Motion System - Duration Tokens
+ *
  * Reference: https://m3.material.io/styles/motion
+ *
  * All durations in seconds (multiply by 1000 for milliseconds)
  */
 
@@ -534,6 +538,7 @@
 #endif
 
 /* MD3 Shape Tokens - Named corner radii
+ *
  * Reference: https://m3.material.io/styles/shape
  */
 #ifndef IUI_SHAPE_FULL
@@ -544,6 +549,7 @@
 #endif
 
 /* MD3 State Layer Opacity
+ *
  * Reference: https://m3.material.io/foundations/interaction/states
  */
 #ifndef IUI_STATE_HOVER_ALPHA
@@ -566,6 +572,7 @@
 #endif
 
 /* MD3 Elevation/Shadow System
+ *
  * Reference: https://m3.material.io/styles/elevation
  */
 #ifndef IUI_SHADOW_KEY_LAYERS
@@ -582,6 +589,7 @@
 #endif
 
 /* MD3 Focus & Accessibility
+ *
  * Reference: https://m3.material.io/foundations/interaction/states
  */
 #ifndef IUI_FOCUS_RING_WIDTH
@@ -710,6 +718,7 @@
 #endif
 
 /* WCAG 2.1 Contrast Ratios
+ *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum
  */
 #ifndef IUI_WCAG_AA_NORMAL
@@ -726,6 +735,7 @@
 #endif
 
 /* MD3 Window Size Class Breakpoints (dp)
+ *
  * Reference: https://m3.material.io/foundations/layout/applying-layout
  */
 #ifndef IUI_BREAKPOINT_COMPACT

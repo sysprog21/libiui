@@ -4,8 +4,8 @@
 
 set -u -o pipefail
 
-# In CI environment, require all formatting tools to be present
-# Set CI=true to enforce tool presence (GitHub Actions sets this automatically)
+# In CI environment, require all formatting tools to be present. Set CI=true to
+# enforce tool presence (GitHub Actions sets this automatically)
 REQUIRE_TOOLS="${CI:-false}"
 
 C_FORMAT_EXIT=0

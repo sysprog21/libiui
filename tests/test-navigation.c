@@ -131,9 +131,9 @@ static void test_nav_bar_click_detection(void)
 
     static iui_nav_bar_state bar = {0};
 
-    /* Simulate click on second item */
-    /* For 3 items at width 300, each item is 100px wide */
-    /* Item 0: 0-100, Item 1: 100-200, Item 2: 200-300 */
+    /* Simulate click on second item. For 3 items at width 300, each item is
+     * 100px wide. Item 0: 0-100, Item 1: 100-200, Item 2: 200-300
+     */
     iui_update_mouse_pos(ctx, 150.f, 230.f); /* Middle of item 1 */
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 

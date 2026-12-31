@@ -134,7 +134,7 @@ static void box_resolve_sizes(float container_main,
     }
 
     /* Pass 3: clamp to min/max, then redistribute surplus/deficit among
-     * unclamped GROW siblings.  Once a child is frozen at its constraint it
+     * unclamped GROW siblings. Once a child is frozen at its constraint it
      * stays frozen across iterations (like CSS flexbox freeze semantics).
      * Iterate until no new clamping occurs.
      */
@@ -236,9 +236,9 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
     float pad_t = iui_spacing_snap(config->padding.top);
     float pad_b = iui_spacing_snap(config->padding.bottom);
 
-    /* Container bounds from current layout.
-     * cross is the cross-axis size: WIDTH for columns, HEIGHT for rows.
-     * box_depth was already incremented, so >1 means nested.
+    /* Container bounds from current layout. cross is the cross-axis size: WIDTH
+     * for columns, HEIGHT for rows. box_depth was already incremented, so >1
+     * means nested.
      */
     float cx = ctx->layout.x;
     float cy = ctx->layout.y;
@@ -274,9 +274,9 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
     box_resolve_sizes(container_main, config->child_count, config->sizes, gap,
                       e->computed);
 
-    /* Report required width for auto-sizing windows (row direction).
-     * Sum guaranteed minimum widths: FIXED values plus min constraints
-     * on GROW/PERCENT children that the solver cannot shrink below.
+    /* Report required width for auto-sizing windows (row direction). Sum
+     * guaranteed minimum widths: FIXED values plus min constraints on
+     * GROW/PERCENT children that the solver cannot shrink below.
      */
     if (config->direction == IUI_DIR_ROW) {
         float total_min = 0.f;
@@ -335,11 +335,10 @@ iui_rect_t iui_box_next(iui_context *ctx)
 
     /* Apply cross-axis alignment.
      *
-     * In immediate-mode we do not know the child's intrinsic cross size,
-     * so START/CENTER/END reduce the cross dimension to the main-axis size
-     * (making the slot square-ish) and offset accordingly.  Widgets that
-     * know their own height can further refine; STRETCH gives the full
-     * cross extent.
+     * In immediate-mode we do not know the child's intrinsic cross size, so
+     * START/CENTER/END reduce the cross dimension to the main-axis size (making
+     * the slot square-ish) and offset accordingly. Widgets that know their own
+     * height can further refine; STRETCH gives the full cross extent.
      */
     switch (e->config.align) {
     case IUI_CROSS_START:
@@ -386,9 +385,9 @@ void iui_box_end(iui_context *ctx)
     float pad_r = iui_spacing_snap(e->config.padding.right);
 
     if (is_col) {
-        /* origin_y already excludes top padding, so add it back.
-         * next_pos includes a trailing gap after the last child; subtract it.
-         * If no child was consumed, just advance by padding (no gap to remove).
+        /* origin_y already excludes top padding, so add it back. next_pos
+         * includes a trailing gap after the last child; subtract it. If no
+         * child was consumed, just advance by padding (no gap to remove).
          */
         float children_h = e->next_pos - e->origin_y;
         if (e->child_index > 0)
@@ -647,8 +646,9 @@ bool iui_begin_window(iui_context *ctx,
     if (w->options & IUI_WINDOW_RESIZABLE)
         iui_emit_box(ctx, handle_rect, 0.f, ctx->colors.outline_variant);
 
-    /* Push window content clip so nested clips (scroll, banners) intersect
-     * with window bounds instead of escaping when depth == 0. */
+    /* Push window content clip so nested clips (scroll, banners) intersect with
+     * window bounds instead of escaping when depth == 0.
+     */
     iui_rect_t win_clip = {
         .x = ctx->layout.x,
         .y = ctx->layout.y,
@@ -668,8 +668,9 @@ void iui_newline(iui_context *ctx)
         return;
     ctx->layout.y += ctx->row_height;
     if (ctx->active_scroll) {
-        /* Preserve scroll-constrained width (view_w - scrollbar) and
-         * reset x to the scroll-offset-adjusted left boundary. */
+        /* Preserve scroll-constrained width (view_w - scrollbar) and reset x to
+         * the scroll-offset-adjusted left boundary.
+         */
         ctx->layout.x =
             ctx->scroll_content_start_x - ctx->active_scroll->scroll_x;
     } else {
@@ -695,7 +696,8 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
 
 #ifndef NDEBUG
     /* Skip check for AUTO_SIZE windows: they legitimately start undersized and
-     * grow to fit after the first frame via iui_require_content_width. */
+     * grow to fit after the first frame via iui_require_content_width.
+     */
     if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE)) {
         assert(required_width <= ctx->layout.width + 0.5f &&
                "grid exceeds layout width; reduce cols/cell_w or widen window");
@@ -861,7 +863,8 @@ void iui_end_frame(iui_context *ctx)
                "leaked clip region across frame boundary");
     if (ctx->clip.depth != 0) {
         /* Release recovery: reset both logical and renderer clip state so the
-         * next frame starts clean rather than with stale clipping applied. */
+         * next frame starts clean rather than with stale clipping applied.
+         */
         ctx->clip.depth = 0;
         ctx->current_clip = (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX};
         ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,

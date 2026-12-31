@@ -267,8 +267,8 @@ static void test_clip_outside_window(void)
     iui_rect_t rect = {0, 0, 100, 100};
     bool success = iui_push_clip(ctx, rect);
 
-    /* Clip outside window may succeed (implementation-dependent).
-     * The state should remain consistent regardless.
+    /* Clip outside window may succeed (implementation-dependent). The state
+     * should remain consistent regardless.
      */
     if (success) {
         /* If push succeeded, pop should be safe */

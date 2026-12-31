@@ -1,8 +1,8 @@
 /*
  * Layout System Tests
  *
- * Tests for grid layout, window auto-sizing, and spacing snap.
- * Box container tests are in test-box.c.
+ * Tests for grid layout, window auto-sizing, and spacing snap. Box container
+ * tests are in test-box.c.
  */
 
 #include "common.h"
@@ -86,8 +86,10 @@ static void test_window_autosize_expands_to_content(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* After frame 1: min_width should be updated to fit content */
-    /* content (450) + padding*4 (32) = 482, but also consider title min */
+    /* After frame 1: min_width should be updated to fit content
+     *
+     * content (450) + padding*4 (32) = 482, but also consider title min
+     */
     const iui_window *w = &ctx->windows[0];
     ASSERT_TRUE(w->min_width >= 450.0f); /* Should accommodate content */
 
@@ -204,13 +206,17 @@ static void test_spacing_snap(void)
     ASSERT_NEAR(result, 12.0f, 0.001f);
 
     result = iui_spacing_snap(10.0f);
-    /* 10.0 / 4 = 2.5, roundf(2.5) = 3 (rounds away from zero on halfway), 3 * 4
-     * = 12 */
+
+    /* roundf() rounds away from zero on halfway:
+     *   10.0 / 4 = 2.5, roundf(2.5) = 3, 3 * 4 = 12
+     */
     ASSERT_NEAR(result, 12.0f, 0.001f);
 
     result = iui_spacing_snap(2.0f);
-    /* 2.0 / 4 = 0.5, roundf(0.5) = 1 (rounds away from zero on halfway), 1 * 4
-     * = 4 */
+
+    /* roundf() rounds away from zero on halfway:
+     *   2.0 / 4 = 0.5, roundf(0.5) = 1, 1 * 4 = 4
+     */
     ASSERT_NEAR(result, 4.0f, 0.001f);
 
     PASS();

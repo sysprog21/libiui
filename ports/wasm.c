@@ -56,6 +56,7 @@ struct iui_port_ctx {
 };
 
 /* Global context for JavaScript callbacks
+ *
  * WebAssembly is single-threaded, so this is safe.
  */
 static iui_port_ctx *g_wasm_ctx = NULL;
@@ -237,6 +238,7 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
     g_wasm_ctx = ctx;
 
     /* Initialize Canvas via JavaScript
+     *
      * IuiCanvas is defined in assets/web/iui-wasm.js which must be loaded
      * before the WASM module. This avoids complex EM_ASM with object literals.
      */
@@ -289,12 +291,12 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    /* Re-establish global context each frame.
-     * After emscripten_set_main_loop_arg() exits main() via throw "unwind"
-     * with -sASYNCIFY, the g_wasm_ctx global (BSS-resident, initialized to
-     * NULL) is lost across the main-loop unwind transition. The ctx passed
-     * through the port function table remains valid (heap-allocated), so we
-     * restore the global here before JS event callbacks reference it.
+    /* Re-establish global context each frame. After
+     * emscripten_set_main_loop_arg() exits main() via throw "unwind" with
+     * -sASYNCIFY, the g_wasm_ctx global (BSS-resident, initialized to NULL) is
+     * lost across the main-loop unwind transition. The ctx passed through the
+     * port function table remains valid (heap-allocated), so we restore the
+     * global here before JS event callbacks reference it.
      */
     g_wasm_ctx = ctx;
 
@@ -336,7 +338,9 @@ static void wasm_begin_frame(iui_port_ctx *ctx)
 
 
     /* clang-format off */
-    /* Reset canvas transform, clear with background color, and prepare clip stack */
+    /* Reset canvas transform, clear with background color, and prepare clip
+     * stack
+     */
     EM_ASM({
             const context = IuiCanvas.getContext();
             if (context) {
@@ -475,8 +479,8 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
         return;
 
     /* Map browser button to iui_mouse_button enum:
-     * Browser: 0=left, 1=middle, 2=right
-     * iui: IUI_MOUSE_LEFT=1, IUI_MOUSE_RIGHT=2, IUI_MOUSE_MIDDLE=4
+     * - Browser: 0=left, 1=middle, 2=right
+     * - iui: IUI_MOUSE_LEFT=1, IUI_MOUSE_RIGHT=2, IUI_MOUSE_MIDDLE=4
      */
     uint8_t iui_button = 0;
     switch (button) {

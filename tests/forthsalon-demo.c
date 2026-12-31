@@ -341,6 +341,7 @@ static bool fs_handle_token(fs_compiler_t *c, const char *token)
     }
 
     /* Comment: backslash to end of line — handled in tokenizer
+     *
      * Comment: ( ... ) — handled in tokenizer
      */
 
@@ -965,9 +966,9 @@ static void fs_render_canvas(iui_port_ctx *port,
     float cw = side / (float) w;
     float ch = side / (float) h;
 
-    /* Row-based RLE with pixel-boundary snapping.
-     * floorf/ceilf on cell edges ensures adjacent cells share the exact same
-     * boundary pixel, eliminating sub-pixel gaps between rows.
+    /* Row-based RLE with pixel-boundary snapping. floorf/ceilf on cell edges
+     * ensures adjacent cells share the exact same boundary pixel, eliminating
+     * sub-pixel gaps between rows.
      */
     for (int py = 0; py < h; py++) {
         float y0 = floorf(oy + (float) py * ch);

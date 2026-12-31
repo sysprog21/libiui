@@ -108,6 +108,7 @@ struct iui_port_ctx {
 };
 
 /* Color manipulation - map to public API from headless.h
+ *
  * Note: These macros bridge headless.h API to port-common.h implementation
  */
 #define get_alpha(c) iui_color_alpha(c)
@@ -433,9 +434,10 @@ static bool headless_poll_events(iui_port_ctx *ctx)
     ctx->pending_input.shift_down = false;
 
     /* Update delta time.
-     * Note: clock() measures CPU time, not wall time. For headless testing,
-     * a fixed frame time ensures consistent, deterministic behavior regardless
-     * of actual elapsed time. This matches expected 60fps.
+     *
+     * Note: clock() measures CPU time, not wall time. For headless testing, a
+     * fixed frame time ensures consistent, deterministic behavior regardless of
+     * actual elapsed time. This matches expected 60fps.
      */
     ctx->delta_time =
         IUI_PORT_FRAME_DT; /* Fixed ~60fps for deterministic testing */
@@ -645,8 +647,8 @@ const iui_port_t g_iui_port = {
     .get_native_renderer = headless_get_native_renderer,
 };
 
-/* Test Harness API - Additional functions for automated testing.
- * These are not part of the standard port interface.
+/* Test Harness API - Additional functions for automated testing. These are not
+ * part of the standard port interface.
  */
 
 /* Set max frames before auto-exit (0 = unlimited) */
@@ -707,9 +709,7 @@ const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx)
 #endif
 }
 
-/*
- * Get framebuffer dimensions.
- */
+/* Get framebuffer dimensions. */
 void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
                                        int *width,
                                        int *height)
@@ -869,6 +869,7 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     }
 
     /* Create uncompressed zlib stream (DEFLATE store mode).
+     *
      * Format: zlib header (2 bytes) + deflate blocks + adler32 (4 bytes)
      *
      * Each deflate store block:
@@ -1005,6 +1006,7 @@ void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color)
 }
 
 /* Shared Memory API Implementation (HEAD3)
+ *
  * Enables external tools to interact with the headless backend via IPC.
  */
 
@@ -1023,8 +1025,8 @@ static uint64_t get_timestamp_ns(void)
 #endif
 }
 
-/* Enable shared memory mode.
- * Creates a shared memory region that external tools can access.
+/* Enable shared memory mode. Creates a shared memory region that external tools
+ * can access.
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 {

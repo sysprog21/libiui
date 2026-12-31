@@ -1,8 +1,8 @@
 /*
  * Rendering Benchmark
  *
- * Profiles the rendering pipeline under realistic application workloads.
- * Uses a simulated backend with per-call costs that model real hardware:
+ * Profiles the rendering pipeline under realistic application workloads. Uses a
+ * simulated backend with per-call costs that model real hardware:
  *
  *   draw_box   : pixel fill proportional to area
  *   draw_text  : glyph rasterization (area per character)
@@ -81,10 +81,10 @@ static void sim_draw_text(float x,
 
 /* Font shaping simulation.
  *
- * Models per-glyph work that a real font backend performs:
- * glyph-advance table lookup + kerning pair probe. The volatile tables prevent
- * the compiler from constant-folding the result, making each call cost ~2
- * cache-line touches per character.
+ * Models per-glyph work that a real font backend performs: glyph-advance table
+ * lookup + kerning pair probe. The volatile tables prevent the compiler from
+ * constant-folding the result, making each call cost ~2 cache-line touches per
+ * character.
  */
 static volatile float g_glyph_advances[256];
 static volatile uint8_t g_kern_table[256];
@@ -254,10 +254,10 @@ static void scene_form(iui_context *ctx)
     iui_end_frame(ctx);
 }
 
-/* Scene D: Dialog - small overlay window (partial-screen update).
- * This is the primary use-case for ink-bounds: only the dialog region (roughly
- * 60% x 30% of screen) needs to be blitted to the display, saving ~80% of the
- * framebuffer transfer cost.
+/* Scene D: Dialog - small overlay window (partial-screen update). This is the
+ * primary use-case for ink-bounds: only the dialog region (roughly 60% x 30% of
+ * screen) needs to be blitted to the display, saving ~80% of the framebuffer
+ * transfer cost.
  */
 static void scene_dialog(iui_context *ctx)
 {
@@ -481,9 +481,9 @@ int main(void)
     analyze_text_cache(ctx, scene_form, "Form");
     analyze_text_cache(ctx, scene_dialog, "Dialog");
 
-    /* Backend cost model: estimates real-world savings from ink-bounds
-     * partial blit + text cache.  Based on measured pixel counts and
-     * text_width call counts from the scenes above.
+    /* Backend cost model: estimates real-world savings from ink-bounds partial
+     * blit + text cache. Based on measured pixel counts and text_width call
+     * counts from the scenes above.
      */
     print_header("Estimated Backend Savings");
     {

@@ -10,11 +10,13 @@ void iui_update_mouse_pos(iui_context *ctx, float x, float y)
     ctx->mouse_pos = (iui_vec2) {x, y};
 }
 
-/* Multi-button mouse update */
-void iui_update_mouse_buttons(
-    iui_context *ctx,
-    uint8_t pressed,  /* buttons pressed this frame */
-    uint8_t released) /* buttons released this frame */
+/* Multi-button mouse update
+ * @pressed: buttons pressed this frame
+ * @released: buttons released this frame
+ */
+void iui_update_mouse_buttons(iui_context *ctx,
+                              uint8_t pressed,
+                              uint8_t released)
 {
     if (!ctx)
         return;
@@ -58,7 +60,9 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy)
 {
     if (!ctx)
         return;
+
     /* Accumulate scroll delta for this frame
+     *
      * Will be applied in iui_scroll_begin if mouse is over viewport
      */
     ctx->scroll_wheel_dx += dx;

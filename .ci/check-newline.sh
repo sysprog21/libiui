@@ -5,9 +5,11 @@ set -e -u -o pipefail
 ret=0
 show=0
 
-# Check all tracked text files for trailing newlines
-# Excludes: externals/ (third-party code with own style), binary files
-# Reference: https://medium.com/@alexey.inkin/how-to-force-newline-at-end-of-files-and-why-you-should-do-it-fdf76d1d090e
+# Check all tracked text files for trailing newlines. Excludes: externals/
+# (third-party code with own style), binary files.
+#
+# Reference:
+# https://medium.com/@alexey.inkin/how-to-force-newline-at-end-of-files-and-why-you-should-do-it-fdf76d1d090e
 while IFS= read -rd '' f; do
 	# Skip externals directory (third-party code)
 	case "$f" in

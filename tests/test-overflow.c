@@ -125,10 +125,11 @@ static void test_large_coord_clip(void)
     reset_counters();
 
     /* Push clip with very large coordinates entirely outside the window content
-     * area.  iui_begin_window now pushes the window clip onto the stack, so
-     * any nested clip is intersected with it.  A clip at x=100000 is well
-     * beyond the window right edge (~384px) — the intersection collapses it
-     * to an empty rect, which the renderer receives as (0,0)-(0,0). */
+     * area. iui_begin_window now pushes the window clip onto the stack, so any
+     * nested clip is intersected with it. A clip at x=100000 is well beyond the
+     * window right edge (~384px) — the intersection collapses it to an empty
+     * rect, which the renderer receives as (0,0)-(0,0).
+     */
     iui_rect_t large_clip = {100000.f, 100000.f, 50000.f, 50000.f};
     bool success = iui_push_clip(ctx, large_clip);
     ASSERT_TRUE(success);
@@ -140,16 +141,19 @@ static void test_large_coord_clip(void)
     iui_pop_clip(ctx);
 
     /* Test negative coordinates: the clip partially overlaps the window content
-     * area, so the intersection result is bounded to the window clip.
-     * min_x will be the window content left edge (not the negative origin). */
+     * area, so the intersection result is bounded to the window clip. min_x
+     * will be the window content left edge (not the negative origin).
+     */
     iui_rect_t neg_clip = {-100.f, -100.f, 200.f, 200.f};
     success = iui_push_clip(ctx, neg_clip);
     ASSERT_TRUE(success);
+
     /* The negative origin is clamped to the window content left/top edge.
      * Window at (0,0,400,300), padding=8, row_height=24:
      *   content_x = 2*padding = 16
      *   content_y = 2*padding + row_height = 40
-     * neg_clip {-100,-100,200,200} ∩ win_clip → min_x=16, min_y=40 */
+     * neg_clip {-100,-100,200,200} ∩ win_clip → min_x=16, min_y=40
+     */
     ASSERT_EQ(g_last_clip_min_x, 16);
     ASSERT_EQ(g_last_clip_min_y, 40);
 

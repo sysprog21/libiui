@@ -23,6 +23,7 @@ extern "C" {
 #endif
 
 /* Shared constants for port implementations
+ *
  * These eliminate duplication across sdl2.c, wasm.c, etc.
  */
 #ifndef IUI_PORT_PI
@@ -34,7 +35,8 @@ extern "C" {
 #endif
 
 /* Calculate adaptive segment count for Bezier curves based on Manhattan
- * distance */
+ * distance
+ */
 #define IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y)    \
     ((int) fminf(fmaxf((fabsf((p1x) - (p0x)) + fabsf((p1y) - (p0y)) +  \
                         fabsf((p2x) - (p1x)) + fabsf((p2y) - (p1y)) +  \
@@ -44,7 +46,8 @@ extern "C" {
                  12.f))
 
 /* Calculate arc segment count based on radius and arc angle (clamped to [8,
- * 128]) */
+ * 128])
+ */
 #define IUI_ARC_SEGMENTS(radius, arc_angle)                      \
     ((int) fmaxf(8.f, fminf(128.f, (radius) * fabsf(arc_angle) / \
                                        (float) IUI_PORT_PI * 16.f)))
@@ -131,6 +134,7 @@ extern "C" {
     }
 
 /* Default frame timing constant (~60fps)
+ *
  * Used by headless and WASM ports for consistent timing behavior
  */
 #ifndef IUI_PORT_FRAME_DT
@@ -169,8 +173,8 @@ static inline void iui_port_consume_input(iui_port_input *dst,
     src->scroll_y = 0.f;
 }
 
-/* Port lifecycle helper: request exit from application.
- * Sets both running and exit_requested flags consistently.
+/* Port lifecycle helper: request exit from application. Sets both running and
+ * exit_requested flags consistently.
  */
 static inline void iui_port_request_exit(bool *running, bool *exit_requested)
 {
@@ -180,8 +184,8 @@ static inline void iui_port_request_exit(bool *running, bool *exit_requested)
 
 /* Backend interface - function pointers for platform abstraction.
  *
- * All coordinates are in logical (window) units. Backends handle HiDPI
- * scaling internally and transparently.
+ * All coordinates are in logical (window) units. Backends handle HiDPI scaling
+ * internally and transparently.
  */
 typedef struct {
     /* Initialize the backend and create a window.
@@ -192,14 +196,14 @@ typedef struct {
     /* Shutdown the backend and release all resources. */
     void (*shutdown)(iui_port_ctx *ctx);
 
-    /* Perform platform-specific configuration after init.
-     * Called once after init() to set up DPI scaling, color format, etc.
+    /* Perform platform-specific configuration after init. Called once after
+     * init() to set up DPI scaling, color format, etc.
      */
     void (*configure)(iui_port_ctx *ctx);
 
     /* Poll and process platform events.
-     * Returns false when the application should exit (window closed).
-     * Queues input events internally for retrieval via get_input().
+     * Returns false when the application should exit (window closed). Queues
+     * input events internally for retrieval via get_input().
      */
     bool (*poll_events)(iui_port_ctx *ctx);
 
@@ -271,14 +275,14 @@ typedef struct {
 
 /* Global backend instance - selected at compile-time.
  *
- * Each backend (sdl2.c, wasm.c, etc.) defines this symbol.
- * Only one backend is linked into each build.
+ * Each backend (sdl2.c, wasm.c, etc.) defines this symbol. Only one backend is
+ * linked into each build.
  */
 extern const iui_port_t g_iui_port;
 
-/* Helper: Apply queued input to an iui_context.
- * This is a convenience function that can be called by applications
- * after poll_events() to update the UI context.
+/* Helper: Apply queued input to an iui_context. This is a convenience function
+ * that can be called by applications after poll_events() to update the UI
+ * context.
  */
 static inline void iui_port_apply_input(iui_context *ui,
                                         const iui_port_input *input)

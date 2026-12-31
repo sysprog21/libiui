@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 # Build WebAssembly version and prepare deployment artifacts
+#
 # Usage: .ci/build-wasm.sh [build|deploy-prep]
 
 set -euo pipefail

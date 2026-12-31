@@ -3,13 +3,14 @@
 #include "internal.h"
 
 /* Top App Bar
+ *
  * Heights per variant (MD3 spec):
  * - Small/Center: 64dp fixed
  * - Medium: 112dp expanded -> 64dp collapsed
  * - Large: 152dp expanded -> 64dp collapsed
  *
  * Layout:
- * [16dp] [nav_icon 48dp] [16dp] [title] ... [action 48dp]* [16dp]
+ *   [16dp] [nav_icon 48dp] [16dp] [title] ... [action 48dp]* [16dp]
  */
 
 bool iui_top_app_bar(iui_context *ctx,
@@ -75,6 +76,7 @@ bool iui_top_app_bar(iui_context *ctx,
     /* Draw elevation shadow if scrolled (Level 2) */
     if (collapse_progress > 0.f) {
         iui_rect_t shadow_rect = {bar_x, bar_y, bar_width, bar_height};
+
         /* Only draw shadow after scroll threshold to avoid flicker at start.
          * This threshold ensures shadow appears smoothly as user scrolls.
          */

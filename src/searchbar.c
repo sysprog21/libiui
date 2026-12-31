@@ -224,7 +224,9 @@ bool iui_search_bar(iui_context *ctx,
 }
 
 /* Search View Implementation
+ *
  * Reference: https://m3.material.io/components/search
+ *
  * Full-screen modal search experience with suggestions
  */
 

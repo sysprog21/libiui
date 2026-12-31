@@ -656,16 +656,15 @@ void iui_draw_line_soft(iui_context *ctx,
                          0.f, color);
         } else {
             /* For diagonal lines without rotation support, approximate with
-             * bounding box or thin rects.
-             * Since rotation is not available in draw_box, best effort with
-             * either horizontal or vertical approximation or just skipping if
-             * strictly diagonal is required but unsupported. However, for
-             * icons like 'X' or checkmark, axis-aligned boxes are poor
-             * approximations. A better fallback for diagonals in immediate mode
-             * without rotation is often just a box that covers the extent, or
-             * multiple small boxes (Bresenham style) which is too expensive
-             * here. Let's stick to the behavior used in icons.c previously: use
-             * a box that approximates the major axis.
+             * bounding box or thin rects. Since rotation is not available in
+             * draw_box, best effort with either horizontal or vertical
+             * approximation or just skipping if strictly diagonal is required
+             * but unsupported. However, for icons like 'X' or checkmark,
+             * axis-aligned boxes are poor approximations. A better fallback for
+             * diagonals in immediate mode without rotation is often just a box
+             * that covers the extent, or multiple small boxes (Bresenham style)
+             * which is too expensive here. Let's stick to the behavior used in
+             * icons.c previously: use a box that approximates the major axis.
              */
             if (fabsf(dx) > fabsf(dy)) {
                 float my = (y0 + y1) * 0.5f;
@@ -713,12 +712,13 @@ void iui_draw_circle_soft(iui_context *ctx,
                                        radius * 2.f},
                          radius, fill_color);
         }
+
         /* If stroked (border), simulate with two boxes or just one filled box
          * with stroke color if no fill. 'draw_box' does not support borders
-         * natively. Assuming 'draw_box' is filled.
-         * To fake a stroke with 'draw_box', a larger box would need to be drawn
-         * behind a smaller box, but the background color cannot be guaranteed.
-         * So, just draw the filled shape for stroke color if fill is empty.
+         * natively. Assuming 'draw_box' is filled. To fake a stroke with
+         * 'draw_box', a larger box would need to be drawn behind a smaller box,
+         * but the background color cannot be guaranteed. So, just draw the
+         * filled shape for stroke color if fill is empty.
          */
         if (stroke_color && !fill_color) {
             /* Crude approximation: just draw a filled square for the outline */
@@ -754,9 +754,9 @@ void iui_draw_arc_soft(iui_context *ctx,
         ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width,
                                color, ctx->renderer.user);
     } else {
-        /* Fallback: very rough approximation using a box.
-         * Since arcs are often used for parts of circles (like eyes), a box
-         * might be ugly but functional. Try to bound the arc.
+        /* Fallback: very rough approximation using a box. Since arcs are often
+         * used for parts of circles (like eyes), a box might be ugly but
+         * functional. Try to bound the arc.
          *
          * Simplified: just draw a small box at the center to indicate something
          * is there
@@ -930,6 +930,7 @@ void iui_draw_state_layer(iui_context *ctx,
 }
 
 /* MD3 Elevation Shadow System
+ *
  * Multi-layer shadow rendering following Material Design 3 guidelines
  *
  * Material Design 3 shadows consist of two components:
@@ -944,12 +945,12 @@ void iui_draw_state_layer(iui_context *ctx,
  * - Creates subtle depth around edges
  *
  * Shadow parameters per elevation level (dp values from MD3 spec):
- * elevation_0: No shadow (flat)
- * elevation_1: key=1dp, ambient=1dp (cards, chips)
- * elevation_2: key=2dp, ambient=1dp (buttons, FAB at rest)
- * elevation_3: key=4dp, ambient=2dp (menus, dialogs)
- * elevation_4: key=6dp, ambient=3dp (navigation drawers)
- * elevation_5: key=8dp, ambient=4dp (modals, FAB pressed)
+ * - elevation_0: No shadow (flat)
+ * - elevation_1: key=1dp, ambient=1dp (cards, chips)
+ * - elevation_2: key=2dp, ambient=1dp (buttons, FAB at rest)
+ * - elevation_3: key=4dp, ambient=2dp (menus, dialogs)
+ * - elevation_4: key=6dp, ambient=3dp (navigation drawers)
+ * - elevation_5: key=8dp, ambient=4dp (modals, FAB pressed)
  */
 
 #ifdef CONFIG_FEATURE_SHADOWS
@@ -957,6 +958,7 @@ void iui_draw_state_layer(iui_context *ctx,
 /* Shadow configuration constants defined in iui-spec.h */
 
 /* Per-level shadow parameters (key_offset, key_spread, ambient_spread)
+ *
  * Based on MD3 elevation dp values scaled for typical UI
  */
 static const float iui_shadow_params[][3] = {
@@ -997,6 +999,7 @@ void iui_draw_shadow(iui_context *ctx,
     float ambient_spread = iui_shadow_params[level][2];
 
     /* Render ambient shadow (omnidirectional, no offset)
+     *
      * Draws first (furthest back) to create soft halo effect
      */
     for (int i = 0; i < IUI_SHADOW_AMBIENT_LAYERS; i++) {
@@ -1022,6 +1025,7 @@ void iui_draw_shadow(iui_context *ctx,
     }
 
     /* Render key shadow (directional, offset down)
+     *
      * Light source is above, so shadow falls below with slight right offset
      */
     for (int i = 0; i < IUI_SHADOW_KEY_LAYERS; i++) {

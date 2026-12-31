@@ -340,8 +340,9 @@ static void test_bottom_sheet_scrim_click(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* Scrim click may close the modal sheet (implementation dependent) */
-    /* Just verify it doesn't crash */
+    /* Scrim click may close the modal sheet (implementation dependent). Just
+     * verify it doesn't crash
+     */
 
     free(buffer);
     PASS();

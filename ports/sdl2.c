@@ -1,8 +1,8 @@
 /*
  * SDL2 Backend Implementation for libiui
  *
- * This file implements the iui_port_t interface using SDL2.
- * All HiDPI scaling is handled transparently.
+ * This file implements the iui_port_t interface using SDL2. All HiDPI scaling
+ * is handled transparently.
  *
  * Architecture:
  *   Unlike headless.c and wasm.c which use software rendering via port-sw.h's
@@ -29,6 +29,7 @@ struct iui_port_ctx {
     float font_height; /* Logical font height for libiui */
 
     /* Vector path state for font rendering (uses shared state from port-sw.h)
+     *
      * Note: Path points are stored in physical (scaled) coordinates.
      */
     iui_path_state_t path;
@@ -317,9 +318,9 @@ static void sdl2_draw_arc(float cx,
 
 /* Vector Font Callbacks (iui_vector_t implementation)
  *
- * Uses shared path state and Bezier tessellation from port-sw.h.
- * Path points are stored in physical (scaled) coordinates for direct
- * rendering to SDL_Renderer without per-point scaling overhead.
+ * Uses shared path state and Bezier tessellation from port-sw.h. Path points
+ * are stored in physical (scaled) coordinates for direct rendering to
+ * SDL_Renderer without per-point scaling overhead.
  */
 
 static void sdl2_path_move(float x, float y, void *user)
@@ -397,8 +398,8 @@ static inline int clamp_segs(float radius, int lo, int hi)
     return (s < lo) ? lo : ((s > hi) ? hi : s);
 }
 
-/* Draw antialiased round cap at endpoint using geometry triangles.
- * Uses a center vertex + inner ring (solid) + outer ring (transparent fringe).
+/* Draw antialiased round cap at endpoint using geometry triangles. Uses a
+ * center vertex + inner ring (solid) + outer ring (transparent fringe).
  */
 static void draw_aa_cap(SDL_Renderer *r,
                         float cx,
@@ -464,8 +465,8 @@ static void sdl2_path_stroke(float width, uint32_t color, void *user)
     if (r_inner < 0.f)
         r_inner = 0.f;
 
-    /* Batched geometry: 8 vertices and 18 indices per segment.
-     * Max 255 segments per batch → 2040 verts, 4590 indices.
+    /* Batched geometry: 8 vertices and 18 indices per segment. Max 255 segments
+     * per batch → 2040 verts, 4590 indices.
      */
     SDL_Vertex verts[STROKE_MAX_VERTS];
     int indices[STROKE_MAX_INDICES];

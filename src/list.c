@@ -1,4 +1,6 @@
-/* List component implementation
+/*
+ * List component implementation
+ *
  * Reference: https://m3.material.io/components/lists
  */
 

@@ -1,9 +1,9 @@
 /*
  * md3-validate.h - MD3 Specification Validation
  *
- * Stateless validation functions for Material Design 3 compliance.
- * These functions are used by tests (test-md3-gen.inc) to verify
- * that component dimensions meet MD3 specifications.
+ * Stateless validation functions for Material Design 3 compliance. These
+ * functions are used by tests (test-md3-gen.inc) to verify that component
+ * dimensions meet MD3 specifications.
  *
  * Usage:
  *   #include "md3-validate.h"

@@ -1,4 +1,6 @@
-/* Navigation component implementation
+/*
+ * Navigation component implementation
+ *
  * Reference: https://m3.material.io/components/navigation-rail
  *            https://m3.material.io/components/navigation-bar
  *            https://m3.material.io/components/navigation-drawer
@@ -92,9 +94,9 @@ bool iui_nav_rail_item(iui_context *ctx,
 
     bool selected = (state->selected == index);
 
-    /* In collapsed mode the indicator sits at the top of the item (4dp
-     * margin) so the label has room below.  In expanded mode the label
-     * is inline (right of the icon), so the indicator is centered.
+    /* In collapsed mode the indicator sits at the top of the item (4dp margin)
+     * so the label has room below. In expanded mode the label is inline (right
+     * of the icon), so the indicator is centered.
      */
     float indicator_y;
     if (state->expanded)
@@ -111,8 +113,10 @@ bool iui_nav_rail_item(iui_context *ctx,
         if (state->expanded) {
             indicator_x = state->x + 12.f;
             float text_width = label ? iui_get_text_width(ctx, label) : 0;
+
             /* icon column (68dp from indicator_x) + 12dp gap + label + 12dp
-             * trailing = IUI_NAV_RAIL_WIDTH + text_width */
+             * trailing = IUI_NAV_RAIL_WIDTH + text_width
+             */
             float indicator_w = IUI_NAV_RAIL_WIDTH + text_width;
             iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_w,
                                          IUI_NAV_RAIL_INDICATOR_HEIGHT};
@@ -487,6 +491,7 @@ void iui_nav_drawer_end(iui_context *ctx, const iui_nav_drawer_state *state)
 }
 
 /* Bottom App Bar
+ *
  * Reference: https://m3.material.io/components/bottom-app-bar
  */
 
@@ -731,7 +736,8 @@ bool iui_side_sheet_begin(iui_context *ctx,
     state->height = sheet_height;
 
     /* Using a fixed absolute layout for internal elements (you can also just
-     * set ctx->layout) */
+     * set ctx->layout)
+     */
     ctx->layout.x = animated_x + IUI_SIDE_SHEET_PADDING;
     ctx->layout.y = IUI_SIDE_SHEET_PADDING;
     ctx->layout.width = sheet_width - IUI_SIDE_SHEET_PADDING * 2;

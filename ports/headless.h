@@ -1,8 +1,8 @@
 /*
  * ports/headless.h - Headless Backend Test Harness API
  *
- * This header exposes testing utilities for automated UI testing.
- * NOT part of the core libiui API - only for test infrastructure.
+ * This header exposes testing utilities for automated UI testing. NOT part of
+ * the core libiui API - only for test infrastructure.
  *
  * C Usage:
  *   #include "ports/port.h"
@@ -78,6 +78,7 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint);
 /* Framebuffer Access API */
 
 /* Get raw framebuffer pointer (ARGB32 format)
+ *
  * Returns NULL if framebuffer not enabled.
  */
 const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx);
@@ -88,6 +89,7 @@ void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
                                        int *height);
 
 /* Get pixel color at (x, y)
+ *
  * Returns 0 if out of bounds.
  */
 uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y);
@@ -98,6 +100,7 @@ void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color);
 /* Screenshot Export API */
 
 /* Save framebuffer as PNG file
+ *
  * Returns true on success.
  */
 bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path);
@@ -123,8 +126,8 @@ void iui_headless_reset_stats(iui_port_ctx *ctx);
 
 /* Color Helpers (for pixel verification)
  *
- * These are thin wrappers around port-sw.h color functions.
- * Provided for API consistency in test code.
+ * These are thin wrappers around port-sw.h color functions. Provided for API
+ * consistency in test code.
  */
 #include "port-sw.h"
 

@@ -380,9 +380,9 @@ static void test_textfield_with_selection_registers(void)
     PASS();
 }
 
-/* Test focus persists across frames when field is rendered each frame.
- * This test catches bugs where text input widgets fail to register,
- * causing focus to be cleared at frame end.
+/* Test focus persists across frames when field is rendered each frame. This
+ * test catches bugs where text input widgets fail to register, causing focus to
+ * be cleared at frame end.
  */
 static void test_search_bar_focus_persists(void)
 {
@@ -424,8 +424,8 @@ static void test_search_bar_focus_persists(void)
     PASS();
 }
 
-/* Test that unregistered text field loses focus (negative test).
- * Verifies the tracking system correctly clears stale focus.
+/* Test that unregistered text field loses focus (negative test). Verifies the
+ * tracking system correctly clears stale focus.
  */
 static void test_unregistered_field_loses_focus(void)
 {
@@ -484,10 +484,10 @@ static void test_search_view_registers(void)
     PASS();
 }
 
-/* Test focus switching between multiple text fields.
- * Verifies that when focus transfers from one field to another via click,
- * both fields remain properly registered with the tracking system.
- * Uses real mouse input to test actual focus handling logic.
+/* Test focus switching between multiple text fields. Verifies that when focus
+ * transfers from one field to another via click, both fields remain properly
+ * registered with the tracking system. Uses real mouse input to test actual
+ * focus handling logic.
  */
 static void test_focus_switch_between_fields(void)
 {
@@ -500,9 +500,9 @@ static void test_focus_switch_between_fields(void)
     char buf2[32] = "Field 2";
     size_t c1 = 0, c2 = 0;
 
-    /* Frame 1: Click on field 1 to focus it.
-     * Window at (0,0), field 1 starts after title bar (~40dp).
-     * Click at y=60 should hit field 1 (height=56dp, so field 1 is ~40-96).
+    /* Frame 1: Click on field 1 to focus it. Window at (0,0), field 1 starts
+     * after title bar (~40dp). Click at y=60 should hit field 1 (height=56dp,
+     * so field 1 is ~40-96).
      */
     iui_update_mouse_pos(ctx, 150.0f, 60.0f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -519,8 +519,8 @@ static void test_focus_switch_between_fields(void)
     ASSERT_TRUE(iui_textfield_is_registered(ctx, buf1));
     ASSERT_TRUE(iui_textfield_is_registered(ctx, buf2));
 
-    /* Frame 2: Click on field 2 to transfer focus.
-     * Field 2 is after field 1; click past ~96dp at y=119.
+    /* Frame 2: Click on field 2 to transfer focus. Field 2 is after field 1;
+     * click past ~96dp at y=119.
      */
     iui_update_mouse_pos(ctx, 150.0f, 119.0f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);

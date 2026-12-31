@@ -17,9 +17,9 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Assert macro that is invisible to the Clang Static Analyzer.
- * Preserves debug-mode abort and release-mode recovery (defense-in-depth)
- * without triggering alpha.deadcode.UnreachableCode false positives.
+/* Assert macro that is invisible to the Clang Static Analyzer. Preserves
+ * debug-mode abort and release-mode recovery (defense-in-depth) without
+ * triggering alpha.deadcode.UnreachableCode false positives.
  */
 #ifdef __clang_analyzer__
 #define IUI_ASSERT(cond) \
@@ -75,9 +75,9 @@ _Static_assert((IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
 #define IUI_MAX_TRACKED_SLIDERS 32 /* max sliders per frame */
 #endif
 
-/* Slider state encoding constants (shared by basic.c and core.c).
- * Bit 31 distinguishes drag (0) from animation (1) states.
- * Bits 0-30 store the masked slider_id for identity comparison.
+/* Slider state encoding constants (shared by basic.c and core.c). Bit 31
+ * distinguishes drag (0) from animation (1) states. Bits 0-30 store the masked
+ * slider_id for identity comparison.
  *
  * These constants MUST be used consistently for:
  *   - iui_register_slider: store masked ID
@@ -87,9 +87,9 @@ _Static_assert((IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
 #define IUI_SLIDER_ANIM_FLAG 0x80000000u
 #define IUI_SLIDER_ID_MASK 0x7FFFFFFFu
 
-/* Mask slider ID to 31 bits, handling zero-ID edge case.
- * If hash is 0 or 0x80000000, masked result would be 0 (treated as "no
- * slider"). We return 1 in that case to ensure valid IDs are always non-zero.
+/* Mask slider ID to 31 bits, handling zero-ID edge case. If hash is 0 or
+ * 0x80000000, masked result would be 0 (treated as "no slider"). We return 1 in
+ * that case to ensure valid IDs are always non-zero.
  */
 static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
 {
@@ -98,9 +98,10 @@ static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
 }
 
 /* Font rendering constants
+ *
  * Vector font glyph coords are in 1/64 units relative to font_height.
- * IUI_FONT_UNITS_PER_EM defines this scale factor.
- * Runtime guards in core.c protect against invalid (zero/negative) values.
+ * IUI_FONT_UNITS_PER_EM defines this scale factor. Runtime guards in core.c
+ * protect against invalid (zero/negative) values.
  */
 #ifndef IUI_FONT_UNITS_PER_EM
 #define IUI_FONT_UNITS_PER_EM 64.f
@@ -121,8 +122,9 @@ static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
 #endif
 
 /* Touch target expansion helpers
- * MD3 requires minimum 48dp touch targets for accessibility.
- * These helpers expand a rect to meet touch target requirements.
+ *
+ * MD3 requires minimum 48dp touch targets for accessibility. These helpers
+ * expand a rect to meet touch target requirements.
  */
 static inline void iui_expand_touch_target_w(iui_rect_t *r, float min_width)
 {
@@ -369,12 +371,12 @@ typedef struct {
 
 /* Text width cache entry */
 typedef struct {
-    uint32_t hash;     /* 0 = empty slot */
-    const char *text;  /* pointer for collision detection */
-    float font_height; /* font size at cache time (prevents cross-size
-                          poisoning) */
-    float width;       /* cached width */
-    uint8_t hits;      /* usage counter for eviction */
+    uint32_t hash;    /* 0 = empty slot */
+    const char *text; /* pointer for collision detection */
+    /* font size at cache time (prevents cross-size poisoning) */
+    float font_height;
+    float width;  /* cached width */
+    uint8_t hits; /* usage counter for eviction */
 } iui_text_cache_entry;
 
 /* Text width cache state */
@@ -588,8 +590,9 @@ static inline float ease_out_back(float x)
 /* Safe string utilities */
 
 /* Safe string copy: copies up to dst_size-1 chars and null-terminates.
- * Returns number of chars copied (excluding null terminator).
- * Prevents buffer overflow in dialog buttons, menu items, etc. */
+ * Returns number of chars copied (excluding null terminator). Prevents buffer
+ * overflow in dialog buttons, menu items, etc.
+ */
 static inline size_t iui_safe_copy(char *dst,
                                    size_t dst_size,
                                    const char *src,
@@ -607,8 +610,9 @@ static inline size_t iui_safe_copy(char *dst,
     return copy_len;
 }
 
-/* Safe float-to-uint16 conversion with clamping.
- * Prevents overflow when converting large coordinates to clip rect values. */
+/* Safe float-to-uint16 conversion with clamping. Prevents overflow when
+ * converting large coordinates to clip rect values.
+ */
 static inline uint16_t iui_float_to_u16(float v)
 {
     if (v <= 0.f)
@@ -730,6 +734,7 @@ static inline uint32_t iui_blend_color(uint32_t dst, uint32_t src)
 }
 
 /* UTF-8 Handling Utilities
+ *
  * These functions provide proper multi-byte character handling for cursor
  * positioning, text selection, and word boundary detection.
  */
@@ -741,7 +746,8 @@ static inline bool iui_utf8_is_continuation(unsigned char c)
 }
 
 /* Get the byte length of a UTF-8 code point from its leading byte.
- * Returns 1 for ASCII, 2-4 for multi-byte, 1 for invalid (treat as single). */
+ * Returns 1 for ASCII, 2-4 for multi-byte, 1 for invalid (treat as single).
+ */
 static inline size_t iui_utf8_codepoint_len(unsigned char c)
 {
     if ((c & 0x80) == 0)
@@ -766,7 +772,8 @@ static inline size_t iui_utf8_next(const char *buffer, size_t pos, size_t len)
 }
 
 /* Move to the previous UTF-8 code point boundary.
- * Returns new byte position, or 0 if at start. */
+ * Returns new byte position, or 0 if at start.
+ */
 static inline size_t iui_utf8_prev(const char *buffer, size_t pos)
 {
     if (pos == 0)
@@ -780,7 +787,8 @@ static inline size_t iui_utf8_prev(const char *buffer, size_t pos)
 }
 
 /* Decode a UTF-8 code point at position with bounds checking.
- * Returns Unicode code point, or U+FFFD for invalid/truncated sequences. */
+ * Returns Unicode code point, or U+FFFD for invalid/truncated sequences.
+ */
 static inline uint32_t iui_utf8_decode(const char *buffer,
                                        size_t pos,
                                        size_t len)
@@ -811,7 +819,8 @@ static inline uint32_t iui_utf8_decode(const char *buffer,
 }
 
 /* Check if a Unicode code point is a word character (letters, digits, _).
- * Handles basic Latin, extended Latin, and common Unicode letter ranges. */
+ * Handles basic Latin, extended Latin, and common Unicode letter ranges.
+ */
 static inline bool iui_utf8_is_word_char(uint32_t cp)
 {
     /* ASCII word characters */
@@ -852,9 +861,11 @@ static inline size_t iui_utf8_strlen(const char *buffer)
     return count;
 }
 
-/* Encode a Unicode code point to UTF-8. Returns bytes written (1-4).
- * Buffer must have at least 4 bytes available.
- * Invalid code points (surrogates, >U+10FFFF) encode as U+FFFD. */
+/* Encode a Unicode code point to UTF-8.
+ *
+ * Returns bytes written (1-4). Buffer must have at least 4 bytes available.
+ * Invalid code points (surrogates, >U+10FFFF) encode as U+FFFD.
+ */
 static inline size_t iui_utf8_encode(uint32_t cp, char *out)
 {
     /* Reject surrogates (U+D800..U+DFFF) and values > U+10FFFF */
@@ -1067,6 +1078,7 @@ void iui_draw_state_layer(iui_context *ctx,
                           iui_state_t state);
 
 /* Draw focus ring around a rect (called internally by widgets)
+ *
  * Uses primary color with 3dp width and 2dp offset per MD3 spec
  */
 void iui_draw_focus_ring(iui_context *ctx,
@@ -1098,6 +1110,7 @@ void iui_draw_arc_soft(iui_context *ctx,
                        uint32_t color);
 
 /* Icon drawing functions (iui_icons.c)
+ *
  * Icon functions are static within iui_icons.c and only used by textfield/FAB
  */
 
@@ -1166,6 +1179,7 @@ bool iui_batch_add_arc(iui_context *ctx,
                        uint32_t color);
 
 /* Ink-bounds tracking - internal functions (draw.c)
+ *
  * Tracks the union bounding box of all draw calls within a frame.
  * Note: iui_ink_bounds_enable/get/valid are public in iui.h
  */
@@ -1318,6 +1332,7 @@ bool iui_textfield_is_registered(const iui_context *ctx, const void *buffer);
 /* iui_slider_is_registered is static in core.c */
 
 /* MD3 Runtime Validation (Debug Builds)
+ *
  * These macros validate that rendered components conform to MD3 specifications.
  * Active only when IUI_MD3_RUNTIME_VALIDATION is defined (debug builds).
  * Violations are reported via callback or stderr and tracked for testing.
@@ -1452,8 +1467,10 @@ static inline void iui_md3_track(iui_md3_comp_type_t type,
         break;
     case IUI_MD3_COMP_NAV_RAIL_INDICATOR:
         v |= md3_check_nav_rail_indicator(h, scale);
+
         /* In expanded mode, indicator width varies, so only check height and
-         * corner */
+         * corner
+         */
         v |= md3_check_nav_rail_corner(md3_round_px(corner), scale);
         break;
     case IUI_MD3_COMP_NAV_DRAWER:

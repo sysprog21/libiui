@@ -354,9 +354,9 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     if (radius <= 0.0f)
         return;
 
-    /* Adaptive AA fringe: tighter for thin lines to improve crispness.
-     * Smoothly interpolate between 0.35 (crisp) and 0.5 (SDL2-compatible)
-     * over the radius range [0.4, 0.6] to avoid sudden width jumps.
+    /* Adaptive AA fringe: tighter for thin lines to improve crispness. Smoothly
+     * interpolate between 0.35 (crisp) and 0.5 (SDL2-compatible) over the
+     * radius range [0.4, 0.6] to avoid sudden width jumps.
      */
     float aa_half;
     if (radius <= 0.4f)
@@ -465,9 +465,9 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     }
 }
 
-/* Draw line with thickness using capsule SDF.
- * Uses the same rendering approach as path_stroke for consistency.
- * Minimum stroke width is enforced at 1.0px to match SDL2 behavior.
+/* Draw line with thickness using capsule SDF. Uses the same rendering approach
+ * as path_stroke for consistency. Minimum stroke width is enforced at 1.0px to
+ * match SDL2 behavior.
  */
 static inline void iui_raster_line(iui_raster_ctx_t *r,
                                    float x0,
@@ -533,8 +533,8 @@ static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
 }
 
 /* Stroke circle outline using SDF (signed distance field) for perfect AA.
- * Renders an annulus (ring) by computing distance to the circle center
- * and checking if it falls within the stroke band.
+ * Renders an annulus (ring) by computing distance to the circle center and
+ * checking if it falls within the stroke band.
  */
 static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
                                             float cx,
@@ -620,8 +620,8 @@ static inline int iui_angle_in_arc(float angle, float start, float end)
     }
 }
 
-/* Draw arc using SDF for perfect AA.
- * Combines radial distance check with angular bounds check.
+/* Draw arc using SDF for perfect AA. Combines radial distance check with
+ * angular bounds check.
  */
 static inline void iui_raster_arc(iui_raster_ctx_t *r,
                                   float cx,
@@ -765,6 +765,7 @@ static inline void iui_path_line_to(iui_path_state_t *p, float x, float y)
 }
 
 /* Add cubic Bezier curve using adaptive tessellation
+ *
  * Control points: p0 (current pen), p1 (x1,y1), p2 (x2,y2), p3 (x3,y3)
  */
 static inline void iui_path_curve_to(iui_path_state_t *p,
@@ -840,8 +841,8 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
                                             float y3,
                                             float scale)
 {
-    /* Scale control points but use unscaled pen position
-     * (pen is already in scaled coordinates from previous move/line/curve)
+    /* Scale control points but use unscaled pen position (pen is already in
+     * scaled coordinates from previous move/line/curve)
      */
     float p0x = p->pen_x, p0y = p->pen_y;
     float p1x = x1 * scale, p1y = y1 * scale;
@@ -878,6 +879,7 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
 }
 
 /* Stroke path with round caps - matches SDL2's geometry-based rendering.
+ *
  * Key behaviors to match SDL2:
  * - Minimum stroke width of 1.0px
  * - Consistent 0.5px AA fringe
@@ -898,9 +900,9 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 
     float radius = width * 0.5f;
 
-    /* Draw all segments using capsule SDF for consistent AA.
-     * Capsule geometry inherently provides round caps at endpoints,
-     * so no explicit cap drawing is needed.
+    /* Draw all segments using capsule SDF for consistent AA. Capsule geometry
+     * inherently provides round caps at endpoints, so no explicit cap drawing
+     * is needed.
      */
     for (int i = 0; i < p->count - 1; i++) {
         float x0 = p->points_x[i], y0 = p->points_y[i];

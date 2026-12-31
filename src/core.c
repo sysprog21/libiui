@@ -70,10 +70,11 @@ const iui_motion_config *iui_motion_get_menu(void)
 }
 
 /* Cubic Bezier Easing Functions
+ *
  * Calculate y coordinate of cubic bezier curve at parameter t
- * @t  : Parameter value [0,1]
- * @y1 : Y coordinate of first control point
- * @y2 : Y coordinate of second control point
+ * @t: Parameter value [0,1]
+ * @y1: Y coordinate of first control point
+ * @y2: Y coordinate of second control point
  */
 static float cubic_bezier_y(float t, float y1, float y2)
 {
@@ -82,15 +83,16 @@ static float cubic_bezier_y(float t, float y1, float y2)
     float ttt = tt * t;
 
     /* B(t) = (1-t)^3*P0.y + 3*(1-t)^2*t*P1.y + 3*(1-t)*t^2*P2.y + t^3*P3.y
+     *
      * With P0.y=0 and P3.y=1:
      */
     return 3.f * uu * t * y1 + 3.f * u * tt * y2 + ttt;
 }
 
 /* Solve for t given x using Newton-Raphson iteration
- * @target_x : Target x-coordinate value [0,1]
- * @x1       : X coordinate of first control point
- * @x2       : X coordinate of second control point
+ * @target_x: Target x-coordinate value [0,1]
+ * @x1: X coordinate of first control point
+ * @x2: X coordinate of second control point
  *
  * Returns the t value where the bezier x-coordinate equals target_x
  */
@@ -127,7 +129,7 @@ static float bezier_solve_t(float target_x, float x1, float x2)
 }
 
 /* Apply cubic bezier easing curve.
- * @x:  Input value [0,1]
+ * @x: Input value [0,1]
  * @x1: X coordinate of first control point (P1)
  * @y1: Y coordinate of first control point (P1)
  * @x2: X coordinate of second control point (P2)
@@ -1052,6 +1054,7 @@ float iui_relative_luminance(uint32_t color)
           b_lin = srgb_to_linear(b);
 
     /* WCAG relative luminance formula
+     *
      * Coefficients based on human perception (green most sensitive)
      */
     return 0.2126f * r_lin + 0.7152f * g_lin + 0.0722f * b_lin;

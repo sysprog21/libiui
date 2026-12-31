@@ -23,6 +23,7 @@ static int iui_days_in_month(int year, int month)
 }
 
 /* Get day of week for given date (0=Sunday, 6=Saturday)
+ *
  * Uses Zeller's congruence algorithm
  */
 static int iui_day_of_week(int year, int month, int day)

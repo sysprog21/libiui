@@ -583,8 +583,10 @@ static void test_utf8_navigation(void)
 {
     TEST(utf8_navigation);
 
-    /* Test string: "Café日本" = C a f é (2b) 日 (3b) 本 (3b) */
-    /* Bytes: C(1) a(1) f(1) é(C3 A9) 日(E6 97 A5) 本(E6 9C AC) */
+    /* Test string: "Café日本" = C a f é (2b) 日 (3b) 本 (3b)
+     *
+     * Bytes: C(1) a(1) f(1) é(C3 A9) 日(E6 97 A5) 本(E6 9C AC)
+     */
     const char *s = "Caf\xC3\xA9\xE6\x97\xA5\xE6\x9C\xAC";
     size_t len = strlen(s); /* 12 bytes */
 
@@ -788,7 +790,9 @@ static void test_selection_left_arrow(void)
     iui_end_frame(ctx);
 
     /* OLD behavior: cursor = 5
-       NEW behavior: cursor = 4 (because it moved left AGAIN) */
+     *
+     * NEW behavior: cursor = 4 (because it moved left AGAIN)
+     */
     ASSERT_EQ(state.cursor, 5);
     ASSERT_EQ(state.selection_start, 5);
     ASSERT_EQ(state.selection_end, 5);

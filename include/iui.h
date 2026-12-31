@@ -1,4 +1,6 @@
-/* Immediate Mode UI Library
+/*
+ * Immediate Mode UI Library
+ *
  * Reference: Material Design 3 (MD3)
  *            https://m3.material.io/
  */
@@ -49,6 +51,7 @@
 #endif
 
 /* Public Structures */
+
 /* Mouse button flags for multi-button support */
 typedef enum iui_mouse_button {
     IUI_MOUSE_LEFT = 1 << 0,
@@ -77,6 +80,7 @@ typedef enum iui_textfield_style {
 } iui_textfield_style_t;
 
 /* TextField icon types for leading/trailing icons
+ *
  * Icons are drawn using vector primitives (lines, circles, arcs)
  */
 typedef enum iui_textfield_icon {
@@ -128,6 +132,7 @@ typedef struct {
 } iui_edit_state;
 
 /* MD3 Slider options for enhanced slider configuration
+ *
  * Reference: https://m3.material.io/components/sliders/specs
  */
 typedef struct {
@@ -142,6 +147,7 @@ typedef struct {
 } iui_slider_options;
 
 /* MD3 Range Slider state for two-thumb interaction
+ *
  * Reference: https://m3.material.io/components/sliders/specs
  */
 typedef struct {
@@ -157,6 +163,7 @@ typedef enum iui_card_style {
 } iui_card_style_t;
 
 /* MD3 Top App Bar sizes
+ *
  * Reference: https://m3.material.io/components/top-app-bar/specs
  */
 typedef enum iui_appbar_size {
@@ -167,6 +174,7 @@ typedef enum iui_appbar_size {
 } iui_appbar_size_t;
 
 /* MD3 Elevation levels for shadow system
+ *
  * Elevation creates depth perception through layered shadows
  */
 typedef enum iui_elevation {
@@ -179,7 +187,9 @@ typedef enum iui_elevation {
 } iui_elevation_t;
 
 /* MD3 Motion System - Easing Types
+ *
  * Reference: https://m3.material.io/styles/motion/easing-and-duration
+ *
  * Based on cubic-bezier curves from Material Design 3 specification
  */
 typedef enum iui_easing {
@@ -193,6 +203,7 @@ typedef enum iui_easing {
 } iui_easing_t;
 
 /* Motion configuration for asymmetric timing
+ *
  * Allows different durations/easings for enter vs exit transitions
  */
 typedef struct {
@@ -265,6 +276,7 @@ typedef struct {
 } iui_snackbar_state;
 
 /* Scrollable container state (user-provided)
+ *
  * Content size is measured automatically during iui_scroll_end()
  */
 typedef struct {
@@ -302,6 +314,7 @@ typedef struct {
 } iui_menu_state;
 
 /* Dialog state structure for alert/confirmation dialogs
+ *
  * Distinct from iui_begin_modal() which allows arbitrary content
  */
 typedef struct {
@@ -315,7 +328,9 @@ typedef struct {
 } iui_dialog_state;
 
 /* Date picker state structure for calendar date selection
+ *
  * Reference: https://m3.material.io/components/date-pickers
+ *
  * Modal calendar picker with month/year navigation
  */
 typedef struct {
@@ -327,7 +342,9 @@ typedef struct {
 } iui_date_picker_state;
 
 /* Time picker state structure for clock time selection
+ *
  * Reference: https://m3.material.io/components/time-pickers
+ *
  * Modal clock dial picker with hour/minute selection
  */
 typedef struct {
@@ -341,7 +358,9 @@ typedef struct {
 } iui_time_picker_state;
 
 /* Full-screen dialog state for immersive tasks
+ *
  * Reference: https://m3.material.io/components/dialogs
+ *
  * Full-screen modal with app bar header and content area
  */
 typedef struct {
@@ -354,7 +373,9 @@ typedef struct {
 } iui_fullscreen_dialog_state;
 
 /* Search view state for full-screen search experience
+ *
  * Reference: https://m3.material.io/components/search
+ *
  * Modal search with suggestions list
  */
 typedef struct {
@@ -377,6 +398,7 @@ typedef struct {
 } iui_dropdown_options;
 
 /* MD3 List types
+ *
  * Reference: https://m3.material.io/components/lists
  */
 typedef enum iui_list_type {
@@ -422,6 +444,7 @@ typedef struct {
 } iui_list_item;
 
 /* MD3 Navigation Rail state
+ *
  * Reference: https://m3.material.io/components/navigation-rail
  */
 typedef struct {
@@ -433,6 +456,7 @@ typedef struct {
 } iui_nav_rail_state;
 
 /* MD3 Navigation Bar state
+ *
  * Reference: https://m3.material.io/components/navigation-bar
  */
 typedef struct {
@@ -444,6 +468,7 @@ typedef struct {
 } iui_nav_bar_state;
 
 /* MD3 Navigation Drawer state
+ *
  * Reference: https://m3.material.io/components/navigation-drawer
  */
 typedef struct {
@@ -517,7 +542,9 @@ typedef struct {
 } iui_shape_tokens;
 
 /* MD3 Spacing Tokens
+ *
  * Reference: https://m3.material.io/foundations/layout/applying-layout
+ *
  * All spacing values follow the 4dp grid system
  */
 typedef struct {
@@ -532,6 +559,7 @@ typedef struct {
 } iui_spacing_tokens;
 
 /* Snap value to nearest 4dp grid position
+ *
  * Returns the nearest multiple of 4 to maintain MD3 spacing consistency
  */
 float iui_spacing_snap(float value);
@@ -542,6 +570,7 @@ typedef struct {
 } iui_rect_t;
 
 /* MD3 Window Size Class for adaptive layouts
+ *
  * Reference: https://m3.material.io/foundations/layout/applying-layout
  */
 typedef enum iui_size_class {
@@ -612,7 +641,9 @@ typedef struct {
                           uint16_t max_y,
                           void *user);
     float (*text_width)(const char *text, void *user);
+
     /* Vector primitives (optional, NULL = not supported)
+     *
      * Enables gauges, charts, progress indicators, and custom rendering
      */
     void (*draw_line)(float x0,
@@ -641,10 +672,13 @@ typedef struct {
 } iui_renderer_t;
 
 /* Vector font callbacks for path-based text rendering
+ *
  * Glyph bytecode format (1/64 unit coords):
- * Header [6 bytes]: left_bearing, right_bearing, ascent, descent, n_snap_x,
- * n_snap_y Snap arrays: snap_x[n_snap_x], snap_y[n_snap_y] Opcodes: 'm' x y
- * (move), 'l' x y (line), 'c' x1 y1 x2 y2 x3 y3 (cubic), 'e' (end)
+ * - Header [6 bytes]: left_bearing, right_bearing, ascent, descent, n_snap_x,
+ *   n_snap_y
+ * - Snap arrays: snap_x[n_snap_x], snap_y[n_snap_y]
+ * - Opcodes: 'm' x y (move), 'l' x y (line), 'c' x1 y1 x2 y2 x3 y3 (cubic),
+ *   'e' (end)
  */
 typedef struct {
     void (*path_move)(float x, float y, void *user);
@@ -670,6 +704,7 @@ typedef struct {
 typedef struct iui_context iui_context;
 
 /* Component state enum for standardized widget interaction
+ *
  * Provides consistent state handling across all widgets following MD3 patterns
  */
 typedef enum iui_state {
@@ -682,6 +717,7 @@ typedef enum iui_state {
 } iui_state_t;
 
 /* Theme structure for customizing UI colors (Material Design 3)
+ *
  * All colors are in ARGB format (0xAARRGGBB)
  */
 typedef struct {
@@ -773,19 +809,19 @@ void iui_update_mouse_pos(iui_context *ctx, float x, float y);
 void iui_update_key(iui_context *ctx, int key);
 
 /* Updates text input character (for typing)
- * @ctx:       current UI context
+ * @ctx: current UI context
  * @codepoint: Unicode codepoint (ASCII subset supported)
  */
 void iui_update_char(iui_context *ctx, int codepoint);
 
 /* Updates keyboard modifier state (Ctrl, Shift, Alt)
- * @ctx:       current UI context
+ * @ctx: current UI context
  * @modifiers: bitfield of iui_modifier_t flags
  */
 void iui_update_modifiers(iui_context *ctx, uint8_t modifiers);
 
 /* Updates mouse button state for multi-button support
- * @pressed:  buttons pressed this frame
+ * @pressed: buttons pressed this frame
  * @released: buttons released this frame
  */
 void iui_update_mouse_buttons(iui_context *ctx,
@@ -804,8 +840,8 @@ const iui_theme_t *iui_theme_light(void);
 /* Returns the built-in dark theme */
 const iui_theme_t *iui_theme_dark(void);
 
-/* Sets the current theme. Pass NULL to keep current theme unchanged.
- * Changes take effect immediately for subsequent draw calls.
+/* Sets the current theme. Pass NULL to keep current theme unchanged. Changes
+ * take effect immediately for subsequent draw calls.
  */
 void iui_set_theme(iui_context *ctx, const iui_theme_t *theme);
 
@@ -824,8 +860,9 @@ bool iui_push_id(iui_context *ctx, const void *data, size_t size);
 void iui_pop_id(iui_context *ctx);
 
 /* Box container layout (nestable, flexbox-like)
- * Supports FIXED, GROW, and PERCENT sizing with min/max constraints.
- * Nests up to IUI_MAX_BOX_DEPTH levels. Gap and padding snap to 4dp grid.
+ *
+ * Supports FIXED, GROW, and PERCENT sizing with min/max constraints. Nests up
+ * to IUI_MAX_BOX_DEPTH levels. Gap and padding snap to 4dp grid.
  *
  * Usage:
  *   iui_sizing_t sizes[] = { IUI_FIXED(200), IUI_GROW(1) };
@@ -850,17 +887,19 @@ int iui_layout_columns(iui_size_class_t sc);
 float iui_layout_margin(iui_size_class_t sc);
 float iui_layout_gutter(iui_size_class_t sc);
 
-/* @ctx:        current UI context
+/* @ctx: current UI context
  * @delta_time: elapsed time in seconds since the previous frame
  */
 void iui_begin_frame(iui_context *ctx, float delta_time);
 
 /* Begins a new window
- * @ctx:            current UI context
- * @name:           unique name, hashed under the hood
- * @x, @y:          initial position can be changed by the user
- * @width, @height: initial size in pixels can be changed by the user
- * @options:        combination of options from iui_window_option_t
+ * @ctx: current UI context
+ * @name: unique name, hashed under the hood
+ * @x: initial x position, can be changed by the user
+ * @y: initial y position, can be changed by the user
+ * @width: initial width in pixels, can be changed by the user
+ * @height: initial height in pixels, can be changed by the user
+ * @options: combination of options from iui_window_option_t
  *
  * Returns true on success, false if nested call or window limit reached
  */
@@ -873,9 +912,9 @@ bool iui_begin_window(iui_context *ctx,
                       uint32_t options);
 
 /* Displays text according to the alignment
- * @ctx:       current UI context
+ * @ctx: current UI context
  * @alignment: text alignment (left, center, right)
- * @string:    can contain format expression (i.e %f) and additional params
+ * @string: can contain format expression (i.e %f) and additional params
  */
 void iui_text(iui_context *ctx,
               iui_text_alignment_t alignment,
@@ -886,6 +925,7 @@ void iui_text(iui_context *ctx,
 void iui_newline(iui_context *ctx);
 
 /* MD3 Divider - horizontal visual separator
+ *
  * Reference: https://m3.material.io/components/divider
  * - Height: 1dp
  * - Color: outline_variant token
@@ -900,10 +940,10 @@ void iui_divider_inset(iui_context *ctx);
 void iui_divider_middle_inset(iui_context *ctx);
 
 /* Displays a segmented control with mutually exclusive options
- * @ctx:         current UI context
- * @entries:     array of strings, must have a size of num_entries
+ * @ctx: current UI context
+ * @entries: array of strings, must have a size of num_entries
  * @num_entries: number of entries in the array
- * @selected:    pointer to the index of the active segment
+ * @selected: pointer to the index of the active segment
  */
 void iui_segmented(iui_context *ctx,
                    const char **entries,
@@ -929,6 +969,7 @@ void iui_slider(iui_context *ctx,
 
 /* Extended slider with MD3 enhancements
  * Supports custom colors, value indicator bubble, and start/end labels
+ *
  * Reference: https://m3.material.io/components/sliders/specs
  * @ctx:     current UI context
  * @value:   current slider value (modified by user interaction)
@@ -948,9 +989,9 @@ float iui_slider_ex(iui_context *ctx,
 
 /* Range slider with two thumbs for selecting a value range
  * @state: range slider state (value_low/value_high updated by widget)
- * @min:   minimum allowed value
- * @max:   maximum allowed value
- * @step:  quantization step (0 = continuous)
+ * @min: minimum allowed value
+ * @max: maximum allowed value
+ * @step: quantization step (0 = continuous)
  * @options: optional slider appearance/behavior (NULL for defaults)
  *
  * Returns true if either value changed this frame
@@ -963,8 +1004,8 @@ bool iui_range_slider(iui_context *ctx,
                       const iui_slider_options *options);
 
 /* Displays a clickable button
- * @ctx:       current UI context
- * @label:     button label text
+ * @ctx: current UI context
+ * @label: button label text
  * @alignment: horizontal alignment of the the button in the window
  *
  * Returns true if the button was pressed this frame
@@ -974,18 +1015,18 @@ bool iui_button(iui_context *ctx,
                 iui_text_alignment_t alignment);
 
 /* Displays a checkbox with a label
- * @ctx:       current UI context
- * @label:     text displayed next to the checkbox
- * @checked:   pointer to the boolean state
+ * @ctx: current UI context
+ * @label: text displayed next to the checkbox
+ * @checked: pointer to the boolean state
  *
  * Returns true if the checkbox was toggled this frame
  */
 bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
 
 /* Displays a radio button with a label
- * @ctx:          current UI context
- * @label:        text displayed next to the radio button
- * @group_value:  pointer to the group's selected value
+ * @ctx: current UI context
+ * @label: text displayed next to the radio button
+ * @group_value: pointer to the group's selected value
  * @button_value: value this button represents
  *
  * Returns true if this radio button was selected this frame
@@ -996,11 +1037,11 @@ bool iui_radio(iui_context *ctx,
                int button_value);
 
 /* Begins a grid layout for placing widgets in a grid pattern
- * @ctx:    current UI context
- * @cols:   number of columns
+ * @ctx: current UI context
+ * @cols: number of columns
  * @cell_w: width of each cell
  * @cell_h: height of each cell
- * @pad:    padding between cells
+ * @pad: padding between cells
  */
 iui_rect_t iui_grid_begin(iui_context *ctx,
                           int cols,
@@ -1019,6 +1060,7 @@ void iui_grid_end(iui_context *ctx);
 iui_rect_t iui_get_layout_rect(const iui_context *ctx);
 
 /* Returns the current window's stored position
+ *
  * Used by scroll containers and custom layout widgets.
  * Returns (0,0,0,0) if no window is active.
  */
@@ -1030,15 +1072,15 @@ iui_rect_t iui_get_window_rect(const iui_context *ctx);
  * padding without callers needing to know the internal geometry.
  * Returns 0 if no window is active.
  *
- * Note: always reads the window-level clip, not any nested scroll clip.
- * Use this when sizing widgets that must fill the rest of the window
- * (e.g. nav rail, list views that are NOT inside a scroll region).
+ * Note: always reads the window-level clip, not any nested scroll clip. Use
+ * this when sizing widgets that must fill the rest of the window (e.g. nav
+ * rail, list views that are NOT inside a scroll region).
  */
 float iui_get_remaining_height(const iui_context *ctx);
 
-/* Reports minimum content width requirement for auto-sizing windows.
- * Widgets call this to indicate their required width.
- * The window will expand to fit if window_auto_width flag is set.
+/* Reports minimum content width requirement for auto-sizing windows. Widgets
+ * call this to indicate their required width. The window will expand to fit if
+ * window_auto_width flag is set.
  */
 void iui_require_content_width(iui_context *ctx, float width);
 
@@ -1056,11 +1098,13 @@ void iui_end_frame(iui_context *ctx);
 float iui_text_width_vec(const char *text, float font_height);
 
 /* Draw a line from (x0, y0) to (x1, y1) with specified width and color
- * @ctx:     current UI context
- * @x0, @y0: start point coordinates
- * @x1, @y1: end point coordinates
- * @width:   line width in pixels
- * @color:   ARGB color value
+ * @ctx: current UI context
+ * @x0: start point x coordinate
+ * @y0: start point y coordinate
+ * @x1: end point x coordinate
+ * @y1: end point y coordinate
+ * @width: line width in pixels
+ * @color: ARGB color value
  *
  * Returns true if the primitive was drawn
  */
@@ -1073,10 +1117,11 @@ bool iui_draw_line(iui_context *ctx,
                    uint32_t color);
 
 /* Draw a circle at (cx, cy) with radius
- * @ctx:          current UI context
- * @cx, @cy:      circle center coordinates
- * @radius:       circle radius in pixels
- * @fill_color:   interior color (0 = no fill)
+ * @ctx: current UI context
+ * @cx: circle center x coordinate
+ * @cy: circle center y coordinate
+ * @radius: circle radius in pixels
+ * @fill_color: interior color (0 = no fill)
  * @stroke_color: outline color (0 = no stroke)
  * @stroke_width: outline thickness in pixels
  *
@@ -1091,13 +1136,14 @@ bool iui_draw_circle(iui_context *ctx,
                      float stroke_width);
 
 /* Draw an arc at (cx, cy) with radius from start_angle to end_angle
- * @ctx:         current UI context
- * @cx, @cy:     arc center coordinates
- * @radius:      arc radius in pixels
+ * @ctx: current UI context
+ * @cx: arc center x coordinate
+ * @cy: arc center y coordinate
+ * @radius: arc radius in pixels
  * @start_angle: start angle in radians (0 = right, PI/2 = down)
- * @end_angle:   end angle in radians
- * @width:       arc line width in pixels
- * @color:       ARGB color value
+ * @end_angle: end angle in radians
+ * @width: arc line width in pixels
+ * @color: ARGB color value
  *
  * Returns true if the primitive was drawn
  */
@@ -1114,10 +1160,12 @@ bool iui_draw_arc(iui_context *ctx,
 bool iui_has_vector_primitives(const iui_context *ctx);
 
 /* MD3 Motion System API
+ *
  * Reference: https://m3.material.io/styles/motion
  */
 
 /* Apply an MD3 easing curve to a normalized time value (0.0 to 1.0)
+ *
  * Returns eased value (0.0 to 1.0)
  */
 float iui_ease(float t, iui_easing_t easing);
@@ -1134,9 +1182,9 @@ float iui_motion_apply(float t,
                        const iui_motion_config *config);
 
 /* Calculate animation progress from elapsed time using motion config
- * @elapsed:      elapsed time in seconds
- * @is_entering:  true for enter/show, false for exit/hide
- * @config:       motion configuration with duration and easing
+ * @elapsed: elapsed time in seconds
+ * @is_entering: true for enter/show, false for exit/hide
+ * @config: motion configuration with duration and easing
  *
  * Returns eased value (0.0 to 1.0), clamped to [0,1]
  */
@@ -1179,25 +1227,26 @@ uint32_t iui_get_state_color(iui_context *ctx,
                              uint32_t pressed_color);
 
 /* MD3 Elevation/Shadow System
+ *
  * Creates depth perception through dual-shadow rendering (ambient + key)
  *
  * Material Design 3 uses two shadow types for realistic depth:
  * - Key shadow (umbra): Directional from light above, creates primary depth
  * - Ambient shadow (penumbra): Omnidirectional soft glow around edges
  *
- * Shadow uses theme.shadow color (typically black) with per-layer alpha
+ * Shadow uses theme.shadow color (typically black) with per-layer alpha.
  * Configuration can be overridden via compile-time defines:
- * IUI_SHADOW_KEY_LAYERS (default 3), IUI_SHADOW_AMBIENT_LAYERS (default 2)
- * IUI_SHADOW_KEY_ALPHA (default 0.15), IUI_SHADOW_AMBIENT_ALPHA (default
- * 0.08)
+ * - IUI_SHADOW_KEY_LAYERS (default 3), IUI_SHADOW_AMBIENT_LAYERS (default 2)
+ * - IUI_SHADOW_KEY_ALPHA (default 0.15), IUI_SHADOW_AMBIENT_ALPHA (default
+ *   0.08)
  *
  * Elevation levels correspond to MD3 component types:
- * elevation_0: Flat surfaces (no shadow)
- * elevation_1: Cards, chips (subtle depth)
- * elevation_2: Buttons, FAB (interactive depth)
- * elevation_3: Menus, dialogs (overlay depth)
- * elevation_4: Navigation drawers (high prominence)
- * elevation_5: Modals, popovers (maximum depth)
+ * - elevation_0: Flat surfaces (no shadow)
+ * - elevation_1: Cards, chips (subtle depth)
+ * - elevation_2: Buttons, FAB (interactive depth)
+ * - elevation_3: Menus, dialogs (overlay depth)
+ * - elevation_4: Navigation drawers (high prominence)
+ * - elevation_5: Modals, popovers (maximum depth)
  *
  * Draw shadow behind an element (call before drawing the element)
  */
@@ -1207,6 +1256,7 @@ void iui_draw_shadow(iui_context *ctx,
                      iui_elevation_t level);
 
 /* Convenience: draw a rounded box with shadow behind it
+ *
  * Combines iui_draw_shadow + draw_box in one call
  */
 void iui_draw_elevated_box(iui_context *ctx,
@@ -1216,6 +1266,7 @@ void iui_draw_elevated_box(iui_context *ctx,
                            uint32_t color);
 
 /* Clip stack functions for nested clipping regions
+ *
  * Returns true on success, false if stack overflow
  */
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect);
@@ -1249,7 +1300,7 @@ bool iui_is_clipped(iui_context *ctx, iui_rect_t rect);
 
 /* Begin a modal window
  * @ctx: current UI context
- * @id:  unique identifier for the modal
+ * @id: unique identifier for the modal
  */
 void iui_begin_modal(iui_context *ctx, const char *id);
 
@@ -1313,7 +1364,9 @@ bool iui_has_active_layer(const iui_context *ctx);
 int iui_get_layer_depth(const iui_context *ctx);
 
 /* MD3 Keyboard Focus System
+ *
  * Reference: https://m3.material.io/foundations/interaction/states#focus
+ *
  * Provides keyboard navigation and visual focus indicators for accessibility
  *
  * Features:
@@ -1489,7 +1542,9 @@ bool iui_button_styled(iui_context *ctx,
     iui_button_styled(ctx, lbl, align, IUI_BUTTON_TONAL)
 
 /* MD3 FAB (Floating Action Button) Component
+ *
  * Reference: https://m3.material.io/components/floating-action-button
+ *
  * Primary action button with elevated surface and prominent icon
  *
  * Variants:
@@ -1546,7 +1601,9 @@ bool iui_fab_extended(iui_context *ctx,
                       const char *label);
 
 /* MD3 Icon Button Component
+ *
  * Reference: https://m3.material.io/components/icon-buttons
+ *
  * Compact buttons for actions with icons only
  *
  * Variants:
@@ -1609,7 +1666,9 @@ bool iui_icon_button_toggle_filled(iui_context *ctx,
                                    bool *selected);
 
 /* MD3 Top App Bar Component
+ *
  * Reference: https://m3.material.io/components/top-app-bar/specs
+ *
  * Primary navigation and contextual actions at the top of screens
  *
  * Variants:
@@ -1655,14 +1714,17 @@ bool iui_top_app_bar(iui_context *ctx,
                      float scroll_offset);
 
 /* Top App Bar Action Icon
- * Call after iui_top_app_bar() for each trailing action (max 3)
- * Icons are positioned right-to-left in call order
+ *
+ * Call after iui_top_app_bar() for each trailing action (max 3). Icons are
+ * positioned right-to-left in call order.
  * Returns true if this action icon was clicked
  */
 bool iui_top_app_bar_action(iui_context *ctx, const char *icon);
 
 /* MD3 Tabs Component
+ *
  * Reference: https://m3.material.io/components/tabs
+ *
  * Horizontal navigation component for switching between content views
  *
  * Variants:
@@ -1849,15 +1911,16 @@ void iui_progress_circular(iui_context *ctx,
                            bool indeterminate);
 
 /* Snackbar Component
- * Timed notification at bottom of screen with optional action button
- * Uses MD3 inverse colors for contrast against both light and dark themes
+ *
+ * Timed notification at bottom of screen with optional action button. Uses MD3
+ * inverse colors for contrast against both light and dark themes
  *
  * Usage:
- * static iui_snackbar_state snackbar = {0};
- * if (some_event)
- *     iui_snackbar_show(&snackbar, "Item deleted", 4.f, "Undo");
- * if (iui_snackbar(ctx, &snackbar, screen_width, screen_height))
- *     handle_undo_action();
+ *   static iui_snackbar_state snackbar = {0};
+ *   if (some_event)
+ *       iui_snackbar_show(&snackbar, "Item deleted", 4.f, "Undo");
+ *   if (iui_snackbar(ctx, &snackbar, screen_width, screen_height))
+ *       handle_undo_action();
  */
 
 void iui_snackbar_show(iui_snackbar_state *snackbar,
@@ -1871,6 +1934,7 @@ bool iui_snackbar(iui_context *ctx,
                   float screen_height);
 
 /* Tooltip
+ *
  * Reference: https://m3.material.io/components/tooltips
  * Plain tooltips display brief labels for UI elements on hover/focus.
  *
@@ -1882,15 +1946,15 @@ bool iui_snackbar(iui_context *ctx,
  */
 
 /* Display a plain tooltip near the current layout position
- * @ctx:  current UI context
+ * @ctx: current UI context
  * @text: tooltip text to display
  */
 void iui_tooltip(iui_context *ctx, const char *text);
 
 /* Display a rich tooltip with title, body text, and optional action
- * @ctx:    current UI context
- * @title:  tooltip title (can be NULL)
- * @text:   tooltip body text
+ * @ctx: current UI context
+ * @title: tooltip title (can be NULL)
+ * @text: tooltip body text
  * @action: action button label (can be NULL)
  *
  * Returns true if action button was clicked
@@ -1901,27 +1965,29 @@ bool iui_tooltip_rich(iui_context *ctx,
                       const char *action);
 
 /* Badge
+ *
  * Reference: https://m3.material.io/components/badges
+ *
  * Badges show notifications, counts, or status information on icons/buttons.
  *
  * Usage:
- * // After drawing an icon at (x, y):
- * iui_badge_dot(ctx, icon_x + icon_w, icon_y);           // notification dot
- * iui_badge_number(ctx, icon_x + icon_w, icon_y, 5, 99); // count badge "5"
+ *   // After drawing an icon at (x, y):
+ *   iui_badge_dot(ctx, icon_x + icon_w, icon_y);           // notification dot
+ *   iui_badge_number(ctx, icon_x + icon_w, icon_y, 5, 99); // count badge "5"
  */
 
 /* Display a small notification dot badge at the anchor position
- * @ctx:      current UI context
+ * @ctx: current UI context
  * @anchor_x: x position of anchor (typically top-right of icon)
  * @anchor_y: y position of anchor
  */
 void iui_badge_dot(iui_context *ctx, float anchor_x, float anchor_y);
 
 /* Display a numbered badge at the anchor position
- * @ctx:       current UI context
- * @anchor_x:  x position of anchor
- * @anchor_y:  y position of anchor
- * @count:     number to display
+ * @ctx: current UI context
+ * @anchor_x: x position of anchor
+ * @anchor_y: y position of anchor
+ * @count: number to display
  * @max_count: maximum before showing "99+" (0 = no limit)
  */
 void iui_badge_number(iui_context *ctx,
@@ -1931,20 +1997,22 @@ void iui_badge_number(iui_context *ctx,
                       int max_count);
 
 /* Banner
+ *
  * Reference: https://m3.material.io/components/banners
+ *
  * Banners display important messages at the top of a screen with actions.
  *
  * Usage:
- * static bool show_banner = true;
- * iui_banner_options opts = {
- *     .message = "Network connection lost",
- *     .action1 = "Retry",
- *     .action2 = "Dismiss",
- *     .icon = "wifi_off",
- * };
- * int result = iui_banner(ctx, &opts);
- * if (result == 1) retry_connection();
- * if (result == 2) show_banner = false;
+ *   static bool show_banner = true;
+ *   iui_banner_options opts = {
+ *       .message = "Network connection lost",
+ *       .action1 = "Retry",
+ *       .action2 = "Dismiss",
+ *       .icon = "wifi_off",
+ *   };
+ *   int result = iui_banner(ctx, &opts);
+ *   if (result == 1) retry_connection();
+ *   if (result == 2) show_banner = false;
  */
 
 /* Banner configuration options */
@@ -1956,7 +2024,7 @@ typedef struct {
 } iui_banner_options;
 
 /* Display a banner at the top of the current layout
- * @ctx:     current UI context
+ * @ctx: current UI context
  * @options: banner configuration
  *
  * Returns 0 if no action, 1 if action1 clicked, 2 if action2 clicked
@@ -1964,23 +2032,25 @@ typedef struct {
 int iui_banner(iui_context *ctx, const iui_banner_options *options);
 
 /* Data Table
+ *
  * Reference: https://m3.material.io/components/data-tables
+ *
  * Data tables display sets of data in a tabular format.
  *
  * Usage:
- * static iui_table_state table = {0};  // user-provided state
- * iui_table_begin(ctx, &table, 3, (float[]){-1, 100, -1});
- * iui_table_header(ctx, &table, "Name");
- * iui_table_header(ctx, &table, "Age");
- * iui_table_header(ctx, &table, "Email");
- * for (int i = 0; i < row_count; i++) {
- *     iui_table_row_begin(ctx, &table);
- *     iui_table_cell(ctx, &table, data[i].name);
- *     iui_table_cell(ctx, &table, "%d", data[i].age);
- *     iui_table_cell(ctx, &table, data[i].email);
- *     iui_table_row_end(ctx, &table);
- * }
- * iui_table_end(ctx, &table);
+ *   static iui_table_state table = {0};  // user-provided state
+ *   iui_table_begin(ctx, &table, 3, (float[]){-1, 100, -1});
+ *   iui_table_header(ctx, &table, "Name");
+ *   iui_table_header(ctx, &table, "Age");
+ *   iui_table_header(ctx, &table, "Email");
+ *   for (int i = 0; i < row_count; i++) {
+ *       iui_table_row_begin(ctx, &table);
+ *       iui_table_cell(ctx, &table, data[i].name);
+ *       iui_table_cell(ctx, &table, "%d", data[i].age);
+ *       iui_table_cell(ctx, &table, data[i].email);
+ *       iui_table_row_end(ctx, &table);
+ *   }
+ *   iui_table_end(ctx, &table);
  */
 
 /* Table state for layout and optional selection/sorting
@@ -2015,10 +2085,10 @@ typedef struct {
 } iui_table_state;
 
 /* Begin a data table with specified columns
- * @ctx:     current UI context
- * @state:   table state (user-provided, enables multiple/nested tables)
- * @cols:    number of columns (max IUI_MAX_TABLE_COLS)
- * @widths:  column widths (positive=fixed, negative=flex ratio)
+ * @ctx: current UI context
+ * @state: table state (user-provided, enables multiple/nested tables)
+ * @cols: number of columns (max IUI_MAX_TABLE_COLS)
+ * @widths: column widths (positive=fixed, negative=flex ratio)
  */
 void iui_table_begin(iui_context *ctx,
                      iui_table_state *state,
@@ -2026,24 +2096,24 @@ void iui_table_begin(iui_context *ctx,
                      const float *widths);
 
 /* Render a table header cell
- * @ctx:   current UI context
+ * @ctx: current UI context
  * @state: table state from iui_table_begin
- * @text:  header text
+ * @text: header text
  */
 void iui_table_header(iui_context *ctx,
                       iui_table_state *state,
                       const char *text);
 
 /* Begin a table data row
- * @ctx:   current UI context
+ * @ctx: current UI context
  * @state: table state from iui_table_begin
  */
 void iui_table_row_begin(iui_context *ctx, iui_table_state *state);
 
 /* Render a table cell with formatted text
- * @ctx:   current UI context
+ * @ctx: current UI context
  * @state: table state from iui_table_begin
- * @text:  cell content (supports printf-style formatting)
+ * @text: cell content (supports printf-style formatting)
  */
 void iui_table_cell(iui_context *ctx,
                     iui_table_state *state,
@@ -2051,20 +2121,21 @@ void iui_table_cell(iui_context *ctx,
                     ...);
 
 /* End the current table row
- * @ctx:   current UI context
+ * @ctx: current UI context
  * @state: table state from iui_table_begin
  */
 void iui_table_row_end(iui_context *ctx, iui_table_state *state);
 
 /* End the data table
- * @ctx:   current UI context
+ * @ctx: current UI context
  * @state: table state from iui_table_begin
  */
 void iui_table_end(iui_context *ctx, const iui_table_state *state);
 
 /* Scrollable Container
- * Creates a scrollable viewport using the existing clip stack.
- * Content rendered between begin/end is clipped and offset by scroll position.
+ *
+ * Creates a scrollable viewport using the existing clip stack. Content rendered
+ * between begin/end is clipped and offset by scroll position.
  *
  * Usage:
  * static iui_scroll_state scroll = {0};
@@ -2081,6 +2152,7 @@ void iui_table_end(iui_context *ctx, const iui_table_state *state);
  */
 
 /* Begin a scrollable region with the given viewport size
+ *
  * Returns the content bounds rect (for drawing scrollbar or other purposes)
  */
 iui_rect_t iui_scroll_begin(iui_context *ctx,
@@ -2089,7 +2161,7 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
                             float view_h);
 
 /* End the scrollable region; measures content size and renders optional
- * scrollbar
+ * scrollbar.
  * Returns true if content is larger than viewport (scrolling is active)
  */
 bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state);
@@ -2101,13 +2173,16 @@ void iui_scroll_by(iui_scroll_state *state, float dx, float dy);
 void iui_scroll_to(iui_scroll_state *state, float x, float y);
 
 /* Update scroll input from mouse wheel or trackpad
+ *
  * Call this once per frame with the scroll delta (typically from
  * SDL_MOUSEWHEEL)
  */
 void iui_update_scroll(iui_context *ctx, float dx, float dy);
 
 /* List Component
+ *
  * Continuous, vertical index of text and images for content display
+ *
  * Reference: https://m3.material.io/components/lists
  *
  * Usage:
@@ -2131,7 +2206,7 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy);
  */
 
 /* Render a list item with full configuration
- * @ctx:  current UI context
+ * @ctx: current UI context
  * @type: list item type (one_line, two_line, three_line)
  * @item: list item configuration
  *
@@ -2183,26 +2258,29 @@ bool iui_list_item_three_line(iui_context *ctx,
 void iui_list_divider(iui_context *ctx);
 
 /* Navigation Rail Component
+ *
  * Vertical navigation for medium-to-large screens (tablet/desktop)
+ *
  * Reference: https://m3.material.io/components/navigation-rail
  *
  * Usage:
- * static iui_nav_rail_state rail = {0};
- * iui_nav_rail_begin(ctx, &rail, 0, 0, screen_height);
- * if (iui_nav_rail_fab(ctx, &rail, "add"))
- *     handle_fab_click();
- * if (iui_nav_rail_item(ctx, &rail, "home", "Home", 0))
- *     current_view = VIEW_HOME;
- * if (iui_nav_rail_item(ctx, &rail, "search", "Search", 1))
- *     current_view = VIEW_SEARCH;
- * if (iui_nav_rail_item(ctx, &rail, "settings", "Settings", 2))
- *     current_view = VIEW_SETTINGS;
- * iui_nav_rail_end(ctx, &rail);
+ *   static iui_nav_rail_state rail = {0};
+ *   iui_nav_rail_begin(ctx, &rail, 0, 0, screen_height);
+ *   if (iui_nav_rail_fab(ctx, &rail, "add"))
+ *       handle_fab_click();
+ *   if (iui_nav_rail_item(ctx, &rail, "home", "Home", 0))
+ *       current_view = VIEW_HOME;
+ *   if (iui_nav_rail_item(ctx, &rail, "search", "Search", 1))
+ *       current_view = VIEW_SEARCH;
+ *   if (iui_nav_rail_item(ctx, &rail, "settings", "Settings", 2))
+ *       current_view = VIEW_SETTINGS;
+ *   iui_nav_rail_end(ctx, &rail);
  */
 
 /* Begin navigation rail at specified position
- * @state:  rail state (persists across frames)
- * @x, @y:  position of the rail
+ * @state: rail state (persists across frames)
+ * @x: x position of the rail
+ * @y: y position of the rail
  * @height: rail height (typically screen height)
  */
 void iui_nav_rail_begin(iui_context *ctx,
@@ -2212,6 +2290,7 @@ void iui_nav_rail_begin(iui_context *ctx,
                         float height);
 
 /* Optional FAB at top of rail
+ *
  * Returns true if FAB was clicked
  */
 bool iui_nav_rail_fab(iui_context *ctx,
@@ -2219,7 +2298,7 @@ bool iui_nav_rail_fab(iui_context *ctx,
                       const char *icon);
 
 /* Navigation rail item
- * @icon:  icon name (from icon set)
+ * @icon: icon name (from icon set)
  * @label: text label (shown when expanded or on hover)
  * @index: item index for selection tracking
  *
@@ -2238,23 +2317,26 @@ void iui_nav_rail_end(iui_context *ctx, const iui_nav_rail_state *state);
 void iui_nav_rail_toggle(iui_nav_rail_state *state);
 
 /* Navigation Bar Component
+ *
  * Horizontal navigation for mobile screens (bottom of screen)
+ *
  * Reference: https://m3.material.io/components/navigation-bar
  *
  * Usage:
- * static iui_nav_bar_state bar = {0};
- * iui_nav_bar_begin(ctx, &bar, 0, screen_height - 80, screen_width, 3);
- * if (iui_nav_bar_item(ctx, &bar, "home", "Home", 0))
- *     current_view = VIEW_HOME;
- * if (iui_nav_bar_item(ctx, &bar, "search", "Search", 1))
- *     current_view = VIEW_SEARCH;
- * if (iui_nav_bar_item(ctx, &bar, "profile", "Profile", 2))
- *     current_view = VIEW_PROFILE;
- * iui_nav_bar_end(ctx, &bar);
+ *   static iui_nav_bar_state bar = {0};
+ *   iui_nav_bar_begin(ctx, &bar, 0, screen_height - 80, screen_width, 3);
+ *   if (iui_nav_bar_item(ctx, &bar, "home", "Home", 0))
+ *       current_view = VIEW_HOME;
+ *   if (iui_nav_bar_item(ctx, &bar, "search", "Search", 1))
+ *       current_view = VIEW_SEARCH;
+ *   if (iui_nav_bar_item(ctx, &bar, "profile", "Profile", 2))
+ *       current_view = VIEW_PROFILE;
+ *   iui_nav_bar_end(ctx, &bar);
  */
 
 /* Begin navigation bar at specified position
- * total_items: expected number of items for width calculation (3-5 typical) */
+ * @total_items: expected number of items for width calculation (3-5 typical)
+ */
 void iui_nav_bar_begin(iui_context *ctx,
                        iui_nav_bar_state *state,
                        float x,
@@ -2273,7 +2355,9 @@ bool iui_nav_bar_item(iui_context *ctx,
 void iui_nav_bar_end(iui_context *ctx, const iui_nav_bar_state *state);
 
 /* Navigation Drawer Component
+ *
  * Side panel navigation for larger screens
+ *
  * Reference: https://m3.material.io/components/navigation-drawer
  *
  * Usage:
@@ -2291,6 +2375,7 @@ void iui_nav_bar_end(iui_context *ctx, const iui_nav_bar_state *state);
  */
 
 /* Begin navigation drawer (modal or standard)
+ *
  * Returns true if drawer should be rendered (open or animating)
  */
 bool iui_nav_drawer_begin(iui_context *ctx,
@@ -2337,7 +2422,9 @@ bool iui_carousel_item(iui_context *ctx,
 void iui_carousel_end(iui_context *ctx, iui_carousel_state *state);
 
 /* Bottom Sheet
+ *
  * Surfaces containing supplementary content anchored to the bottom of screen
+ *
  * Reference: https://m3.material.io/components/bottom-sheets
  *
  * Types:
@@ -2393,7 +2480,9 @@ void iui_bottom_sheet_close(iui_bottom_sheet_state *state);
 void iui_bottom_sheet_set_height(iui_bottom_sheet_state *state, float height);
 
 /* Bottom App Bar
+ *
  * Navigation and key actions at bottom of mobile screens
+ *
  * Reference: https://m3.material.io/components/bottom-app-bar
  *
  * Usage:
@@ -2440,6 +2529,7 @@ void iui_bottom_app_bar_end(iui_context *ctx,
                             const iui_bottom_app_bar_state *state);
 
 /* Menu Component
+ *
  * Vertical dropdown menu with support for icons, shortcuts, dividers, and
  * disabled items Uses modal blocking internally for outside-click-to-close
  * behavior
@@ -2466,7 +2556,8 @@ void iui_bottom_app_bar_end(iui_context *ctx,
 
 /* Open a menu at the specified position
  * @id:    unique identifier for the menu (hashed internally)
- * @x, @y: position where menu should appear (typically below trigger button)
+ * @x: x position where menu should appear (typically below trigger button)
+ * @y: y position where menu should appear (typically below trigger button)
  */
 void iui_menu_open(iui_menu_state *menu, const char *id, float x, float y);
 
@@ -2476,8 +2567,8 @@ void iui_menu_close(iui_menu_state *menu);
 /* Begin menu rendering.
  * @options: optional customization (NULL = use defaults)
  *
- * Returns true if menu is open and should be rendered.
- * Must be paired with iui_menu_end() when returns true
+ * Returns true if menu is open and should be rendered. Must be paired with
+ * iui_menu_end() when returns true
  */
 bool iui_menu_begin(iui_context *ctx,
                     iui_menu_state *menu,
@@ -2486,8 +2577,8 @@ bool iui_menu_begin(iui_context *ctx,
 /* Render a menu item.
  * @item: menu item definition (text, icons, divider, etc.)
  *
- * Returns true if item was clicked.
- * For dividers/gaps, returns false (non-interactive)
+ * Returns true if item was clicked. For dividers/gaps, returns false
+ * (non-interactive)
  */
 bool iui_menu_add_item(iui_context *ctx,
                        iui_menu_state *menu,
@@ -2500,23 +2591,25 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu);
 bool iui_menu_is_open(const iui_menu_state *menu);
 
 /* Dialog Component
- * Pre-built dialog widget for alerts, confirmations, and simple user choices
+ *
+ * Pre-built dialog widget for alerts, confirmations, and simple user choices.
  * Auto-sizes based on content (min 320px, max 560px width)
  * Uses modal blocking internally and elevation_3 shadow
  *
  * Usage:
- * static iui_dialog_state dialog = {0};
- * if (some_trigger)
- *     iui_dialog_show(&dialog,
- *                     "Confirm", "Delete this item?", "Cancel;Delete");
- * int result = iui_dialog(ctx, &dialog, screen_width, screen_height);
- * if (result >= 0) {
- *     if (result == 1) handle_delete();  // "Delete" clicked
- *     iui_dialog_close(&dialog);
- * }
+ *   static iui_dialog_state dialog = {0};
+ *   if (some_trigger)
+ *       iui_dialog_show(&dialog,
+ *                       "Confirm", "Delete this item?", "Cancel;Delete");
+ *   int result = iui_dialog(ctx, &dialog, screen_width, screen_height);
+ *   if (result >= 0) {
+ *       if (result == 1) handle_delete();  // "Delete" clicked
+ *       iui_dialog_close(&dialog);
+ *   }
  */
 
 /* Show a dialog with the given title, message, and semicolon-separated buttons
+ *
  * Example buttons: "OK" (single), "Yes;No" (two), "Save;Discard;Cancel" (three)
  */
 void iui_dialog_show(iui_dialog_state *dialog,
@@ -2528,13 +2621,13 @@ void iui_dialog_show(iui_dialog_state *dialog,
 void iui_dialog_close(iui_dialog_state *dialog);
 
 /* Render the dialog.
- * @ctx:           current UI context
- * @dialog:        dialog state structure
- * @screen_width:  used for centering the dialog
+ * @ctx: current UI context
+ * @dialog: dialog state structure
+ * @screen_width: used for centering the dialog
  * @screen_height: used for centering the dialog
  *
- * Returns clicked button index (0-N), or -1 if no button clicked yet.
- * Call iui_dialog_close() after handling the button click.
+ * Returns clicked button index (0-N), or -1 if no button clicked yet. Call
+ * iui_dialog_close() after handling the button click.
  */
 int iui_dialog(iui_context *ctx,
                iui_dialog_state *dialog,
@@ -2545,7 +2638,9 @@ int iui_dialog(iui_context *ctx,
 bool iui_dialog_is_open(const iui_dialog_state *dialog);
 
 /* MD3 Full-Screen Dialog Component
+ *
  * Reference: https://m3.material.io/components/dialogs
+ *
  * Modal dialog covering the entire screen for immersive tasks
  *
  * Features:
@@ -2566,15 +2661,15 @@ bool iui_dialog_is_open(const iui_dialog_state *dialog);
  * - Icons: on_surface_variant
  *
  * Usage:
- * static iui_fullscreen_dialog_state dialog = {0};
- * if (trigger)
- *     iui_fullscreen_dialog_open(&dialog, "Edit Profile");
- * if (iui_fullscreen_dialog_begin(ctx, &dialog, screen_w, screen_h)) {
- *     if (iui_fullscreen_dialog_action(ctx, &dialog, "Save"))
- *         handle_save();
- *     // ... render content widgets ...
- *     iui_fullscreen_dialog_end(ctx, &dialog);
- * }
+ *   static iui_fullscreen_dialog_state dialog = {0};
+ *   if (trigger)
+ *       iui_fullscreen_dialog_open(&dialog, "Edit Profile");
+ *   if (iui_fullscreen_dialog_begin(ctx, &dialog, screen_w, screen_h)) {
+ *       if (iui_fullscreen_dialog_action(ctx, &dialog, "Save"))
+ *           handle_save();
+ *       // ... render content widgets ...
+ *       iui_fullscreen_dialog_end(ctx, &dialog);
+ *   }
  */
 
 /* Open a full-screen dialog */
@@ -2585,8 +2680,9 @@ void iui_fullscreen_dialog_open(iui_fullscreen_dialog_state *dialog,
 void iui_fullscreen_dialog_close(iui_fullscreen_dialog_state *dialog);
 
 /* Begin rendering full-screen dialog
- * Returns true if dialog is open (render content), false if closed
- * Close icon click automatically closes the dialog
+ *
+ * Returns true if dialog is open (render content), false if closed. Close icon
+ * click automatically closes the dialog
  */
 bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                  iui_fullscreen_dialog_state *dialog,
@@ -2594,6 +2690,7 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                  float screen_height);
 
 /* Add action button to header (max 2, rightmost is primary)
+ *
  * Returns true if action was clicked
  */
 bool iui_fullscreen_dialog_action(iui_context *ctx,
@@ -2608,7 +2705,9 @@ void iui_fullscreen_dialog_end(iui_context *ctx,
 bool iui_fullscreen_dialog_is_open(const iui_fullscreen_dialog_state *dialog);
 
 /* MD3 Search View Component
+ *
  * Reference: https://m3.material.io/components/search
+ *
  * Full-screen modal search experience with suggestions
  *
  * Features:
@@ -2629,16 +2728,18 @@ bool iui_fullscreen_dialog_is_open(const iui_fullscreen_dialog_state *dialog);
  * - Icons: on_surface_variant
  *
  * Usage:
- * static iui_search_view_state search = {0};
- * if (search_trigger)
- *     iui_search_view_open(&search);
- * if (iui_search_view_begin(ctx, &search, screen_w, screen_h, "Search...")) {
- *     if (iui_search_view_suggestion(ctx, &search, "search", "Recent Item 1"))
- *         handle_suggestion(0);
- *     if (iui_search_view_suggestion(ctx, &search, "history", "Recent Item 2"))
- *         handle_suggestion(1);
- *     iui_search_view_end(ctx, &search);
- * }
+ *   static iui_search_view_state search = {0};
+ *   if (search_trigger)
+ *       iui_search_view_open(&search);
+ *   if (iui_search_view_begin(ctx, &search, screen_w, screen_h, "Search...")) {
+ *       if (iui_search_view_suggestion(ctx, &search, "search",
+ *                                      "Recent Item 1"))
+ *           handle_suggestion(0);
+ *       if (iui_search_view_suggestion(ctx, &search, "history",
+ *                                      "Recent Item 2"))
+ *           handle_suggestion(1);
+ *       iui_search_view_end(ctx, &search);
+ *   }
  */
 
 /* Open the search view */
@@ -2648,9 +2749,9 @@ void iui_search_view_open(iui_search_view_state *search);
 void iui_search_view_close(iui_search_view_state *search);
 
 /* Begin search view rendering
- * Returns true if search view is open, false if closed
- * Back arrow click automatically closes the search view
- * Query text is stored in search->query
+ *
+ * Returns true if search view is open, false if closed. Back arrow click
+ * automatically closes the search view. Query text is stored in search->query
  */
 bool iui_search_view_begin(iui_context *ctx,
                            iui_search_view_state *search,
@@ -2659,6 +2760,7 @@ bool iui_search_view_begin(iui_context *ctx,
                            const char *placeholder);
 
 /* Add a suggestion item
+ *
  * Returns true if suggestion was clicked
  */
 bool iui_search_view_suggestion(iui_context *ctx,
@@ -2676,7 +2778,9 @@ bool iui_search_view_is_open(const iui_search_view_state *search);
 const char *iui_search_view_get_query(const iui_search_view_state *search);
 
 /* MD3 Exposed Dropdown Menu Component
+ *
  * Reference: https://m3.material.io/components/menus
+ *
  * Text field that reveals a menu of selectable options
  *
  * Features:
@@ -2698,25 +2802,28 @@ const char *iui_search_view_get_query(const iui_search_view_state *search);
  * - Menu: surface_container
  *
  * Usage:
- * static int selected = 0;
- * const char *options[] = {"Option 1", "Option 2", "Option 3"};
- * iui_dropdown_options opts = {
- *     .options = options,
- *     .option_count = 3,
- *     .selected_index = &selected,
- *     .label = "Choose",
- * };
- * if (iui_dropdown(ctx, &opts))
- *     printf("Selected: %s\n", options[selected]);
+ *   static int selected = 0;
+ *   const char *options[] = {"Option 1", "Option 2", "Option 3"};
+ *   iui_dropdown_options opts = {
+ *       .options = options,
+ *       .option_count = 3,
+ *       .selected_index = &selected,
+ *       .label = "Choose",
+ *   };
+ *   if (iui_dropdown(ctx, &opts))
+ *       printf("Selected: %s\n", options[selected]);
  */
 
 /* Exposed dropdown menu
+ *
  * Returns true if selection changed this frame
  */
 bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
 
 /* MD3 Date Picker Component
+ *
  * Modal calendar picker for selecting dates
+ *
  * Reference: https://m3.material.io/components/date-pickers
  *
  * Features:
@@ -2737,13 +2844,13 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
  * - Weekday labels: on_surface_variant
  *
  * Usage:
- * static iui_date_picker_state picker = {0};
- * if (button_clicked)
- *     iui_date_picker_show(&picker, 2025, 1, 15);  // Jan 15, 2025
- * if (iui_date_picker(ctx, &picker, screen_w, screen_h)) {
- *     printf("Selected: %d-%02d-%02d\n", picker.year, picker.month,
- *            picker.day);
- * }
+ *   static iui_date_picker_state picker = {0};
+ *   if (button_clicked)
+ *       iui_date_picker_show(&picker, 2025, 1, 15);  // Jan 15, 2025
+ *   if (iui_date_picker(ctx, &picker, screen_w, screen_h)) {
+ *       printf("Selected: %d-%02d-%02d\n", picker.year, picker.month,
+ *              picker.day);
+ *   }
  */
 
 /* Show the date picker with initial date
@@ -2760,9 +2867,9 @@ void iui_date_picker_show(iui_date_picker_state *picker,
 void iui_date_picker_close(iui_date_picker_state *picker);
 
 /* Render the date picker modal
- * Returns true if user confirmed selection (picker.confirmed is set)
- * Call iui_date_picker_close() to dismiss, or read picker.year/month/day for
- * result
+ *
+ * Returns true if user confirmed selection (picker.confirmed is set). Call
+ * iui_date_picker_close() to dismiss, or read picker.year/month/day for result
  */
 bool iui_date_picker(iui_context *ctx,
                      iui_date_picker_state *picker,
@@ -2773,7 +2880,9 @@ bool iui_date_picker(iui_context *ctx,
 bool iui_date_picker_is_open(const iui_date_picker_state *picker);
 
 /* MD3 Time Picker Component
+ *
  * Modal clock dial picker for selecting time
+ *
  * Reference: https://m3.material.io/components/time-pickers
  *
  * Features:
@@ -2806,8 +2915,7 @@ bool iui_date_picker_is_open(const iui_date_picker_state *picker);
  * }
  */
 
-/*
- * Show the time picker with initial time
+/* Show the time picker with initial time
  * @hour: 0-23 (internally converted for 12H display if needed)
  * @minute: 0-59
  * @use_24h: true for 24H format, false for 12H with AM/PM
@@ -2834,7 +2942,9 @@ bool iui_time_picker(iui_context *ctx,
 bool iui_time_picker_is_open(const iui_time_picker_state *picker);
 
 /* MD3 Search Bar Component
+ *
  * Reference: https://m3.material.io/components/search
+ *
  * Persistent search input field with MD3 styling
  *
  * Features:
@@ -2904,7 +3014,9 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
                                         const char *trailing_icon);
 
 /* MD3 Chip Component
+ *
  * Reference: https://m3.material.io/components/chips
+ *
  * Compact interactive elements for filters, selections, and actions
  *
  * Variants:
@@ -2944,8 +3056,8 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
  * Suggestion chip
  * if (iui_chip_suggestion(ctx, "Try this")) apply_suggestion();
  *
- * Note: Chips participate in layout and advance the cursor.
- * For horizontal chip rows, use iui_box_begin() with IUI_DIR_ROW.
+ * Note: Chips participate in layout and advance the cursor. For horizontal chip
+ * rows, use iui_box_begin() with IUI_DIR_ROW.
  */
 
 /* Assist Chip - Contextual action
@@ -2975,19 +3087,25 @@ bool iui_chip_input(iui_context *ctx, const char *label, bool *removed);
 bool iui_chip_suggestion(iui_context *ctx, const char *label);
 
 /* WCAG Accessibility - Color Contrast Utilities
+ *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
+ *
  * Contrast thresholds defined in iui-spec.h
  */
 
 /* Calculate relative luminance of a color per WCAG 2.1
- * Color format: 0xAARRGGBB (alpha ignored)
- * Returns luminance value in range [0.0, 1.0]
+ *
+ * Color format: 0xAARRGGBB (alpha ignored).
+ * Returns luminance value in range [0.0, 1.0].
+ *
  * Formula: L = 0.2126*R + 0.7152*G + 0.0722*B (after gamma correction)
  */
 float iui_relative_luminance(uint32_t color);
 
 /* Calculate contrast ratio between two colors per WCAG 2.1
- * Returns ratio in range [1.0, 21.0]
+ *
+ * Returns ratio in range [1.0, 21.0].
+ *
  * Formula: (L1 + 0.05) / (L2 + 0.05) where L1 >= L2
  */
 float iui_contrast_ratio(uint32_t color1, uint32_t color2);
@@ -3013,17 +3131,21 @@ bool iui_wcag_aaa_normal(uint32_t foreground, uint32_t background);
 bool iui_wcag_aaa_large(uint32_t foreground, uint32_t background);
 
 /* Validate a theme's color accessibility
- * Checks key text/background combinations against WCAG AA
+ *
+ * Checks key text/background combinations against WCAG AA.
  * Returns number of failing combinations (0 = all pass)
  */
 int iui_theme_validate_contrast(const iui_theme_t *theme);
 
 /* Accessibility - Screen Reader Support
+ *
  * Reference: https://m3.material.io/foundations/accessible-design
+ *
  * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/
  */
 
 /* Accessibility roles (based on ARIA/MD3 patterns)
+ *
  * These map to platform accessibility roles for screen readers
  */
 typedef enum iui_a11y_role {
@@ -3054,6 +3176,7 @@ typedef enum iui_a11y_role {
 } iui_a11y_role_t;
 
 /* Accessibility state flags (can be combined with bitwise OR)
+ *
  * These communicate widget state to screen readers
  */
 typedef enum iui_a11y_state {
@@ -3073,8 +3196,9 @@ typedef enum iui_a11y_state {
     IUI_A11Y_STATE_HASPOPUP = 1 << 12,        /* Has popup menu/dialog */
 } iui_a11y_state_t;
 
-/* Live region priority levels for announcements */
-/* Reference: https://www.w3.org/WAI/ARIA/apg/practices/names-and-descriptions/
+/* Live region priority levels for announcements
+ *
+ * Reference: https://www.w3.org/WAI/ARIA/apg/practices/names-and-descriptions/
  */
 typedef enum iui_a11y_live {
     IUI_A11Y_LIVE_OFF = 0,   /* No automatic announcements */
@@ -3112,6 +3236,7 @@ typedef struct {
 } iui_a11y_hint;
 
 /* Announcement callback type
+ *
  * Called when content should be announced to screen reader
  */
 typedef void (*iui_a11y_announce_func_t)(const char *text,
@@ -3119,6 +3244,7 @@ typedef void (*iui_a11y_announce_func_t)(const char *text,
                                          void *user);
 
 /* Focus change callback type
+ *
  * Called when keyboard focus moves to a new widget
  */
 typedef void (*iui_a11y_focus_func_t)(const iui_a11y_hint *widget,
@@ -3126,6 +3252,7 @@ typedef void (*iui_a11y_focus_func_t)(const iui_a11y_hint *widget,
                                       void *user);
 
 /* State change callback type
+ *
  * Called when widget state changes (checked, expanded, etc.)
  */
 typedef void (*iui_a11y_state_func_t)(const iui_a11y_hint *widget,
@@ -3134,6 +3261,7 @@ typedef void (*iui_a11y_state_func_t)(const iui_a11y_hint *widget,
                                       void *user);
 
 /* Value change callback type
+ *
  * Called when slider/progress value changes
  */
 typedef void (*iui_a11y_value_func_t)(const iui_a11y_hint *widget,
@@ -3142,6 +3270,7 @@ typedef void (*iui_a11y_value_func_t)(const iui_a11y_hint *widget,
                                       void *user);
 
 /* Accessibility callbacks structure
+ *
  * Platform-specific screen reader integration
  */
 typedef struct {
@@ -3153,6 +3282,7 @@ typedef struct {
 } iui_a11y_callbacks;
 
 /* Set accessibility callbacks for screen reader integration
+ *
  * Pass NULL to disable accessibility callbacks
  */
 void iui_set_a11y_callbacks(iui_context *ctx, const iui_a11y_callbacks *cbs);
@@ -3164,6 +3294,7 @@ const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx);
 bool iui_a11y_enabled(const iui_context *ctx);
 
 /* Announce text to screen reader
+ *
  * Priority: a11y_live_polite (wait for idle) or a11y_live_assertive (interrupt)
  */
 void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority);
@@ -3201,6 +3332,7 @@ void iui_a11y_push(iui_context *ctx, const iui_a11y_hint *hint);
 void iui_a11y_pop(iui_context *ctx);
 
 /* Notify accessibility system of state change
+ *
  * Triggers on_state callback if registered
  */
 void iui_a11y_notify_state(iui_context *ctx,
@@ -3209,6 +3341,7 @@ void iui_a11y_notify_state(iui_context *ctx,
                            uint32_t new_state);
 
 /* Notify accessibility system of value change
+ *
  * Triggers on_value callback if registered
  */
 void iui_a11y_notify_value(iui_context *ctx,
@@ -3217,6 +3350,7 @@ void iui_a11y_notify_value(iui_context *ctx,
                            float new_value);
 
 /* Notify accessibility system of focus change
+ *
  * Triggers on_focus callback if registered
  */
 void iui_a11y_notify_focus(iui_context *ctx,
@@ -3235,8 +3369,9 @@ const char *iui_a11y_role_name(iui_a11y_role_t role);
 const char *iui_a11y_state_description(uint32_t state);
 
 /* Build accessible description from hint
+ *
  * Combines label, role, state, and value into natural language
- * @buf:      output buffer
+ * @buf: output buffer
  * @buf_size: buffer size
  *
  * Returns number of characters written (excluding null terminator)
@@ -3309,6 +3444,7 @@ bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
 bool iui_ink_bounds_valid(const iui_context *ctx);
 
 /* Text Width Caching
+ *
  * Enable/disable text measurement caching. When enabled, text width
  * calculations are cached to avoid redundant measurements.
  */

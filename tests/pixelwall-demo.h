@@ -14,10 +14,9 @@
 #define PW_MAX_ROWS 32
 #define PW_MAX_COLS 64
 
-/*
- * RGBA color — no Raylib dependency.
- * Intentionally named 'Color' to match PixelWall source conventions and
- * to avoid type-mismatch errors when the .c file includes this header.
+/* RGBA color — no Raylib dependency. Intentionally named 'Color' to match
+ * PixelWall source conventions and to avoid type-mismatch errors when the .c
+ * file includes this header.
  */
 typedef struct {
     unsigned char r, g, b, a;

@@ -153,8 +153,8 @@ static bool iui_icon_button_internal(iui_context *ctx,
     if (!ctx->current_window)
         return false;
 
-    /* Compute button rect from layout.
-     * Icon buttons participate in layout unlike FAB.
+    /* Compute button rect from layout. Icon buttons participate in layout
+     * unlike FAB.
      */
     float btn_size = IUI_ICON_BUTTON_SIZE;
     iui_rect_t button_rect;

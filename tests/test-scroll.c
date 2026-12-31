@@ -338,6 +338,7 @@ static void test_scroll_horizontal(void)
     iui_end_frame(ctx);
 
     /* Horizontal scroll should be tracked
+     *
      * Note: actual horizontal scroll behavior depends on implementation
      */
 

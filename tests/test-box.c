@@ -299,9 +299,9 @@ static void test_box_grow_max_redistribute(void)
 {
     BEGIN_TEST_WINDOW(box_grow_max_redistribute);
 
-    /* Three equal-weight GROW children. First is capped at 80px.
-     * Without redistribution the freed space would be lost, leaving a gap.
-     * With redistribution, siblings split the surplus evenly.
+    /* Three equal-weight GROW children. First is capped at 80px. Without
+     * redistribution the freed space would be lost, leaving a gap. With
+     * redistribution, siblings split the surplus evenly.
      */
     iui_sizing_t sizes[] = {
         {IUI_SIZE_GROW, 1, 0, 80}, /* max=80 */
@@ -337,8 +337,8 @@ static void test_box_grow_cascading_max(void)
 {
     BEGIN_TEST_WINDOW(box_grow_cascading_max);
 
-    /* Three GROW(1) children with two different max values.
-     * After initial distribution (300/3 = 100 each):
+    /* Three GROW(1) children with two different max values. After initial
+     * distribution (300/3 = 100 each):
      *   child 0: 100 > max 80  -> clamped, frees 20
      *   child 1: 100 + 10 = 110 > max 105 -> clamped in next round, frees 5
      *   child 2: absorbs all freed space
@@ -376,10 +376,10 @@ static void test_box_fixed_max_grow_redistribute(void)
 {
     BEGIN_TEST_WINDOW(box_fixed_max_grow_redistribute);
 
-    /* FIXED(100, max=50) + GROW(1) in a container.
-     * Pass 1: FIXED gets 100, GROW gets remainder (maybe 0 if small container).
-     * Pass 3: FIXED clamped to 50, freeing 50. GROW was at 0 -> grow_pool=0.
-     * Without the weight fallback, freed 50px is lost. With it, GROW gets 50.
+    /* FIXED(100, max=50) + GROW(1) in a container. Pass 1: FIXED gets 100, GROW
+     * gets remainder (maybe 0 if small container). Pass 3: FIXED clamped to 50,
+     * freeing 50. GROW was at 0 -> grow_pool=0. Without the weight fallback,
+     * freed 50px is lost. With it, GROW gets 50.
      */
     iui_sizing_t sizes[] = {
         {IUI_SIZE_FIXED, 100, 0, 50}, /* FIXED(100) with max=50 */
@@ -408,8 +408,8 @@ static void test_box_cross_align_clamp(void)
 {
     BEGIN_TEST_WINDOW(box_cross_align_clamp);
 
-    /* Row box with small cross (height=40). Child main-axis size=100.
-     * Without clamping, CENTER would set cross_size=100 and offset negative.
+    /* Row box with small cross (height=40). Child main-axis size=100. Without
+     * clamping, CENTER would set cross_size=100 and offset negative.
      */
     iui_sizing_t sizes[] = {IUI_FIXED(100)};
 
@@ -618,9 +618,9 @@ static void test_box_grow_no_negative(void)
 {
     BEGIN_TEST_WINDOW(box_grow_no_negative);
 
-    /* GROW(1) + PERCENT(1.0, min=200) in ~384px container.
-     * PERCENT(1.0) wants 384 but min=200 forces 200 => deficit pulls from
-     * GROW.  Without the floor clamp the GROW child goes negative.
+    /* GROW(1) + PERCENT(1.0, min=200) in ~384px container. PERCENT(1.0) wants
+     * 384 but min=200 forces 200 => deficit pulls from GROW. Without the floor
+     * clamp the GROW child goes negative.
      */
     iui_sizing_t sizes[] = {
         {IUI_SIZE_GROW, 1, 0, 0},
@@ -645,9 +645,9 @@ static void test_box_row_end_advance(void)
 {
     BEGIN_TEST_WINDOW(box_row_end_advance);
 
-    /* Outer column gives two 100px-tall slots.  A row box (cross=0) placed
-     * in the first slot should fill 100px and advance the cursor by 100px,
-     * not by the full parent container height.
+    /* Outer column gives two 100px-tall slots. A row box (cross=0) placed in
+     * the first slot should fill 100px and advance the cursor by 100px, not by
+     * the full parent container height.
      */
     iui_sizing_t outer[] = {IUI_FIXED(100), IUI_FIXED(100)};
     iui_box_begin(ctx, &(iui_box_config_t) {

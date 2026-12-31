@@ -3,6 +3,7 @@
 #include "internal.h"
 
 /* Vector font glyph bytecode table (printable ASCII 0x20-0x7E).
+ *
  * Format: [left, right, ascent, descent, n_snap_x, n_snap_y, snap_x[],
  * snap_y[], opcodes...]. Coords in 1/64 units; scale = font_height / 64.0f.
  */

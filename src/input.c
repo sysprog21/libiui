@@ -277,14 +277,14 @@ iui_textfield_result iui_textfield(iui_context *ctx,
 /* Text Selection Helper Functions */
 
 /* Find cursor position from x coordinate (nearest character snapping).
- * @ctx:          Current UI context
- * @buffer:       Text buffer to measure
+ * @ctx: Current UI context
+ * @buffer: Text buffer to measure
  * @text_x_start: Starting x position of text
- * @click_x:      X coordinate of mouse click
+ * @click_x: X coordinate of mouse click
  *
- * Returns byte position in buffer closest to click_x.
- * Uses incremental width computation for O(n) complexity.
- * Iterates by UTF-8 codepoint to ensure cursor lands on valid boundaries.
+ * Returns byte position in buffer closest to click_x. Uses incremental width
+ * computation for O(n) complexity. Iterates by UTF-8 codepoint to ensure cursor
+ * lands on valid boundaries.
  */
 static size_t iui_find_cursor_from_x(iui_context *ctx,
                                      const char *buffer,
@@ -1259,11 +1259,14 @@ static bool toggle_base(iui_context *ctx,
 
 /* Switch Widget */
 
+/* @on_icon: optional "check" glyph
+ * @off_icon: optional "x" glyph
+ */
 bool iui_switch(iui_context *ctx,
                 const char *label,
                 bool *value,
-                const char *on_icon,  /* optional: "check" glyph */
-                const char *off_icon) /* optional: "x" glyph */
+                const char *on_icon,
+                const char *off_icon)
 {
     if (!ctx->current_window || !label)
         return false;
@@ -1271,7 +1274,9 @@ bool iui_switch(iui_context *ctx,
     bool toggled = false;
 
     /* Calculate switch dimensions using MD3 proportions scaled to row
+     *
      * MD3 spec: 52x32dp (ratio 1.625:1), thumb 24dp (ratio 0.75)
+     *
      * Scale to fit within row_height for responsive layouts
      */
     float switch_track_height = fminf(IUI_SWITCH_TRACK_HEIGHT, ctx->row_height);
@@ -1305,6 +1310,7 @@ bool iui_switch(iui_context *ctx,
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
     /* Calculate thumb position based on state (off = left, on = right)
+     *
      * MD3: thumb is 24dp within 32dp height track (ratio 0.75)
      */
     float thumb_size =
@@ -1386,8 +1392,9 @@ bool iui_switch(iui_context *ctx,
     if ((*value && on_icon) || (!(*value) && off_icon)) {
         const char *icon_text = *value ? on_icon : off_icon;
         float icon_width = iui_get_text_width(ctx, icon_text);
-        /* Center icon within thumb; use smaller thumb_size and font_height
-         * for vertical centering
+
+        /* Center icon within thumb; use smaller thumb_size and font_height for
+         * vertical centering
          */
         float icon_h = fminf(thumb_size, ctx->font_height);
         float icon_x = thumb_x + (thumb_size - icon_width) * 0.5f;
@@ -1472,7 +1479,9 @@ bool iui_radio(iui_context *ctx,
 }
 
 /* Exposed Dropdown Menu Implementation
+ *
  * Reference: https://m3.material.io/components/menus
+ *
  * TextField-style component that reveals a menu of options
  */
 

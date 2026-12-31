@@ -117,8 +117,8 @@ static bool nyancat_frames_initialized = false;
 #endif /* CONFIG_DEMO_NYANCAT */
 
 /* Standard demo window position: 10dp gap right of libIUI Demo (x=30+340=370).
- * y=30 keeps all windows top-aligned with the control panel.
- * These are used by all demo windows, not just calculator.
+ * y=30 keeps all windows top-aligned with the control panel. These are used by
+ * all demo windows, not just calculator.
  */
 #define DEMO_WIN_X 380
 #define DEMO_WIN_Y 30
@@ -1466,9 +1466,9 @@ static void fe_pop_undo(fe_state_t *st)
     st->sel_last.pt_idx = -1;
 }
 
-/* Compute canvas origin: baseline sits so that the full glyph
- * (ascent above, descent below) is centered vertically in the canvas.
- * Horizontally, center the glyph width (left..right) in the canvas.
+/* Compute canvas origin: baseline sits so that the full glyph (ascent above,
+ * descent below) is centered vertically in the canvas. Horizontally, center the
+ * glyph width (left..right) in the canvas.
  */
 static void fe_canvas_origin(const fe_state_t *st, float *ox, float *oy)
 {
@@ -1729,8 +1729,8 @@ static void fe_draw_control_points(iui_context *ui, const fe_state_t *st)
     }
 }
 
-/* Draw clickable ASCII grid (0x20..0x7E).
- * Dynamically fits columns to window width for consistent layout.
+/* Draw clickable ASCII grid (0x20..0x7E). Dynamically fits columns to window
+ * width for consistent layout.
  */
 static void fe_draw_char_grid(iui_context *ui, fe_state_t *st)
 {
@@ -2551,18 +2551,18 @@ static void draw_navigation_demo_window(iui_context *ui)
 #endif
         iui_newline(ui);
 
-        /* Get available area.
-         * iui_get_remaining_height() reads the live window clip rect so it
-         * correctly accounts for title bar, padding, and decorations —
-         * unlike (win.y + win.height - layout.y) which uses the outer frame.
+        /* Get available area. iui_get_remaining_height() reads the live window
+         * clip rect so it correctly accounts for title bar, padding, and
+         * decorations — unlike (win.y + win.height - layout.y) which uses the
+         * outer frame.
          *
-         * Snap rail_height to the nearest row_h multiple so skip_rows
-         * advances the cursor exactly to the rail bottom with 2 rows
-         * guaranteed for the status text below: given
+         * Snap rail_height to the nearest row_h multiple so skip_rows advances
+         * the cursor exactly to the rail bottom with 2 rows guaranteed for the
+         * status text below: given
          *   avail_rows = floor((avail - 8) / row_h)
          *   rail_height = (avail_rows - 2) * row_h - 8
-         * the cursor after skip_rows equals (avail_rows-2)*row_h, leaving
-         * at least 2*row_h + remainder between cursor and clip_bottom.
+         * the cursor after skip_rows equals (avail_rows-2)*row_h, leaving at
+         * least 2*row_h + remainder between cursor and clip_bottom.
          */
         iui_rect_t layout = iui_get_layout_rect(ui);
         float rail_x = layout.x;
@@ -2590,10 +2590,9 @@ static void draw_navigation_demo_window(iui_context *ui)
 
         iui_nav_rail_end(ui, &rail_state);
 
-        /* Advance layout cursor past the rail.
-         * rail_y starts 8dp below layout.y, so total vertical span from
-         * layout.y is (8 + rail_height).  Use ceilf to avoid landing inside
-         * the rail's last row.
+        /* Advance layout cursor past the rail. rail_y starts 8dp below
+         * layout.y, so total vertical span from layout.y is (8 + rail_height).
+         * Use ceilf to avoid landing inside the rail's last row.
          *
          * Subtract a small epsilon before ceiling to prevent FP rounding (e.g.
          * 8.f + (N*row_h - 8.f) may compute as N*row_h + epsilon) from silently
@@ -2734,16 +2733,14 @@ static void draw_navigation_demo_window(iui_context *ui)
 
 /* Demo Window Height Calculation
  *
- * The Demo window height depends on the number of
- * enabled feature toggles.
- * Each toggle occupies a grid cell,
- * arranged in 2 columns.
+ * The Demo window height depends on the number of enabled feature toggles. Each
+ * toggle occupies a grid cell, arranged in 2 columns.
  */
 
-/* Count enabled demo toggles at runtime.
- * Must mirror the toggle grid in example_frame exactly.
- * The entire grid is gated on CONFIG_MODULE_INPUT; entries within follow
- * the same preprocessor conditions as their iui_switch() calls.
+/* Count enabled demo toggles at runtime. Must mirror the toggle grid in
+ * example_frame exactly. The entire grid is gated on CONFIG_MODULE_INPUT;
+ * entries within follow the same preprocessor conditions as their iui_switch()
+ * calls.
  */
 static int get_demo_toggle_count(void)
 {
@@ -2948,9 +2945,9 @@ static const char *dropdown_options[] = {"Option 1", "Option 2", "Option 3",
 #endif
 
 #ifdef CONFIG_MODULE_BASIC
-/* Helper to make demo windows exclusive (only one visible at a time).
- * Clears all show_* flags except the one being activated.
- * Only used when control panel is active (requires MODULE_BASIC).
+/* Helper to make demo windows exclusive (only one visible at a time). Clears
+ * all show_* flags except the one being activated. Only used when control panel
+ * is active (requires MODULE_BASIC).
  */
 static void demo_close_other_windows(demo_state_t *state, const bool *keep_open)
 {
@@ -3015,9 +3012,8 @@ static void demo_close_other_windows(demo_state_t *state, const bool *keep_open)
 }
 #endif /* CONFIG_MODULE_BASIC */
 
-/* Frame callback.
- * Processes a single frame. Called from native while loop in main()
- * or from emscripten_set_main_loop_arg().
+/* Frame callback. Processes a single frame. Called from native while loop in
+ * main() or from emscripten_set_main_loop_arg().
  */
 static void example_frame(void *arg)
 {
@@ -3106,6 +3102,7 @@ static void example_frame(void *arg)
 
 #ifdef CONFIG_MODULE_INPUT
     /* Toggle switches - requires MODULE_INPUT
+     *
      * Windows are exclusive: only one demo window visible at a time.
      */
     const float toggle_grid_pad = 4.f;
@@ -3531,8 +3528,8 @@ int main(int argc, char *argv[])
     (void) argc;
     (void) argv;
 
-    /* Demo visibility default based on module availability.
-     * Auto-display demos when control panel unavailable:
+    /* Demo visibility default based on module availability. Auto-display demos
+     * when control panel unavailable:
      * - MODULE_BASIC: required for control panel window
      * - MODULE_INPUT: required for toggle switches
      */
@@ -3659,8 +3656,8 @@ int main(int argc, char *argv[])
 
 #ifdef __EMSCRIPTEN__
     /* For Emscripten, use the browser's animation frame callback.
-     * 0 = use requestAnimationFrame (best for browsers)
-     * 1 = simulate infinite loop (required for ASYNCIFY)
+     * - 0 = use requestAnimationFrame (best for browsers)
+     * - 1 = simulate infinite loop (required for ASYNCIFY)
      */
     emscripten_set_main_loop_arg(example_frame, &state, 0, 1);
 #else

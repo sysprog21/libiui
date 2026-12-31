@@ -19,9 +19,9 @@ void iui_segmented(iui_context *ctx,
           seg_width = ctx->layout.width / (float) num_entries,
           seg_y = ctx->layout.y + ctx->padding, seg_x_start = ctx->layout.x;
 
-    /* Report required width for auto-sizing windows.
-     * Segments have uniform width, so find max content width needed.
-     * Selected state shows: icon (18px) + gap (8px) + text + padding.
+    /* Report required width for auto-sizing windows. Segments have uniform
+     * width, so find max content width needed. Selected state shows: icon
+     * (18px) + gap (8px) + text + padding.
      */
     float max_segment_width = 0.f;
     for (uint32_t i = 0; i < num_entries; ++i) {
@@ -108,7 +108,8 @@ void iui_segmented(iui_context *ctx,
         }
 
         /* Text colors: selected uses on_secondary_container, unselected uses
-         * on_surface */
+         * on_surface
+         */
         uint32_t text_color = is_selected ? ctx->colors.on_secondary_container
                                           : ctx->colors.on_surface;
 
@@ -170,8 +171,8 @@ void iui_slider(iui_context *ctx,
  *     - Set (1): animating to clicked position on track
  *     - Clear (0): user is actively dragging the thumb
  *
- * Both drag and animation store masked IDs to prevent hash collisions
- * when slider_id naturally has bit 31 set (~50% of hashes).
+ * Both drag and animation store masked IDs to prevent hash collisions when
+ * slider_id naturally has bit 31 set (~50% of hashes).
  */
 float iui_slider_ex(iui_context *ctx,
                     float value,

@@ -344,8 +344,9 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     ctx->scroll_content_start_y = ctx->layout.y;
     ctx->scroll_content_start_width = ctx->layout.width;
 
-    /* Unconditionally reserve scrollbar space to avoid a one-frame width
-     * pop when content first exceeds view_h. */
+    /* Unconditionally reserve scrollbar space to avoid a one-frame width pop
+     * when content first exceeds view_h.
+     */
     ctx->layout.width = fmaxf(0.f, view_w - IUI_SCROLLBAR_W);
 
     /* Clamp scroll to valid range (content size from previous frame) */
@@ -387,8 +388,9 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
         return false;
 
     /* Guard against calls when iui_scroll_begin failed (returned empty rect).
-     * On failure, active_scroll is NULL; proceeding would pop an unrelated
-     * clip and corrupt the stack. */
+     * On failure, active_scroll is NULL; proceeding would pop an unrelated clip
+     * and corrupt the stack.
+     */
     if (ctx->active_scroll != state)
         return false;
 
@@ -504,6 +506,7 @@ void iui_scroll_to(iui_scroll_state *state, float x, float y)
 }
 
 /* Bottom Sheet
+ *
  * Reference: https://m3.material.io/components/bottom-sheets
  */
 
@@ -660,7 +663,9 @@ void iui_bottom_sheet_end(iui_context *ctx, const iui_bottom_sheet_state *state)
 }
 
 /* Tooltip
+ *
  * Reference: https://m3.material.io/components/tooltips
+ *
  * MD3 plain tooltip: inverse_surface bg, inverse_on_surface text
  */
 
@@ -825,7 +830,9 @@ bool iui_tooltip_rich(iui_context *ctx,
 }
 
 /* Badge
+ *
  * Reference: https://m3.material.io/components/badges
+ *
  * MD3 badge: error color background, on_error text
  */
 
@@ -888,7 +895,9 @@ void iui_badge_number(iui_context *ctx,
 }
 
 /* Banner
+ *
  * Reference: https://m3.material.io/components/banners
+ *
  * MD3 banner: surface_container bg, on_surface text, primary actions
  */
 
@@ -974,9 +983,9 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
         actions_width += btn_width;
     }
 
-    /* Draw message text with clipping to prevent overlap with actions.
-     * Reserve space for actions plus padding between message and buttons.
-     * Always show message (clipped if necessary) rather than dropping it.
+    /* Draw message text with clipping to prevent overlap with actions. Reserve
+     * space for actions plus padding between message and buttons. Always show
+     * message (clipped if necessary) rather than dropping it.
      */
     float text_y = banner_rect.y + (height - ctx->font_height) * 0.5f;
     float msg_max_width = banner_rect.width - (content_x - banner_rect.x) -
@@ -1012,6 +1021,7 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
 }
 
 /* Data Table
+ *
  * Reference: https://m3.material.io/components/data-tables
  *
  * User-provided iui_table_state enables:

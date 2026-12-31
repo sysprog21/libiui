@@ -14,9 +14,7 @@
 #include <string.h>
 #include <time.h>
 
-/* -------------------------------------------------------------------------
- * Color constants (Color, pw_pos_t, pw_grid_t, pw_design_t from header)
- * ---------------------------------------------------------------------- */
+/* Color constants (Color, pw_pos_t, pw_grid_t, pw_design_t from header) */
 
 /* Convert RGBA Color to libIUI ARGB uint32_t */
 #define COLOR_TO_IUI_ARGB(c)                               \
@@ -32,9 +30,7 @@ static const Color PW_CYAN = {0, 188, 212, 255};     /* Material cyan 500 */
 static const Color PW_YELLOW = {255, 235, 59, 255};  /* Material yellow 500 */
 static const Color PW_MAGENTA = {156, 39, 176, 255}; /* Material purple 500 */
 
-/* -------------------------------------------------------------------------
- * Grid helpers
- * ---------------------------------------------------------------------- */
+/* Grid helpers */
 
 static void pw_grid_fill_color(pw_grid_t *g, Color c)
 {
@@ -72,9 +68,7 @@ static void pw_grid_set_data(pw_grid_t *g, pw_pos_t pos, uintptr_t d)
     g->data[pos.y][pos.x] = d;
 }
 
-/* -------------------------------------------------------------------------
- * Helper: random position inside grid
- * ---------------------------------------------------------------------- */
+/* Helper: random position inside grid */
 
 static pw_pos_t pw_random_pos(int rows, int cols)
 {
@@ -87,9 +81,7 @@ static pw_pos_t pw_random_dir(void)
     return dirs[rand() % 4];
 }
 
-/* =========================================================================
- * Design 0: Snake
- * ======================================================================= */
+/* Design 0: Snake */
 
 #define SNAKE_MAX_LEN 100
 #define SNAKE_INIT_LEN 5
@@ -257,7 +249,8 @@ static void snake_update(pw_grid_t *g, void *data)
     bool grow = snake_is_fruit(g, new_head);
 
     /* Always clear the tail cell: when growing at max length the tail shifts
-     * but doesn't extend, so the old tail must still be erased. */
+     * but doesn't extend, so the old tail must still be erased.
+     */
     pw_pos_t tail = st->worm.body[st->worm.length - 1].position;
     pw_grid_set_color(g, tail, g->bg_color);
     snake_set_worm(g, tail, false);
@@ -294,9 +287,7 @@ static void snake_destroy(void *data)
 static pw_design_t pw_design_snake = {"Snake", snake_create, snake_update,
                                       snake_destroy};
 
-/* =========================================================================
- * Design 1: Pong
- * ======================================================================= */
+/* Design 1: Pong */
 
 typedef struct {
     int rows, cols;
@@ -418,9 +409,7 @@ static void pong_destroy(void *data)
 static pw_design_t pw_design_pong = {"Pong", pong_create, pong_update,
                                      pong_destroy};
 
-/* =========================================================================
- * Design 3: Tetris
- * ======================================================================= */
+/* Design 3: Tetris */
 
 #define FIELD_W 10
 #define FIELD_H 16
@@ -715,9 +704,7 @@ static void tetris_destroy(void *data)
 static pw_design_t pw_design_tetris = {"Tetris", tetris_create, tetris_update,
                                        tetris_destroy};
 
-/* =========================================================================
- * Design 4: Space Invaders
- * ======================================================================= */
+/* Design 4: Space Invaders */
 
 #define INV_ENEMY_ROWS 3
 #define INV_ENEMY_COLS 5
@@ -944,9 +931,7 @@ static void invaders_destroy(void *data)
 static pw_design_t pw_design_invaders = {"Invaders", invaders_create,
                                          invaders_update, invaders_destroy};
 
-/* =========================================================================
- * Design 5: Pacman March
- * ======================================================================= */
+/* Design 5: Pacman March */
 
 #define PM_SPRITE_W 7
 #define PM_SPRITE_H 7
@@ -1086,9 +1071,7 @@ static void pacman_march_destroy(void *data)
 static pw_design_t pw_design_pacman_march = {
     "Pacman", pacman_march_create, pacman_march_update, pacman_march_destroy};
 
-/* =========================================================================
- * Design table & pixelwall state
- * ======================================================================= */
+/* Design table & pixelwall state */
 
 static pw_design_t *pw_designs[] = {
     &pw_design_snake,    &pw_design_pong,         &pw_design_tetris,
@@ -1096,9 +1079,7 @@ static pw_design_t *pw_designs[] = {
 };
 #define PW_DESIGN_COUNT ((int) (sizeof(pw_designs) / sizeof(pw_designs[0])))
 
-/* =========================================================================
- * Rendering
- * ======================================================================= */
+/* Rendering */
 
 static void pw_render_grid(iui_context *ui,
                            iui_port_ctx *port,
@@ -1128,9 +1109,7 @@ static void pw_render_grid(iui_context *ui,
     }
 }
 
-/* =========================================================================
- * Public API
- * ======================================================================= */
+/* Public API */
 
 static void pw_switch_design(pixelwall_state_t *pw, int idx)
 {
@@ -1165,9 +1144,11 @@ void draw_pixelwall_window(iui_context *ui,
                            float dt,
                            float win_h)
 {
-    /* 380 = DEMO_WIN_X (10dp right of control panel at x=30+340),
-     * 30  = DEMO_WIN_Y — aligns top edge with the control panel.
-     * 420 = 800 (SDL window width) - 380 (fills to the right edge). */
+    /* Window geometry:
+     * - 380 = DEMO_WIN_X (10dp right of control panel at x=30+340)
+     * - 30 = DEMO_WIN_Y — aligns top edge with the control panel
+     * - 420 = 800 (SDL window width) - 380 (fills to the right edge)
+     */
     if (!iui_begin_window(ui, "PixelWall", 380, 30, 420, win_h,
                           IUI_WINDOW_RESIZABLE))
         return;

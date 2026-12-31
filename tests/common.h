@@ -1,8 +1,8 @@
 /*
  * Test Infrastructure
  *
- * Shared test macros, mock renderers, and utilities.
- * Include this header in all test-*.c files.
+ * Shared test macros, mock renderers, and utilities. Include this header in all
+ * test-*.c files.
  */
 
 #ifndef TEST_COMMON_H

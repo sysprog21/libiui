@@ -1,4 +1,6 @@
-/* Dialog component implementation
+/*
+ * Dialog component implementation
+ *
  * Dimension constants defined in iui-spec.h
  */
 
@@ -271,6 +273,7 @@ int iui_dialog(iui_context *ctx,
 }
 
 /* Full-Screen Dialog Implementation
+ *
  * Reference: https://m3.material.io/components/dialogs
  */
 

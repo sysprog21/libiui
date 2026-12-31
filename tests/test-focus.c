@@ -2,6 +2,7 @@
  * Focus System Tests
  *
  * Tests for keyboard navigation, focus management, and accessibility.
+ *
  * Reference: MD3 Focus States (m3.material.io/foundations/interaction/states)
  */
 
@@ -235,8 +236,8 @@ static void test_focus_cleared_on_mouse_click(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* Mouse interaction typically clears keyboard focus
-     * (implementation may vary - check actual behavior)
+    /* Mouse interaction typically clears keyboard focus (implementation may
+     * vary - check actual behavior)
      */
 
     free(buffer);
@@ -253,6 +254,7 @@ static void test_focus_nonexistent_widget(void)
     ASSERT_NOT_NULL(ctx);
 
     /* Setting focus to nonexistent widget should not crash
+     *
      * Note: API sets focus by string hash, doesn't validate widget existence
      */
     iui_set_focus(ctx, "NonexistentWidget");

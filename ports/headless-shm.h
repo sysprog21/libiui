@@ -17,6 +17,7 @@
  *   iui_headless_disable_shm(ctx);
  *
  * Usage (Python - external tool):
+ *   ```python
  *   import mmap
  *   import struct
  *
@@ -31,6 +32,7 @@
  *   # Inject mouse click
  *   event = struct.pack("<IffII", 1, 100.0, 200.0, 1, 0)  # MOUSE_CLICK
  *   # Write to event ring buffer...
+ *   ```
  *
  * Memory Layout:
  *   [Header: 256 bytes]
@@ -171,8 +173,9 @@ static inline uint32_t *iui_shm_get_framebuffer(void *shm_base)
 /* Shared Memory API */
 
 /* Enable shared memory mode with specified name (e.g., "/libiui_shm")
- * Returns true on success.
- * The name should start with '/' for POSIX shm_open compatibility.
+ *
+ * Returns true on success. The name should start with '/' for POSIX shm_open
+ * compatibility.
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name);
 
@@ -186,11 +189,13 @@ bool iui_headless_shm_enabled(iui_port_ctx *ctx);
 iui_shm_header_t *iui_headless_get_shm_header(iui_port_ctx *ctx);
 
 /* Process pending events from the shared memory ring buffer
+ *
  * Called automatically during poll_events, but can be called manually.
  */
 void iui_headless_process_shm_events(iui_port_ctx *ctx);
 
 /* Process pending commands from external tools
+ *
  * Called automatically during poll_events.
  */
 void iui_headless_process_shm_commands(iui_port_ctx *ctx);

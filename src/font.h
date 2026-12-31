@@ -2,6 +2,7 @@
  * Built-in Vector Font Definitions
  *
  * Contains glyph data and accessors for the built-in vector font.
+ *
  * Reference: Based on classic bitmap font rendering techniques adapted for
  * vectors.
  */
