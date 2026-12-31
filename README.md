@@ -120,38 +120,44 @@ libiui combines flexible layout with MD3 components in a single immediate-mode A
 ```c
 #include "iui.h"
 
-static uint8_t buffer[65536];
-iui_config_t cfg = iui_make_config(buffer, renderer, 16.0f, NULL);
+/* During application initialization */
+size_t size = iui_min_memory_size();
+void *buffer = malloc(size);
+iui_config_t cfg = {
+    .buffer = buffer,
+    .buffer_size = size,
+    .renderer = renderer,
+    .font_height = 16.0f,
+};
 iui_context *ctx = iui_init(&cfg);
 
 void frame(float dt)
 {
     iui_begin_frame(ctx, dt);
-    iui_begin_window(ctx, "Settings", 100, 100, 400, 300, 0);
+    if (iui_begin_window(ctx, "Settings", 100, 100, 400, 300, 0)) {
+        const iui_sizing_t sizes[] = {
+            {.type = IUI_SIZE_FIXED, .value = 120.f},
+            {.type = IUI_SIZE_GROW, .value = 1.f},
+        };
+        iui_box_begin(ctx, &(iui_box_config_t) {
+            .child_count = 2,
+            .sizes = sizes,
+            .gap = 8.f,
+        });
 
-    /* Flex layout: sidebar + content */
-    iui_flex(ctx, 2, (float[]){120, -1}, 0, 8);
+        iui_box_next(ctx);
+        iui_button(ctx, "General", IUI_ALIGN_LEFT);
+        iui_box_next(ctx);
+        static bool enabled = true;
+        iui_checkbox(ctx, "Enable feature", &enabled);
 
-    /* Sidebar with navigation */
-    iui_button(ctx, "General", IUI_ALIGN_LEFT);
-    iui_button(ctx, "Audio", IUI_ALIGN_LEFT);
-    iui_button(ctx, "Video", IUI_ALIGN_LEFT);
-    iui_flex_next(ctx);
+        static float volume = 50.f;
+        volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
+                            &(iui_slider_options) {.start_text = "Volume"});
 
-    /* Content area */
-    static bool enabled = true;
-    if (iui_checkbox(ctx, "Enable feature", &enabled))
-        printf("Toggled: %s\n", enabled ? "on" : "off");
-
-    static float volume = 50.f;
-    volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
-                        &(iui_slider_options) {.start_text = "Volume"});
-
-    if (iui_button(ctx, "Apply", IUI_ALIGN_LEFT))
-        apply_settings();
-
-    iui_flex_end(ctx);
-    iui_end_window(ctx);
+        iui_box_end(ctx);
+        iui_end_window(ctx);
+    }
     iui_end_frame(ctx);
 }
 ```

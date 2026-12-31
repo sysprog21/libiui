@@ -182,23 +182,23 @@ static void test_modal_extended_functions(void)
 
 /* Snackbar Tests */
 
-static void test_snackbar_show_hide(void)
+static void test_snackbar_show_close(void)
 {
-    TEST(snackbar_show_hide);
+    TEST(snackbar_show_close);
 
     iui_snackbar_state snackbar = {0};
 
-    ASSERT_FALSE(snackbar.active);
+    ASSERT_FALSE(snackbar.open);
 
     iui_snackbar_show(&snackbar, "Test message", 3.f, NULL);
-    ASSERT_TRUE(snackbar.active);
+    ASSERT_TRUE(snackbar.open);
     ASSERT_TRUE(!strcmp(snackbar.message, "Test message"));
     ASSERT_NEAR(snackbar.duration, 3.f, 0.001f);
     ASSERT_NEAR(snackbar.timer, 3.f, 0.001f);
     ASSERT_TRUE(snackbar.action_label == NULL);
 
-    iui_snackbar_hide(&snackbar);
-    ASSERT_FALSE(snackbar.active);
+    iui_snackbar_close(&snackbar);
+    ASSERT_FALSE(snackbar.open);
     ASSERT_NEAR(snackbar.timer, 0.f, 0.001f);
 
     PASS();
@@ -211,7 +211,7 @@ static void test_snackbar_with_action(void)
     iui_snackbar_state snackbar = {0};
 
     iui_snackbar_show(&snackbar, "Item deleted", 5.f, "Undo");
-    ASSERT_TRUE(snackbar.active);
+    ASSERT_TRUE(snackbar.open);
     ASSERT_TRUE(!strcmp(snackbar.action_label, "Undo"));
     ASSERT_NEAR(snackbar.duration, 5.f, 0.001f);
 
@@ -234,11 +234,11 @@ static void test_snackbar_auto_dismiss(void)
         bool result = iui_snackbar(ctx, &snackbar, 800.f, 600.f);
         iui_end_frame(ctx);
         (void) result;
-        if (!snackbar.active)
+        if (!snackbar.open)
             break;
     }
 
-    ASSERT_FALSE(snackbar.active);
+    ASSERT_FALSE(snackbar.open);
 
     free(buffer);
     PASS();
@@ -255,7 +255,7 @@ static void test_snackbar_persistent(void)
     iui_snackbar_state snackbar = {0};
 
     iui_snackbar_show(&snackbar, "Persistent message", 0.f, NULL);
-    ASSERT_TRUE(snackbar.active);
+    ASSERT_TRUE(snackbar.open);
 
     for (int i = 0; i < 100; i++) {
         iui_begin_frame(ctx, 0.05f);
@@ -263,10 +263,10 @@ static void test_snackbar_persistent(void)
         iui_end_frame(ctx);
     }
 
-    ASSERT_TRUE(snackbar.active);
+    ASSERT_TRUE(snackbar.open);
 
-    iui_snackbar_hide(&snackbar);
-    ASSERT_FALSE(snackbar.active);
+    iui_snackbar_close(&snackbar);
+    ASSERT_FALSE(snackbar.open);
 
     free(buffer);
     PASS();
@@ -277,7 +277,7 @@ static void test_snackbar_null_safety(void)
     TEST(snackbar_null_safety);
 
     iui_snackbar_show(NULL, "Test", 1.f, NULL);
-    iui_snackbar_hide(NULL);
+    iui_snackbar_close(NULL);
 
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
@@ -555,11 +555,11 @@ static void test_menu_open_close(void)
 
     iui_menu_state menu = {0};
 
-    ASSERT_FALSE(iui_menu_is_open(&menu));
+    ASSERT_FALSE(menu.open);
     ASSERT_FALSE(menu.open);
 
-    iui_menu_open(&menu, "test_menu", 100.f, 50.f);
-    ASSERT_TRUE(iui_menu_is_open(&menu));
+    iui_menu_open(&menu, 100.f, 50.f);
+    ASSERT_TRUE(menu.open);
     ASSERT_TRUE(menu.open);
     ASSERT_NEAR(menu.x, 100.f, 0.1f);
     ASSERT_NEAR(menu.y, 50.f, 0.1f);
@@ -567,7 +567,7 @@ static void test_menu_open_close(void)
     ASSERT_EQ(menu.frames_since_open, 0);
 
     iui_menu_close(&menu);
-    ASSERT_FALSE(iui_menu_is_open(&menu));
+    ASSERT_FALSE(menu.open);
     ASSERT_FALSE(menu.open);
 
     PASS();
@@ -577,13 +577,8 @@ static void test_menu_null_safety(void)
 {
     TEST(menu_null_safety);
 
-    iui_menu_open(NULL, "id", 0, 0);
+    iui_menu_open(NULL, 0, 0);
     iui_menu_close(NULL);
-    ASSERT_FALSE(iui_menu_is_open(NULL));
-
-    iui_menu_state menu = {0};
-    iui_menu_open(&menu, NULL, 0, 0);
-    ASSERT_FALSE(menu.open);
 
     PASS();
 }
@@ -602,7 +597,7 @@ static void test_menu_begin_end(void)
 
     ASSERT_FALSE(iui_menu_begin(ctx, &menu, NULL));
 
-    iui_menu_open(&menu, "test", 10.f, 20.f);
+    iui_menu_open(&menu, 10.f, 20.f);
     ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
     /* Frame counter is 0 after begin (incremented in end for click protection)
      */
@@ -629,7 +624,7 @@ static void test_menu_item_basic(void)
     iui_begin_frame(ctx, 0.016f);
 
     iui_menu_state menu = {0};
-    iui_menu_open(&menu, "test", 10.f, 20.f);
+    iui_menu_open(&menu, 10.f, 20.f);
     ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
 
     float initial_height = menu.height;
@@ -660,7 +655,7 @@ static void test_menu_close_releases_modal(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_menu_state menu = {0};
-    iui_menu_open(&menu, "test", 10.f, 20.f);
+    iui_menu_open(&menu, 10.f, 20.f);
 
     iui_begin_frame(ctx, 0.016f);
     ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
@@ -673,7 +668,7 @@ static void test_menu_close_releases_modal(void)
     iui_end_frame(ctx);
 
     /* Closed between frames: the next begin releases the modal */
-    iui_menu_open(&menu, "test", 10.f, 20.f);
+    iui_menu_open(&menu, 10.f, 20.f);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
     iui_menu_end(ctx, &menu);
@@ -698,10 +693,10 @@ static void test_dialog_show_close(void)
 
     iui_dialog_state dialog = {0};
 
-    ASSERT_FALSE(iui_dialog_is_open(&dialog));
+    ASSERT_FALSE(dialog.open);
 
     iui_dialog_show(&dialog, "Title", "Message", "OK");
-    ASSERT_TRUE(iui_dialog_is_open(&dialog));
+    ASSERT_TRUE(dialog.open);
     ASSERT_NOT_NULL(dialog.title);
     ASSERT_NOT_NULL(dialog.message);
     ASSERT_NOT_NULL(dialog.buttons);
@@ -709,7 +704,7 @@ static void test_dialog_show_close(void)
     ASSERT_EQ(dialog.selected_button, -1);
 
     iui_dialog_close(&dialog);
-    ASSERT_FALSE(iui_dialog_is_open(&dialog));
+    ASSERT_FALSE(dialog.open);
     ASSERT_NULL(dialog.title);
     ASSERT_NULL(dialog.message);
     ASSERT_NULL(dialog.buttons);
@@ -753,7 +748,6 @@ static void test_dialog_null_safety(void)
 
     iui_dialog_show(NULL, "Title", "Message", "OK");
     iui_dialog_close(NULL);
-    ASSERT_FALSE(iui_dialog_is_open(NULL));
 
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
@@ -844,7 +838,7 @@ static void test_input_layer_initial_state(void)
     ASSERT_TRUE(ctx != NULL);
 
     /* Initial state: no active layers */
-    ASSERT_FALSE(iui_has_active_layer(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
     ASSERT_EQ(iui_get_current_layer(ctx), 0);
 
     free(buffer);
@@ -863,7 +857,7 @@ static void test_input_layer_push_pop(void)
     /* Push first layer */
     int layer1 = iui_push_layer(ctx, 100);
     ASSERT_TRUE(layer1 > 0);
-    ASSERT_TRUE(iui_has_active_layer(ctx));
+    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
     ASSERT_EQ(iui_get_current_layer(ctx), layer1);
 
     /* Push second layer */
@@ -874,11 +868,11 @@ static void test_input_layer_push_pop(void)
 
     /* Pop second layer */
     iui_pop_layer(ctx);
-    ASSERT_TRUE(iui_has_active_layer(ctx));
+    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
 
     /* Pop first layer */
     iui_pop_layer(ctx);
-    ASSERT_FALSE(iui_has_active_layer(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
     ASSERT_EQ(iui_get_current_layer(ctx), 0);
 
     iui_end_frame(ctx);
@@ -973,7 +967,7 @@ static void test_input_layer_stack_overflow_guard(void)
     iui_pop_layer(ctx);
     iui_pop_layer(ctx);
 
-    ASSERT_FALSE(iui_has_active_layer(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
 
     iui_end_frame(ctx);
     free(buffer);
@@ -1048,7 +1042,7 @@ static void test_input_layer_system(void)
     ASSERT_NOT_NULL(ctx);
 
     /* Test initial state */
-    ASSERT_FALSE(iui_has_active_layer(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
     ASSERT_EQ(iui_get_current_layer(ctx), 0);
     ASSERT_EQ(iui_get_layer_depth(ctx), 0);
 
@@ -1059,7 +1053,7 @@ static void test_input_layer_system(void)
     int layer = iui_push_layer(ctx, 100);
     ASSERT_TRUE(layer > 0);
 
-    ASSERT_TRUE(iui_has_active_layer(ctx));
+    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
     ASSERT_TRUE(iui_get_current_layer(ctx) > 0);
     ASSERT_EQ(iui_get_layer_depth(ctx), 1);
 
@@ -1075,7 +1069,7 @@ static void test_input_layer_system(void)
 
     iui_pop_layer(ctx);
 
-    ASSERT_FALSE(iui_has_active_layer(ctx));
+    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
     ASSERT_EQ(iui_get_current_layer(ctx), 0);
     ASSERT_EQ(iui_get_layer_depth(ctx), 0);
 
@@ -1117,7 +1111,7 @@ void run_modal_tests(void)
 void run_snackbar_tests(void)
 {
     SECTION_BEGIN("Snackbar");
-    test_snackbar_show_hide();
+    test_snackbar_show_close();
     test_snackbar_with_action();
     test_snackbar_auto_dismiss();
     test_snackbar_persistent();

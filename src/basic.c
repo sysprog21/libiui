@@ -3,7 +3,7 @@
 /* Segmented control */
 
 void iui_segmented(iui_context *ctx,
-                   const char **entries,
+                   const char *const *entries,
                    uint32_t num_entries,
                    uint32_t *selected)
 {
@@ -87,13 +87,10 @@ void iui_segmented(iui_context *ctx,
             iui_get_component_state(ctx, button_rect, false);
 
         /* Handle hover state layer for unselected segments */
-        if (!is_selected && iui_state_is_interactive(seg_state)) {
-            uint32_t hover_color = iui_state_layer(
-                ctx->colors.on_surface, iui_state_get_alpha(seg_state));
+        if (!is_selected) {
             float corner = (i == 0 || i == num_entries - 1) ? pill_radius : 0.f;
-            iui_emit_box(ctx,
-                         (iui_rect_t) {seg_x, seg_y, seg_width, seg_height},
-                         corner, hover_color);
+            iui_draw_hover_layer(ctx, button_rect, corner,
+                                 ctx->colors.on_surface, seg_state);
         }
 
         /* Handle selection change */
@@ -144,6 +141,92 @@ void iui_segmented(iui_context *ctx,
 
 /* Sliders */
 
+/* Resolved slider colors (options override theme, disabled overrides all) */
+typedef struct {
+    uint32_t active, inactive, handle;
+} slider_colors;
+
+static slider_colors slider_resolve_colors(const iui_context *ctx,
+                                           const iui_slider_options *options,
+                                           bool disabled)
+{
+    /* Disabled: track at 12% (same as press/focus), handle at 38% (MD3) */
+    if (disabled) {
+        uint32_t track =
+            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
+        return (slider_colors) {
+            .active = track,
+            .inactive = track,
+            .handle = iui_state_layer(ctx->colors.on_surface,
+                                      IUI_STATE_DISABLE_ALPHA),
+        };
+    }
+    return (slider_colors) {
+        .active = (options && options->active_track_color)
+                      ? options->active_track_color
+                      : ctx->colors.primary,
+        .inactive = (options && options->inactive_track_color)
+                        ? options->inactive_track_color
+                        : ctx->colors.surface_container_highest,
+        .handle = (options && options->handle_color) ? options->handle_color
+                                                     : ctx->colors.primary,
+    };
+}
+
+/* Draw the optional start/end labels on their own row above the track */
+static void slider_draw_labels(iui_context *ctx,
+                               const iui_slider_options *options,
+                               bool disabled)
+{
+    if (!options || (!options->start_text && !options->end_text))
+        return;
+
+    uint32_t color = disabled ? iui_state_layer(ctx->colors.on_surface,
+                                                IUI_STATE_DISABLE_ALPHA)
+                              : ctx->colors.on_surface;
+    if (options->start_text)
+        draw_align_text(ctx, &ctx->layout, options->start_text, color,
+                        IUI_ALIGN_LEFT);
+    if (options->end_text)
+        draw_align_text(ctx, &ctx->layout, options->end_text, color,
+                        IUI_ALIGN_RIGHT);
+    iui_newline(ctx);
+}
+
+/* Track rect for the current row: centered vertically, 5% side margins */
+static iui_rect_t slider_track_rect(const iui_context *ctx, float center_y)
+{
+    float margin = ctx->layout.width * 0.05f;
+    return (iui_rect_t) {
+        .x = ctx->layout.x + margin,
+        .y = center_y - IUI_SLIDER_TRACK_HEIGHT * .5f,
+        .width = ctx->layout.width - margin * 2.f,
+        .height = IUI_SLIDER_TRACK_HEIGHT,
+    };
+}
+
+/* True if the slider thumb @id is being dragged (not animating) */
+static bool slider_is_dragging(const iui_context *ctx, uint32_t id)
+{
+    return (ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id &&
+           !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
+}
+
+/* MD3 halo around a hovered or dragged thumb */
+static void slider_draw_halo(iui_context *ctx,
+                             float x,
+                             float center_y,
+                             float thumb_size,
+                             uint32_t color,
+                             bool dragging)
+{
+    float size = thumb_size * 1.5f;
+    uint8_t alpha = dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
+    iui_emit_box(
+        ctx, (iui_rect_t) {x - size * 0.5f, center_y - size * 0.5f, size, size},
+        size * 0.5f, iui_state_layer(color, alpha));
+}
+
 /* Slider with customizable appearance and behavior.
  *
  * Animation State Encoding:
@@ -163,7 +246,7 @@ float iui_slider(iui_context *ctx,
                  float step,
                  const iui_slider_options *options)
 {
-    if (!ctx->current_window || max <= min)
+    if (!ctx || !ctx->current_window || max <= min)
         return value;
 
     /* Generate unique ID for this slider based on layout position.
@@ -179,64 +262,16 @@ float iui_slider(iui_context *ctx,
     /* Clamp input value */
     value = clamp_float(min, max, value);
 
-    /* Get colors (use options if provided, otherwise theme defaults) */
-    uint32_t active_color = (options && options->active_track_color)
-                                ? options->active_track_color
-                                : ctx->colors.primary;
-    uint32_t inactive_color = (options && options->inactive_track_color)
-                                  ? options->inactive_track_color
-                                  : ctx->colors.surface_container_highest;
-    uint32_t handle_color = (options && options->handle_color)
-                                ? options->handle_color
-                                : ctx->colors.primary;
-
     bool disabled = options && options->disabled;
     const char *fmt =
         (options && options->value_format) ? options->value_format : "%.0f";
+    slider_colors colors = slider_resolve_colors(ctx, options, disabled);
+    uint32_t active_color = colors.active, handle_color = colors.handle;
 
-    /* Disabled state: track at 12% (same as press/focus), handle at 38% (MD3
-     * spec)
-     */
-    if (disabled) {
-        active_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        inactive_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        handle_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA);
-    }
-
-    /* Draw start/end text labels if provided */
-    if (options && options->start_text) {
-        uint32_t label_color = disabled
-                                   ? iui_state_layer(ctx->colors.on_surface,
-                                                     IUI_STATE_DISABLE_ALPHA)
-                                   : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->start_text, label_color,
-                        IUI_ALIGN_LEFT);
-    }
-    if (options && options->end_text) {
-        uint32_t label_color = disabled
-                                   ? iui_state_layer(ctx->colors.on_surface,
-                                                     IUI_STATE_DISABLE_ALPHA)
-                                   : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->end_text, label_color,
-                        IUI_ALIGN_RIGHT);
-    }
-    if (options && (options->start_text || options->end_text))
-        iui_newline(ctx);
+    slider_draw_labels(ctx, options, disabled);
 
     float center_y = ctx->layout.y + .5f * ctx->layout.height;
-
-    /* MD3 Slider: Use defined track height constant */
-    float track_height = IUI_SLIDER_TRACK_HEIGHT;
-    float track_margin = ctx->layout.width * 0.05f; /* 5% margin on each side */
-    iui_rect_t track_rect = {
-        .x = ctx->layout.x + track_margin,
-        .y = center_y - track_height * .5f,
-        .width = ctx->layout.width - track_margin * 2.f,
-        .height = track_height,
-    };
+    iui_rect_t track_rect = slider_track_rect(ctx, center_y);
 
     /* Normalized value and thumb position */
     float norm_value = (value - min) / (max - min);
@@ -245,9 +280,7 @@ float iui_slider(iui_context *ctx,
     /* MD3 thumb sizes: idle=20dp, pressed=28dp.
      * slider_id is already masked via iui_slider_masked_id().
      * Drag check: ID match in lower 31 bits AND animation flag clear. */
-    bool is_dragging =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == slider_id) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
+    bool is_dragging = slider_is_dragging(ctx, slider_id);
     float thumb_size =
               is_dragging ? IUI_SLIDER_THUMB_PRESSED : IUI_SLIDER_THUMB_IDLE,
           half_size = thumb_size * .5f;
@@ -270,7 +303,7 @@ float iui_slider(iui_context *ctx,
         iui_get_component_state(ctx, touch_rect, disabled);
 
     /* Draw inactive track (full width, behind active track) */
-    iui_emit_box(ctx, track_rect, track_rect.height * .5f, inactive_color);
+    iui_emit_box(ctx, track_rect, track_rect.height * .5f, colors.inactive);
 
     /* Draw active track (left side up to thumb) */
     float active_width = thumb_x - track_rect.x;
@@ -353,17 +386,9 @@ float iui_slider(iui_context *ctx,
     IUI_MD3_TRACK_SLIDER(touch_rect, touch_rect.height * .5f);
 
     /* MD3: State layer on hover/press/drag */
-    if ((thumb_hovered || is_dragging) && !disabled) {
-        float state_size = thumb_size * 1.5f;
-        float state_x = thumb_x - state_size * 0.5f,
-              state_y = center_y - state_size * 0.5f;
-        uint8_t alpha =
-            is_dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
-        uint32_t state_color = iui_state_layer(handle_color, alpha);
-        iui_emit_box(ctx,
-                     (iui_rect_t) {state_x, state_y, state_size, state_size},
-                     state_size * 0.5f, state_color);
-    }
+    if ((thumb_hovered || is_dragging) && !disabled)
+        slider_draw_halo(ctx, thumb_x, center_y, thumb_size, handle_color,
+                         is_dragging);
 
     /* Draw value indicator bubble during drag */
     if (options && options->show_value_indicator && is_dragging && !disabled) {
@@ -436,7 +461,7 @@ bool iui_range_slider(iui_context *ctx,
                       float step,
                       const iui_slider_options *options)
 {
-    if (!ctx->current_window || !state || max <= min)
+    if (!ctx || !ctx->current_window || !state || max <= min)
         return false;
 
     /* Clamp inputs and enforce low <= high */
@@ -450,54 +475,13 @@ bool iui_range_slider(iui_context *ctx,
     float orig_low = low, orig_high = high;
 
     bool disabled = options && options->disabled;
+    slider_colors colors = slider_resolve_colors(ctx, options, disabled);
 
-    /* Get colors */
-    uint32_t active_color = (options && options->active_track_color)
-                                ? options->active_track_color
-                                : ctx->colors.primary;
-    uint32_t inactive_color = (options && options->inactive_track_color)
-                                  ? options->inactive_track_color
-                                  : ctx->colors.surface_container_highest;
-    uint32_t handle_color = (options && options->handle_color)
-                                ? options->handle_color
-                                : ctx->colors.primary;
-
-    if (disabled) {
-        active_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        inactive_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_FOCUS_ALPHA);
-        handle_color =
-            iui_state_layer(ctx->colors.on_surface, IUI_STATE_DISABLE_ALPHA);
-    }
-
-    /* Draw labels */
-    if (options && options->start_text) {
-        uint32_t lc = disabled ? iui_state_layer(ctx->colors.on_surface,
-                                                 IUI_STATE_DISABLE_ALPHA)
-                               : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->start_text, lc,
-                        IUI_ALIGN_LEFT);
-    }
-    if (options && options->end_text) {
-        uint32_t lc = disabled ? iui_state_layer(ctx->colors.on_surface,
-                                                 IUI_STATE_DISABLE_ALPHA)
-                               : ctx->colors.on_surface;
-        draw_align_text(ctx, &ctx->layout, options->end_text, lc,
-                        IUI_ALIGN_RIGHT);
-    }
-    if (options && (options->start_text || options->end_text))
-        iui_newline(ctx);
+    slider_draw_labels(ctx, options, disabled);
 
     float center_y = ctx->layout.y + 0.5f * ctx->layout.height;
-    float track_height = IUI_SLIDER_TRACK_HEIGHT;
-    float track_margin = ctx->layout.width * 0.05f;
-    iui_rect_t track_rect = {
-        .x = ctx->layout.x + track_margin,
-        .y = center_y - track_height * 0.5f,
-        .width = ctx->layout.width - track_margin * 2.f,
-        .height = track_height,
-    };
+    iui_rect_t track_rect = slider_track_rect(ctx, center_y);
+    float track_height = track_rect.height;
 
     float range = max - min;
     float norm_low = (low - min) / range;
@@ -515,12 +499,8 @@ bool iui_range_slider(iui_context *ctx,
     iui_register_slider(ctx, id_high);
 
     /* Determine which thumb is being dragged */
-    bool dragging_low =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id_low) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
-    bool dragging_high =
-        ((ctx->slider.active_id & IUI_SLIDER_ID_MASK) == id_high) &&
-        !(ctx->slider.active_id & IUI_SLIDER_ANIM_FLAG);
+    bool dragging_low = slider_is_dragging(ctx, id_low);
+    bool dragging_high = slider_is_dragging(ctx, id_high);
 
     float thumb_size = IUI_SLIDER_THUMB_IDLE;
     float half = thumb_size * 0.5f;
@@ -622,7 +602,7 @@ bool iui_range_slider(iui_context *ctx,
     thumb_high_x = norm_high * track_rect.width + track_rect.x;
 
     /* Draw inactive track (full width) */
-    iui_emit_box(ctx, track_rect, track_height * 0.5f, inactive_color);
+    iui_emit_box(ctx, track_rect, track_height * 0.5f, colors.inactive);
 
     /* Draw active track (between thumbs) */
     float active_x = thumb_low_x;
@@ -630,26 +610,17 @@ bool iui_range_slider(iui_context *ctx,
     if (active_w > 0.f) {
         iui_emit_box(
             ctx, (iui_rect_t) {active_x, track_rect.y, active_w, track_height},
-            track_height * 0.5f, active_color);
+            track_height * 0.5f, colors.active);
     }
 
     /* State layers on hover/drag */
-    for (int i = 0; i < 2; i++) {
-        float tx = (i == 0) ? thumb_low_x : thumb_high_x;
-        bool hovered = (i == 0) ? (state_low == IUI_STATE_HOVERED)
-                                : (state_high == IUI_STATE_HOVERED);
-        bool dragging = (i == 0) ? dragging_low : dragging_high;
-
-        if ((hovered || dragging) && !disabled) {
-            float ss = thumb_size * 1.5f;
-            uint8_t alpha =
-                dragging ? IUI_STATE_DRAG_ALPHA : IUI_STATE_HOVER_ALPHA;
-            uint32_t sc = iui_state_layer(handle_color, alpha);
-            iui_emit_box(
-                ctx,
-                (iui_rect_t) {tx - ss * 0.5f, center_y - ss * 0.5f, ss, ss},
-                ss * 0.5f, sc);
-        }
+    if (!disabled) {
+        if (state_low == IUI_STATE_HOVERED || dragging_low)
+            slider_draw_halo(ctx, thumb_low_x, center_y, thumb_size,
+                             colors.handle, dragging_low);
+        if (state_high == IUI_STATE_HOVERED || dragging_high)
+            slider_draw_halo(ctx, thumb_high_x, center_y, thumb_size,
+                             colors.handle, dragging_high);
     }
 
     /* Draw both thumbs */
@@ -662,12 +633,12 @@ bool iui_range_slider(iui_context *ctx,
         ctx,
         (iui_rect_t) {thumb_low_x - draw_half_low, center_y - draw_half_low,
                       draw_size_low, draw_size_low},
-        draw_half_low, handle_color);
+        draw_half_low, colors.handle);
     iui_emit_box(
         ctx,
         (iui_rect_t) {thumb_high_x - draw_half_high, center_y - draw_half_high,
                       draw_size_high, draw_size_high},
-        draw_half_high, handle_color);
+        draw_half_high, colors.handle);
 
     /* MD3 validation */
     IUI_MD3_TRACK_SLIDER(touch_low, touch_low.height * 0.5f);
@@ -708,7 +679,7 @@ bool iui_button_styled(iui_context *ctx,
                        iui_text_alignment_t alignment,
                        iui_button_style_t style)
 {
-    if (!ctx->current_window || !label)
+    if (!ctx || !ctx->current_window || !label)
         return false;
 
     /* Modal blocking is handled centrally by iui_get_component_state() which
@@ -761,8 +732,8 @@ bool iui_button_styled(iui_context *ctx,
      * Combine label hash with layout position to avoid ID collision
      * when multiple buttons share the same label.
      */
-    uint32_t widget_id = iui_widget_id(label, button_rect);
-    iui_register_focusable(ctx, widget_id, button_rect, corner);
+    uint32_t widget_id = iui_widget_id(ctx, label, button_rect);
+    iui_register_focusable(ctx, widget_id);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
     /* Press-animation and hover identity. Use the widget ID rather than the

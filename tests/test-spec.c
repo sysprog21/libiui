@@ -502,9 +502,11 @@ static void test_wcag_aa_normal_threshold(void)
      *
      * Black on white passes (21:1)
      */
-    ASSERT_TRUE(iui_wcag_aa_normal(0xFF000000, 0xFFFFFFFF));
+    ASSERT_TRUE(
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AA_NORMAL));
     /* Light gray on white fails (insufficient contrast) */
-    ASSERT_FALSE(iui_wcag_aa_normal(0xFFAAAAAA, 0xFFFFFFFF));
+    ASSERT_FALSE(
+        (iui_contrast_ratio(0xFFAAAAAA, 0xFFFFFFFF) >= IUI_WCAG_AA_NORMAL));
     PASS();
 }
 
@@ -517,7 +519,8 @@ static void test_wcag_aa_large_threshold(void)
      * Mid-gray on white should pass for large text but fail for normal
      * 0xFF777777 on white: ratio ~4.48:1 - passes AA large
      */
-    ASSERT_TRUE(iui_wcag_aa_large(0xFF777777, 0xFFFFFFFF));
+    ASSERT_TRUE(
+        (iui_contrast_ratio(0xFF777777, 0xFFFFFFFF) >= IUI_WCAG_AA_LARGE));
     PASS();
 }
 
@@ -529,7 +532,8 @@ static void test_wcag_aaa_normal_threshold(void)
      *
      * Black on white passes (21:1)
      */
-    ASSERT_TRUE(iui_wcag_aaa_normal(0xFF000000, 0xFFFFFFFF));
+    ASSERT_TRUE(
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AAA_NORMAL));
 
     /* Dark gray on white at exactly 7:1 boundary. 0xFF595959 is approximately
      * 7:1 on white
@@ -630,93 +634,34 @@ static void test_theme_validate_null(void)
  * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/
  */
 
-static void test_a11y_role_names(void)
+static void test_a11y_description_bounds(void)
 {
-    TEST(a11y_role_names);
-    /* Verify all roles have proper string names */
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_NONE), "none");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_BUTTON), "button");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_CHECKBOX), "checkbox");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_RADIO), "radio");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_SWITCH), "switch");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_SLIDER), "slider");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_TEXTFIELD), "textfield");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_MENU), "menu");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_MENUITEM), "menuitem");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_TAB), "tab");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_DIALOG), "dialog");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_ALERT), "alert");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_PROGRESSBAR), "progressbar");
-    ASSERT_STR_EQ(iui_a11y_role_name(IUI_A11Y_ROLE_SEARCH), "search");
-    /* Invalid role should return "unknown" */
-    ASSERT_STR_EQ(iui_a11y_role_name((enum iui_a11y_role) 999), "unknown");
-    PASS();
-}
+    TEST(a11y_description_bounds);
+    char description[16];
+    iui_a11y_hint hint = {
+        .label = "Long accessibility label",
+        .role = IUI_A11Y_ROLE_BUTTON,
+    };
+    ASSERT_EQ(iui_a11y_describe(&hint, description, sizeof(description)), 15);
+    ASSERT_STR_EQ(description, "Long accessibil");
 
-static void test_a11y_state_descriptions(void)
-{
-    TEST(a11y_state_descriptions);
-    /* No state should return empty string */
-    const char *desc = iui_a11y_state_description(IUI_A11Y_STATE_NONE);
-    ASSERT_STR_EQ(desc, "");
+    hint = (iui_a11y_hint) {.state = IUI_A11Y_STATE_CHECKED};
+    ASSERT_EQ(iui_a11y_describe(&hint, description, sizeof(description)), 7);
+    ASSERT_STR_EQ(description, "checked");
 
-    /* Single states */
-    desc = iui_a11y_state_description(IUI_A11Y_STATE_CHECKED);
-    ASSERT_TRUE(strstr(desc, "checked") != NULL);
-
-    desc = iui_a11y_state_description(IUI_A11Y_STATE_DISABLED);
-    ASSERT_TRUE(strstr(desc, "disabled") != NULL);
-
-    desc = iui_a11y_state_description(IUI_A11Y_STATE_EXPANDED);
-    ASSERT_TRUE(strstr(desc, "expanded") != NULL);
-
-    /* Combined states */
-    desc = iui_a11y_state_description(IUI_A11Y_STATE_CHECKED |
-                                      IUI_A11Y_STATE_FOCUSED);
-    ASSERT_TRUE(strstr(desc, "checked") != NULL);
-    ASSERT_TRUE(strstr(desc, "focused") != NULL);
-    PASS();
-}
-
-static void test_a11y_make_hint(void)
-{
-    TEST(a11y_make_hint);
-    iui_a11y_hint hint = iui_a11y_make_hint("Submit", IUI_A11Y_ROLE_BUTTON);
-    ASSERT_STR_EQ(hint.label, "Submit");
-    ASSERT_EQ(hint.role, IUI_A11Y_ROLE_BUTTON);
-    ASSERT_EQ(hint.state, IUI_A11Y_STATE_NONE);
-    ASSERT_TRUE(hint.description == NULL);
-    PASS();
-}
-
-static void test_a11y_make_slider_hint(void)
-{
-    TEST(a11y_make_slider_hint);
-    iui_a11y_hint hint = iui_a11y_make_slider_hint("Volume", 50.f, 0.f, 100.f);
-    ASSERT_STR_EQ(hint.label, "Volume");
-    ASSERT_EQ(hint.role, IUI_A11Y_ROLE_SLIDER);
-    ASSERT_NEAR(hint.value_now, 50.f, 0.001f);
-    ASSERT_NEAR(hint.value_min, 0.f, 0.001f);
-    ASSERT_NEAR(hint.value_max, 100.f, 0.001f);
-    PASS();
-}
-
-static void test_a11y_make_set_hint(void)
-{
-    TEST(a11y_make_set_hint);
-    iui_a11y_hint hint =
-        iui_a11y_make_set_hint("Home", IUI_A11Y_ROLE_TAB, 1, 4);
-    ASSERT_STR_EQ(hint.label, "Home");
-    ASSERT_EQ(hint.role, IUI_A11Y_ROLE_TAB);
-    ASSERT_EQ(hint.position_in_set, 1);
-    ASSERT_EQ(hint.set_size, 4);
+    hint.state = 1u << 31;
+    ASSERT_EQ(iui_a11y_describe(&hint, description, sizeof(description)), 0);
+    ASSERT_STR_EQ(description, "");
     PASS();
 }
 
 static void test_a11y_describe_button(void)
 {
     TEST(a11y_describe_button);
-    iui_a11y_hint hint = iui_a11y_make_hint("Submit", IUI_A11Y_ROLE_BUTTON);
+    iui_a11y_hint hint = {
+        .label = "Submit",
+        .role = IUI_A11Y_ROLE_BUTTON,
+    };
     char buf[256];
     int len = iui_a11y_describe(&hint, buf, sizeof(buf));
     ASSERT_TRUE(len > 0);
@@ -728,8 +673,10 @@ static void test_a11y_describe_button(void)
 static void test_a11y_describe_checkbox(void)
 {
     TEST(a11y_describe_checkbox);
-    iui_a11y_hint hint =
-        iui_a11y_make_hint("Enable notifications", IUI_A11Y_ROLE_CHECKBOX);
+    iui_a11y_hint hint = {
+        .label = "Enable notifications",
+        .role = IUI_A11Y_ROLE_CHECKBOX,
+    };
     hint.state = IUI_A11Y_STATE_CHECKED;
     char buf[256];
     int len = iui_a11y_describe(&hint, buf, sizeof(buf));
@@ -743,7 +690,13 @@ static void test_a11y_describe_checkbox(void)
 static void test_a11y_describe_slider(void)
 {
     TEST(a11y_describe_slider);
-    iui_a11y_hint hint = iui_a11y_make_slider_hint("Volume", 75.f, 0.f, 100.f);
+    iui_a11y_hint hint = {
+        .label = "Volume",
+        .value_now = 75.f,
+        .value_min = 0.f,
+        .value_max = 100.f,
+        .role = IUI_A11Y_ROLE_SLIDER,
+    };
     char buf[256];
     int len = iui_a11y_describe(&hint, buf, sizeof(buf));
     ASSERT_TRUE(len > 0);
@@ -756,8 +709,12 @@ static void test_a11y_describe_slider(void)
 static void test_a11y_describe_radio(void)
 {
     TEST(a11y_describe_radio);
-    iui_a11y_hint hint =
-        iui_a11y_make_set_hint("Option B", IUI_A11Y_ROLE_RADIO, 2, 3);
+    iui_a11y_hint hint = {
+        .label = "Option B",
+        .role = IUI_A11Y_ROLE_RADIO,
+        .position_in_set = 2,
+        .set_size = 3,
+    };
     hint.state = IUI_A11Y_STATE_SELECTED;
     char buf[256];
     int len = iui_a11y_describe(&hint, buf, sizeof(buf));
@@ -769,6 +726,50 @@ static void test_a11y_describe_radio(void)
     PASS();
 }
 
+/* Records each notification the a11y layer forwards to the platform */
+static struct {
+    int focus_count, state_count, value_count;
+    const iui_a11y_hint *widget;
+    iui_rect_t bounds;
+    uint32_t old_state, new_state;
+    float old_value, new_value;
+    void *user;
+} g_a11y_log;
+
+static void log_a11y_focus(const iui_a11y_hint *widget,
+                           iui_rect_t bounds,
+                           void *user)
+{
+    g_a11y_log.focus_count++;
+    g_a11y_log.widget = widget;
+    g_a11y_log.bounds = bounds;
+    g_a11y_log.user = user;
+}
+
+static void log_a11y_state(const iui_a11y_hint *widget,
+                           uint32_t old_state,
+                           uint32_t new_state,
+                           void *user)
+{
+    g_a11y_log.state_count++;
+    g_a11y_log.widget = widget;
+    g_a11y_log.old_state = old_state;
+    g_a11y_log.new_state = new_state;
+    g_a11y_log.user = user;
+}
+
+static void log_a11y_value(const iui_a11y_hint *widget,
+                           float old_value,
+                           float new_value,
+                           void *user)
+{
+    g_a11y_log.value_count++;
+    g_a11y_log.widget = widget;
+    g_a11y_log.old_value = old_value;
+    g_a11y_log.new_value = new_value;
+    g_a11y_log.user = user;
+}
+
 static void test_accessibility_functions(void)
 {
     TEST(accessibility_functions);
@@ -776,35 +777,76 @@ static void test_accessibility_functions(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    /* Test accessibility callbacks setup */
-    ASSERT_FALSE(iui_a11y_enabled(ctx));
+    iui_a11y_hint hint = {
+        .label = "Test Button",
+        .role = IUI_A11Y_ROLE_BUTTON,
+    };
+    iui_a11y_hint slider_hint = {
+        .label = "Volume",
+        .value_now = 50.0f,
+        .value_min = 0.0f,
+        .value_max = 100.0f,
+        .role = IUI_A11Y_ROLE_SLIDER,
+    };
+    iui_rect_t bounds = {10, 20, 100, 30};
+    memset(&g_a11y_log, 0, sizeof(g_a11y_log));
 
-    /* Create a simple hint */
-    iui_a11y_hint hint =
-        iui_a11y_make_hint("Test Button", IUI_A11Y_ROLE_BUTTON);
-    ASSERT_TRUE(hint.role == IUI_A11Y_ROLE_BUTTON);
-
-    /* Test slider hint */
-    iui_a11y_hint slider_hint =
-        iui_a11y_make_slider_hint("Volume", 50.0f, 0.0f, 100.0f);
-    ASSERT_TRUE(slider_hint.role == IUI_A11Y_ROLE_SLIDER);
-
-    /* Test set hint */
-    iui_a11y_hint set_hint =
-        iui_a11y_make_set_hint("Option 1", IUI_A11Y_ROLE_RADIO, 1, 3);
-    ASSERT_TRUE(set_hint.role == IUI_A11Y_ROLE_RADIO);
-
-    /* Test hint description */
-    char desc[256];
-    int len = iui_a11y_describe(&hint, desc, sizeof(desc));
-    ASSERT_TRUE(len > 0);
-
-    /* Test accessibility notification functions */
-    iui_rect_t bounds = {0, 0, 100, 30};
+    /* Without callbacks every notification is a silent no-op */
     iui_a11y_notify_focus(ctx, &hint, bounds);
     iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
                           IUI_A11Y_STATE_CHECKED);
     iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    ASSERT_EQ(g_a11y_log.focus_count + g_a11y_log.state_count +
+                  g_a11y_log.value_count,
+              0);
+
+    int user_token = 0;
+    iui_a11y_callbacks cbs = {
+        .on_focus = log_a11y_focus,
+        .on_state = log_a11y_state,
+        .on_value = log_a11y_value,
+        .user = &user_token,
+    };
+    iui_set_a11y_callbacks(ctx, &cbs);
+
+    /* Each notification reaches its callback with the original arguments */
+    iui_a11y_notify_focus(ctx, &hint, bounds);
+    ASSERT_EQ(g_a11y_log.focus_count, 1);
+    ASSERT_TRUE(g_a11y_log.widget == &hint);
+    ASSERT_NEAR(g_a11y_log.bounds.x, 10.f, 0.001f);
+    ASSERT_NEAR(g_a11y_log.bounds.y, 20.f, 0.001f);
+    ASSERT_NEAR(g_a11y_log.bounds.width, 100.f, 0.001f);
+    ASSERT_NEAR(g_a11y_log.bounds.height, 30.f, 0.001f);
+    ASSERT_TRUE(g_a11y_log.user == &user_token);
+
+    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
+                          IUI_A11Y_STATE_CHECKED);
+    ASSERT_EQ(g_a11y_log.state_count, 1);
+    ASSERT_EQ(g_a11y_log.old_state, IUI_A11Y_STATE_NONE);
+    ASSERT_EQ(g_a11y_log.new_state, IUI_A11Y_STATE_CHECKED);
+    ASSERT_TRUE(g_a11y_log.user == &user_token);
+
+    iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    ASSERT_EQ(g_a11y_log.value_count, 1);
+    ASSERT_TRUE(g_a11y_log.widget == &slider_hint);
+    ASSERT_NEAR(g_a11y_log.old_value, 50.0f, 0.001f);
+    ASSERT_NEAR(g_a11y_log.new_value, 60.0f, 0.001f);
+
+    /* Unchanged state or value is not reported */
+    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_CHECKED,
+                          IUI_A11Y_STATE_CHECKED);
+    iui_a11y_notify_value(ctx, &slider_hint, 60.0f, 60.0f);
+    ASSERT_EQ(g_a11y_log.state_count, 1);
+    ASSERT_EQ(g_a11y_log.value_count, 1);
+
+    /* A NULL widget is rejected before reaching the platform */
+    iui_a11y_notify_focus(ctx, NULL, bounds);
+    iui_a11y_notify_state(ctx, NULL, IUI_A11Y_STATE_NONE,
+                          IUI_A11Y_STATE_CHECKED);
+    iui_a11y_notify_value(ctx, NULL, 0.f, 1.f);
+    ASSERT_EQ(g_a11y_log.focus_count, 1);
+    ASSERT_EQ(g_a11y_log.state_count, 1);
+    ASSERT_EQ(g_a11y_log.value_count, 1);
 
     free(buffer);
     PASS();
@@ -823,16 +865,20 @@ static void test_wcag_contrast_functions(void)
     ASSERT_NEAR(ratio, 21.0f, 0.1f);
 
     /* Test WCAG compliance checks */
-    bool aa_normal = iui_wcag_aa_normal(0xFF000000, 0xFFFFFFFF);
+    bool aa_normal =
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AA_NORMAL);
     ASSERT_TRUE(aa_normal);
 
-    bool aa_large = iui_wcag_aa_large(0xFF000000, 0xFFFFFFFF);
+    bool aa_large =
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AA_LARGE);
     ASSERT_TRUE(aa_large);
 
-    bool aaa_normal = iui_wcag_aaa_normal(0xFF000000, 0xFFFFFFFF);
+    bool aaa_normal =
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AAA_NORMAL);
     ASSERT_TRUE(aaa_normal);
 
-    bool aaa_large = iui_wcag_aaa_large(0xFF000000, 0xFFFFFFFF);
+    bool aaa_large =
+        (iui_contrast_ratio(0xFF000000, 0xFFFFFFFF) >= IUI_WCAG_AAA_LARGE);
     ASSERT_TRUE(aaa_large);
 
     PASS();
@@ -844,8 +890,7 @@ static void test_a11y_callbacks_disabled_by_default(void)
     const iui_context *ctx = test_init_context();
     ASSERT_NOT_NULL(ctx);
     /* Accessibility should be disabled by default */
-    ASSERT_FALSE(iui_a11y_enabled(ctx));
-    ASSERT_TRUE(iui_get_a11y_callbacks(ctx) == NULL);
+    ASSERT_NULL(iui_get_a11y_callbacks(ctx));
     PASS();
 }
 
@@ -879,7 +924,6 @@ static void test_a11y_callbacks_enable_disable(void)
     cbs.user = NULL;
     iui_set_a11y_callbacks(ctx, &cbs);
 
-    ASSERT_TRUE(iui_a11y_enabled(ctx));
     ASSERT_NOT_NULL(iui_get_a11y_callbacks(ctx));
 
     /* Test announcement */
@@ -891,45 +935,12 @@ static void test_a11y_callbacks_enable_disable(void)
 
     /* Disable callbacks */
     iui_set_a11y_callbacks(ctx, NULL);
-    ASSERT_FALSE(iui_a11y_enabled(ctx));
+    ASSERT_NULL(iui_get_a11y_callbacks(ctx));
 
     /* Announcement should not trigger callback */
     g_test_announce_count = 0;
     iui_announce(ctx, "Should not announce", IUI_A11Y_LIVE_ASSERTIVE);
     ASSERT_EQ(g_test_announce_count, 0);
-    PASS();
-}
-
-static void test_a11y_push_pop(void)
-{
-    TEST(a11y_push_pop);
-    iui_context *ctx = test_init_context();
-    ASSERT_NOT_NULL(ctx);
-
-    /* Initial stack should be empty */
-    ASSERT_EQ(ctx->a11y_stack_depth, 0);
-
-    /* Push context */
-    iui_a11y_hint hint = iui_a11y_make_hint("Navigation", IUI_A11Y_ROLE_MENU);
-    iui_a11y_push(ctx, &hint);
-    ASSERT_EQ(ctx->a11y_stack_depth, 1);
-    ASSERT_STR_EQ(ctx->a11y_stack[0].label, "Navigation");
-
-    /* Push another */
-    iui_a11y_hint hint2 = iui_a11y_make_hint("File", IUI_A11Y_ROLE_MENUITEM);
-    iui_a11y_push(ctx, &hint2);
-    ASSERT_EQ(ctx->a11y_stack_depth, 2);
-
-    /* Pop */
-    iui_a11y_pop(ctx);
-    ASSERT_EQ(ctx->a11y_stack_depth, 1);
-
-    iui_a11y_pop(ctx);
-    ASSERT_EQ(ctx->a11y_stack_depth, 0);
-
-    /* Pop on empty should be safe */
-    iui_a11y_pop(ctx);
-    ASSERT_EQ(ctx->a11y_stack_depth, 0);
     PASS();
 }
 
@@ -947,6 +958,41 @@ static void test_md3_validate_rounding(void)
     ASSERT_EQ(md3_dp_to_px(0.f, 48.f), 0);
     ASSERT_EQ(md3_round_px(0.6f), 1);
     ASSERT_EQ(md3_round_px(0.f), 0);
+    PASS();
+}
+
+/* Inputs that used to reach undefined behavior: NaN or out-of-range floats
+ * cast to int, and size differences that overflow for very negative sizes.
+ */
+static void test_md3_validate_nan_and_overflow(void)
+{
+    TEST(md3_validate_nan_and_overflow);
+    /* NaN rounds to 0 instead of being cast */
+    ASSERT_EQ(md3_round_px(NAN), 0);
+    /* Values beyond int saturate at INT_MAX */
+    ASSERT_EQ(md3_round_px(1e300), INT_MAX);
+    ASSERT_EQ(md3_round_px((double) INT_MAX), INT_MAX);
+    ASSERT_EQ(md3_round_px(2.5), 3);
+
+    /* NaN scale or dp yields 0, a huge product saturates */
+    ASSERT_EQ(md3_dp_to_px(NAN, 48.f), 0);
+    ASSERT_EQ(md3_dp_to_px(1.f, NAN), 0);
+    ASSERT_EQ(md3_dp_to_px(1e30f, 48.f), INT_MAX);
+    ASSERT_EQ(md3_dp_to_px(1.5f, 48.f), 72);
+
+    /* Negative sizes are rejected before computing the difference */
+    ASSERT_TRUE(md3_check_fab(-1, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_fab(INT_MIN, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_fab_large(INT_MIN, 1.f) & MD3_SIZE_MISMATCH);
+    /* Upper end of the 1px tolerance */
+    ASSERT_EQ(md3_check_fab(57, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab(58, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_fab_large(97, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_large(98, 1.f) & MD3_SIZE_MISMATCH);
+
+    /* With an invalid scale every minimum collapses to 0 and nothing fails */
+    ASSERT_EQ(md3_check_touch_target(1, 1, NAN), MD3_OK);
+    ASSERT_EQ(md3_check_grid_align(5, NAN), MD3_OK);
     PASS();
 }
 
@@ -1283,18 +1329,13 @@ void run_spec_tests(void)
     SECTION_END();
 
     SECTION_BEGIN("Spec: Screen Reader Accessibility");
-    test_a11y_role_names();
-    test_a11y_state_descriptions();
-    test_a11y_make_hint();
-    test_a11y_make_slider_hint();
-    test_a11y_make_set_hint();
+    test_a11y_description_bounds();
     test_a11y_describe_button();
     test_a11y_describe_checkbox();
     test_a11y_describe_slider();
     test_a11y_describe_radio();
     test_a11y_callbacks_disabled_by_default();
     test_a11y_callbacks_enable_disable();
-    test_a11y_push_pop();
     test_accessibility_functions();
     test_wcag_contrast_functions();
     SECTION_END();
@@ -1312,6 +1353,7 @@ void run_spec_tests(void)
     test_md3_validate_boundaries();
     test_md3_validate_scale_factors();
     test_md3_validate_edge_cases();
+    test_md3_validate_nan_and_overflow();
     test_md3_validate_bitmask();
     test_md3_validate_state_alpha();
     SECTION_END();

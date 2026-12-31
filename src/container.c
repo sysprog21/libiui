@@ -10,7 +10,7 @@ void iui_card_begin(iui_context *ctx,
                     float h,
                     iui_card_style_t style)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
 
     iui_rect_t card_rect = {.x = x, .y = y, .width = w, .height = h};
@@ -52,7 +52,9 @@ void iui_card_begin(iui_context *ctx,
     if (border_width > 0.f)
         iui_draw_rect_outline(ctx, card_rect, border_width, border_color);
 
-    /* Save current layout to restore later */
+    /* Lay out the card content inside its padding. The caller's layout is
+     * not restored by iui_card_end(); cards are placed absolutely.
+     */
     ctx->layout = (iui_rect_t) {
         .x = card_rect.x + ctx->padding,
         .y = card_rect.y + ctx->padding,
@@ -77,7 +79,7 @@ void iui_progress_linear(iui_context *ctx,
                          float max,
                          bool indeterminate)
 {
-    if (!ctx->current_window || max <= 0)
+    if (!ctx || !ctx->current_window || max <= 0)
         return;
 
     /* Define progress bar dimensions */
@@ -95,8 +97,7 @@ void iui_progress_linear(iui_context *ctx,
                  ctx->colors.surface_container);
 
     /* Draw progress indicator */
-    float progress_ratio =
-        (max > 0) ? fminf(1.f, fmaxf(0.f, value / max)) : 0.f;
+    float progress_ratio = clamp_float(0.f, 1.f, value / max);
     float filled_width = bar_rect.width * progress_ratio;
 
     if (indeterminate) {
@@ -139,7 +140,8 @@ void iui_progress_circular(iui_context *ctx,
                            float size,
                            bool indeterminate)
 {
-    if (!ctx->current_window || max <= 0 || !iui_has_vector_primitives(ctx))
+    if (!ctx || !ctx->current_window || max <= 0 ||
+        !iui_has_vector_primitives(ctx))
         return;
 
     /* Calculate center position */
@@ -152,8 +154,7 @@ void iui_progress_circular(iui_context *ctx,
                     iui_state_layer(ctx->colors.surface_container, 0xFF), 1.f);
 
     /* Draw progress arc */
-    float progress_ratio =
-        (max > 0) ? fminf(1.f, fmaxf(0.f, value / max)) : 0.f;
+    float progress_ratio = clamp_float(0.f, 1.f, value / max);
     float end_angle;
 
     if (indeterminate) {
@@ -191,14 +192,14 @@ void iui_snackbar_show(iui_snackbar_state *snackbar,
     snackbar->action_label = action_label;
     snackbar->duration = duration;
     snackbar->timer = duration;
-    snackbar->active = true;
+    snackbar->open = true;
 }
 
-void iui_snackbar_hide(iui_snackbar_state *snackbar)
+void iui_snackbar_close(iui_snackbar_state *snackbar)
 {
     if (!snackbar)
         return;
-    snackbar->active = false;
+    snackbar->open = false;
     snackbar->timer = 0.f;
 }
 
@@ -207,14 +208,14 @@ bool iui_snackbar(iui_context *ctx,
                   float screen_width,
                   float screen_height)
 {
-    if (!ctx || !snackbar || !snackbar->active || !snackbar->message)
+    if (!ctx || !snackbar || !snackbar->open || !snackbar->message)
         return false;
 
     /* Handle auto-dismiss timer (duration > 0 means timed, 0 = persistent) */
     if (snackbar->duration > 0.f) {
         snackbar->timer -= ctx->delta_time;
         if (snackbar->timer <= 0.f) {
-            iui_snackbar_hide(snackbar);
+            iui_snackbar_close(snackbar);
             return false;
         }
     }
@@ -297,7 +298,7 @@ bool iui_snackbar(iui_context *ctx,
         /* Handle action click */
         if (released) {
             action_clicked = true;
-            iui_snackbar_hide(snackbar);
+            iui_snackbar_close(snackbar);
         }
     }
 
@@ -517,7 +518,6 @@ void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
         /* A zero-initialized sheet would otherwise open with no height */
         if (state->height <= 0.f)
             state->height = 300.f;
-        state->target_height = state->height;
     }
 }
 
@@ -525,15 +525,6 @@ void iui_bottom_sheet_close(iui_bottom_sheet_state *state)
 {
     if (state)
         state->open = false;
-}
-
-void iui_bottom_sheet_set_height(iui_bottom_sheet_state *state, float height)
-{
-    if (state) {
-        state->target_height = height;
-        if (!state->dragging)
-            state->height = height;
-    }
 }
 
 bool iui_bottom_sheet_begin(iui_context *ctx,
@@ -549,21 +540,8 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         state->min_height = IUI_BOTTOM_SHEET_MIN_HEIGHT;
     if (state->max_height <= 0.f)
         state->max_height = screen_height * 0.9f;
-    if (state->target_height <= 0.f)
-        state->target_height = 300.f;
 
-    /* Animate open/close */
-    float target = state->open ? 1.0f : 0.0f;
-    float speed = 8.0f;
-    if (state->anim_progress < target) {
-        state->anim_progress += ctx->delta_time * speed;
-        if (state->anim_progress > target)
-            state->anim_progress = target;
-    } else if (state->anim_progress > target) {
-        state->anim_progress -= ctx->delta_time * speed;
-        if (state->anim_progress < target)
-            state->anim_progress = target;
-    }
+    iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
     /* Don't render if fully closed */
     if (state->anim_progress <= 0.0f && !state->open)
@@ -579,7 +557,7 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
         iui_emit_box(ctx, scrim_rect, 0.f,
-                     (scrim_alpha << 24) | (ctx->colors.scrim & 0x00FFFFFF));
+                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
 
         /* Push modal layer (0 on stack overflow; end pops only if pushed) */
         state->layer_id = iui_push_layer(ctx, 100);
@@ -674,63 +652,67 @@ void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
  * MD3 plain tooltip: inverse_surface bg, inverse_on_surface text
  */
 
-void iui_tooltip(iui_context *ctx, const char *text)
+/* Tooltips anchor to the row of the preceding widget (typically a button in the
+ * same grid cell or row) and only show while it is hovered.
+ */
+static bool tooltip_anchor_hovered(const iui_context *ctx)
 {
-    if (!ctx || !text || !ctx->current_window)
-        return;
-
-    /* Only show tooltip when hovering over the anchor widget (previous widget).
-     * The anchor rect corresponds to the layout area used by the preceding
-     * widget call (typically a button in the same grid cell/row).
-     */
     iui_rect_t anchor_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
                               ctx->row_height};
-    if (!in_rect(&anchor_rect, ctx->mouse_pos))
-        return;
+    return in_rect(&anchor_rect, ctx->mouse_pos);
+}
 
-    /* Calculate tooltip dimensions */
-    float text_width = iui_get_text_width(ctx, text);
-    float width = fminf(
-        IUI_TOOLTIP_MAX_WIDTH,
-        fmaxf(IUI_TOOLTIP_MIN_WIDTH, text_width + IUI_TOOLTIP_PADDING * 2));
-    float height = fmaxf(IUI_TOOLTIP_MIN_HEIGHT,
-                         ctx->font_height + IUI_TOOLTIP_PADDING * 2);
-
-    /* Position tooltip below the current layout position */
+/* Place a @width x @height tooltip centered below the anchor row, clamped
+ * horizontally to the window and flipped above the anchor when it would
+ * overflow the bottom and there is more room above.
+ */
+static iui_rect_t tooltip_place(iui_context *ctx, float width, float height)
+{
     float x = ctx->layout.x + (ctx->layout.width - width) * 0.5f;
     float y = ctx->layout.y + ctx->row_height + IUI_TOOLTIP_OFFSET;
 
-    /* Clamp tooltip position to stay within window bounds */
     iui_rect_t win = iui_get_window_rect(ctx);
     if (x < win.x)
         x = win.x;
     if (x + width > win.x + win.width)
         x = win.x + win.width - width;
 
-    /* Smart vertical positioning: check available space above and below */
     if (y + height > win.y + win.height) {
         float space_below =
             (win.y + win.height) - (ctx->layout.y + ctx->row_height);
         float space_above = ctx->layout.y - win.y;
-        /* Would overflow bottom - try flipping above if more space there */
         if (space_above > space_below && space_above >= height)
             y = ctx->layout.y - height - IUI_TOOLTIP_OFFSET;
         else
             y = win.y + win.height - height; /* clamp to bottom edge */
     }
+    return (iui_rect_t) {x, y, width, height};
+}
+
+void iui_tooltip(iui_context *ctx, const char *text)
+{
+    if (!ctx || !text || !ctx->current_window)
+        return;
+
+    if (!tooltip_anchor_hovered(ctx))
+        return;
+
+    float text_width = iui_get_text_width(ctx, text);
+    float width = fminf(
+        IUI_TOOLTIP_MAX_WIDTH,
+        fmaxf(IUI_TOOLTIP_MIN_WIDTH, text_width + IUI_TOOLTIP_PADDING * 2));
+    float height = fmaxf(IUI_TOOLTIP_MIN_HEIGHT,
+                         ctx->font_height + IUI_TOOLTIP_PADDING * 2);
+    iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
 
     /* Draw tooltip background using inverse colors for contrast */
-    iui_rect_t tooltip_rect = {x, y, width, height};
     iui_emit_box(ctx, tooltip_rect, IUI_TOOLTIP_CORNER_RADIUS,
                  ctx->colors.inverse_surface);
 
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_TOOLTIP(tooltip_rect, IUI_TOOLTIP_CORNER_RADIUS);
 
-    /* Draw text centered in tooltip */
-    float text_x = x + (width - text_width) * 0.5f;
-    float text_y = y + (height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, text_x, text_y, text,
+    iui_draw_text_centered(ctx, tooltip_rect, text,
                            ctx->colors.inverse_on_surface);
 }
 
@@ -742,13 +724,7 @@ bool iui_tooltip_rich(iui_context *ctx,
     if (!ctx || !text || !ctx->current_window)
         return false;
 
-    /* Only show tooltip when hovering over the anchor widget (previous widget).
-     * The anchor rect corresponds to the layout area used by the preceding
-     * widget call (typically a button in the same grid cell/row).
-     */
-    iui_rect_t anchor_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
-                              ctx->row_height};
-    if (!in_rect(&anchor_rect, ctx->mouse_pos))
+    if (!tooltip_anchor_hovered(ctx))
         return false;
 
     bool action_clicked = false;
@@ -770,31 +746,10 @@ bool iui_tooltip_rich(iui_context *ctx,
         content_height += ctx->font_height + 8.f; /* action + gap */
     float height = content_height + IUI_TOOLTIP_PADDING * 2;
 
-    /* Position tooltip */
-    float x = ctx->layout.x + (ctx->layout.width - width) * 0.5f;
-    float y = ctx->layout.y + ctx->row_height + IUI_TOOLTIP_OFFSET;
-
-    /* Clamp tooltip position to stay within window bounds */
-    iui_rect_t win = iui_get_window_rect(ctx);
-    if (x < win.x)
-        x = win.x;
-    if (x + width > win.x + win.width)
-        x = win.x + win.width - width;
-
-    /* Smart vertical positioning: check available space above and below */
-    if (y + height > win.y + win.height) {
-        float space_below =
-            (win.y + win.height) - (ctx->layout.y + ctx->row_height);
-        float space_above = ctx->layout.y - win.y;
-        /* Would overflow bottom - try flipping above if more space there */
-        if (space_above > space_below && space_above >= height)
-            y = ctx->layout.y - height - IUI_TOOLTIP_OFFSET;
-        else
-            y = win.y + win.height - height; /* clamp to bottom edge */
-    }
+    iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
+    float x = tooltip_rect.x, y = tooltip_rect.y;
 
     /* Draw background */
-    iui_rect_t tooltip_rect = {x, y, width, height};
     iui_emit_box(ctx, tooltip_rect, IUI_TOOLTIP_CORNER_RADIUS,
                  ctx->colors.inverse_surface);
 
@@ -968,9 +923,9 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     /* Draw leading icon if provided */
     if (options->icon) {
         float icon_cy = banner_rect.y + height * 0.5f;
-        iui_draw_fab_icon(ctx, content_x + IUI_BANNER_ICON_SIZE * 0.5f, icon_cy,
-                          IUI_BANNER_ICON_SIZE, options->icon,
-                          ctx->colors.on_surface);
+        iui_draw_icon(ctx, content_x + IUI_BANNER_ICON_SIZE * 0.5f, icon_cy,
+                      IUI_BANNER_ICON_SIZE, options->icon,
+                      ctx->colors.on_surface);
         content_x += IUI_BANNER_ICON_SIZE + IUI_BANNER_PADDING;
     }
 
@@ -1054,7 +1009,6 @@ void iui_table_begin(iui_context *ctx,
     state->start_x = ctx->layout.x;
     state->row_y = ctx->layout.y;
     state->current_col = 0;
-    state->in_header = true;
     state->row_index = -1;
 
     /* Compute column widths (similar to flex layout) */
@@ -1124,7 +1078,6 @@ void iui_table_header(iui_context *ctx,
                                    state->row_y - IUI_TABLE_DIVIDER_HEIGHT,
                                    ctx->layout.width, IUI_TABLE_DIVIDER_HEIGHT},
                      0.f, ctx->colors.outline_variant);
-        state->in_header = false;
     }
 }
 

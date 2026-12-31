@@ -7,12 +7,12 @@
  * Format: [left, right, ascent, descent, n_snap_x, n_snap_y, snap_x[],
  * snap_y[], opcodes...]. Coords in 1/64 units; scale = font_height / 64.0f.
  */
-const signed char iui_glyph_table[] = {
+static const signed char iui_glyph_table[] = {
 #include "glyphs-data.inc"
 };
 
 /* clang-format off */
-const uint16_t iui_glyph_offsets[128] = {
+static const uint16_t iui_glyph_offsets[128] = {
     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,    28,   40,   90,   114,
@@ -27,12 +27,141 @@ const uint16_t iui_glyph_offsets[128] = {
 };
 /* clang-format on */
 
-const signed char *iui_get_glyph(unsigned char c)
+const signed char *iui_get_glyph(uint32_t cp)
 {
-    /* Map non-printable ASCII (0-31) and out-of-range (>127) to box glyph.
-     * Index 0 in glyph_offsets points to the replacement box glyph.
-     * Valid printable ASCII range is 32 (space) to 126 (~). */
-    if (c < 32 || c > 126)
-        c = 0;
-    return iui_glyph_table + iui_glyph_offsets[c];
+    if (cp < 32 || cp > 126)
+        cp = 0;
+    return iui_glyph_table + iui_glyph_offsets[cp];
+}
+
+int iui_vector_font_ascent(void)
+{
+    int ascent = 0;
+    for (uint32_t cp = 32; cp <= 126; ++cp) {
+        const signed char *glyph = iui_get_glyph(cp);
+        if (IUI_GLYPH_ASCENT(glyph) > ascent)
+            ascent = IUI_GLYPH_ASCENT(glyph);
+    }
+    return ascent;
+}
+
+static float vector_pen_width(float height)
+{
+    return fmaxf(height / IUI_FONT_PEN_WIDTH_DIVISOR, IUI_FONT_PEN_WIDTH_MIN);
+}
+
+static float vector_side_bearing(float scale, float pen)
+{
+    return fmaxf(pen + scale * IUI_FONT_SIDE_BEARING_EXTRA,
+                 scale * IUI_FONT_SIDE_BEARING_MIN);
+}
+
+static float glyph_advance(const signed char *glyph, float scale, float side)
+{
+    return (IUI_GLYPH_RIGHT(glyph) - IUI_GLYPH_LEFT(glyph)) * scale +
+           side * 2.f;
+}
+
+float iui_text_width_vec(const char *text, float font_height)
+{
+    if (!text || !isfinite(font_height) || font_height <= 0.f)
+        return 0.f;
+
+    float scale = font_height / IUI_FONT_UNITS_PER_EM;
+    float side = vector_side_bearing(scale, vector_pen_width(font_height));
+    float width = 0.f;
+    size_t len = strlen(text);
+    for (size_t pos = 0; pos < len; pos = iui_utf8_next(text, pos, len)) {
+        const signed char *glyph =
+            iui_get_glyph(iui_utf8_decode(text, pos, len));
+        width += glyph_advance(glyph, scale, side);
+    }
+    return width;
+}
+
+float iui_codepoint_width_vec(uint32_t cp, float font_height)
+{
+    if (!isfinite(font_height) || font_height <= 0.f)
+        return 0.f;
+
+    float scale = font_height / IUI_FONT_UNITS_PER_EM;
+    float side = vector_side_bearing(scale, vector_pen_width(font_height));
+    return glyph_advance(iui_get_glyph(cp), scale, side);
+}
+
+static float snap_px(float value)
+{
+    return floorf(value + 0.5f);
+}
+
+static void emit_glyph(iui_context *ctx,
+                       const signed char *glyph,
+                       iui_vec2 origin,
+                       float scale,
+                       float pen,
+                       uint32_t color)
+{
+    const iui_vector_t *vector = ctx->vector;
+    void *user = ctx->renderer.user;
+    origin.x -= IUI_GLYPH_LEFT(glyph) * scale;
+    const signed char *point = IUI_GLYPH_DRAW(glyph);
+    bool in_path = false;
+
+    for (;;) {
+        switch (*point++) {
+        case 'm':
+            if (in_path)
+                vector->path_stroke(pen, color, user);
+            vector->path_move(snap_px(origin.x + point[0] * scale),
+                              snap_px(origin.y + point[1] * scale), user);
+            in_path = false;
+            point += 2;
+            break;
+        case 'l':
+            vector->path_line(snap_px(origin.x + point[0] * scale),
+                              snap_px(origin.y + point[1] * scale), user);
+            in_path = true;
+            point += 2;
+            break;
+        case 'c':
+            vector->path_curve(snap_px(origin.x + point[0] * scale),
+                               snap_px(origin.y + point[1] * scale),
+                               snap_px(origin.x + point[2] * scale),
+                               snap_px(origin.y + point[3] * scale),
+                               snap_px(origin.x + point[4] * scale),
+                               snap_px(origin.y + point[5] * scale), user);
+            in_path = true;
+            point += 6;
+            break;
+        case 'e':
+            vector->path_stroke(pen, color, user);
+            return;
+        default:
+            return;
+        }
+    }
+}
+
+void iui_draw_text_vec(iui_context *ctx,
+                       float x,
+                       float y,
+                       const char *text,
+                       uint32_t color)
+{
+    float scale = ctx->font_height / IUI_FONT_UNITS_PER_EM;
+    float pen = vector_pen_width(ctx->font_height);
+    float side = vector_side_bearing(scale, pen);
+    iui_vec2 cursor = {
+        .x = snap_px(x),
+        .y = snap_px(y + ctx->font_ascent * scale),
+    };
+
+    size_t len = strlen(text);
+    for (size_t pos = 0; pos < len; pos = iui_utf8_next(text, pos, len)) {
+        const signed char *glyph =
+            iui_get_glyph(iui_utf8_decode(text, pos, len));
+        emit_glyph(ctx, glyph, (iui_vec2) {cursor.x + side, cursor.y}, scale,
+                   pen, color);
+        cursor.x += glyph_advance(glyph, scale, side);
+    }
 }

@@ -1,10 +1,17 @@
 /*
  * Clip Stack Tests
  *
- * Tests for iui_push_clip, iui_pop_clip, and iui_is_clipped.
+ * Tests for iui_push_clip and iui_pop_clip.
  */
 
 #include "common.h"
+
+/* True if @rect lies entirely outside the current clip */
+static bool is_clipped(const iui_context *ctx, iui_rect_t rect)
+{
+    return ctx && ctx->clip.depth > 0 &&
+           !iui_rect_intersects(rect, ctx->clip.stack[ctx->clip.depth - 1]);
+}
 
 /* Clip Stack Basic Tests */
 
@@ -95,7 +102,7 @@ static void test_clip_is_clipped_inside(void)
 
     /* Rect fully inside clip - not clipped */
     iui_rect_t inside = {60, 60, 20, 20};
-    ASSERT_FALSE(iui_is_clipped(ctx, inside));
+    ASSERT_FALSE(is_clipped(ctx, inside));
 
     iui_pop_clip(ctx);
 
@@ -122,7 +129,7 @@ static void test_clip_is_clipped_outside(void)
 
     /* Rect fully outside clip - is clipped */
     iui_rect_t outside = {200, 200, 50, 50};
-    ASSERT_TRUE(iui_is_clipped(ctx, outside));
+    ASSERT_TRUE(is_clipped(ctx, outside));
 
     iui_pop_clip(ctx);
 
@@ -149,7 +156,7 @@ static void test_clip_is_clipped_partial(void)
 
     /* Rect partially overlapping - not fully clipped */
     iui_rect_t partial = {100, 100, 100, 100};
-    ASSERT_FALSE(iui_is_clipped(ctx, partial));
+    ASSERT_FALSE(is_clipped(ctx, partial));
 
     iui_pop_clip(ctx);
 
@@ -160,15 +167,36 @@ static void test_clip_is_clipped_partial(void)
     PASS();
 }
 
+static void test_clip_enclosing_window(void)
+{
+    TEST(clip_enclosing_window);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_push_clip(ctx, ((iui_rect_t) {0, 0, 200, 200})));
+    ASSERT_TRUE(iui_begin_window(ctx, "Nested clip", 0, 0, 400, 300, 0));
+    iui_pop_clip(ctx);
+    ASSERT_EQ(g_last_clip_min_x, 16);
+    iui_end_window(ctx);
+    ASSERT_EQ(g_last_clip_min_x, 0);
+    ASSERT_EQ(g_last_clip_max_x, 200);
+    iui_pop_clip(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
 /* Clip Stack Edge Case Tests */
 
 static void test_clip_null_context(void)
 {
     TEST(clip_null_context);
 
-    /* NULL context tests may crash depending on implementation
-     * Skip this test if the implementation doesn't guard against NULL */
-    /* Just verify that valid contexts work properly */
+    ASSERT_FALSE(iui_push_clip(NULL, (iui_rect_t) {0}));
+    iui_pop_clip(NULL);
+    ASSERT_FALSE(is_clipped(NULL, (iui_rect_t) {0}));
 
     PASS();
 }
@@ -294,6 +322,7 @@ void run_clip_tests(void)
     test_clip_is_clipped_inside();
     test_clip_is_clipped_outside();
     test_clip_is_clipped_partial();
+    test_clip_enclosing_window();
     test_clip_null_context();
     test_clip_zero_size();
     test_clip_negative_coords();

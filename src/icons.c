@@ -137,15 +137,14 @@ void iui_draw_textfield_icon(iui_context *ctx,
     }
 }
 
-
 /* FAB icon drawing */
 
-void iui_draw_fab_icon(iui_context *ctx,
-                       float cx,
-                       float cy,
-                       float size,
-                       const char *icon_name,
-                       uint32_t color)
+void iui_draw_icon(iui_context *ctx,
+                   float cx,
+                   float cy,
+                   float size,
+                   const char *icon_name,
+                   uint32_t color)
 {
     if (!icon_name || !ctx)
         return;

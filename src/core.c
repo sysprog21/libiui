@@ -1,74 +1,13 @@
+#include <limits.h>
+
 #include "internal.h"
 
 /* MD3 Runtime Validation - global state (when enabled) */
 #ifdef IUI_MD3_RUNTIME_VALIDATION
-iui_md3_validation_state_t g_md3_validation = {0};
+iui_md3_validation_state_t g_md3_validation;
 #endif
 
-/* MD3 Motion System - const declarations */
-
 #ifdef CONFIG_FEATURE_ANIMATION
-static const iui_motion_config iui_motion_standard = {
-    .enter_duration = IUI_DURATION_SHORT_4, /* 200ms */
-    .exit_duration = IUI_DURATION_SHORT_4,  /* 200ms */
-    .enter_easing = IUI_EASING_STANDARD_DECELERATE,
-    .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
-};
-
-static const iui_motion_config iui_motion_emphasized = {
-    .enter_duration = IUI_DURATION_MEDIUM_2, /* 300ms */
-    .exit_duration = IUI_DURATION_SHORT_4,   /* 200ms */
-    .enter_easing = IUI_EASING_EMPHASIZED_DECELERATE,
-    .exit_easing = IUI_EASING_EMPHASIZED_ACCELERATE,
-};
-
-static const iui_motion_config iui_motion_quick = {
-    .enter_duration = IUI_DURATION_SHORT_2, /* 100ms */
-    .exit_duration = IUI_DURATION_SHORT_1,  /* 50ms */
-    .enter_easing = IUI_EASING_STANDARD_DECELERATE,
-    .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
-};
-
-static const iui_motion_config iui_motion_dialog = {
-    .enter_duration = IUI_DURATION_MEDIUM_3, /* 350ms */
-    .exit_duration = IUI_DURATION_MEDIUM_1,  /* 250ms */
-    .enter_easing = IUI_EASING_EMPHASIZED_DECELERATE,
-    .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
-};
-
-static const iui_motion_config iui_motion_menu = {
-    .enter_duration = IUI_DURATION_MEDIUM_2, /* 300ms */
-    .exit_duration = IUI_DURATION_SHORT_4,   /* 200ms */
-    .enter_easing = IUI_EASING_STANDARD_DECELERATE,
-    .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
-};
-
-/* Getter functions for predefined motion configurations */
-const iui_motion_config *iui_motion_get_standard(void)
-{
-    return &iui_motion_standard;
-}
-
-const iui_motion_config *iui_motion_get_emphasized(void)
-{
-    return &iui_motion_emphasized;
-}
-
-const iui_motion_config *iui_motion_get_quick(void)
-{
-    return &iui_motion_quick;
-}
-
-const iui_motion_config *iui_motion_get_dialog(void)
-{
-    return &iui_motion_dialog;
-}
-
-const iui_motion_config *iui_motion_get_menu(void)
-{
-    return &iui_motion_menu;
-}
-
 /* Cubic Bezier Easing Functions
  *
  * Calculate y coordinate of cubic bezier curve at parameter t
@@ -98,11 +37,6 @@ static float cubic_bezier_y(float t, float y1, float y2)
  */
 static float bezier_solve_t(float target_x, float x1, float x2)
 {
-    if (target_x <= 0.f)
-        return 0.f;
-    if (target_x >= 1.f)
-        return 1.f;
-
     float t = target_x; /* Initial guess */
 
     /* Newton-Raphson iterations (5 is usually enough for convergence) */
@@ -139,11 +73,6 @@ static float bezier_solve_t(float target_x, float x1, float x2)
  */
 static float ease_cubic_bezier(float x, float x1, float y1, float x2, float y2)
 {
-    if (x <= 0.f)
-        return 0.f;
-    if (x >= 1.f)
-        return 1.f;
-
     float t = bezier_solve_t(x, x1, x2);
     return cubic_bezier_y(t, y1, y2);
 }
@@ -152,7 +81,7 @@ static float ease_cubic_bezier(float x, float x1, float y1, float x2, float y2)
 
 float iui_ease(float t, iui_easing_t easing)
 {
-    if (t <= 0.f)
+    if (!(t > 0.f))
         return 0.f;
     if (t >= 1.f)
         return 1.f;
@@ -161,6 +90,7 @@ float iui_ease(float t, iui_easing_t easing)
     case IUI_EASING_LINEAR:
         return t;
 
+    case IUI_EASING_EMPHASIZED:
     case IUI_EASING_STANDARD:
         /* MD3 Standard: cubic-bezier(0.2, 0.0, 0, 1.0) */
         return ease_cubic_bezier(t, 0.2f, 0.0f, 0.0f, 1.0f);
@@ -172,10 +102,6 @@ float iui_ease(float t, iui_easing_t easing)
     case IUI_EASING_STANDARD_ACCELERATE:
         /* MD3 Standard Accelerate: cubic-bezier(0.3, 0.0, 1.0, 1.0) */
         return ease_cubic_bezier(t, 0.3f, 0.0f, 1.0f, 1.0f);
-
-    case IUI_EASING_EMPHASIZED:
-        /* MD3 Emphasized: cubic-bezier(0.2, 0.0, 0, 1.0) (same as standard) */
-        return ease_cubic_bezier(t, 0.2f, 0.0f, 0.0f, 1.0f);
 
     case IUI_EASING_EMPHASIZED_DECELERATE:
         /* MD3 Emphasized Decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0) */
@@ -190,45 +116,24 @@ float iui_ease(float t, iui_easing_t easing)
     }
 }
 
-/* Apply motion configuration for asymmetric enter/exit animations */
-float iui_motion_apply(float t,
-                       bool is_entering,
-                       const iui_motion_config *config)
-{
-    if (!config)
-        return t;
-    iui_easing_t easing =
-        is_entering ? config->enter_easing : config->exit_easing;
-    return iui_ease(t, easing);
-}
-
-/* Get appropriate duration from motion config */
-float iui_motion_get_duration(bool is_entering, const iui_motion_config *config)
-{
-    if (!config)
-        return IUI_DURATION_SHORT_4; /* Default 200ms */
-    return is_entering ? config->enter_duration : config->exit_duration;
-}
-
 /* Calculate animation progress from elapsed time using motion config */
 float iui_motion_progress(float elapsed,
                           bool is_entering,
                           const iui_motion_config *config)
 {
-    float duration = iui_motion_get_duration(is_entering, config);
-    if (duration <= 0.f)
-        return 1.f;
-
-    float t = elapsed / duration;
-    t = fminf(1.f, fmaxf(0.f, t));
-
-    return iui_motion_apply(t, is_entering, config);
+    float duration = IUI_DURATION_SHORT_4;
+    iui_easing_t easing = IUI_EASING_LINEAR;
+    if (config) {
+        duration = is_entering ? config->enter_duration : config->exit_duration;
+        easing = is_entering ? config->enter_easing : config->exit_easing;
+    }
+    return duration > 0.f ? iui_ease(elapsed / duration, easing) : 1.f;
 }
 #endif /* CONFIG_FEATURE_ANIMATION */
 
 /* MD3 theme presets */
 
-const iui_theme_t g_theme_light = {
+static const iui_theme_t g_theme_light = {
     /* Primary color group */
     .primary = 0xFF6750A4,
     .on_primary = 0xFFFFFFFF,
@@ -277,7 +182,7 @@ const iui_theme_t g_theme_light = {
 };
 
 /* MD3 Dark Theme (Purple seed #6750A4 from Material Theme Builder) */
-const iui_theme_t g_theme_dark = {
+static const iui_theme_t g_theme_dark = {
     /* Primary color group */
     .primary = 0xFFD0BCFF,
     .on_primary = 0xFF381E72,
@@ -400,258 +305,6 @@ static const iui_spacing_tokens iui_spacing_tokens_default = {
     .xxl = 48.f, /* touch targets, major section breaks */
 };
 
-/* Vector Font Rendering */
-
-void iui_compute_vector_metrics(float font_height,
-                                float *out_ascent_px,
-                                float *out_descent_px)
-{
-    if (font_height <= 0.f) {
-        *out_ascent_px = 0.f;
-        *out_descent_px = 0.f;
-        return;
-    }
-    float scale = font_height / IUI_FONT_UNITS_PER_EM;
-    int max_ascent = 0, max_descent = 0;
-    for (int c = 32; c < 127; ++c) {
-        const signed char *g = iui_glyph_table + iui_glyph_offsets[c];
-        if (IUI_GLYPH_ASCENT(g) > max_ascent)
-            max_ascent = IUI_GLYPH_ASCENT(g);
-        if (IUI_GLYPH_DESCENT(g) > max_descent)
-            max_descent = IUI_GLYPH_DESCENT(g);
-    }
-    *out_ascent_px = max_ascent * scale;
-    *out_descent_px = max_descent * scale;
-}
-
-/* Keep spacing tied to stroke weight so glyphs have consistent side bearings.
- */
-float iui_vector_pen_for_height(float font_height)
-{
-    if (font_height <= 0.f)
-        return 0.f;
-    return fmaxf(font_height / IUI_FONT_PEN_WIDTH_DIVISOR,
-                 IUI_FONT_PEN_WIDTH_MIN);
-}
-
-/* Calculate side bearing for vector text (space beyond glyph bounds)
- * Accounts for pen width to prevent clipping at edges
- * @scale: Font scale factor
- * @pen_w: Pen width for vector drawing
- *
- * Returns calculated side bearing value
- */
-static float iui_vector_side_bearing(float scale, float pen_w)
-{
-    /* Leave breathing room even when strokes get thin at small sizes */
-    const float min_margin = scale * IUI_FONT_SIDE_BEARING_MIN;
-    return fmaxf(pen_w + scale * IUI_FONT_SIDE_BEARING_EXTRA, min_margin);
-}
-
-float iui_text_width_vec(const char *text, float font_height)
-{
-    if (font_height <= 0.f)
-        return 0.f;
-
-    float w = 0.f, scale = font_height / IUI_FONT_UNITS_PER_EM;
-    const float pen_w = iui_vector_pen_for_height(font_height);
-    const float side = iui_vector_side_bearing(scale, pen_w);
-    for (; *text; ++text) {
-        unsigned char c = (unsigned char) *text;
-        const signed char *g = iui_get_glyph(c);
-        float glyph_w =
-            (float) (IUI_GLYPH_RIGHT(g) - IUI_GLYPH_LEFT(g)) * scale;
-        w += glyph_w + side * 2.f;
-    }
-    return w;
-}
-
-/* Codepoint width measurement for built-in vector font.
- * Returns the width of a Unicode codepoint at the given font height.
- * Codepoints outside ASCII range (0x20-0x7E) use the fallback box glyph.
- */
-float iui_codepoint_width_vec(uint32_t cp, float font_height)
-{
-    if (font_height <= 0.f)
-        return 0.f;
-
-    float scale = font_height / IUI_FONT_UNITS_PER_EM;
-    const float pen_w = iui_vector_pen_for_height(font_height);
-    const float side = iui_vector_side_bearing(scale, pen_w);
-    /* iui_get_glyph handles out-of-range codepoints by returning box glyph */
-    const signed char *g = iui_get_glyph((unsigned char) (cp > 0x7F ? 0 : cp));
-    float glyph_w = (float) (IUI_GLYPH_RIGHT(g) - IUI_GLYPH_LEFT(g)) * scale;
-    return glyph_w + side * 2.f;
-}
-
-/* Emit vector commands for drawing a glyph.
- * @ctx:     Current UI context
- * @g:       Pointer to glyph data
- * @base_x:  X coordinate for glyph placement
- * @base_y:  Y coordinate for glyph placement
- * @color:   Color to draw the glyph with
- */
-static void iui_emit_glyph(iui_context *ctx,
-                           const signed char *g,
-                           float base_x,
-                           float base_y,
-                           uint32_t color)
-{
-    float scale = ctx->font_height / IUI_FONT_UNITS_PER_EM;
-    float pen_w = ctx->pen_width;
-    const signed char *it = IUI_GLYPH_DRAW(g);
-    float ox = base_x - IUI_GLYPH_LEFT(g) * scale;
-    /* Glyph's local coordinate system has baseline at y=0. */
-    /* To align glyph's baseline with text baseline (base_y), start at base_y.
-     */
-    float oy = base_y;
-    float x = ox, y = oy;
-    bool in_path = false; /* track if path content exists to stroke */
-
-    for (;;) {
-        switch (*it++) {
-        case 'm':
-            /* Stroke any existing sub-path before starting a new one */
-            if (ctx->vector && in_path) {
-                ctx->vector->path_stroke(pen_w, color, ctx->renderer.user);
-                in_path = false;
-            }
-            x = ox + it[0] * scale;
-            y = oy + it[1] * scale;
-            if (ctx->vector) {
-                float sx = floorf(x + 0.5f);
-                float sy = floorf(y + 0.5f);
-                ctx->vector->path_move(sx, sy, ctx->renderer.user);
-                x = sx;
-                y = sy;
-            }
-            it += 2;
-            break;
-        case 'l': {
-            float nx = ox + it[0] * scale;
-            float ny = oy + it[1] * scale;
-            if (ctx->vector) {
-                float sx = floorf(nx + 0.5f);
-                float sy = floorf(ny + 0.5f);
-                ctx->vector->path_line(sx, sy, ctx->renderer.user);
-                nx = sx, ny = sy;
-                in_path = true;
-            } else {
-                /* Fallback: draw line as thin box */
-                float dx = nx - x, dy = ny - y;
-                float len = sqrtf(dx * dx + dy * dy);
-                if (len > 0.5f) {
-                    float mx = (x + nx) * 0.5f, my = (y + ny) * 0.5f;
-                    float w = fmaxf(len, 1.f), h = fmaxf(pen_w, 1.f);
-                    if (fabsf(dx) > fabsf(dy))
-                        iui_emit_box(
-                            ctx,
-                            (iui_rect_t) {fminf(x, nx), my - h * 0.5f, w, h}, 0,
-                            color);
-                    else
-                        iui_emit_box(
-                            ctx,
-                            (iui_rect_t) {mx - h * 0.5f, fminf(y, ny), h, len},
-                            0, color);
-                }
-            }
-            x = nx, y = ny;
-            it += 2;
-            break;
-        }
-        case 'c':
-            if (ctx->vector) {
-                float cx1 = floorf((ox + it[0] * scale) + 0.5f);
-                float cy1 = floorf((oy + it[1] * scale) + 0.5f);
-                float cx2 = floorf((ox + it[2] * scale) + 0.5f);
-                float cy2 = floorf((oy + it[3] * scale) + 0.5f);
-                float cx3 = floorf((ox + it[4] * scale) + 0.5f);
-                float cy3 = floorf((oy + it[5] * scale) + 0.5f);
-                ctx->vector->path_curve(cx1, cy1, cx2, cy2, cx3, cy3,
-                                        ctx->renderer.user);
-                in_path = true;
-            } else {
-                /* Fallback: approximate curve with adaptive subdivision */
-                float x0 = x, y0 = y;
-                float x1 = ox + it[0] * scale, y1 = oy + it[1] * scale;
-                float x2 = ox + it[2] * scale, y2 = oy + it[3] * scale;
-                float x3 = ox + it[4] * scale, y3 = oy + it[5] * scale;
-                /* Use Manhattan distance for cheap length estimate */
-                float approx_len = fabsf(x1 - x0) + fabsf(y1 - y0) +
-                                   fabsf(x2 - x1) + fabsf(y2 - y1) +
-                                   fabsf(x3 - x2) + fabsf(y3 - y2);
-                /* Adaptive segments: 4-12 based on curve size (avoid sqrtf) */
-                int segments =
-                    (int) fminf(fmaxf(approx_len * 0.25f, 4.f), 12.f);
-                float inv_seg = 1.f / (float) segments;
-                for (int i = 1; i <= segments; i++) {
-                    float t = (float) i * inv_seg;
-                    float u = 1.f - t;
-                    float nx = u * u * u * x0 + 3 * u * u * t * x1 +
-                               3 * u * t * t * x2 + t * t * t * x3;
-                    float ny = u * u * u * y0 + 3 * u * u * t * y1 +
-                               3 * u * t * t * y2 + t * t * t * y3;
-                    float dx = nx - x, dy = ny - y;
-                    float len = sqrtf(dx * dx + dy * dy);
-                    if (len > 0.5f) {
-                        float w = fmaxf(len, 1.f), h = fmaxf(pen_w, 1.f);
-                        if (fabsf(dx) > fabsf(dy))
-                            iui_emit_box(
-                                ctx,
-                                (iui_rect_t) {fminf(x, nx),
-                                              (y + ny) * 0.5f - h * 0.5f, w, h},
-                                0, color);
-                        else
-                            iui_emit_box(
-                                ctx,
-                                (iui_rect_t) {(x + nx) * 0.5f - h * 0.5f,
-                                              fminf(y, ny), h, len},
-                                0, color);
-                    }
-                    x = nx;
-                    y = ny;
-                }
-            }
-            x = ox + it[4] * scale;
-            y = oy + it[5] * scale;
-            it += 6;
-            break;
-        case 'e':
-            if (ctx->vector)
-                ctx->vector->path_stroke(pen_w, color, ctx->renderer.user);
-            return;
-        default:
-            return; /* safety */
-        }
-    }
-}
-
-void iui_draw_text_vec(iui_context *ctx,
-                       float x,
-                       float y,
-                       const char *text,
-                       uint32_t color)
-{
-    if (ctx->font_height <= 0.f)
-        return;
-    float scale = ctx->font_height / IUI_FONT_UNITS_PER_EM;
-    const float side = iui_vector_side_bearing(scale, ctx->pen_width);
-    /* Use measured ascent/descent for stable baseline placement */
-    float baseline_y = y + ctx->font_ascent_px;
-    /* Snap to pixel grid for crisper strokes */
-    baseline_y = floorf(baseline_y + 0.5f);
-    float cursor_x = floorf(x + 0.5f);
-
-    for (; *text; ++text) {
-        unsigned char c = (unsigned char) *text;
-        const signed char *g = iui_get_glyph(c);
-        float glyph_w =
-            (float) (IUI_GLYPH_RIGHT(g) - IUI_GLYPH_LEFT(g)) * scale;
-        iui_emit_glyph(ctx, g, cursor_x + side, baseline_y, color);
-        cursor_x += glyph_w + side * 2.f;
-    }
-}
-
 /* Core Initialization and Input Handling */
 
 size_t iui_min_memory_size(void)
@@ -659,167 +312,60 @@ size_t iui_min_memory_size(void)
     return sizeof(iui_context);
 }
 
-iui_config_t iui_make_config(void *buffer,
-                             iui_renderer_t renderer,
-                             float font_height,
-                             const iui_vector_t *vector)
+static bool config_is_valid(const iui_config_t *config)
 {
-    iui_config_t config = {
-        .buffer = buffer,
-        .renderer = renderer,
-        .font_height = font_height,
-        .vector = vector,
-    };
-    return config;
+    if (!config || !config->buffer ||
+        config->buffer_size < sizeof(iui_context) ||
+        (uintptr_t) config->buffer % _Alignof(iui_context) != 0 ||
+        !isfinite(config->font_height) || config->font_height <= 0.f ||
+        !config->renderer.draw_box || !config->renderer.set_clip_rect)
+        return false;
+
+    const iui_vector_t *vector = config->vector;
+    if (vector && (!vector->path_move || !vector->path_line ||
+                   !vector->path_curve || !vector->path_stroke))
+        return false;
+
+    return vector ||
+           (config->renderer.draw_text && config->renderer.text_width);
 }
 
-bool iui_config_is_valid(const iui_config_t *config)
-{
-    if (!config)
-        return false;
-
-    /* Guard: buffer must not be NULL */
-    if (!config->buffer)
-        return false;
-
-    /* Guard: either draw_text or vector callbacks must be provided */
-    bool has_raster = config->renderer.draw_text;
-    bool has_vector = config->vector;
-    if (!has_raster && !has_vector)
-        return false;
-
-    /* Guard: other required callbacks */
-    if (!config->renderer.draw_box || !config->renderer.set_clip_rect)
-        return false;
-
-    /* text_width only required if no vector font */
-    if (!has_vector && !config->renderer.text_width)
-        return false;
-
-    /* Guard: buffer must be properly aligned */
-    if (((uintptr_t) config->buffer) % sizeof(uintptr_t) != 0)
-        return false;
-
-    /* Guard: invalid font height would collapse layout */
-    if (config->font_height <= 0.f)
-        return false;
-
-    return true;
-}
-
-/* Initialize UI context from configuration.
- *
- * Subsystem Initialization Order:
- *   1. Core state: input, font metrics, padding, theme
- *   2. Clip stack: scissor region management
- *   3. Modal system: overlay blocking and z-order
- *   4. Input layer: double-buffered blocking regions
- *   5. Focus system: keyboard navigation and trapping
- *   6. Input capture: drag operation ownership
- *   7. IME state: international text composition
- *   8. Clipboard: copy/paste callbacks
- *   9. Scroll state: container scroll tracking
- *  10. Token systems: typography, shape, spacing
- *  11. Vector font: pen width and metrics
- *  12. Performance: batching, dirty rects, text cache
- *
- * Returns NULL if config validation fails.
- */
 iui_context *iui_init(const iui_config_t *config)
 {
-    if (!iui_config_is_valid(config))
+    if (!config_is_valid(config))
         return NULL;
 
-    iui_context *ctx = (iui_context *) config->buffer;
+    iui_context *ctx = config->buffer;
     *ctx = (iui_context) {
-        .mouse_pressed = 0,
-        .mouse_held = 0,
-        .mouse_released = 0,
         .font_height = config->font_height,
+        .row_height = config->font_height * 1.5f,
         .renderer = config->renderer,
-        /* MD3 spacing: Use 8dp as standard padding (snapped to 4dp grid)
-         * This ensures consistent spacing regardless of font size
-         */
+        .vector = config->vector,
         .padding = 8.f,
         .corner = fmaxf(config->font_height / 2.f, 2.f),
         .colors = g_theme_light,
+        .current_clip = {0, 0, UINT16_MAX, UINT16_MAX},
+        .focus_index = -1,
+        .typography = iui_typography_scale_default,
+        .shapes = iui_shape_tokens_default,
+        .spacing = iui_spacing_tokens_default,
     };
-    ctx->row_height = ctx->font_height * 1.5f;
-    ctx->vector = config->vector;
 
-    /* Initialize clip stack */
-    ctx->clip.depth = 0;
-    ctx->current_clip = (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX};
+    /* Measurement and drawing must use the same font. */
+    if (!ctx->renderer.draw_text || !ctx->renderer.text_width) {
+        ctx->renderer.draw_text = NULL;
+        ctx->renderer.text_width = NULL;
+    }
 
-    /* Initialize selection */
-    ctx->selection_start = 0;
+    if (ctx->vector)
+        ctx->font_ascent = iui_vector_font_ascent();
 
-    /* Initialize modal state */
-    ctx->modal.active = false, ctx->modal.rendering = false;
-    ctx->modal.clicked_inside = false, ctx->modal.frames_since_open = 0;
-    ctx->modal.id = 0, ctx->modal.layer_id = 0;
-
-    /* Initialize input layer system */
-    ctx->input_layer.current_buffer = 0, ctx->input_layer.region_count[0] = 0;
-    ctx->input_layer.region_count[1] = 0, ctx->input_layer.next_reg_order = 0;
-    ctx->input_layer.layer_depth = 0, ctx->input_layer.next_layer_id = 0;
-    ctx->input_layer.current_layer_id = 0;
-
-    /* Initialize focus trap state */
-    ctx->focus_trap.layer_id = 0, ctx->focus_trap.first_focusable_idx = 0;
-    ctx->focus_trap.last_focusable_idx = 0, ctx->focus_trap.active = false;
-
-    /* Initialize input capture state */
-    ctx->input_capture.owner_id = 0, ctx->input_capture.bounds_x = 0;
-    ctx->input_capture.bounds_y = 0, ctx->input_capture.bounds_w = 0;
-    ctx->input_capture.bounds_h = 0, ctx->input_capture.active = false;
-    ctx->input_capture.require_start = false;
-
-    /* Initialize IME state */
-    ctx->ime.composing_text[0] = '\0';
-    ctx->ime.composing_cursor = 0;
-    ctx->ime.is_composing = false;
-
-    /* Initialize clipboard - NULL callbacks by default */
-    memset(&ctx->clipboard, 0, sizeof(ctx->clipboard));
-
-    /* Initialize scroll state */
-    ctx->active_scroll = NULL;
-    ctx->scroll_viewport = (iui_rect_t) {0, 0, 0, 0};
-    ctx->scroll_content_start_y = 0;
-    ctx->scroll_content_start_x = 0;
-    ctx->scroll_wheel_dx = 0;
-    ctx->scroll_wheel_dy = 0;
-    ctx->scroll_dragging = NULL;
-    ctx->scroll_drag_offset = 0;
-
-    /* Initialize typography scale */
-    ctx->typography = iui_typography_scale_default;
-
-    /* Initialize shape tokens */
-    ctx->shapes = iui_shape_tokens_default;
-
-    /* Initialize spacing tokens */
-    ctx->spacing = iui_spacing_tokens_default;
-
-    /* Slightly thinner default stroke improves legibility and spacing */
-    ctx->pen_width = iui_vector_pen_for_height(config->font_height);
-    iui_compute_vector_metrics(ctx->font_height, &ctx->font_ascent_px,
-                               &ctx->font_descent_px);
-
-    /* Initialize performance systems (disabled by default) */
-    iui_batch_init(ctx);
-    iui_dirty_init(ctx);
-    iui_ink_bounds_init(ctx);
-    iui_text_cache_init(ctx);
     return ctx;
 }
 
-/* Input event functions moved to event.c */
-
-const iui_theme_t *iui_get_theme(iui_context *ctx)
+const iui_theme_t *iui_get_theme(const iui_context *ctx)
 {
-    return &ctx->colors;
+    return ctx ? &ctx->colors : NULL;
 }
 
 const iui_theme_t *iui_theme_light(void)
@@ -834,68 +380,64 @@ const iui_theme_t *iui_theme_dark(void)
 
 void iui_set_theme(iui_context *ctx, const iui_theme_t *theme)
 {
-    if (!theme)
+    if (!ctx || !theme)
         return;
     ctx->colors = *theme;
 }
 
 bool iui_push_id(iui_context *ctx, const void *data, size_t size)
 {
-    if (ctx->id_stack_index >= IUI_ID_STACK_SIZE)
+    if (!ctx || (!data && size != 0) ||
+        ctx->id_stack_index >= IUI_ID_STACK_SIZE)
         return false;
-    ctx->id_stack[ctx->id_stack_index++] = iui_hash(data, size);
+
+    uint32_t key = iui_hash(data, size);
+    uint32_t seed = iui_id_seed(ctx);
+    ctx->id_stack[ctx->id_stack_index++] =
+        iui_hash_extend(seed, &key, sizeof(key));
     return true;
 }
 
 void iui_pop_id(iui_context *ctx)
 {
-    if (ctx->id_stack_index > 0)
+    if (ctx && ctx->id_stack_index > 0)
         ctx->id_stack_index--;
 }
 
 /* MD3 keyboard focus system */
 
-bool iui_register_focusable(iui_context *ctx,
-                            uint32_t id,
-                            iui_rect_t bounds,
-                            float corner)
+void iui_register_focusable(iui_context *ctx, uint32_t id)
 {
-    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS)
-        return false;
+    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
+        (ctx->modal.active && !ctx->modal.rendering))
+        return;
 
-    /* Don't register if modal is blocking this widget */
-    if (ctx->modal.active && !ctx->modal.rendering)
-        return false;
-
-    ctx->focus_order[ctx->focus_count] = id;
-    ctx->focus_rects[ctx->focus_count] = bounds;
-    ctx->focus_corners[ctx->focus_count] = corner;
-    ctx->focus_count++;
-
-    /* Track current focus index */
     if (id == ctx->focused_widget_id)
-        ctx->focus_index = ctx->focus_count - 1;
-    return true;
+        ctx->focus_index = ctx->focus_count;
+    ctx->focus_order[ctx->focus_count++] = id;
 }
 
 /* Set focus to a specific widget by its string identifier */
 void iui_set_focus(iui_context *ctx, const char *id)
 {
-    if (!id) {
-        ctx->focused_widget_id = 0;
-        ctx->focus_index = -1;
+    if (!ctx)
         return;
+    ctx->focused_widget_id = id ? iui_label_id(ctx, id) : 0;
+    ctx->focus_index = -1;
+    for (int i = 0; id && i < ctx->focus_count; ++i) {
+        if (ctx->focus_order[i] == ctx->focused_widget_id) {
+            ctx->focus_index = i;
+            break;
+        }
     }
-    ctx->focused_widget_id = iui_hash_str(id);
-    /* focus_index will be updated during registration */
 }
 
 /* Check if a widget currently has keyboard focus */
 bool iui_has_focus(const iui_context *ctx, const char *id)
 {
-    if (!id || ctx->focused_widget_id == 0)
+    if (!ctx || !id || ctx->focused_widget_id == 0)
         return false;
-    return ctx->focused_widget_id == iui_hash_str(id);
+    return ctx->focused_widget_id == iui_label_id(ctx, id);
 }
 
 /* Internal: Check if widget with given ID is focused */
@@ -907,13 +449,14 @@ bool iui_widget_is_focused(const iui_context *ctx, uint32_t id)
 /* Clear all keyboard focus */
 void iui_clear_focus(iui_context *ctx)
 {
-    ctx->focused_widget_id = 0;
-    ctx->focus_index = -1;
+    iui_set_focus(ctx, NULL);
 }
 
 /* Move focus to the next focusable widget (Tab key) */
 void iui_focus_next(iui_context *ctx)
 {
+    if (!ctx)
+        return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = 1;
 }
@@ -921,6 +464,8 @@ void iui_focus_next(iui_context *ctx)
 /* Move focus to the previous focusable widget (Shift+Tab) */
 void iui_focus_prev(iui_context *ctx)
 {
+    if (!ctx)
+        return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = -1;
 }
@@ -928,34 +473,20 @@ void iui_focus_prev(iui_context *ctx)
 /* Get the currently focused widget ID (0 if none) */
 uint32_t iui_get_focused_id(const iui_context *ctx)
 {
-    return ctx->focused_widget_id;
+    return ctx ? ctx->focused_widget_id : 0;
 }
 
-/* Check if any widget currently has focus */
-bool iui_has_any_focus(const iui_context *ctx)
-{
-    return ctx->focused_widget_id != 0;
-}
-
-/* Internal: Process pending focus navigation (called at end of frame).
- * Respects focus trap boundaries when active.
- */
 void iui_process_focus_navigation(iui_context *ctx)
 {
-    if (!ctx->focus_navigation_pending || ctx->focus_count == 0)
+    if (!ctx->focus_navigation_pending)
         return;
 
     ctx->focus_navigation_pending = false;
+    if (ctx->focus_count == 0)
+        return;
 
-    /* Determine navigation bounds based on focus trap */
     int min_index = 0;
     int max_index = ctx->focus_count - 1;
-
-    if (ctx->focus_trap.active && ctx->focus_trap.first_focusable_idx <=
-                                      ctx->focus_trap.last_focusable_idx) {
-        min_index = ctx->focus_trap.first_focusable_idx;
-        max_index = ctx->focus_trap.last_focusable_idx;
-    }
 
     /* If no current focus, start from beginning or end of valid range */
     if (ctx->focus_index < min_index || ctx->focus_index > max_index) {
@@ -1076,80 +607,32 @@ float iui_contrast_ratio(uint32_t color1, uint32_t color2)
     return (l1 + 0.05f) / (l2 + 0.05f);
 }
 
-bool iui_wcag_aa_normal(uint32_t foreground, uint32_t background)
-{
-    return iui_contrast_ratio(foreground, background) >= IUI_WCAG_AA_NORMAL;
-}
-
-bool iui_wcag_aa_large(uint32_t foreground, uint32_t background)
-{
-    return iui_contrast_ratio(foreground, background) >= IUI_WCAG_AA_LARGE;
-}
-
-bool iui_wcag_aaa_normal(uint32_t foreground, uint32_t background)
-{
-    return iui_contrast_ratio(foreground, background) >= IUI_WCAG_AAA_NORMAL;
-}
-
-bool iui_wcag_aaa_large(uint32_t foreground, uint32_t background)
-{
-    return iui_contrast_ratio(foreground, background) >= IUI_WCAG_AAA_LARGE;
-}
-
 int iui_theme_validate_contrast(const iui_theme_t *theme)
 {
     if (!theme)
         return -1;
 
+    const uint32_t pairs[][2] = {
+        {theme->on_surface, theme->surface},
+        {theme->on_surface_variant, theme->surface_variant},
+        {theme->on_primary, theme->primary},
+        {theme->on_primary_container, theme->primary_container},
+        {theme->on_secondary, theme->secondary},
+        {theme->on_secondary_container, theme->secondary_container},
+        {theme->on_tertiary, theme->tertiary},
+        {theme->on_tertiary_container, theme->tertiary_container},
+        {theme->on_error, theme->error},
+        {theme->on_error_container, theme->error_container},
+        {theme->inverse_on_surface, theme->inverse_surface},
+        {theme->on_surface, theme->surface_container},
+        {theme->on_surface, theme->surface_container_high},
+        {theme->on_surface, theme->surface_container_highest},
+    };
     int failures = 0;
-
-    /* Critical text/background combinations for WCAG AA normal text (4.5:1)
-     * Primary text on surfaces
-     */
-    if (!iui_wcag_aa_normal(theme->on_surface, theme->surface))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_surface_variant, theme->surface_variant))
-        failures++;
-
-    /* Primary colors */
-    if (!iui_wcag_aa_normal(theme->on_primary, theme->primary))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_primary_container,
-                            theme->primary_container))
-        failures++;
-
-    /* Secondary colors */
-    if (!iui_wcag_aa_normal(theme->on_secondary, theme->secondary))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_secondary_container,
-                            theme->secondary_container))
-        failures++;
-
-    /* Tertiary colors */
-    if (!iui_wcag_aa_normal(theme->on_tertiary, theme->tertiary))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_tertiary_container,
-                            theme->tertiary_container))
-        failures++;
-
-    /* Error colors */
-    if (!iui_wcag_aa_normal(theme->on_error, theme->error))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_error_container, theme->error_container))
-        failures++;
-
-    /* Inverse colors */
-    if (!iui_wcag_aa_normal(theme->inverse_on_surface, theme->inverse_surface))
-        failures++;
-
-    /* Surface containers (text uses on_surface) */
-    if (!iui_wcag_aa_normal(theme->on_surface, theme->surface_container))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_surface, theme->surface_container_high))
-        failures++;
-    if (!iui_wcag_aa_normal(theme->on_surface,
-                            theme->surface_container_highest))
-        failures++;
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
+        if (iui_contrast_ratio(pairs[i][0], pairs[i][1]) < IUI_WCAG_AA_NORMAL)
+            failures++;
+    }
 
     return failures;
 }
@@ -1158,107 +641,26 @@ int iui_theme_validate_contrast(const iui_theme_t *theme)
 
 void iui_set_a11y_callbacks(iui_context *ctx, const iui_a11y_callbacks *cbs)
 {
-    if (!ctx)
-        return;
-    if (cbs) {
-        ctx->a11y_callbacks = *cbs;
-        ctx->a11y_enabled =
-            (cbs->announce || cbs->on_focus || cbs->on_state || cbs->on_value);
-    } else {
-        memset(&ctx->a11y_callbacks, 0, sizeof(ctx->a11y_callbacks));
-        ctx->a11y_enabled = false;
-    }
+    if (ctx)
+        ctx->a11y_callbacks = cbs ? *cbs : (iui_a11y_callbacks) {0};
 }
 
 const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx)
 {
-    if (!ctx || !ctx->a11y_enabled)
+    if (!ctx)
         return NULL;
-    return &ctx->a11y_callbacks;
-}
 
-bool iui_a11y_enabled(const iui_context *ctx)
-{
-    return ctx && ctx->a11y_enabled;
+    const iui_a11y_callbacks *cbs = &ctx->a11y_callbacks;
+    return (cbs->announce || cbs->on_focus || cbs->on_state || cbs->on_value)
+               ? cbs
+               : NULL;
 }
 
 void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority)
 {
-    if (!ctx || !ctx->a11y_enabled || !ctx->a11y_callbacks.announce || !text)
+    if (!ctx || !ctx->a11y_callbacks.announce || !text)
         return;
     ctx->a11y_callbacks.announce(text, priority, ctx->a11y_callbacks.user);
-}
-
-void iui_announcef(iui_context *ctx,
-                   iui_a11y_live_t priority,
-                   const char *fmt,
-                   ...)
-{
-    if (!ctx || !ctx->a11y_enabled || !ctx->a11y_callbacks.announce || !fmt)
-        return;
-
-    va_list args;
-    va_start(args, fmt);
-    int written =
-        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, args);
-    if (written >= IUI_STRING_BUFFER_SIZE)
-        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
-    va_end(args);
-
-    ctx->a11y_callbacks.announce(ctx->string_buffer, priority,
-                                 ctx->a11y_callbacks.user);
-}
-
-iui_a11y_hint iui_a11y_make_hint(const char *label, iui_a11y_role_t role)
-{
-    iui_a11y_hint hint = {
-        .label = label,
-        .role = role,
-    };
-    return hint;
-}
-
-iui_a11y_hint iui_a11y_make_slider_hint(const char *label,
-                                        float value,
-                                        float min,
-                                        float max)
-{
-    iui_a11y_hint hint = {
-        .label = label,
-        .role = IUI_A11Y_ROLE_SLIDER,
-        .value_now = value,
-        .value_min = min,
-        .value_max = max,
-    };
-    return hint;
-}
-
-iui_a11y_hint iui_a11y_make_set_hint(const char *label,
-                                     iui_a11y_role_t role,
-                                     int position,
-                                     int total)
-{
-    iui_a11y_hint hint = {
-        .label = label,
-        .role = role,
-        .position_in_set = position,
-        .set_size = total,
-    };
-    return hint;
-}
-
-void iui_a11y_push(iui_context *ctx, const iui_a11y_hint *hint)
-{
-    if (!ctx || !hint || ctx->a11y_stack_depth >= 8)
-        return;
-    ctx->a11y_stack[ctx->a11y_stack_depth++] = *hint;
-}
-
-void iui_a11y_pop(iui_context *ctx)
-{
-    if (!ctx || ctx->a11y_stack_depth <= 0)
-        return;
-    ctx->a11y_stack_depth--;
 }
 
 void iui_a11y_notify_state(iui_context *ctx,
@@ -1266,7 +668,7 @@ void iui_a11y_notify_state(iui_context *ctx,
                            uint32_t old_state,
                            uint32_t new_state)
 {
-    if (!ctx || !ctx->a11y_enabled || !ctx->a11y_callbacks.on_state || !widget)
+    if (!ctx || !ctx->a11y_callbacks.on_state || !widget)
         return;
     if (old_state == new_state)
         return;
@@ -1279,7 +681,7 @@ void iui_a11y_notify_value(iui_context *ctx,
                            float old_value,
                            float new_value)
 {
-    if (!ctx || !ctx->a11y_enabled || !ctx->a11y_callbacks.on_value || !widget)
+    if (!ctx || !ctx->a11y_callbacks.on_value || !widget)
         return;
     if (old_value == new_value)
         return;
@@ -1291,12 +693,12 @@ void iui_a11y_notify_focus(iui_context *ctx,
                            const iui_a11y_hint *widget,
                            iui_rect_t bounds)
 {
-    if (!ctx || !ctx->a11y_enabled || !ctx->a11y_callbacks.on_focus || !widget)
+    if (!ctx || !ctx->a11y_callbacks.on_focus || !widget)
         return;
     ctx->a11y_callbacks.on_focus(widget, bounds, ctx->a11y_callbacks.user);
 }
 
-const char *iui_a11y_role_name(iui_a11y_role_t role)
+static const char *a11y_role_name(iui_a11y_role_t role)
 {
     static const char *role_names[] = {
         "none",        /* a11y_role_none */
@@ -1330,141 +732,93 @@ const char *iui_a11y_role_name(iui_a11y_role_t role)
     return role_names[idx];
 }
 
-const char *iui_a11y_state_description(uint32_t state)
+/* Return the number of bytes actually appended, even after truncation. */
+static size_t append_description(char *buffer,
+                                 size_t capacity,
+                                 size_t offset,
+                                 const char *format,
+                                 ...)
 {
-    static char buf[256];
-    char *p = buf;
-    size_t remaining = sizeof(buf);
-    int count = 0;
+    size_t remaining = capacity - offset;
+    if (remaining <= 1)
+        return offset;
 
-    if (state == IUI_A11Y_STATE_NONE)
-        return "";
-
-#define APPEND_STATE(flag, name)                                             \
-    if ((state & (flag)) && remaining > 1) {                                 \
-        int n = snprintf(p, remaining, "%s%s", count > 0 ? ", " : "", name); \
-        if (n > 0 && (size_t) n < remaining) {                               \
-            p += n;                                                          \
-            remaining -= n;                                                  \
-            count++;                                                         \
-        }                                                                    \
+    va_list args;
+    va_start(args, format);
+    int count = vsnprintf(buffer + offset, remaining, format, args);
+    va_end(args);
+    if (count < 0) {
+        buffer[offset] = '\0';
+        return offset;
     }
-
-    APPEND_STATE(IUI_A11Y_STATE_CHECKED, "checked")
-    APPEND_STATE(IUI_A11Y_STATE_SELECTED, "selected")
-    APPEND_STATE(IUI_A11Y_STATE_DISABLED, "disabled")
-    APPEND_STATE(IUI_A11Y_STATE_EXPANDED, "expanded")
-    APPEND_STATE(IUI_A11Y_STATE_COLLAPSED, "collapsed")
-    APPEND_STATE(IUI_A11Y_STATE_PRESSED, "pressed")
-    APPEND_STATE(IUI_A11Y_STATE_FOCUSED, "focused")
-    APPEND_STATE(IUI_A11Y_STATE_BUSY, "busy")
-    APPEND_STATE(IUI_A11Y_STATE_INVALID, "invalid")
-    APPEND_STATE(IUI_A11Y_STATE_REQUIRED, "required")
-    APPEND_STATE(IUI_A11Y_STATE_READONLY, "read-only")
-    APPEND_STATE(IUI_A11Y_STATE_MULTISELECTABLE, "multi-selectable")
-    APPEND_STATE(IUI_A11Y_STATE_HASPOPUP, "has popup")
-
-#undef APPEND_STATE
-    (void) count; /* suppress unused-after-final-increment warning */
-    return buf;
+    return offset +
+           ((size_t) count < remaining ? (size_t) count : remaining - 1);
 }
 
 int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size)
 {
-    if (!hint || !buf || buf_size == 0)
+    if (!buf || buf_size == 0)
         return 0;
+    buf[0] = '\0';
+    if (!hint)
+        return 0;
+    if (buf_size > INT_MAX)
+        buf_size = INT_MAX;
 
-    char *p = buf;
-    size_t remaining = buf_size;
-    int written = 0;
+    size_t written = 0;
+    if (hint->label)
+        written = append_description(buf, buf_size, written, "%s", hint->label);
+    if (hint->role != IUI_A11Y_ROLE_NONE)
+        written =
+            append_description(buf, buf_size, written, "%s%s",
+                               written ? ", " : "", a11y_role_name(hint->role));
 
-    /* Label first */
-    if (hint->label && hint->label[0]) {
-        int n = snprintf(p, remaining, "%s", hint->label);
-        if (n > 0 && (size_t) n < remaining) {
-            p += n;
-            remaining -= n;
-            written += n;
-        }
-    }
-
-    /* Role */
-    if (hint->role != IUI_A11Y_ROLE_NONE && remaining > 2) {
-        const char *role_name = iui_a11y_role_name(hint->role);
-        int n =
-            snprintf(p, remaining, "%s%s", written > 0 ? ", " : "", role_name);
-        if (n > 0 && (size_t) n < remaining) {
-            p += n;
-            remaining -= n;
-            written += n;
-        }
-    }
-
-    /* Value for sliders/progress */
-    if ((hint->role == IUI_A11Y_ROLE_SLIDER ||
-         hint->role == IUI_A11Y_ROLE_PROGRESSBAR) &&
-        remaining > 2) {
-        if (hint->value_text && hint->value_text[0]) {
-            int n = snprintf(p, remaining, ", %s", hint->value_text);
-            if (n > 0 && (size_t) n < remaining) {
-                p += n;
-                remaining -= n;
-                written += n;
-            }
+    if (hint->role == IUI_A11Y_ROLE_SLIDER ||
+        hint->role == IUI_A11Y_ROLE_PROGRESSBAR) {
+        if (hint->value_text && *hint->value_text) {
+            written = append_description(buf, buf_size, written, ", %s",
+                                         hint->value_text);
         } else {
-            int n = snprintf(p, remaining, ", %.0f of %.0f", hint->value_now,
-                             hint->value_max);
-            if (n > 0 && (size_t) n < remaining) {
-                p += n;
-                remaining -= n;
-                written += n;
-            }
+            written =
+                append_description(buf, buf_size, written, ", %.0f of %.0f",
+                                   hint->value_now, hint->value_max);
         }
     }
+    if (hint->set_size > 0 && hint->position_in_set > 0)
+        written = append_description(buf, buf_size, written, ", %d of %d",
+                                     hint->position_in_set, hint->set_size);
 
-    /* Position in set */
-    if (hint->set_size > 0 && hint->position_in_set > 0 && remaining > 2) {
-        int n = snprintf(p, remaining, ", %d of %d", hint->position_in_set,
-                         hint->set_size);
-        if (n > 0 && (size_t) n < remaining) {
-            p += n;
-            remaining -= n;
-            written += n;
-        }
+    static const struct {
+        uint32_t flag;
+        const char *name;
+    } states[] = {
+        {IUI_A11Y_STATE_CHECKED, "checked"},
+        {IUI_A11Y_STATE_SELECTED, "selected"},
+        {IUI_A11Y_STATE_DISABLED, "disabled"},
+        {IUI_A11Y_STATE_EXPANDED, "expanded"},
+        {IUI_A11Y_STATE_COLLAPSED, "collapsed"},
+        {IUI_A11Y_STATE_PRESSED, "pressed"},
+        {IUI_A11Y_STATE_FOCUSED, "focused"},
+        {IUI_A11Y_STATE_BUSY, "busy"},
+        {IUI_A11Y_STATE_INVALID, "invalid"},
+        {IUI_A11Y_STATE_REQUIRED, "required"},
+        {IUI_A11Y_STATE_READONLY, "read-only"},
+        {IUI_A11Y_STATE_MULTISELECTABLE, "multi-selectable"},
+        {IUI_A11Y_STATE_HASPOPUP, "has popup"},
+    };
+    for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
+        if (hint->state & states[i].flag)
+            written = append_description(buf, buf_size, written, "%s%s",
+                                         written ? ", " : "", states[i].name);
     }
 
-    /* State */
-    if (hint->state != IUI_A11Y_STATE_NONE && remaining > 2) {
-        const char *state_desc = iui_a11y_state_description(hint->state);
-        if (state_desc && state_desc[0]) {
-            int n = snprintf(p, remaining, ", %s", state_desc);
-            if (n > 0 && (size_t) n < remaining) {
-                p += n;
-                remaining -= n;
-                written += n;
-            }
-        }
-    }
-
-    /* Description */
-    if (hint->description && hint->description[0] && remaining > 2) {
-        int n = snprintf(p, remaining, ". %s", hint->description);
-        if (n > 0 && (size_t) n < remaining) {
-            p += n;
-            remaining -= n;
-            written += n;
-        }
-    }
-
-    /* Hint */
-    if (hint->hint && hint->hint[0] && remaining > 2) {
-        int n = snprintf(p, remaining, ". %s", hint->hint);
-        if (n > 0 && (size_t) n < remaining) {
-            written += n;
-        }
-    }
-
-    return written;
+    if (hint->description && *hint->description)
+        written = append_description(buf, buf_size, written, ". %s",
+                                     hint->description);
+    if (hint->hint && *hint->hint)
+        written =
+            append_description(buf, buf_size, written, ". %s", hint->hint);
+    return (int) written;
 }
 #endif /* CONFIG_FEATURE_ACCESSIBILITY */
 
@@ -1477,14 +831,6 @@ void iui_input_layer_frame_begin(iui_context *ctx)
     ctx->input_layer.current_buffer = 1 - ctx->input_layer.current_buffer;
     /* Clear the new write buffer for this frame's registrations */
     ctx->input_layer.region_count[ctx->input_layer.current_buffer] = 0;
-    ctx->input_layer.next_reg_order = 0;
-}
-
-/* Internal: Check if two rects overlap. */
-static bool iui_rect_ts_overlap(const iui_rect_t *a, const iui_rect_t *b)
-{
-    return !(a->x + a->width < b->x || b->x + b->width < a->x ||
-             a->y + a->height < b->y || b->y + b->height < a->y);
 }
 
 int iui_push_layer(iui_context *ctx, int z_order)
@@ -1493,6 +839,8 @@ int iui_push_layer(iui_context *ctx, int z_order)
         return 0; /* Stack overflow */
 
     /* Generate unique layer ID */
+    if (ctx->input_layer.next_layer_id == INT_MAX)
+        ctx->input_layer.next_layer_id = 0;
     ctx->input_layer.next_layer_id++;
     int layer_id = ctx->input_layer.next_layer_id;
 
@@ -1540,8 +888,6 @@ bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
     reg->bounds = bounds;
     reg->layer_id = ctx->input_layer.current_layer_id;
     reg->z_order = ctx->input_layer.current_z_order;
-    reg->registration_order = ctx->input_layer.next_reg_order++;
-    reg->blocks_input = true;
 
     ctx->input_layer.region_count[buf]++;
     return true;
@@ -1549,17 +895,6 @@ bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
 
 bool iui_should_process_input(iui_context *ctx, iui_rect_t bounds)
 {
-    /* Fast path - no overlays active (common case) */
-    if (ctx->input_layer.layer_depth == 0 && !ctx->modal.active) {
-        /* Also check input capture */
-        if (ctx->input_capture.active) {
-            uint32_t widget_id = iui_hash(&bounds, sizeof(bounds));
-            return widget_id == ctx->input_capture.owner_id;
-        }
-        return true;
-    }
-
-    /* Backward compatibility: also check legacy modal state */
     if (ctx->modal.active && !ctx->modal.rendering) {
         return false;
     }
@@ -1577,56 +912,21 @@ bool iui_should_process_input(iui_context *ctx, iui_rect_t bounds)
         return true;
     }
 
-    /* Find highest z_order blocking region ONLY among overlapping regions.
-     * Critical: must scan all overlapping regions before deciding - early
-     * return would miss higher z-order overlays that should block input. Use
-     * z_order for priority (higher = on top), registration_order as tie-breaker
-     */
-    int highest_z_order = -1;
-    int highest_reg_order = -1;
-    int highest_layer_id = -1;
-
+    /* Later registrations win ties between overlapping regions. */
+    const iui_block_region_t *top = NULL;
     for (int i = 0; i < region_count; i++) {
         const iui_block_region_t *reg = &ctx->input_layer.regions[read_buf][i];
-        if (!reg->blocks_input)
-            continue;
-
-        /* ONLY consider regions that actually overlap with the widget bounds.
-         * Non-overlapping regions (e.g., dialog in corner) should not globally
-         * block unrelated widgets elsewhere on screen.
-         */
-        if (!iui_rect_ts_overlap(&bounds, &reg->bounds))
-            continue;
-
-        /* Track highest blocking region among overlapping only */
-        if (reg->z_order > highest_z_order ||
-            (reg->z_order == highest_z_order &&
-             reg->registration_order > highest_reg_order)) {
-            highest_z_order = reg->z_order;
-            highest_reg_order = reg->registration_order;
-            highest_layer_id = reg->layer_id;
-        }
+        if (iui_rect_intersects(bounds, reg->bounds) &&
+            (!top || reg->z_order >= top->z_order))
+            top = reg;
     }
 
-    /* No overlapping blocking regions = allow input */
-    if (highest_layer_id < 0)
-        return true;
-
-    /* Allow input only if current layer is the highest overlapping layer.
-     * This ensures that lower layers cannot process input when a higher z-order
-     * overlay is covering them.
-     */
-    return (ctx->input_layer.current_layer_id == highest_layer_id);
+    return !top || ctx->input_layer.current_layer_id == top->layer_id;
 }
 
 int iui_get_current_layer(const iui_context *ctx)
 {
     return ctx->input_layer.current_layer_id;
-}
-
-bool iui_has_active_layer(const iui_context *ctx)
-{
-    return ctx->input_layer.layer_depth > 0;
 }
 
 int iui_get_layer_depth(const iui_context *ctx)
@@ -1768,229 +1068,4 @@ void iui_field_tracking_frame_end(iui_context *ctx)
         ctx->slider.drag_offset = 0.f;
         ctx->slider.anim_t = 0.f;
     }
-}
-
-/* Public API: manual field ID reset
- * Called automatically by iui_begin_frame(). Exposed for advanced use cases
- * such as mid-frame layout changes or conditional widget hiding.
- */
-void iui_reset_field_ids(iui_context *ctx)
-{
-    iui_field_tracking_frame_begin(ctx);
-}
-
-/* Focus Trapping for Modal Layers
- * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
- *
- * When a modal is active, focus navigation must be constrained to that layer.
- * This is required for accessibility compliance (ARIA modal pattern).
- */
-
-void iui_focus_trap_begin(iui_context *ctx, int layer_id)
-{
-    if (!ctx || layer_id <= 0)
-        return;
-
-    ctx->focus_trap.layer_id = layer_id;
-    ctx->focus_trap.active = true;
-    /* Track the starting index for focusable widgets in this trap */
-    ctx->focus_trap.first_focusable_idx = ctx->focus_count;
-    ctx->focus_trap.last_focusable_idx = ctx->focus_count;
-}
-
-void iui_focus_trap_end(iui_context *ctx)
-{
-    if (!ctx || !ctx->focus_trap.active)
-        return;
-
-    /* Record the last focusable widget index in this trap */
-    ctx->focus_trap.last_focusable_idx = ctx->focus_count - 1;
-
-    /* If focus is outside the trap, move it to the first widget in trap */
-    if (ctx->focus_trap.first_focusable_idx <=
-        ctx->focus_trap.last_focusable_idx) {
-        if (ctx->focus_index < ctx->focus_trap.first_focusable_idx ||
-            ctx->focus_index > ctx->focus_trap.last_focusable_idx) {
-            /* Focus is outside trap bounds - move to first widget in trap */
-            ctx->focus_index = ctx->focus_trap.first_focusable_idx;
-            if (ctx->focus_index < ctx->focus_count)
-                ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
-        }
-    }
-
-    ctx->focus_trap.active = false;
-    ctx->focus_trap.layer_id = 0;
-}
-
-bool iui_layer_is_focused(const iui_context *ctx, int layer_id)
-{
-    if (!ctx)
-        return false;
-    return ctx->focus_trap.active && ctx->focus_trap.layer_id == layer_id;
-}
-
-/* Input Capture for Drag Operations
- * Prevents accidental activation when mouse enters component mid-drag.
- */
-
-bool iui_begin_input_capture(iui_context *ctx,
-                             iui_rect_t bounds,
-                             bool require_start_in_bounds)
-{
-    if (!ctx)
-        return false;
-
-    uint32_t widget_id = iui_hash(&bounds, sizeof(bounds));
-
-    /* If capture is already active, check if this widget owns it */
-    if (ctx->input_capture.active)
-        return ctx->input_capture.owner_id == widget_id;
-
-    /* Start capture on mouse press */
-    if (ctx->mouse_pressed & IUI_MOUSE_LEFT) {
-        bool in_bounds = in_rect(&bounds, ctx->mouse_pos);
-
-        if (require_start_in_bounds && !in_bounds) {
-            /* Mouse press wasn't in widget bounds - don't capture */
-            return false;
-        }
-
-        if (in_bounds) {
-            ctx->input_capture.active = true;
-            ctx->input_capture.owner_id = widget_id;
-            ctx->input_capture.bounds_x = bounds.x;
-            ctx->input_capture.bounds_y = bounds.y;
-            ctx->input_capture.bounds_w = bounds.width;
-            ctx->input_capture.bounds_h = bounds.height;
-            ctx->input_capture.require_start = require_start_in_bounds;
-            return true;
-        }
-    }
-
-    /* If mouse is held and start in bounds is not required, input might
-     * still be processed but a new capture should not start
-     */
-    return false;
-}
-
-bool iui_is_input_captured(const iui_context *ctx)
-{
-    return ctx && ctx->input_capture.active;
-}
-
-void iui_release_capture(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-
-    ctx->input_capture.active = false;
-    ctx->input_capture.owner_id = 0;
-    ctx->input_capture.bounds_x = 0;
-    ctx->input_capture.bounds_y = 0;
-    ctx->input_capture.bounds_w = 0;
-    ctx->input_capture.bounds_h = 0;
-}
-
-/* IME (Input Method Editor) Support */
-
-void iui_update_composition(iui_context *ctx, const char *text, int cursor)
-{
-    if (!ctx)
-        return;
-
-    if (text) {
-        size_t len = strlen(text);
-        if (len >= sizeof(ctx->ime.composing_text))
-            len = sizeof(ctx->ime.composing_text) - 1;
-        memcpy(ctx->ime.composing_text, text, len);
-        ctx->ime.composing_text[len] = '\0';
-        ctx->ime.composing_cursor = cursor;
-        ctx->ime.is_composing = true;
-    } else {
-        ctx->ime.composing_text[0] = '\0';
-        ctx->ime.composing_cursor = 0;
-        ctx->ime.is_composing = false;
-    }
-}
-
-void iui_commit_composition(iui_context *ctx, const char *text)
-{
-    if (!ctx)
-        return;
-
-    /* Insert the committed text as if it were typed */
-    if (text) {
-        size_t len = strlen(text);
-        for (size_t i = 0; i < len; i++) {
-            /* Queue each character for input processing */
-            ctx->char_input = (unsigned char) text[i];
-            /* Note: The text field will process this in the next frame.
-             * For immediate processing, the platform layer should handle
-             * multi-character insertion directly.
-             */
-        }
-    }
-
-    /* Clear composition state */
-    ctx->ime.composing_text[0] = '\0';
-    ctx->ime.composing_cursor = 0;
-    ctx->ime.is_composing = false;
-}
-
-bool iui_ime_is_composing(const iui_context *ctx)
-{
-    return ctx && ctx->ime.is_composing;
-}
-
-const char *iui_ime_get_text(const iui_context *ctx)
-{
-    if (!ctx || !ctx->ime.is_composing)
-        return NULL;
-    return ctx->ime.composing_text;
-}
-
-/* Clipboard Support */
-
-void iui_set_clipboard_callbacks(iui_context *ctx, const iui_clipboard_t *cb)
-{
-    if (!ctx)
-        return;
-
-    if (cb) {
-        ctx->clipboard = *cb;
-    } else {
-        memset(&ctx->clipboard, 0, sizeof(ctx->clipboard));
-    }
-}
-
-bool iui_clipboard_copy(iui_context *ctx, const char *text, size_t len)
-{
-    if (!ctx || !text || len == 0)
-        return false;
-
-    if (!ctx->clipboard.set)
-        return false;
-
-    ctx->clipboard.set(text, len, ctx->clipboard.user);
-    return true;
-}
-
-size_t iui_clipboard_paste(iui_context *ctx, char *buffer, size_t buffer_size)
-{
-    if (!ctx || !buffer || buffer_size == 0)
-        return 0;
-
-    if (!ctx->clipboard.get)
-        return 0;
-
-    const char *clipboard_text = ctx->clipboard.get(ctx->clipboard.user);
-    if (!clipboard_text)
-        return 0;
-
-    size_t text_len = strlen(clipboard_text);
-    size_t copy_len = (text_len < buffer_size - 1) ? text_len : buffer_size - 1;
-    memcpy(buffer, clipboard_text, copy_len);
-    buffer[copy_len] = '\0';
-
-    return copy_len;
 }

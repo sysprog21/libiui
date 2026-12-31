@@ -477,6 +477,19 @@ static void test_type_replaces_selection(void)
     ASSERT_EQ(state.cursor, 1);
     ASSERT_EQ(state.selection_start, state.selection_end);
 
+    state.selection_start = 0;
+    state.selection_end = 1;
+    iui_update_char(ctx, 0x1F600);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
+    ASSERT_FALSE(
+        iui_edit_with_selection(ctx, text_buf, strlen(text_buf) + 1, &state));
+    ASSERT_STR_EQ(text_buf, "X World");
+    ASSERT_EQ(state.selection_start, 0);
+    ASSERT_EQ(state.selection_end, 1);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
     free(buffer);
     PASS();
 }

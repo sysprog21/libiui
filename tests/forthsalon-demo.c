@@ -1024,7 +1024,8 @@ void draw_forthsalon_window(iui_context *ui,
         labels_init = true;
     }
 
-    int new_tab = iui_tabs(ui, fs->tab, FS_EXAMPLE_COUNT, labels);
+    int new_tab =
+        iui_tabs(ui, fs->tab, FS_EXAMPLE_COUNT, labels, NULL, IUI_TAB_PRIMARY);
     if (new_tab != fs->tab) {
         fs_switch_example(fs, new_tab);
         fs->tab = new_tab;
@@ -1038,18 +1039,20 @@ void draw_forthsalon_window(iui_context *ui,
 
     /* Canvas render area */
     float avail_h = iui_get_remaining_height(ui);
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = avail_h});
-    iui_rect_t area = iui_box_next(ui);
+    if (iui_box_begin(
+            ui, &(iui_box_config_t) {.child_count = 1, .cross = avail_h})) {
+        iui_rect_t area = iui_box_next(ui);
 
-    int cw = fs->program.canvas_w;
-    int ch = fs->program.canvas_h;
-    if (cw > FS_CANVAS_W)
-        cw = FS_CANVAS_W;
-    if (ch > FS_CANVAS_H)
-        ch = FS_CANVAS_H;
+        int cw = fs->program.canvas_w;
+        int ch = fs->program.canvas_h;
+        if (cw > FS_CANVAS_W)
+            cw = FS_CANVAS_W;
+        if (ch > FS_CANVAS_H)
+            ch = FS_CANVAS_H;
 
-    fs_render_canvas(port, fs->canvas, cw, ch, area);
-    iui_box_end(ui);
+        fs_render_canvas(port, fs->canvas, cw, ch, area);
+        iui_box_end(ui);
+    }
 
     iui_end_window(ui);
 }

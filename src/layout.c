@@ -1,93 +1,6 @@
 #include <assert.h>
 #include "internal.h"
 
-/* Dirty rectangle tracking */
-
-static bool dirty_rects_intersect(const iui_rect_t *a, const iui_rect_t *b)
-{
-    return !(a->x + a->width < b->x || b->x + b->width < a->x ||
-             a->y + a->height < b->y || b->y + b->height < a->y);
-}
-
-static iui_rect_t dirty_rect_union(const iui_rect_t *a, const iui_rect_t *b)
-{
-    float min_x = fminf(a->x, b->x);
-    float min_y = fminf(a->y, b->y);
-    float max_x = fmaxf(a->x + a->width, b->x + b->width);
-    float max_y = fmaxf(a->y + a->height, b->y + b->height);
-    return (iui_rect_t) {min_x, min_y, max_x - min_x, max_y - min_y};
-}
-
-void iui_dirty_init(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-
-    ctx->dirty.count = 0;
-    ctx->dirty.full_redraw = true;
-    ctx->dirty.enabled = false;
-}
-
-void iui_dirty_enable(iui_context *ctx, bool enable)
-{
-    if (!ctx)
-        return;
-
-    ctx->dirty.enabled = enable;
-    if (enable)
-        ctx->dirty.full_redraw = true;
-}
-
-void iui_dirty_mark(iui_context *ctx, iui_rect_t region)
-{
-    if (!ctx || !ctx->dirty.enabled || ctx->dirty.full_redraw)
-        return;
-
-    /* Aggressive merging: consolidate ALL intersecting regions */
-    for (int i = 0; i < ctx->dirty.count; i++) {
-        if (dirty_rects_intersect(&ctx->dirty.regions[i], &region)) {
-            /* Union new region with intersecting one */
-            region = dirty_rect_union(&ctx->dirty.regions[i], &region);
-            /* Remove old region by swapping with last element */
-            ctx->dirty.regions[i] = ctx->dirty.regions[--ctx->dirty.count];
-            /* Re-check from start: the larger region may intersect others */
-            i = -1;
-        }
-    }
-
-    if (ctx->dirty.count < IUI_DIRTY_REGION_SIZE)
-        ctx->dirty.regions[ctx->dirty.count++] = region;
-    else
-        ctx->dirty.full_redraw = true;
-}
-
-bool iui_dirty_check(const iui_context *ctx, iui_rect_t region)
-{
-    if (!ctx || !ctx->dirty.enabled || ctx->dirty.full_redraw)
-        return true;
-    if (ctx->dirty.count == 0)
-        return false;
-
-    for (int i = 0; i < ctx->dirty.count; i++) {
-        if (dirty_rects_intersect(&ctx->dirty.regions[i], &region))
-            return true;
-    }
-    return false;
-}
-
-void iui_dirty_invalidate_all(iui_context *ctx)
-{
-    if (ctx)
-        ctx->dirty.full_redraw = true;
-}
-
-int iui_dirty_count(const iui_context *ctx)
-{
-    if (!ctx)
-        return 0;
-    return ctx->dirty.full_redraw ? -1 : ctx->dirty.count;
-}
-
 /* Box Container Layout */
 
 /* Resolve main-axis sizes for box children */
@@ -215,14 +128,12 @@ float iui_spacing_snap(float value)
     return roundf(value / 4.f) * 4.f;
 }
 
-iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
+bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
 {
-    iui_rect_t empty = {0};
-    if (!ctx->current_window || !config || config->child_count <= 0 ||
-        config->child_count > IUI_MAX_BOX_CHILDREN)
-        return empty;
-    if (ctx->box_depth >= IUI_MAX_BOX_DEPTH)
-        return empty;
+    if (!ctx || !ctx->current_window || !config || config->child_count <= 0 ||
+        config->child_count > IUI_MAX_BOX_CHILDREN ||
+        ctx->box_depth >= IUI_MAX_BOX_DEPTH)
+        return false;
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth++];
     e->config = *config;
@@ -305,14 +216,13 @@ iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
         (config->direction == IUI_DIR_COLUMN) ? e->origin_y : e->origin_x;
     e->config.gap = gap; /* store snapped value */
 
-    /* Return the overall container rect */
-    return (iui_rect_t) {cx, cy, cw, ch};
+    return true;
 }
 
 iui_rect_t iui_box_next(iui_context *ctx)
 {
     iui_rect_t rect = {0};
-    if (ctx->box_depth <= 0)
+    if (!ctx || ctx->box_depth <= 0)
         return rect;
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth - 1];
@@ -382,7 +292,6 @@ void iui_box_end(iui_context *ctx)
     bool is_col = (e->config.direction == IUI_DIR_COLUMN);
     float pad_t = iui_spacing_snap(e->config.padding.top);
     float pad_b = iui_spacing_snap(e->config.padding.bottom);
-    float pad_r = iui_spacing_snap(e->config.padding.right);
 
     if (is_col) {
         /* origin_y already excludes top padding, so add it back. next_pos
@@ -396,85 +305,63 @@ void iui_box_end(iui_context *ctx)
         ctx->layout.y += total_h;
     } else {
         ctx->layout.y += e->resolved_cross + ctx->padding;
-        (void) pad_r;
     }
 
     ctx->box_depth--;
 }
 
-int iui_box_depth(const iui_context *ctx)
+iui_layout_metrics_t iui_layout_metrics(float width)
 {
-    return ctx->box_depth;
-}
-
-/* MD3 Adaptive Layout Queries */
-
-iui_size_class_t iui_size_class(float width)
-{
+    if (width < IUI_BREAKPOINT_MEDIUM || isnan(width)) {
+        return (iui_layout_metrics_t) {
+            .size_class = IUI_SIZE_CLASS_COMPACT,
+            .columns = IUI_LAYOUT_COLUMNS_COMPACT,
+            .margin = IUI_LAYOUT_MARGIN_COMPACT,
+            .gutter = IUI_LAYOUT_GUTTER_COMPACT,
+        };
+    }
+    if (width < IUI_BREAKPOINT_EXPANDED) {
+        return (iui_layout_metrics_t) {
+            .size_class = IUI_SIZE_CLASS_MEDIUM,
+            .columns = IUI_LAYOUT_COLUMNS_MEDIUM,
+            .margin = IUI_LAYOUT_MARGIN_MEDIUM,
+            .gutter = IUI_LAYOUT_GUTTER_MEDIUM,
+        };
+    }
+    iui_size_class_t size_class = IUI_SIZE_CLASS_EXPANDED;
     if (width >= IUI_BREAKPOINT_XLARGE)
-        return IUI_SIZE_CLASS_XLARGE;
-    if (width >= IUI_BREAKPOINT_LARGE)
-        return IUI_SIZE_CLASS_LARGE;
-    if (width >= IUI_BREAKPOINT_EXPANDED)
-        return IUI_SIZE_CLASS_EXPANDED;
-    if (width >= IUI_BREAKPOINT_MEDIUM)
-        return IUI_SIZE_CLASS_MEDIUM;
-    return IUI_SIZE_CLASS_COMPACT;
-}
+        size_class = IUI_SIZE_CLASS_XLARGE;
+    else if (width >= IUI_BREAKPOINT_LARGE)
+        size_class = IUI_SIZE_CLASS_LARGE;
 
-int iui_layout_columns(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_COLUMNS_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_COLUMNS_MEDIUM;
-    default:
-        return IUI_LAYOUT_COLUMNS_EXPANDED;
-    }
-}
-
-float iui_layout_margin(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_MARGIN_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_MARGIN_MEDIUM;
-    default:
-        return IUI_LAYOUT_MARGIN_EXPANDED;
-    }
-}
-
-float iui_layout_gutter(iui_size_class_t sc)
-{
-    switch (sc) {
-    case IUI_SIZE_CLASS_COMPACT:
-        return IUI_LAYOUT_GUTTER_COMPACT;
-    case IUI_SIZE_CLASS_MEDIUM:
-        return IUI_LAYOUT_GUTTER_MEDIUM;
-    default:
-        return IUI_LAYOUT_GUTTER_EXPANDED;
-    }
+    return (iui_layout_metrics_t) {
+        .size_class = size_class,
+        .columns = IUI_LAYOUT_COLUMNS_EXPANDED,
+        .margin = IUI_LAYOUT_MARGIN_EXPANDED,
+        .gutter = IUI_LAYOUT_GUTTER_EXPANDED,
+    };
 }
 
 /* Frame and Window Management */
 
 void iui_begin_frame(iui_context *ctx, float delta_time)
 {
+    if (!ctx)
+        return;
     ctx->current_window = NULL;
     /* Store for widget use (e.g., snackbar timer) */
+    delta_time = isfinite(delta_time) ? fmaxf(0.f, delta_time) : 0.f;
     ctx->delta_time = delta_time;
     ctx->animation.t =
         fminf(1.f, ctx->animation.t + delta_time / IUI_DURATION_SHORT_4);
     ctx->hover.t = fminf(1.f, ctx->hover.t + delta_time / IUI_DURATION_SHORT_2);
-    ctx->cursor_blink += delta_time;
-    if (ctx->cursor_blink > 1.0f)
-        ctx->cursor_blink -= 1.0f;
+    ctx->cursor_blink += fmodf(delta_time, 1.f);
+    if (ctx->cursor_blink >= 1.f)
+        ctx->cursor_blink -= 1.f;
 
     /* Per-frame modal state updates */
-    if (ctx->modal.active)
-        ctx->modal.frames_since_open++;
+    if (ctx->modal.active && ctx->modal.frames_since_open == 0)
+        ctx->modal.frames_since_open = 1;
 
     /* Input layer system: swap double buffers for new frame */
     iui_input_layer_frame_begin(ctx);
@@ -508,9 +395,6 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     /* Reset box layout state for new frame */
     ctx->box_depth = 0;
 
-    /* Reset batch command buffer for new frame */
-    ctx->batch.count = 0;
-
     /* Reset ink-bounds for new frame */
     iui_ink_bounds_reset(ctx);
 }
@@ -523,11 +407,13 @@ bool iui_begin_window(iui_context *ctx,
                       float height,
                       uint32_t options)
 {
-    /* Guard: nested window calls not supported */
-    if (ctx->current_window)
+    if (!ctx || !name || ctx->current_window ||
+        ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
         return false;
 
     uint32_t id = iui_hash_str(name);
+    ctx->window_title_min_width =
+        iui_get_text_width(ctx, name) + ctx->padding * 2.f;
 
     /* already created? */
     for (uint32_t i = 0; i < ctx->num_windows; ++i)
@@ -542,15 +428,13 @@ bool iui_begin_window(iui_context *ctx,
 
         ctx->current_window = &ctx->windows[ctx->num_windows++];
         *ctx->current_window = (iui_window) {
-            .name = name,
             .id = id,
             .pos = {.x = x, .y = y},
-            .min_width = iui_get_text_width(ctx, name) + ctx->padding * 2.f,
+            .min_width = ctx->window_title_min_width,
             .min_height = ctx->row_height * 2.f,
             .width = width,
             .height = height,
             .options = options,
-            .closed = false,
         };
     }
 
@@ -599,25 +483,22 @@ bool iui_begin_window(iui_context *ctx,
         ctx->row_height,
     };
 
-    /* bring window to front and move if click on the title bar */
     if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
         in_rect(&title_rect, ctx->mouse_pos) &&
         !(w->options & IUI_WINDOW_PINNED) && ctx->resizing_window != w) {
-        uint32_t idx = (uint32_t) (w - ctx->windows);
-        if (idx + 1u != ctx->num_windows) {
-            iui_window tmp = *w;
-            memmove(&ctx->windows[idx], &ctx->windows[idx + 1],
-                    (ctx->num_windows - idx - 1) * sizeof(iui_window));
-            ctx->windows[ctx->num_windows - 1] = tmp;
-            ctx->current_window = &ctx->windows[ctx->num_windows - 1];
-        }
-        ctx->dragging_object = ctx->current_window;
-        ctx->dragging_offset =
-            iui_vec2_sub(ctx->mouse_pos, ctx->current_window->pos);
+        ctx->dragging_window = w;
+        ctx->dragging_offset = iui_vec2_sub(ctx->mouse_pos, w->pos);
     }
 
-    if (ctx->mouse_held & IUI_MOUSE_LEFT && ctx->dragging_object == w)
+    if ((ctx->mouse_held & IUI_MOUSE_LEFT) && ctx->dragging_window == w) {
         w->pos = iui_vec2_sub(ctx->mouse_pos, ctx->dragging_offset);
+        title_rect.x = w->pos.x + ctx->padding;
+        title_rect.y = w->pos.y + ctx->padding;
+    }
+
+    /* Use the updated window bounds for the visible resize handle. */
+    handle_rect.x = w->pos.x + w->width - ctx->corner;
+    handle_rect.y = w->pos.y + w->height - ctx->corner;
 
     /* MD3 Card/Dialog: unified surface_container_high background with outline
      */
@@ -639,7 +520,7 @@ bool iui_begin_window(iui_context *ctx,
     ctx->layout.width -= 2.f * ctx->padding;
 
     /* MD3: Title uses on_surface (headline style) */
-    draw_align_text(ctx, &title_rect, w->name, ctx->colors.on_surface,
+    draw_align_text(ctx, &title_rect, name, ctx->colors.on_surface,
                     IUI_ALIGN_CENTER);
 
     /* draw resize handle */
@@ -656,15 +537,16 @@ bool iui_begin_window(iui_context *ctx,
         .height = w->pos.y + w->height - ctx->padding - ctx->layout.y,
     };
     if (!iui_push_clip(ctx, win_clip)) {
-        ctx->current_window = NULL; /* clip overflow: abort window */
+        ctx->current_window = NULL;
         return false;
     }
+    ctx->window_clip_depth = ctx->clip.depth;
     return true;
 }
 
 void iui_newline(iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
     ctx->layout.y += ctx->row_height;
     if (ctx->active_scroll) {
@@ -687,7 +569,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
                           float cell_h,
                           float pad)
 {
-    if (!ctx->current_window || cols <= 0)
+    if (!ctx || !ctx->current_window || ctx->in_grid || cols <= 0)
         return (iui_rect_t) {0};
 
     /* Report required width for auto-sizing windows */
@@ -724,7 +606,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
 
 iui_rect_t iui_grid_next(iui_context *ctx)
 {
-    if (!ctx->in_grid)
+    if (!ctx || !ctx->in_grid)
         return (iui_rect_t) {0};
 
     ctx->grid.current_col++;
@@ -742,7 +624,7 @@ iui_rect_t iui_grid_next(iui_context *ctx)
 
 void iui_grid_end(iui_context *ctx)
 {
-    if (!ctx->in_grid || !ctx->current_window)
+    if (!ctx || !ctx->in_grid || !ctx->current_window)
         return;
 
     ctx->in_grid = false;
@@ -756,12 +638,12 @@ void iui_grid_end(iui_context *ctx)
 
 iui_rect_t iui_get_layout_rect(const iui_context *ctx)
 {
-    return ctx->layout;
+    return ctx ? ctx->layout : (iui_rect_t) {0, 0, 0, 0};
 }
 
 iui_rect_t iui_get_window_rect(const iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return (iui_rect_t) {0, 0, 0, 0};
     return (iui_rect_t) {ctx->current_window->pos.x, ctx->current_window->pos.y,
                          ctx->current_window->width,
@@ -772,8 +654,7 @@ float iui_get_remaining_height(const iui_context *ctx)
 {
     if (!ctx || !ctx->current_window || ctx->clip.depth == 0)
         return 0.f;
-    /* stack[0] is always the window clip pushed by iui_begin_window */
-    const iui_rect_t *win_clip = &ctx->clip.stack[0];
+    const iui_rect_t *win_clip = &ctx->clip.stack[ctx->window_clip_depth - 1];
     float clip_bottom = win_clip->y + win_clip->height;
     float remaining = clip_bottom - ctx->layout.y;
     return remaining > 0.f ? remaining : 0.f;
@@ -791,7 +672,7 @@ void iui_require_content_width(iui_context *ctx, float width)
 
 void iui_end_window(iui_context *ctx)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
 
     ctx->current_window->min_height =
@@ -802,33 +683,36 @@ void iui_end_window(iui_context *ctx)
         (IUI_WINDOW_AUTO_WIDTH | IUI_WINDOW_AUTO_HEIGHT)) {
         float content_min_width =
             ctx->window_content_min_width + ctx->padding * 4.f;
-        float title_min_width =
-            iui_get_text_width(ctx, ctx->current_window->name) +
-            ctx->padding * 2.f;
         ctx->current_window->min_width =
-            fmaxf(title_min_width, content_min_width);
+            fmaxf(ctx->window_title_min_width, content_min_width);
     }
     ctx->window_content_min_width = 0.f;
 
-    /* Assert balanced clips and no abandoned scroll regions.
-     * Clear current_window BEFORE iui_pop_clip so the floor guard
-     * (depth >= 1 while inside a window) allows this final pop. */
+    /* Preserve any enclosing clip while discarding unbalanced child clips. */
     IUI_ASSERT(
         !ctx->active_scroll &&
         "abandoned scroll region: iui_scroll_end not called inside window");
-    IUI_ASSERT(ctx->clip.depth == 1 &&
+    IUI_ASSERT(ctx->clip.depth == ctx->window_clip_depth &&
                "unbalanced iui_push_clip/iui_pop_clip inside window");
-    ctx->clip.depth = 1;        /* safety: discard any leaked clips */
-    ctx->current_window = NULL; /* must precede pop for floor guard bypass */
+    ctx->active_scroll = NULL;
+    ctx->clip.depth = ctx->window_clip_depth;
+    ctx->window_clip_depth = 0;
+    ctx->current_window = NULL;
     iui_pop_clip(ctx);
 
     /* Reset layout modes to prevent state leaking between windows */
-    ctx->in_grid = false;
+    if (ctx->in_grid) {
+        ctx->row_height = ctx->grid.saved_row_height;
+        ctx->in_grid = false;
+    }
     ctx->box_depth = 0;
 }
 
 void iui_end_frame(iui_context *ctx)
 {
+    if (!ctx)
+        return;
+
     /* Close any unclosed window to prevent state corruption */
     if (ctx->current_window)
         iui_end_window(ctx);
@@ -840,9 +724,11 @@ void iui_end_frame(iui_context *ctx)
 
     if (ctx->mouse_released & IUI_MOUSE_LEFT) {
         ctx->resizing_window = NULL;
-        ctx->dragging_object = NULL;
+        ctx->dragging_window = NULL;
         ctx->scroll_dragging = NULL;
     }
+
+    ctx->id_stack_index = 0;
 
     /* Process keyboard focus navigation (Tab/Shift+Tab) */
     iui_process_focus_navigation(ctx);
@@ -870,9 +756,6 @@ void iui_end_frame(iui_context *ctx)
         ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,
                                     ctx->renderer.user);
     }
-
-    /* Flush batched draw commands */
-    iui_batch_flush(ctx);
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);

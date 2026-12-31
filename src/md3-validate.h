@@ -15,26 +15,30 @@
 #ifndef IUI_MD3_VALIDATE_H
 #define IUI_MD3_VALIDATE_H
 
+#include <limits.h>
+
 #include "iui-spec.h"
 
 /* Violation flags enum - generated from scripts/gen-md3-validate.py */
 #include "md3-flags-gen.inc"
 
-/* Helper: dp to px with scale factor */
-static inline int md3_dp_to_px(float scale, float dp)
+/* Round positive dimensions without casting NaN or overflowing an int. */
+static inline int md3_round_px(double px)
 {
-    if (scale <= 0.f || dp <= 0.f)
+    if (!(px > 0.0))
         return 0;
-    int px = (int) (dp * scale + 0.5f);
-    return (px < 1) ? 1 : px;
+    if (px + 0.5 >= INT_MAX)
+        return INT_MAX;
+    return (int) (px + 0.5);
 }
 
-/* Helper: round pixel dimension to nearest int */
-static inline int md3_round_px(float px)
+static inline int md3_dp_to_px(float scale, float dp)
 {
-    if (px <= 0.f)
+    double px = (double) dp * scale;
+    if (!(scale > 0.f) || !(dp > 0.f))
         return 0;
-    return (int) (px + 0.5f);
+    int rounded = md3_round_px(px);
+    return rounded > 0 ? rounded : 1;
 }
 
 /* Helper: check 4dp grid alignment */
@@ -71,6 +75,8 @@ static inline md3_violation_t md3_check_fab(int size_px, float scale)
 {
     int expected = md3_dp_to_px(scale, IUI_FAB_SIZE);
     /* Allow 1px tolerance for rounding */
+    if (size_px < 0)
+        return MD3_SIZE_MISMATCH;
     int diff = size_px - expected;
     if (diff < -1 || diff > 1)
         return MD3_SIZE_MISMATCH;
@@ -81,6 +87,8 @@ static inline md3_violation_t md3_check_fab(int size_px, float scale)
 static inline md3_violation_t md3_check_fab_large(int size_px, float scale)
 {
     int expected = md3_dp_to_px(scale, IUI_FAB_LARGE_SIZE);
+    if (size_px < 0)
+        return MD3_SIZE_MISMATCH;
     int diff = size_px - expected;
     if (diff < -1 || diff > 1)
         return MD3_SIZE_MISMATCH;

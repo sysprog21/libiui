@@ -175,7 +175,8 @@ static void test_button_styled_variants(void)
     (void) clicked;
 
     iui_newline(ctx);
-    clicked = iui_filled_button(ctx, "Macro Filled", IUI_ALIGN_LEFT);
+    clicked = iui_button_styled(ctx, "Macro Filled", IUI_ALIGN_LEFT,
+                                IUI_BUTTON_FILLED);
     (void) clicked;
 
     iui_end_window(ctx);
@@ -277,10 +278,10 @@ static void test_fab_extended_functions(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     /* Test different FAB sizes */
-    bool clicked = iui_fab(ctx, 10, 10, "add");
+    bool clicked = iui_fab(ctx, 10, 10, "add", IUI_FAB_STANDARD);
     ASSERT_FALSE(clicked);
 
-    clicked = iui_fab_large(ctx, 10, 100, "star");
+    clicked = iui_fab(ctx, 10, 100, "star", IUI_FAB_LARGE);
     ASSERT_FALSE(clicked);
 
     clicked = iui_fab_extended(ctx, 10, 200, "add", "Create");
@@ -307,15 +308,15 @@ static void test_tab_functions(void)
     const char *icons[] = {"home", "search", "settings"};
 
     /* Test primary tabs */
-    int selected = iui_tabs(ctx, 0, 3, labels);
+    int selected = iui_tabs(ctx, 0, 3, labels, NULL, IUI_TAB_PRIMARY);
     ASSERT_EQ(selected, 0);
 
     /* Test tabs with icons */
-    selected = iui_tabs_with_icons(ctx, 0, 3, labels, icons);
+    selected = iui_tabs(ctx, 0, 3, labels, icons, IUI_TAB_PRIMARY);
     ASSERT_EQ(selected, 0);
 
     /* Test secondary tabs */
-    selected = iui_tabs_secondary(ctx, 0, 3, labels);
+    selected = iui_tabs(ctx, 0, 3, labels, NULL, IUI_TAB_SECONDARY);
     ASSERT_EQ(selected, 0);
 
     iui_end_window(ctx);
@@ -339,14 +340,18 @@ static void test_search_bar_functions(void)
     size_t cursor = 0;
 
     /* Test basic search bar */
-    bool submitted = iui_search_bar(ctx, search_buffer, sizeof(search_buffer),
-                                    &cursor, "Search...");
+    bool submitted =
+        iui_search_bar(ctx, search_buffer, sizeof(search_buffer), &cursor,
+                       &(iui_search_bar_options) {.placeholder = "Search..."})
+            .submitted;
     ASSERT_FALSE(submitted);
 
     /* Test extended search bar */
     iui_search_bar_result result =
-        iui_search_bar_ex(ctx, search_buffer, sizeof(search_buffer), &cursor,
-                          "Search", "search", "clear");
+        iui_search_bar(ctx, search_buffer, sizeof(search_buffer), &cursor,
+                       &(iui_search_bar_options) {.placeholder = "Search",
+                                                  .leading_icon = "search",
+                                                  .trailing_icon = "clear"});
     ASSERT_FALSE(result.value_changed);
     ASSERT_FALSE(result.submitted);
     ASSERT_FALSE(result.cleared);
@@ -381,7 +386,7 @@ static void test_search_bar_clear_blocked_by_modal(void)
     iui_update_mouse_pos(ctx, bar.x + bar.width - 28.f, bar.y + 28.f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_search_bar_result r =
-        iui_search_bar_ex(ctx, text, sizeof(text), &cursor, NULL, NULL, NULL);
+        iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -399,30 +404,30 @@ static void test_date_time_picker_functions(void)
 
     /* Test date picker state functions */
     iui_date_picker_state date_picker = {0};
-    ASSERT_FALSE(iui_date_picker_is_open(&date_picker));
+    ASSERT_FALSE(date_picker.open);
 
     iui_date_picker_show(&date_picker, 2023, 12, 25);
-    ASSERT_TRUE(date_picker.is_open);
+    ASSERT_TRUE(date_picker.open);
     ASSERT_EQ(date_picker.year, 2023);
     ASSERT_EQ(date_picker.month, 12);
     ASSERT_EQ(date_picker.day, 25);
 
     iui_date_picker_close(&date_picker);
-    ASSERT_FALSE(date_picker.is_open);
+    ASSERT_FALSE(date_picker.open);
 
     /* Test time picker state functions */
     iui_time_picker_state time_picker = {0};
-    ASSERT_FALSE(iui_time_picker_is_open(&time_picker));
+    ASSERT_FALSE(time_picker.open);
 
     /* 14:30 in 12H format -> 2:30 PM */
     iui_time_picker_show(&time_picker, 14, 30, false);
-    ASSERT_TRUE(time_picker.is_open);
+    ASSERT_TRUE(time_picker.open);
     ASSERT_EQ(time_picker.hour, 2); /* 14 % 12 = 2 (2 PM in 12H format) */
     ASSERT_EQ(time_picker.minute, 30);
     ASSERT_FALSE(time_picker.use_24h);
 
     iui_time_picker_close(&time_picker);
-    ASSERT_FALSE(time_picker.is_open);
+    ASSERT_FALSE(time_picker.open);
 
     PASS();
 }
@@ -472,6 +477,55 @@ static void test_time_picker_24h_keeps_half_day(void)
     PASS();
 }
 
+/* Box draws for one list item and one menu item, mouse away from both */
+static int count_item_boxes(iui_context *ctx, bool disabled)
+{
+    iui_menu_state menu = {0};
+    iui_menu_open(&menu, 300.f, 300.f);
+
+    int boxes = 0;
+    for (int frame = 0; frame < 2; frame++) {
+        iui_update_mouse_pos(ctx, 790.f, 590.f);
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "W", 0, 0, 280, 200, 0);
+        reset_counters();
+        iui_list_item(ctx, &(iui_list_item_options) {.headline = "Item",
+                                                     .disabled = disabled});
+        if (iui_menu_begin(ctx, &menu, NULL)) {
+            iui_menu_add_item(
+                ctx, &menu,
+                &(iui_menu_item) {.text = "Item", .disabled = disabled});
+            iui_menu_end(ctx, &menu);
+        }
+        boxes = g_draw_box_calls;
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    iui_menu_close(&menu);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_menu_begin(ctx, &menu, NULL);
+    iui_end_frame(ctx);
+    return boxes;
+}
+
+/* Disabled list and menu items dim their content; they must not get a full-size
+ * state layer painted over them.
+ */
+static void test_disabled_items_have_no_state_layer(void)
+{
+    TEST(disabled_items_have_no_state_layer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int enabled = count_item_boxes(ctx, false);
+    int disabled = count_item_boxes(ctx, true);
+    ASSERT_EQ(disabled, enabled);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_new_component_tests(void)
@@ -491,5 +545,6 @@ void run_new_component_tests(void)
     test_search_bar_clear_blocked_by_modal();
     test_date_time_picker_functions();
     test_time_picker_24h_keeps_half_day();
+    test_disabled_items_have_no_state_layer();
     SECTION_END();
 }

@@ -171,23 +171,28 @@ static void test_widget_id_extreme_coords(void)
 {
     TEST(widget_id_extreme_coords);
 
-    /* Test iui_hash_pos with various coordinate values
-     * Note: hash uses XOR so (x,x) always produces 0 - test with x != y */
-    uint32_t id1 = iui_hash_pos(0.f, 0.f);
-    uint32_t id2 = iui_hash_pos(100.f, 200.f); /* Different x,y for non-zero */
-    uint32_t id3 =
-        iui_hash_pos(10000000.f, 100.f); /* One large (clamped), one small */
-    uint32_t id4 = iui_hash_pos(-100.f, -100.f); /* Negative */
+    uint32_t origin = iui_hash_pos(0.f, 0.f);
+    ASSERT_TRUE(origin != iui_hash_pos(100.f, 100.f));
+    ASSERT_TRUE(origin != iui_hash_pos(-100.f, -100.f));
+    ASSERT_TRUE(iui_hash_pos(100.f, 200.f) != iui_hash_pos(200.f, 100.f));
+    ASSERT_TRUE(iui_hash_pos(INFINITY, 100.f) != origin);
+    ASSERT_TRUE(iui_hash_pos(NAN, NAN) == origin);
 
-    /* IDs should be different for different positions (when x != y) */
-    ASSERT_TRUE(id1 != id2);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    unsigned first = 1, second = 2;
+    iui_rect_t a = {.x = 20.f, .y = 20.f};
+    iui_rect_t b = {.x = 40.f, .y = 40.f};
+    ASSERT_TRUE(iui_push_id(ctx, &first, sizeof(first)));
+    uint32_t id = iui_widget_id(ctx, "Item", a);
+    ASSERT_EQ(iui_widget_id(ctx, "Item", b), id);
+    iui_pop_id(ctx);
 
-    /* Large x (clamped to ~4M) with small y produces non-zero ID */
-    ASSERT_TRUE(id3 != 0);
-
-    /* Negative coordinates should clamp to 0,0 */
-    ASSERT_TRUE(id4 == id1); /* Both clamp to (0,0), XOR gives 0 */
-
+    ASSERT_TRUE(iui_push_id(ctx, &second, sizeof(second)));
+    ASSERT_TRUE(iui_widget_id(ctx, "Item", a) != id);
+    iui_pop_id(ctx);
+    free(buffer);
     PASS();
 }
 

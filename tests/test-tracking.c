@@ -305,10 +305,10 @@ static void test_edit_with_selection_registers(void)
     PASS();
 }
 
-/* Test reset_field_ids public API */
-static void test_reset_field_ids_api(void)
+/* Frame start resets the previous registrations. */
+static void test_frame_resets_field_ids(void)
 {
-    TEST(reset_field_ids_api);
+    TEST(frame_resets_field_ids);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -319,11 +319,11 @@ static void test_reset_field_ids_api(void)
     iui_register_textfield(ctx, text_buf);
     ASSERT_EQ(ctx->field_tracking.textfield_count, 1);
 
-    /* Reset via public API */
-    iui_reset_field_ids(ctx);
+    iui_begin_frame(ctx, 0.f);
 
     /* Should be reset */
     ASSERT_EQ(ctx->field_tracking.textfield_count, 0);
+    iui_end_frame(ctx);
 
     free(buffer);
     PASS();
@@ -342,7 +342,8 @@ static void test_search_bar_registers(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor, "Search...");
+    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor,
+                   &(iui_search_bar_options) {.placeholder = "Search..."});
     iui_end_window(ctx);
 
     /* search_bar should register its buffer */
@@ -399,7 +400,8 @@ static void test_search_bar_focus_persists(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor, "Search...");
+    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor,
+                   &(iui_search_bar_options) {.placeholder = "Search..."});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -410,7 +412,8 @@ static void test_search_bar_focus_persists(void)
     /* Frame 2: Render search bar again without clicking */
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor, "Search...");
+    iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor,
+                   &(iui_search_bar_options) {.placeholder = "Search..."});
     iui_end_window(ctx);
 
     /* Focus should persist because search bar registered this frame */
@@ -770,7 +773,7 @@ void run_field_tracking_tests(void)
     test_tracking_reset_between_frames();
     test_duplicate_registration();
     test_edit_with_selection_registers();
-    test_reset_field_ids_api();
+    test_frame_resets_field_ids();
     test_search_bar_registers();
     test_textfield_with_selection_registers();
     test_search_bar_focus_persists();

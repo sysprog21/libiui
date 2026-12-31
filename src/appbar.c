@@ -2,6 +2,32 @@
 
 #include "internal.h"
 
+/* App bar icon button (navigation or action). It reports a click on release
+ * and shows the press layer while held, so a drag off the icon cancels.
+ */
+static bool appbar_icon_button(iui_context *ctx,
+                               iui_rect_t rect,
+                               const char *icon,
+                               uint32_t color)
+{
+    /* Check in_rect first (cheap) then input blocking (respects modals) */
+    bool hovered =
+        in_rect(&rect, ctx->mouse_pos) && iui_should_process_input(ctx, rect);
+    if (hovered) {
+        uint8_t alpha = (ctx->mouse_held & IUI_MOUSE_LEFT)
+                            ? IUI_STATE_PRESS_ALPHA
+                            : IUI_STATE_HOVER_ALPHA;
+        iui_emit_box(ctx, rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
+                     iui_state_layer(color, alpha));
+    }
+
+    iui_draw_icon(ctx, rect.x + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
+                  rect.y + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
+                  IUI_APPBAR_ICON_SIZE, icon, color);
+
+    return hovered && (ctx->mouse_released & IUI_MOUSE_LEFT);
+}
+
 /* Top App Bar
  *
  * Heights per variant (MD3 spec):
@@ -22,7 +48,6 @@ bool iui_top_app_bar(iui_context *ctx,
         return false;
 
     const iui_theme_t *theme = &ctx->colors;
-    bool nav_clicked = false;
 
     /* Calculate bar height based on size and scroll */
     float expanded_height, collapsed_height;
@@ -98,36 +123,10 @@ bool iui_top_app_bar(iui_context *ctx,
 
     uint32_t icon_color = theme->on_surface_variant;
 
-    /* Draw navigation icon with hover/press state */
+    /* Navigation (menu) icon with hover/press state */
     iui_rect_t nav_rect = {nav_x, nav_y, IUI_APPBAR_ICON_BUTTON_SIZE,
                            IUI_APPBAR_ICON_BUTTON_SIZE};
-    /* Check in_rect first (cheap) then input blocking (respects modals) */
-    bool nav_hovered = in_rect(&nav_rect, ctx->mouse_pos) &&
-                       iui_should_process_input(ctx, nav_rect);
-    bool nav_pressed = nav_hovered && (ctx->mouse_held & IUI_MOUSE_LEFT);
-
-    /* State layer on nav icon */
-    if (nav_pressed) {
-        uint32_t state_color =
-            iui_state_layer(icon_color, IUI_STATE_PRESS_ALPHA);
-        iui_emit_box(ctx, nav_rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                     state_color);
-    } else if (nav_hovered) {
-        uint32_t state_color =
-            iui_state_layer(icon_color, IUI_STATE_HOVER_ALPHA);
-        iui_emit_box(ctx, nav_rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                     state_color);
-    }
-
-    /* Draw menu icon */
-    float icon_cx = nav_x + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f;
-    float icon_cy = nav_y + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_APPBAR_ICON_SIZE, "menu",
-                      icon_color);
-
-    /* Check for nav click */
-    if (nav_hovered && (ctx->mouse_released & IUI_MOUSE_LEFT))
-        nav_clicked = true;
+    bool nav_clicked = appbar_icon_button(ctx, nav_rect, "menu", icon_color);
 
     /* Title positioning */
     float title_x, title_y;
@@ -206,8 +205,6 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon)
     if (ctx->appbar.action_count >= IUI_APPBAR_MAX_ACTIONS)
         return false;
 
-    bool clicked = false;
-
     /* Action icon position */
     float action_x = ctx->appbar.action_x;
     float action_y =
@@ -223,35 +220,8 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon)
 
     iui_rect_t action_rect = {action_x, action_y, IUI_APPBAR_ICON_BUTTON_SIZE,
                               IUI_APPBAR_ICON_BUTTON_SIZE};
-    /* Check in_rect first (cheap) then input blocking (respects modals) */
-    bool hovered = in_rect(&action_rect, ctx->mouse_pos) &&
-                   iui_should_process_input(ctx, action_rect);
-    bool pressed = hovered && (ctx->mouse_held & IUI_MOUSE_LEFT);
-
-    uint32_t icon_color = ctx->appbar.icon_color;
-
-    /* State layer */
-    if (pressed) {
-        uint32_t state_color =
-            iui_state_layer(icon_color, IUI_STATE_PRESS_ALPHA);
-        iui_emit_box(ctx, action_rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                     state_color);
-    } else if (hovered) {
-        uint32_t state_color =
-            iui_state_layer(icon_color, IUI_STATE_HOVER_ALPHA);
-        iui_emit_box(ctx, action_rect, IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f,
-                     state_color);
-    }
-
-    /* Draw action icon */
-    float icon_cx = action_x + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f;
-    float icon_cy = action_y + IUI_APPBAR_ICON_BUTTON_SIZE * 0.5f;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_APPBAR_ICON_SIZE, icon,
-                      icon_color);
-
-    /* Check for click */
-    if (hovered && (ctx->mouse_released & IUI_MOUSE_LEFT))
-        clicked = true;
+    bool clicked =
+        appbar_icon_button(ctx, action_rect, icon, ctx->appbar.icon_color);
 
     /* Move next action position to the left */
     ctx->appbar.action_x -= IUI_APPBAR_ICON_BUTTON_SIZE + IUI_APPBAR_ACTION_GAP;

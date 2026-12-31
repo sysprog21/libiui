@@ -106,7 +106,7 @@ static void test_box_nested(void)
 
     iui_rect_t left = iui_box_next(ctx);
     ASSERT_NEAR(left.width, 200.0f, 1.0f);
-    ASSERT_EQ(iui_box_depth(ctx), 1);
+    ASSERT_EQ(ctx->box_depth, 1);
 
     /* Nest a column inside the right slot */
     iui_rect_t right = iui_box_next(ctx);
@@ -119,7 +119,7 @@ static void test_box_nested(void)
                            .child_count = 2,
                            .sizes = inner,
                        });
-    ASSERT_EQ(iui_box_depth(ctx), 2);
+    ASSERT_EQ(ctx->box_depth, 2);
 
     iui_rect_t inner_top = iui_box_next(ctx);
     iui_rect_t inner_bottom = iui_box_next(ctx);
@@ -127,7 +127,7 @@ static void test_box_nested(void)
 
     iui_box_end(ctx);
     iui_box_end(ctx);
-    ASSERT_EQ(iui_box_depth(ctx), 0);
+    ASSERT_EQ(ctx->box_depth, 0);
 
     END_TEST_WINDOW();
 }
@@ -230,23 +230,19 @@ static void test_box_overflow(void)
     /* Nest IUI_MAX_BOX_DEPTH times */
     int i;
     for (i = 0; i < IUI_MAX_BOX_DEPTH; i++) {
-        iui_rect_t r =
-            iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 1});
-        if (r.width == 0 && r.height == 0)
+        if (!iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 1}))
             break;
         iui_box_next(ctx);
     }
     ASSERT_EQ(i, IUI_MAX_BOX_DEPTH);
 
     /* One more should fail */
-    iui_rect_t over =
-        iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 1});
-    ASSERT_NEAR(over.width, 0.0f, 0.001f);
+    ASSERT_FALSE(iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 1}));
 
     /* Unwind */
     for (int j = 0; j < IUI_MAX_BOX_DEPTH; j++)
         iui_box_end(ctx);
-    ASSERT_EQ(iui_box_depth(ctx), 0);
+    ASSERT_EQ(ctx->box_depth, 0);
 
     END_TEST_WINDOW();
 }
@@ -449,16 +445,16 @@ static void test_size_class(void)
 {
     TEST(size_class);
 
-    ASSERT_EQ(iui_size_class(0.f), IUI_SIZE_CLASS_COMPACT);
-    ASSERT_EQ(iui_size_class(599.f), IUI_SIZE_CLASS_COMPACT);
-    ASSERT_EQ(iui_size_class(600.f), IUI_SIZE_CLASS_MEDIUM);
-    ASSERT_EQ(iui_size_class(839.f), IUI_SIZE_CLASS_MEDIUM);
-    ASSERT_EQ(iui_size_class(840.f), IUI_SIZE_CLASS_EXPANDED);
-    ASSERT_EQ(iui_size_class(1199.f), IUI_SIZE_CLASS_EXPANDED);
-    ASSERT_EQ(iui_size_class(1200.f), IUI_SIZE_CLASS_LARGE);
-    ASSERT_EQ(iui_size_class(1599.f), IUI_SIZE_CLASS_LARGE);
-    ASSERT_EQ(iui_size_class(1600.f), IUI_SIZE_CLASS_XLARGE);
-    ASSERT_EQ(iui_size_class(2000.f), IUI_SIZE_CLASS_XLARGE);
+    ASSERT_EQ(iui_layout_metrics(0.f).size_class, IUI_SIZE_CLASS_COMPACT);
+    ASSERT_EQ(iui_layout_metrics(599.f).size_class, IUI_SIZE_CLASS_COMPACT);
+    ASSERT_EQ(iui_layout_metrics(600.f).size_class, IUI_SIZE_CLASS_MEDIUM);
+    ASSERT_EQ(iui_layout_metrics(839.f).size_class, IUI_SIZE_CLASS_MEDIUM);
+    ASSERT_EQ(iui_layout_metrics(840.f).size_class, IUI_SIZE_CLASS_EXPANDED);
+    ASSERT_EQ(iui_layout_metrics(1199.f).size_class, IUI_SIZE_CLASS_EXPANDED);
+    ASSERT_EQ(iui_layout_metrics(1200.f).size_class, IUI_SIZE_CLASS_LARGE);
+    ASSERT_EQ(iui_layout_metrics(1599.f).size_class, IUI_SIZE_CLASS_LARGE);
+    ASSERT_EQ(iui_layout_metrics(1600.f).size_class, IUI_SIZE_CLASS_XLARGE);
+    ASSERT_EQ(iui_layout_metrics(2000.f).size_class, IUI_SIZE_CLASS_XLARGE);
 
     PASS();
 }
@@ -468,16 +464,16 @@ static void test_layout_columns_margins_gutters(void)
 {
     TEST(layout_columns_margins_gutters);
 
-    ASSERT_EQ(iui_layout_columns(IUI_SIZE_CLASS_COMPACT), 4);
-    ASSERT_EQ(iui_layout_columns(IUI_SIZE_CLASS_MEDIUM), 8);
-    ASSERT_EQ(iui_layout_columns(IUI_SIZE_CLASS_EXPANDED), 12);
-    ASSERT_EQ(iui_layout_columns(IUI_SIZE_CLASS_LARGE), 12);
+    ASSERT_EQ(iui_layout_metrics(0.f).columns, 4);
+    ASSERT_EQ(iui_layout_metrics(600.f).columns, 8);
+    ASSERT_EQ(iui_layout_metrics(840.f).columns, 12);
+    ASSERT_EQ(iui_layout_metrics(1200.f).columns, 12);
 
-    ASSERT_NEAR(iui_layout_margin(IUI_SIZE_CLASS_COMPACT), 16.f, 0.01f);
-    ASSERT_NEAR(iui_layout_margin(IUI_SIZE_CLASS_MEDIUM), 24.f, 0.01f);
+    ASSERT_NEAR(iui_layout_metrics(0.f).margin, 16.f, 0.01f);
+    ASSERT_NEAR(iui_layout_metrics(600.f).margin, 24.f, 0.01f);
 
-    ASSERT_NEAR(iui_layout_gutter(IUI_SIZE_CLASS_COMPACT), 8.f, 0.01f);
-    ASSERT_NEAR(iui_layout_gutter(IUI_SIZE_CLASS_EXPANDED), 16.f, 0.01f);
+    ASSERT_NEAR(iui_layout_metrics(0.f).gutter, 8.f, 0.01f);
+    ASSERT_NEAR(iui_layout_metrics(840.f).gutter, 16.f, 0.01f);
 
     PASS();
 }
@@ -489,28 +485,27 @@ static void test_box_nested_column_inherits_height(void)
 
     /* Outer row box with explicit cross height */
     iui_sizing_t outer[] = {IUI_FIXED(200), IUI_GROW(1)};
-    iui_rect_t container = iui_box_begin(
+    ASSERT_TRUE(iui_box_begin(
         ctx, &(iui_box_config_t) {
-                 .child_count = 2, .sizes = outer, .cross = 120.0f});
+                 .child_count = 2, .sizes = outer, .cross = 120.0f}));
 
     iui_box_next(ctx); /* left slot */
     iui_rect_t right = iui_box_next(ctx);
+    ASSERT_NEAR(right.height, 120.0f, 1.0f);
 
     /* Nested column with cross=0 should inherit parent slot height */
     iui_sizing_t inner[] = {IUI_GROW(1), IUI_GROW(1)};
-    iui_rect_t col_container =
-        iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_COLUMN,
-                                                .child_count = 2,
-                                                .sizes = inner});
+    ASSERT_TRUE(iui_box_begin(
+        ctx,
+        &(iui_box_config_t) {
+            .direction = IUI_DIR_COLUMN, .child_count = 2, .sizes = inner}));
 
-    /* Column container height should match the parent slot, not the window */
-    ASSERT_NEAR(col_container.height, right.height, 1.0f);
-    ASSERT_TRUE(col_container.height <= container.height);
-
+    /* Column children should fill the parent slot, not the window */
     iui_rect_t top = iui_box_next(ctx);
     iui_rect_t bottom = iui_box_next(ctx);
     ASSERT_TRUE(top.height > 0);
     ASSERT_TRUE(bottom.y > top.y);
+    ASSERT_NEAR(bottom.y + bottom.height - top.y, right.height, 1.0f);
 
     iui_box_end(ctx);
     iui_box_end(ctx);
@@ -552,23 +547,22 @@ static void test_box_nested_row_inherits_height(void)
 
     /* Outer column box with explicit cross (width) and known height */
     iui_sizing_t outer[] = {IUI_FIXED(60), IUI_GROW(1)};
-    iui_rect_t container =
+    ASSERT_TRUE(
         iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_COLUMN,
                                                 .child_count = 2,
                                                 .sizes = outer,
-                                                .cross = 300.0f});
+                                                .cross = 300.0f}));
 
-    iui_rect_t top = iui_box_next(ctx); /* 60px tall row */
+    iui_box_next(ctx); /* 60px tall row */
     iui_rect_t bottom_slot = iui_box_next(ctx);
+    ASSERT_TRUE(bottom_slot.height > 0);
 
-    /* Nested row box inside the bottom slot, cross=0 should inherit height */
+    /* Nested row box inside the bottom slot, cross=0 should inherit height from
+     * the parent slot, not row_height
+     */
     iui_sizing_t inner[] = {IUI_GROW(1), IUI_GROW(1)};
-    iui_rect_t row_container = iui_box_begin(
-        ctx, &(iui_box_config_t) {.child_count = 2, .sizes = inner});
-
-    /* Row container height should match the parent slot, not row_height */
-    ASSERT_NEAR(row_container.height, bottom_slot.height, 1.0f);
-    ASSERT_TRUE(row_container.height > 0);
+    ASSERT_TRUE(iui_box_begin(
+        ctx, &(iui_box_config_t) {.child_count = 2, .sizes = inner}));
 
     iui_rect_t left = iui_box_next(ctx);
     iui_rect_t right = iui_box_next(ctx);
@@ -580,8 +574,30 @@ static void test_box_nested_row_inherits_height(void)
     iui_box_end(ctx);
     iui_box_end(ctx);
 
-    (void) top;
-    (void) container;
+    END_TEST_WINDOW();
+}
+
+/* A rejected nested begin pushes nothing, so the enclosing box stays on the
+ * stack and keeps laying out its remaining children.
+ */
+static void test_box_failed_begin_keeps_parent(void)
+{
+    BEGIN_TEST_WINDOW(box_failed_begin_keeps_parent);
+
+    ASSERT_TRUE(iui_box_begin(
+        ctx, &(iui_box_config_t) {.child_count = 2, .cross = 40.0f}));
+    iui_rect_t first = iui_box_next(ctx);
+
+    ASSERT_FALSE(iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 0}));
+    ASSERT_FALSE(iui_box_begin(
+        ctx, &(iui_box_config_t) {.child_count = IUI_MAX_BOX_CHILDREN + 1}));
+    ASSERT_EQ(ctx->box_depth, 1);
+
+    iui_rect_t second = iui_box_next(ctx);
+    ASSERT_TRUE(second.width > 0);
+    ASSERT_TRUE(second.x > first.x);
+    iui_box_end(ctx);
+    ASSERT_EQ(ctx->box_depth, 0);
 
     END_TEST_WINDOW();
 }
@@ -710,6 +726,7 @@ void run_box_tests(void)
     test_box_nested_column_inherits_height();
     test_box_column_padding_advance();
     test_box_nested_row_inherits_height();
+    test_box_failed_begin_keeps_parent();
     test_box_column_no_children();
     test_box_row_end_advance();
     SECTION_END();

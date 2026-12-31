@@ -21,9 +21,33 @@ static float get_list_height(iui_list_type_t type)
     }
 }
 
+/* Checkbox control in a list item; toggles item->checkbox_value on press.
+ * Returns true if it was toggled this frame.
+ */
+static bool list_checkbox(iui_context *ctx,
+                          const iui_list_item_options *item,
+                          iui_rect_t rect)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, item->disabled);
+    bool checked = *item->checkbox_value;
+
+    iui_draw_rect_outline(ctx, rect, 2.f,
+                          checked ? ctx->colors.primary : ctx->colors.outline);
+    if (checked)
+        iui_draw_icon_check(ctx, rect.x + rect.width * 0.5f,
+                            rect.y + rect.height * 0.5f, rect.width * 0.6f,
+                            ctx->colors.primary);
+
+    if (state == IUI_STATE_PRESSED) {
+        *item->checkbox_value = !checked;
+        return true;
+    }
+    return false;
+}
+
 /* Draw leading element (icon, avatar, checkbox, radio) */
 static void draw_leading_element(iui_context *ctx,
-                                 const iui_list_item *item,
+                                 const iui_list_item_options *item,
                                  float x,
                                  float cy,
                                  uint32_t color,
@@ -34,8 +58,8 @@ static void draw_leading_element(iui_context *ctx,
     switch (item->leading_type) {
     case IUI_LIST_LEADING_ICON:
         if (item->leading_icon)
-            iui_draw_fab_icon(ctx, x + IUI_LIST_ICON_SIZE * 0.5f, cy,
-                              IUI_LIST_ICON_SIZE, item->leading_icon, color);
+            iui_draw_icon(ctx, x + IUI_LIST_ICON_SIZE * 0.5f, cy,
+                          IUI_LIST_ICON_SIZE, item->leading_icon, color);
         break;
 
     case IUI_LIST_LEADING_AVATAR:
@@ -45,39 +69,17 @@ static void draw_leading_element(iui_context *ctx,
                         ctx->colors.secondary_container, 0, 0);
         /* Draw avatar icon if provided */
         if (item->leading_icon)
-            iui_draw_fab_icon(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
-                              IUI_LIST_ICON_SIZE, item->leading_icon,
-                              ctx->colors.on_secondary_container);
+            iui_draw_icon(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
+                          IUI_LIST_ICON_SIZE, item->leading_icon,
+                          ctx->colors.on_secondary_container);
         break;
 
     case IUI_LIST_LEADING_CHECKBOX:
-        if (item->checkbox_value) {
-            iui_rect_t cb_rect = {
-                .x = x,
-                .y = cy - IUI_LIST_ICON_SIZE * 0.5f,
-                .width = IUI_LIST_ICON_SIZE,
-                .height = IUI_LIST_ICON_SIZE,
-            };
-            iui_state_t state =
-                iui_get_component_state(ctx, cb_rect, item->disabled);
-
-            /* Draw checkbox box */
-            uint32_t box_color = *item->checkbox_value ? ctx->colors.primary
-                                                       : ctx->colors.outline;
-            iui_draw_rect_outline(ctx, cb_rect, 2.f, box_color);
-
-            /* Draw check mark if checked */
-            if (*item->checkbox_value)
-                iui_draw_icon_check(ctx, cb_rect.x + cb_rect.width * 0.5f,
-                                    cb_rect.y + cb_rect.height * 0.5f,
-                                    cb_rect.width * 0.6f, ctx->colors.primary);
-
-            /* Handle click */
-            if (state == IUI_STATE_PRESSED && !item->disabled) {
-                *item->checkbox_value = !*item->checkbox_value;
-                *control_clicked = true;
-            }
-        }
+        if (item->checkbox_value)
+            *control_clicked = list_checkbox(
+                ctx, item,
+                (iui_rect_t) {x, cy - IUI_LIST_ICON_SIZE * 0.5f,
+                              IUI_LIST_ICON_SIZE, IUI_LIST_ICON_SIZE});
         break;
 
     case IUI_LIST_LEADING_RADIO:
@@ -129,7 +131,7 @@ static void draw_leading_element(iui_context *ctx,
 
 /* Draw trailing element (icon, text, checkbox, switch) */
 static void draw_trailing_element(iui_context *ctx,
-                                  const iui_list_item *item,
+                                  const iui_list_item_options *item,
                                   float x,
                                   float cy,
                                   uint32_t color,
@@ -140,8 +142,8 @@ static void draw_trailing_element(iui_context *ctx,
     switch (item->trailing_type) {
     case IUI_LIST_TRAILING_ICON:
         if (item->trailing_icon)
-            iui_draw_fab_icon(ctx, x, cy, IUI_LIST_ICON_SIZE,
-                              item->trailing_icon, color);
+            iui_draw_icon(ctx, x, cy, IUI_LIST_ICON_SIZE, item->trailing_icon,
+                          color);
         break;
 
     case IUI_LIST_TRAILING_TEXT:
@@ -154,31 +156,12 @@ static void draw_trailing_element(iui_context *ctx,
         break;
 
     case IUI_LIST_TRAILING_CHECKBOX:
-        if (item->checkbox_value) {
-            float cb_size = IUI_LIST_ICON_SIZE;
-            iui_rect_t cb_rect = {
-                .x = x - cb_size,
-                .y = cy - cb_size * 0.5f,
-                .width = cb_size,
-                .height = cb_size,
-            };
-            iui_state_t state =
-                iui_get_component_state(ctx, cb_rect, item->disabled);
-
-            uint32_t box_color = *item->checkbox_value ? ctx->colors.primary
-                                                       : ctx->colors.outline;
-            iui_draw_rect_outline(ctx, cb_rect, 2.f, box_color);
-
-            if (*item->checkbox_value)
-                iui_draw_icon_check(ctx, cb_rect.x + cb_rect.width * 0.5f,
-                                    cb_rect.y + cb_rect.height * 0.5f,
-                                    cb_rect.width * 0.6f, ctx->colors.primary);
-
-            if (state == IUI_STATE_PRESSED && !item->disabled) {
-                *item->checkbox_value = !*item->checkbox_value;
-                *control_clicked = true;
-            }
-        }
+        if (item->checkbox_value)
+            *control_clicked = list_checkbox(
+                ctx, item,
+                (iui_rect_t) {x - IUI_LIST_ICON_SIZE,
+                              cy - IUI_LIST_ICON_SIZE * 0.5f,
+                              IUI_LIST_ICON_SIZE, IUI_LIST_ICON_SIZE});
         break;
 
     case IUI_LIST_TRAILING_SWITCH:
@@ -224,15 +207,14 @@ static void draw_trailing_element(iui_context *ctx,
     }
 }
 
-bool iui_list_item_ex(iui_context *ctx,
-                      iui_list_type_t type,
-                      const iui_list_item *item)
+bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
 {
     if (!ctx || !item || !item->headline)
         return false;
     if (!ctx->current_window)
         return false;
 
+    iui_list_type_t type = item->type;
     float item_height = get_list_height(type);
     float item_width = ctx->layout.width;
     float item_x = ctx->layout.x;
@@ -248,8 +230,8 @@ bool iui_list_item_ex(iui_context *ctx,
     /* Get component state for hover/press */
     iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
 
-    /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
+    /* Hover/press layer only: disabled items dim their content instead */
+    iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
 
     /* Track component for MD3 validation */
     if (type == IUI_LIST_ONE_LINE)
@@ -291,15 +273,9 @@ bool iui_list_item_ex(iui_context *ctx,
 
     /* Draw trailing element */
     bool trailing_clicked = false;
-    if (item->trailing_type != IUI_LIST_TRAILING_NONE) {
+    if (item->trailing_type != IUI_LIST_TRAILING_NONE)
         draw_trailing_element(ctx, item, trailing_x, cy, supporting_color,
                               &trailing_clicked);
-        /* Reserve space for trailing element */
-        trailing_x -= IUI_LIST_TRAILING_PADDING;
-    }
-
-    /* Calculate text area width (reserved for future text truncation) */
-    (void) (trailing_x - text_x);
 
     /* Draw text content based on type */
     switch (type) {
@@ -373,48 +349,6 @@ bool iui_list_item_ex(iui_context *ctx,
     if (leading_clicked || trailing_clicked)
         return false;
     return state == IUI_STATE_PRESSED && !item->disabled;
-}
-
-bool iui_list_item_simple(iui_context *ctx,
-                          const char *headline,
-                          const char *icon)
-{
-    iui_list_item item = {
-        .headline = headline,
-        .leading_type = icon ? IUI_LIST_LEADING_ICON : IUI_LIST_LEADING_NONE,
-        .leading_icon = icon,
-    };
-    return iui_list_item_ex(ctx, IUI_LIST_ONE_LINE, &item);
-}
-
-bool iui_list_item_two_line(iui_context *ctx,
-                            const char *headline,
-                            const char *supporting,
-                            const char *icon)
-{
-    iui_list_item item = {
-        .headline = headline,
-        .supporting = supporting,
-        .leading_type = icon ? IUI_LIST_LEADING_ICON : IUI_LIST_LEADING_NONE,
-        .leading_icon = icon,
-    };
-    return iui_list_item_ex(ctx, IUI_LIST_TWO_LINE, &item);
-}
-
-bool iui_list_item_three_line(iui_context *ctx,
-                              const char *overline,
-                              const char *headline,
-                              const char *supporting,
-                              const char *icon)
-{
-    iui_list_item item = {
-        .overline = overline,
-        .headline = headline,
-        .supporting = supporting,
-        .leading_type = icon ? IUI_LIST_LEADING_ICON : IUI_LIST_LEADING_NONE,
-        .leading_icon = icon,
-    };
-    return iui_list_item_ex(ctx, IUI_LIST_THREE_LINE, &item);
 }
 
 void iui_list_divider(iui_context *ctx)

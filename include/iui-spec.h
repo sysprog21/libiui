@@ -738,9 +738,6 @@
  *
  * Reference: https://m3.material.io/foundations/layout/applying-layout
  */
-#ifndef IUI_BREAKPOINT_COMPACT
-#define IUI_BREAKPOINT_COMPACT 0.f
-#endif
 #ifndef IUI_BREAKPOINT_MEDIUM
 #define IUI_BREAKPOINT_MEDIUM 600.f
 #endif

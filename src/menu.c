@@ -4,15 +4,14 @@
 
 /* Menu system */
 
-void iui_menu_open(iui_menu_state *menu, const char *id, float x, float y)
+void iui_menu_open(iui_menu_state *menu, float x, float y)
 {
-    if (!menu || !id)
+    if (!menu)
         return;
 
     menu->open = true;
     menu->x = x;
     menu->y = y;
-    menu->id = iui_hash_str(id);
     menu->hovered_index = -1;
     menu->frames_since_open = 0;
     menu->width = 0.f; /* Will be computed in iui_menu_begin */
@@ -27,11 +26,6 @@ void iui_menu_close(iui_menu_state *menu)
     menu->open = false;
     menu->hovered_index = -1;
     menu->frames_since_open = 0;
-}
-
-bool iui_menu_is_open(const iui_menu_state *menu)
-{
-    return menu && menu->open;
 }
 
 bool iui_menu_begin(iui_context *ctx,
@@ -155,19 +149,14 @@ bool iui_menu_add_item(iui_context *ctx,
     };
 
     /* Check interaction state */
-    iui_state_t state = IUI_STATE_DEFAULT;
-    if (!item->disabled) {
-        state = iui_get_component_state(ctx, item_rect, false);
-    } else {
-        state = IUI_STATE_DISABLED;
-    }
+    iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
 
     /* Update hovered_index for keyboard navigation */
     if (iui_state_is_interactive(state))
         menu->hovered_index = menu->item_count;
 
-    /* Draw hover/press state layer */
-    iui_draw_state_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
+    /* Hover/press layer only: disabled items dim their content instead */
+    iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
 
     /* Calculate text color based on state */
     uint32_t text_color =
@@ -183,8 +172,8 @@ bool iui_menu_add_item(iui_context *ctx,
     if (item->leading_icon) {
         float icon_x = content_x + IUI_MENU_ICON_SIZE * 0.5f,
               icon_y = item_y + item_h * 0.5f;
-        iui_draw_fab_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
-                          item->leading_icon, text_color);
+        iui_draw_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
+                      item->leading_icon, text_color);
         content_x += IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;
     }
 
@@ -214,8 +203,8 @@ bool iui_menu_add_item(iui_context *ctx,
         float icon_x = menu->x + menu->width - IUI_MENU_PADDING_H -
                        IUI_MENU_ICON_SIZE * 0.5f;
         float icon_y = item_y + item_h * 0.5f;
-        iui_draw_fab_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
-                          item->trailing_icon, text_color);
+        iui_draw_icon(ctx, icon_x, icon_y, IUI_MENU_ICON_SIZE,
+                      item->trailing_icon, text_color);
     }
 
     /* Handle click */

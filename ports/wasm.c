@@ -402,52 +402,6 @@ static void wasm_get_window_size(iui_port_ctx *ctx, int *width, int *height)
         *height = ctx->height;
 }
 
-static void wasm_set_window_size(iui_port_ctx *ctx, int width, int height)
-{
-    /* Resizing requires framebuffer reallocation - not implemented yet */
-    (void) ctx;
-    (void) width;
-    (void) height;
-}
-
-static float wasm_get_dpi_scale(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->scale : 1.0f;
-}
-
-static bool wasm_is_window_focused(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* Browser context is always "focused" if running */
-    return EM_ASM_INT({ return document.hasFocus() ? 1 : 0; }) != 0;
-}
-
-static bool wasm_is_window_visible(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* clang-format off */
-    return EM_ASM_INT({
-               return document.visibilityState === 'visible' ? 1 : 0;
-           }) != 0;
-    /* clang-format on */
-}
-
-static const char *wasm_get_clipboard_text(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    /* Clipboard access in browser requires async API - not implemented */
-    return NULL;
-}
-
-static void wasm_set_clipboard_text(iui_port_ctx *ctx, const char *text)
-{
-    (void) ctx;
-    (void) text;
-    /* Clipboard access in browser requires async API - not implemented */
-}
-
-
-
 /* Exported Functions for JavaScript Event Injection */
 
 EMSCRIPTEN_KEEPALIVE
@@ -526,17 +480,13 @@ void iui_wasm_scroll(float dx, float dy)
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_key(int keycode, int down, int shift)
+void iui_wasm_key(int keycode, int modifiers)
 {
-    if (!g_wasm_ctx)
+    if (!g_wasm_ctx || g_wasm_ctx->queued_input.key != IUI_KEY_NONE)
         return;
 
-    g_wasm_ctx->queued_input.shift_down = (shift != 0);
-
-    if (down && g_wasm_ctx->queued_input.key == 0) {
-        /* Only store first key event per frame */
-        g_wasm_ctx->queued_input.key = keycode;
-    }
+    g_wasm_ctx->queued_input.key = (iui_key_code_t) keycode;
+    g_wasm_ctx->queued_input.modifiers = (uint8_t) modifiers;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -589,11 +539,4 @@ const iui_port_t g_iui_port = {
     .get_vector_callbacks = wasm_get_vector_callbacks,
     .get_delta_time = wasm_get_delta_time,
     .get_window_size = wasm_get_window_size,
-    .set_window_size = wasm_set_window_size,
-    .get_dpi_scale = wasm_get_dpi_scale,
-    .is_window_focused = wasm_is_window_focused,
-    .is_window_visible = wasm_is_window_visible,
-    .get_clipboard_text = wasm_get_clipboard_text,
-    .set_clipboard_text = wasm_set_clipboard_text,
-    .get_native_renderer = NULL,
 };

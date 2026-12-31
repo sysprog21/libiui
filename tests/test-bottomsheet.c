@@ -61,27 +61,6 @@ static void test_bottom_sheet_open_default_height(void)
     PASS();
 }
 
-static void test_bottom_sheet_set_height(void)
-{
-    TEST(bottom_sheet_set_height);
-
-    iui_bottom_sheet_state sheet = {0};
-
-    /* Set height */
-    iui_bottom_sheet_set_height(&sheet, 250.f);
-    ASSERT_NEAR(sheet.height, 250.f, 0.1f);
-
-    /* Update height */
-    iui_bottom_sheet_set_height(&sheet, 400.f);
-    ASSERT_NEAR(sheet.height, 400.f, 0.1f);
-
-    /* Zero height is valid */
-    iui_bottom_sheet_set_height(&sheet, 0.f);
-    ASSERT_NEAR(sheet.height, 0.f, 0.1f);
-
-    PASS();
-}
-
 static void test_bottom_sheet_null_safety(void)
 {
     TEST(bottom_sheet_null_safety);
@@ -89,7 +68,6 @@ static void test_bottom_sheet_null_safety(void)
     /* NULL state - should not crash */
     iui_bottom_sheet_open(NULL);
     iui_bottom_sheet_close(NULL);
-    iui_bottom_sheet_set_height(NULL, 100.f);
 
     PASS();
 }
@@ -459,7 +437,6 @@ void run_bottom_sheet_tests(void)
     test_bottom_sheet_init_state();
     test_bottom_sheet_open_close();
     test_bottom_sheet_open_default_height();
-    test_bottom_sheet_set_height();
     test_bottom_sheet_null_safety();
 
     /* Rendering */

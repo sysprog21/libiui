@@ -56,83 +56,6 @@ extern "C" {
 #define IUI_CIRCLE_SEGMENTS(radius) \
     ((int) fmaxf(16.f, fminf(128.f, (radius) * 2.f)))
 
-/* No-op callback generator macros for headless/testing ports
- * Usage: IUI_PORT_NOOP_1(func_name, type1, arg1)
- *        IUI_PORT_NOOP_2(func_name, type1, arg1, type2, arg2)
- *        etc.
- */
-#define IUI_PORT_NOOP_1(name, t1, a1)   \
-    static void name(t1 a1, void *user) \
-    {                                   \
-        (void) a1;                      \
-        (void) user;                    \
-    }
-
-#define IUI_PORT_NOOP_2(name, t1, a1, t2, a2)  \
-    static void name(t1 a1, t2 a2, void *user) \
-    {                                          \
-        (void) a1;                             \
-        (void) a2;                             \
-        (void) user;                           \
-    }
-
-#define IUI_PORT_NOOP_3(name, t1, a1, t2, a2, t3, a3) \
-    static void name(t1 a1, t2 a2, t3 a3, void *user) \
-    {                                                 \
-        (void) a1;                                    \
-        (void) a2;                                    \
-        (void) a3;                                    \
-        (void) user;                                  \
-    }
-
-#define IUI_PORT_NOOP_4(name, t1, a1, t2, a2, t3, a3, t4, a4) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, void *user)  \
-    {                                                         \
-        (void) a1;                                            \
-        (void) a2;                                            \
-        (void) a3;                                            \
-        (void) a4;                                            \
-        (void) user;                                          \
-    }
-
-#define IUI_PORT_NOOP_5(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, void *user)   \
-    {                                                                 \
-        (void) a1;                                                    \
-        (void) a2;                                                    \
-        (void) a3;                                                    \
-        (void) a4;                                                    \
-        (void) a5;                                                    \
-        (void) user;                                                  \
-    }
-
-#define IUI_PORT_NOOP_6(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5, t6, a6) \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, void *user)    \
-    {                                                                         \
-        (void) a1;                                                            \
-        (void) a2;                                                            \
-        (void) a3;                                                            \
-        (void) a4;                                                            \
-        (void) a5;                                                            \
-        (void) a6;                                                            \
-        (void) user;                                                          \
-    }
-
-#define IUI_PORT_NOOP_7(name, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5, t6, a6, \
-                        t7, a7)                                               \
-    static void name(t1 a1, t2 a2, t3 a3, t4 a4, t5 a5, t6 a6, t7 a7,         \
-                     void *user)                                              \
-    {                                                                         \
-        (void) a1;                                                            \
-        (void) a2;                                                            \
-        (void) a3;                                                            \
-        (void) a4;                                                            \
-        (void) a5;                                                            \
-        (void) a6;                                                            \
-        (void) a7;                                                            \
-        (void) user;                                                          \
-    }
-
 /* Default frame timing constant (~60fps)
  *
  * Used by headless and WASM ports for consistent timing behavior
@@ -154,23 +77,23 @@ typedef struct {
     iui_key_code_t key;       /* Key code or IUI_KEY_NONE (0) */
     uint32_t text;            /* Unicode codepoint for text input or 0 */
     float scroll_x, scroll_y; /* Horizontal/Vertical scroll delta */
-    bool shift_down;          /* For Tab navigation */
+    uint8_t modifiers;        /* iui_modifier_t flags for the queued key */
 } iui_port_input;
 
-/* Port lifecycle helper: consume queued input and clear per-frame fields.
- * Call in get_input() to copy input to destination and reset source.
- */
+/* Clear event data while preserving the last mouse position. */
+static inline void iui_port_reset_input(iui_port_input *input)
+{
+    *input = (iui_port_input) {
+        .mouse_x = input->mouse_x,
+        .mouse_y = input->mouse_y,
+    };
+}
+
 static inline void iui_port_consume_input(iui_port_input *dst,
                                           iui_port_input *src)
 {
     *dst = *src;
-    /* Clear per-frame fields, preserve mouse position */
-    src->mouse_pressed = 0;
-    src->mouse_released = 0;
-    src->key = IUI_KEY_NONE;
-    src->text = 0;
-    src->scroll_x = 0.f;
-    src->scroll_y = 0.f;
+    iui_port_reset_input(src);
 }
 
 /* Port lifecycle helper: request exit from application. Sets both running and
@@ -227,12 +150,12 @@ typedef struct {
     /* Present the rendered frame to the display */
     void (*end_frame)(iui_port_ctx *ctx);
 
-    /* Get renderer callbacks for iui_def initialization.
-     * These callbacks handle HiDPI scaling internally.
+    /* Get renderer callbacks for iui_config_t initialization. These callbacks
+     * handle HiDPI scaling internally.
      */
     iui_renderer_t (*get_renderer_callbacks)(iui_port_ctx *ctx);
 
-    /* Get vector font callbacks for iui_def initialization.
+    /* Get vector font callbacks for iui_config_t initialization.
      * Returns NULL if vector font is not supported.
      */
     const iui_vector_t *(*get_vector_callbacks)(iui_port_ctx *ctx);
@@ -243,34 +166,6 @@ typedef struct {
     /* Get window dimensions in logical (pre-DPI-scaled) units */
     void (*get_window_size)(iui_port_ctx *ctx, int *width, int *height);
 
-    /* Set window dimensions in logical units */
-    void (*set_window_size)(iui_port_ctx *ctx, int width, int height);
-
-    /* Get HiDPI scale factor (physical pixels / logical pixels).
-     * Returns 1.0 on non-HiDPI displays, 2.0 on Retina, etc.
-     */
-    float (*get_dpi_scale)(iui_port_ctx *ctx);
-
-    /* Check if window currently has keyboard focus */
-    bool (*is_window_focused)(iui_port_ctx *ctx);
-
-    /* Check if window is visible (not minimized) */
-    bool (*is_window_visible)(iui_port_ctx *ctx);
-
-    /* Get clipboard text (platform-specific).
-     * Returns NULL if clipboard is empty or unavailable.
-     * Returned string is valid until next clipboard operation.
-     */
-    const char *(*get_clipboard_text)(iui_port_ctx *ctx);
-
-    /* Set clipboard text (platform-specific) */
-    void (*set_clipboard_text)(iui_port_ctx *ctx, const char *text);
-
-    /* Get the backend's SDL_Renderer (or equivalent) for direct drawing.
-     * Used by demos that need raw rendering access (nyancat, etc.).
-     * Returns NULL if not applicable to the backend.
-     */
-    void *(*get_native_renderer)(iui_port_ctx *ctx);
 } iui_port_t;
 
 /* Global backend instance - selected at compile-time.
@@ -294,19 +189,16 @@ static inline void iui_port_apply_input(iui_context *ui,
 
     iui_update_mouse_buttons(ui, input->mouse_pressed, input->mouse_released);
 
-    if (input->key != IUI_KEY_NONE) {
-        /* Handle focus navigation (Tab/Shift+Tab) at port layer */
-        if (input->key == IUI_KEY_TAB) {
-            if (input->shift_down) {
-                iui_focus_prev(ui);
-            } else {
-                iui_focus_next(ui);
-            }
-        } else if (input->key == IUI_KEY_ESCAPE) {
+    iui_update_modifiers(ui, input->modifiers);
+    if (input->key == IUI_KEY_TAB) {
+        if (input->modifiers & IUI_MOD_SHIFT)
+            iui_focus_prev(ui);
+        else
+            iui_focus_next(ui);
+    } else if (input->key != IUI_KEY_NONE) {
+        if (input->key == IUI_KEY_ESCAPE)
             iui_clear_focus(ui);
-        } else {
-            iui_update_key(ui, input->key);
-        }
+        iui_update_key(ui, input->key);
     }
 
     if (input->text != 0)

@@ -2,24 +2,16 @@
 
 #include "internal.h"
 
-/* Chip style variants */
-typedef enum {
-    CHIP_STYLE_ASSIST,     /* Contextual action with optional icon */
-    CHIP_STYLE_FILTER,     /* Toggleable selection with checkmark */
-    CHIP_STYLE_INPUT,      /* Removable user input with trailing X */
-    CHIP_STYLE_SUGGESTION, /* Dynamic suggestion (text only) */
-} chip_style;
-
 /* MD3 Chips
  *
  * Chips are compact elements that represent an attribute, text, entity, or
  * action.
  *
  * Four types per MD3:
- * - Assist: Contextual action (icon + label)
+ * - Assist: Contextual action (optional icon + label)
  * - Filter: Toggleable selection (checkmark + label)
  * - Input: User-entered data with remove action (label + close)
- * - Suggestion: Dynamic suggestion (label only)
+ * - Suggestion: Dynamic suggestion (optional icon + label)
  *
  * Dimensions:
  * - Height: 32dp
@@ -28,13 +20,20 @@ typedef enum {
  * - Touch target: 48dp minimum
  */
 
-static bool iui_chip_internal(iui_context *ctx,
-                              const char *label,
-                              const char *icon,
-                              chip_style style,
-                              bool *selected,
-                              bool *removed)
+bool iui_chip(iui_context *ctx,
+              const char *label,
+              iui_chip_type_t type,
+              const char *icon,
+              bool *value)
 {
+    /* @value is the filter chip's selection or the input chip's removed flag;
+     * the latter reports only this frame's remove click.
+     */
+    bool *selected = type == IUI_CHIP_FILTER ? value : NULL;
+    bool *removed = type == IUI_CHIP_INPUT ? value : NULL;
+    if (removed)
+        *removed = false;
+
     if (!ctx || !label)
         return false;
     if (!ctx->current_window)
@@ -47,10 +46,10 @@ static bool iui_chip_internal(iui_context *ctx,
 
     /* Determine if a leading icon exists */
     bool has_leading_icon =
-        icon || (style == CHIP_STYLE_FILTER && selected && *selected);
+        icon || (type == IUI_CHIP_FILTER && selected && *selected);
 
     /* Determine if a trailing icon exists (input chips have close icon) */
-    bool has_trailing_icon = (style == CHIP_STYLE_INPUT);
+    bool has_trailing_icon = (type == IUI_CHIP_INPUT);
 
     /* Calculate content width */
     float text_width = iui_get_text_width(ctx, label);
@@ -138,10 +137,10 @@ static bool iui_chip_internal(iui_context *ctx,
     bool draw_container = false;
     bool draw_outline = false;
 
-    bool is_selected = (style == CHIP_STYLE_FILTER && selected && *selected);
+    bool is_selected = (type == IUI_CHIP_FILTER && selected && *selected);
 
-    switch (style) {
-    case CHIP_STYLE_ASSIST:
+    switch (type) {
+    case IUI_CHIP_ASSIST:
         /* Assist: surface_container_low background */
         draw_container = true;
         container_color = ctx->colors.surface_container_low;
@@ -149,7 +148,7 @@ static bool iui_chip_internal(iui_context *ctx,
         icon_color = ctx->colors.primary;
         break;
 
-    case CHIP_STYLE_FILTER:
+    case IUI_CHIP_FILTER:
         if (is_selected) {
             /* Selected: secondary_container fill */
             draw_container = true;
@@ -161,10 +160,11 @@ static bool iui_chip_internal(iui_context *ctx,
             draw_outline = true;
             outline_color = ctx->colors.outline;
             text_color = ctx->colors.on_surface;
+            icon_color = ctx->colors.primary;
         }
         break;
 
-    case CHIP_STYLE_INPUT:
+    case IUI_CHIP_INPUT:
         /* Input: surface_container_low + outline */
         draw_container = true;
         draw_outline = true;
@@ -174,11 +174,12 @@ static bool iui_chip_internal(iui_context *ctx,
         icon_color = ctx->colors.on_surface_variant;
         break;
 
-    case CHIP_STYLE_SUGGESTION:
+    case IUI_CHIP_SUGGESTION:
         /* Suggestion: surface_container_low background */
         draw_container = true;
         container_color = ctx->colors.surface_container_low;
         text_color = ctx->colors.on_surface_variant;
+        icon_color = ctx->colors.primary;
         break;
     }
 
@@ -297,13 +298,12 @@ static bool iui_chip_internal(iui_context *ctx,
         float icon_cx = content_x + icon_size * 0.5f;
         float icon_cy = center_y;
 
-        if (style == CHIP_STYLE_FILTER && is_selected) {
+        if (type == IUI_CHIP_FILTER && is_selected) {
             /* Draw checkmark for selected filter chip */
             iui_draw_icon_check(ctx, icon_cx, icon_cy, icon_size, icon_color);
         } else if (icon) {
             /* Draw custom icon */
-            iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icon,
-                              icon_color);
+            iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, icon, icon_color);
         }
         content_x += icon_size + IUI_CHIP_ICON_LABEL_GAP;
     }
@@ -316,47 +316,19 @@ static bool iui_chip_internal(iui_context *ctx,
     if (has_trailing_icon) {
         float trailing_cx = trailing_icon_rect.x + icon_size * 0.5f;
         float trailing_cy = center_y;
-        iui_draw_fab_icon(ctx, trailing_cx, trailing_cy, icon_size, "close",
-                          icon_color);
+        iui_draw_icon(ctx, trailing_cx, trailing_cy, icon_size, "close",
+                      icon_color);
     }
 
     /* Handle click */
     bool clicked = (state == IUI_STATE_PRESSED && !trailing_clicked);
 
     /* Toggle state on click for filter chips */
-    if (clicked && style == CHIP_STYLE_FILTER && selected)
+    if (clicked && type == IUI_CHIP_FILTER && selected)
         *selected = !*selected;
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
     IUI_MD3_TRACK_CHIP(touch_rect, corner_radius);
 
     return clicked;
-}
-
-/* Assist Chip - Contextual action */
-bool iui_chip_assist(iui_context *ctx, const char *label, const char *icon)
-{
-    return iui_chip_internal(ctx, label, icon, CHIP_STYLE_ASSIST, NULL, NULL);
-}
-
-/* Filter Chip - Toggleable selection */
-bool iui_chip_filter(iui_context *ctx, const char *label, bool *selected)
-{
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_FILTER, selected,
-                             NULL);
-}
-
-/* Input Chip - User-entered information with remove action */
-bool iui_chip_input(iui_context *ctx, const char *label, bool *removed)
-{
-    if (removed)
-        *removed = false; /* Reset removed flag */
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_INPUT, NULL, removed);
-}
-
-/* Suggestion Chip - Dynamic suggestion */
-bool iui_chip_suggestion(iui_context *ctx, const char *label)
-{
-    return iui_chip_internal(ctx, label, NULL, CHIP_STYLE_SUGGESTION, NULL,
-                             NULL);
 }

@@ -8,6 +8,21 @@
 
 #include "internal.h"
 
+/* Flat (no shadow) FAB used inside navigation containers */
+static bool nav_fab(iui_context *ctx,
+                    iui_rect_t rect,
+                    iui_fab_metrics_t fab,
+                    const char *icon)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    iui_emit_box(ctx, rect, fab.corner, ctx->colors.primary_container);
+    iui_draw_hover_layer(ctx, rect, fab.corner,
+                         ctx->colors.on_primary_container, state);
+    iui_draw_icon(ctx, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f,
+                  fab.icon, icon, ctx->colors.on_primary_container);
+    return state == IUI_STATE_PRESSED;
+}
+
 /* Navigation Rail */
 
 void iui_nav_rail_begin(iui_context *ctx,
@@ -47,28 +62,10 @@ bool iui_nav_rail_fab(iui_context *ctx,
 
     float rail_width =
         state->expanded ? IUI_NAV_RAIL_EXPANDED_WIDTH : IUI_NAV_RAIL_WIDTH;
-    float fab_size = IUI_FAB_SIZE;
-    float fab_x = state->x + (rail_width - fab_size) * 0.5f;
-    float fab_y = state->y + 16.f;
-
-    iui_rect_t fab_rect = {fab_x, fab_y, fab_size, fab_size};
-    iui_state_t comp_state = iui_get_component_state(ctx, fab_rect, false);
-
-    /* Draw FAB background */
-    uint32_t fab_bg = ctx->colors.primary_container;
-    iui_emit_box(ctx, fab_rect, IUI_FAB_CORNER_RADIUS, fab_bg);
-
-    /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, fab_rect, IUI_FAB_CORNER_RADIUS,
-                         ctx->colors.on_primary_container, comp_state);
-
-    /* Draw FAB icon */
-    float icon_cx = fab_x + fab_size * 0.5f;
-    float icon_cy = fab_y + fab_size * 0.5f;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_FAB_ICON_SIZE, icon,
-                      ctx->colors.on_primary_container);
-
-    return comp_state == IUI_STATE_PRESSED;
+    iui_fab_metrics_t fab = iui_fab_metrics(IUI_FAB_STANDARD);
+    iui_rect_t fab_rect = {state->x + (rail_width - fab.size) * 0.5f,
+                           state->y + 16.f, fab.size, fab.size};
+    return nav_fab(ctx, fab_rect, fab, icon);
 }
 
 bool iui_nav_rail_item(iui_context *ctx,
@@ -136,15 +133,13 @@ bool iui_nav_rail_item(iui_context *ctx,
     }
 
     /* Draw state layer on hover/press */
-    if (iui_state_is_interactive(comp_state) && !selected) {
-        uint32_t layer_color = iui_state_layer(ctx->colors.on_surface,
-                                               iui_state_get_alpha(comp_state));
-        float indicator_x =
-            state->x + (rail_width - IUI_NAV_RAIL_INDICATOR_WIDTH) * 0.5f;
-        iui_rect_t hover_rect = {indicator_x, indicator_y,
-                                 IUI_NAV_RAIL_INDICATOR_WIDTH,
-                                 IUI_NAV_RAIL_INDICATOR_HEIGHT};
-        iui_emit_box(ctx, hover_rect, IUI_NAV_RAIL_CORNER_RADIUS, layer_color);
+    if (!selected) {
+        iui_rect_t hover_rect = {
+            state->x + (rail_width - IUI_NAV_RAIL_INDICATOR_WIDTH) * 0.5f,
+            indicator_y, IUI_NAV_RAIL_INDICATOR_WIDTH,
+            IUI_NAV_RAIL_INDICATOR_HEIGHT};
+        iui_draw_hover_layer(ctx, hover_rect, IUI_NAV_RAIL_CORNER_RADIUS,
+                             ctx->colors.on_surface, comp_state);
     }
 
     /* Draw icon — centered inside the indicator */
@@ -157,8 +152,8 @@ bool iui_nav_rail_item(iui_context *ctx,
 
     uint32_t icon_color = selected ? ctx->colors.on_secondary_container
                                    : ctx->colors.on_surface_variant;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_NAV_RAIL_ICON_SIZE, icon,
-                      icon_color);
+    iui_draw_icon(ctx, icon_cx, icon_cy, IUI_NAV_RAIL_ICON_SIZE, icon,
+                  icon_color);
 
     /* Draw label */
     if (label) {
@@ -195,12 +190,6 @@ void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state)
     if (state->clipped)
         iui_pop_clip(ctx);
     state->clipped = false;
-}
-
-void iui_nav_rail_toggle(iui_nav_rail_state *state)
-{
-    if (state)
-        state->expanded = !state->expanded;
 }
 
 /* Navigation Bar */
@@ -271,24 +260,22 @@ bool iui_nav_bar_item(iui_context *ctx,
     }
 
     /* Draw state layer on hover/press */
-    if (iui_state_is_interactive(comp_state) && !selected) {
-        uint32_t layer_color = iui_state_layer(ctx->colors.on_surface,
-                                               iui_state_get_alpha(comp_state));
-        float indicator_x =
-            item_x + (item_width - IUI_NAV_BAR_INDICATOR_WIDTH) * 0.5f;
-        iui_rect_t hover_rect = {indicator_x, indicator_y,
-                                 IUI_NAV_BAR_INDICATOR_WIDTH,
-                                 IUI_NAV_BAR_INDICATOR_HEIGHT};
-        iui_emit_box(ctx, hover_rect, IUI_NAV_BAR_INDICATOR_HEIGHT * 0.5f,
-                     layer_color);
+    if (!selected) {
+        iui_rect_t hover_rect = {
+            item_x + (item_width - IUI_NAV_BAR_INDICATOR_WIDTH) * 0.5f,
+            indicator_y, IUI_NAV_BAR_INDICATOR_WIDTH,
+            IUI_NAV_BAR_INDICATOR_HEIGHT};
+        iui_draw_hover_layer(ctx, hover_rect,
+                             IUI_NAV_BAR_INDICATOR_HEIGHT * 0.5f,
+                             ctx->colors.on_surface, comp_state);
     }
 
     /* Draw icon */
     float icon_cx = item_x + item_width * 0.5f;
     uint32_t icon_color = selected ? ctx->colors.on_secondary_container
                                    : ctx->colors.on_surface_variant;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_NAV_BAR_ICON_SIZE, icon,
-                      icon_color);
+    iui_draw_icon(ctx, icon_cx, icon_cy, IUI_NAV_BAR_ICON_SIZE, icon,
+                  icon_color);
 
     /* Draw label */
     if (label) {
@@ -343,18 +330,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     if (!ctx || !state)
         return false;
 
-    /* Animate open/close */
-    float target = state->open ? 1.0f : 0.0f;
-    float speed = 8.0f;
-    if (state->anim_progress < target) {
-        state->anim_progress += ctx->delta_time * speed;
-        if (state->anim_progress > target)
-            state->anim_progress = target;
-    } else if (state->anim_progress > target) {
-        state->anim_progress -= ctx->delta_time * speed;
-        if (state->anim_progress < target)
-            state->anim_progress = target;
-    }
+    iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
     /* Don't render if fully closed */
     if (state->anim_progress <= 0.0f && !state->open)
@@ -375,7 +351,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
         iui_emit_box(ctx, screen_rect, 0.f,
-                     (scrim_alpha << 24) | (ctx->colors.scrim & 0x00FFFFFF));
+                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
 
         /* Push modal layer for input blocking (0 on stack overflow) */
         state->layer_id = iui_push_layer(ctx, 100);
@@ -426,13 +402,11 @@ bool iui_nav_drawer_item(iui_context *ctx,
     bool selected = (state->selected == index);
 
     /* Draw selection or hover background */
-    if (selected) {
+    if (selected)
         iui_emit_box(ctx, item_rect, 28.f, ctx->colors.secondary_container);
-    } else if (iui_state_is_interactive(comp_state)) {
-        uint32_t layer_color = iui_state_layer(ctx->colors.on_surface,
-                                               iui_state_get_alpha(comp_state));
-        iui_emit_box(ctx, item_rect, 28.f, layer_color);
-    }
+    else
+        iui_draw_hover_layer(ctx, item_rect, 28.f, ctx->colors.on_surface,
+                             comp_state);
 
     /* Draw icon */
     if (icon) {
@@ -441,8 +415,8 @@ bool iui_nav_drawer_item(iui_context *ctx,
         float icon_cy = item_y + IUI_NAV_DRAWER_ITEM_HEIGHT * 0.5f;
         uint32_t icon_color = selected ? ctx->colors.on_secondary_container
                                        : ctx->colors.on_surface_variant;
-        iui_draw_fab_icon(ctx, icon_x, icon_cy, IUI_LIST_ICON_SIZE, icon,
-                          icon_color);
+        iui_draw_icon(ctx, icon_x, icon_cy, IUI_LIST_ICON_SIZE, icon,
+                      icon_color);
     }
 
     /* Draw label */
@@ -544,17 +518,9 @@ bool iui_bottom_app_bar_action(iui_context *ctx,
 
     iui_rect_t action_rect = {action_x, action_y, container_size,
                               container_size};
-    iui_state_t comp_state = iui_get_component_state(ctx, action_rect, false);
-
-    /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, action_rect, container_size * 0.5f,
-                         ctx->colors.on_surface, comp_state);
-
-    /* Draw icon */
-    float icon_cx = action_x + container_size * 0.5f;
-    float icon_cy = action_y + container_size * 0.5f;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, IUI_BOTTOM_APP_BAR_ICON_SIZE, icon,
-                      ctx->colors.on_surface_variant);
+    iui_state_t comp_state =
+        iui_icon_action(ctx, action_rect, icon, IUI_BOTTOM_APP_BAR_ICON_SIZE,
+                        ctx->colors.on_surface, ctx->colors.on_surface_variant);
 
     state->action_count++;
 
@@ -570,48 +536,12 @@ bool iui_bottom_app_bar_fab(iui_context *ctx,
         return false;
 
     /* FAB positioned on the right side */
-    float fab_size, corner_radius, icon_size;
-
-    switch (size) {
-    case IUI_FAB_SMALL:
-        fab_size = 40.f;
-        corner_radius = 12.f;
-        icon_size = 24.f;
-        break;
-    case IUI_FAB_LARGE:
-        fab_size = IUI_FAB_LARGE_SIZE;
-        corner_radius = IUI_FAB_LARGE_CORNER_RADIUS;
-        icon_size = IUI_FAB_LARGE_ICON_SIZE;
-        break;
-    case IUI_FAB_STANDARD:
-    default:
-        fab_size = IUI_FAB_SIZE;
-        corner_radius = IUI_FAB_CORNER_RADIUS;
-        icon_size = IUI_FAB_ICON_SIZE;
-        break;
-    }
-
-    float fab_x =
-        state->x + state->width - fab_size - IUI_BOTTOM_APP_BAR_FAB_OFFSET;
-    float fab_y = state->y + (IUI_BOTTOM_APP_BAR_HEIGHT - fab_size) * 0.5f;
-
-    iui_rect_t fab_rect = {fab_x, fab_y, fab_size, fab_size};
-    iui_state_t comp_state = iui_get_component_state(ctx, fab_rect, false);
-
-    /* Draw FAB background */
-    iui_emit_box(ctx, fab_rect, corner_radius, ctx->colors.primary_container);
-
-    /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, fab_rect, corner_radius,
-                         ctx->colors.on_primary_container, comp_state);
-
-    /* Draw FAB icon */
-    float icon_cx = fab_x + fab_size * 0.5f;
-    float icon_cy = fab_y + fab_size * 0.5f;
-    iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icon,
-                      ctx->colors.on_primary_container);
-
-    return comp_state == IUI_STATE_PRESSED;
+    iui_fab_metrics_t fab = iui_fab_metrics(size);
+    iui_rect_t fab_rect = {
+        state->x + state->width - fab.size - IUI_BOTTOM_APP_BAR_FAB_OFFSET,
+        state->y + (IUI_BOTTOM_APP_BAR_HEIGHT - fab.size) * 0.5f, fab.size,
+        fab.size};
+    return nav_fab(ctx, fab_rect, fab, icon);
 }
 
 void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
@@ -629,13 +559,13 @@ void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
 void iui_side_sheet_open(iui_side_sheet_state *state)
 {
     if (state)
-        state->is_open = true;
+        state->open = true;
 }
 
 void iui_side_sheet_close(iui_side_sheet_state *state)
 {
     if (state)
-        state->is_open = false;
+        state->open = false;
 }
 
 bool iui_side_sheet_begin(iui_context *ctx,
@@ -646,21 +576,10 @@ bool iui_side_sheet_begin(iui_context *ctx,
     if (!ctx || !state)
         return false;
 
-    /* Handle animation */
-    float target = state->is_open ? 1.0f : 0.0f;
-    float speed = 8.0f;
-    if (state->anim_progress < target) {
-        state->anim_progress += ctx->delta_time * speed;
-        if (state->anim_progress > target)
-            state->anim_progress = target;
-    } else if (state->anim_progress > target) {
-        state->anim_progress -= ctx->delta_time * speed;
-        if (state->anim_progress < target)
-            state->anim_progress = target;
-    }
+    iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
     /* Close if fully hidden */
-    if (!state->is_open && state->anim_progress < 0.01f) {
+    if (!state->open && state->anim_progress < 0.01f) {
         state->anim_progress = 0.0f;
         if (state->modal)
             iui_modal_release(ctx, "side_sheet_modal");
@@ -697,9 +616,8 @@ bool iui_side_sheet_begin(iui_context *ctx,
 
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
-        uint32_t scrim_color =
-            (scrim_alpha << 24) | (ctx->colors.scrim & 0x00FFFFFF);
-        iui_emit_box(ctx, screen_rect, 0.f, scrim_color);
+        iui_emit_box(ctx, screen_rect, 0.f,
+                     iui_state_layer(ctx->colors.scrim, scrim_alpha));
 
         /* Close on scrim click (protect against opening click release using
          * frames_since_open, similar to iui_modal_should_close) */
@@ -782,6 +700,6 @@ void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
     if (state->modal && state->anim_progress > 0.0f)
         iui_end_modal(ctx);
 
-    if (state->modal && !state->is_open && state->anim_progress < 0.01f)
+    if (state->modal && !state->open && state->anim_progress < 0.01f)
         iui_modal_release(ctx, "side_sheet_modal");
 }

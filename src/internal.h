@@ -47,12 +47,6 @@
 #endif
 
 /* Performance optimization constants */
-#ifndef IUI_DRAW_CMD_BUFFER_SIZE
-#define IUI_DRAW_CMD_BUFFER_SIZE 256 /* max draw commands per batch */
-#endif
-#ifndef IUI_DIRTY_REGION_SIZE
-#define IUI_DIRTY_REGION_SIZE 32 /* max dirty regions to track */
-#endif
 #ifndef IUI_TEXT_CACHE_SIZE
 #define IUI_TEXT_CACHE_SIZE 64 /* text width cache entries */
 #endif
@@ -63,9 +57,14 @@
 #define IUI_TEXT_CACHE_DECAY_COUNT 4 /* entries to age per frame */
 #endif
 
+#define IUI_TEXT_CACHE_KEY_SIZE 64
+
 /* Text cache uses (size - 1) bitmask for indexing; must be power of two */
-_Static_assert((IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
+_Static_assert(IUI_TEXT_CACHE_SIZE > 0 &&
+                   (IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
                "IUI_TEXT_CACHE_SIZE must be a power of two");
+
+_Static_assert(IUI_TEXT_CACHE_PROBE_LEN > 0, "Text cache must probe a slot");
 
 /* Per-frame field tracking constants */
 #ifndef IUI_MAX_TRACKED_TEXTFIELDS
@@ -182,13 +181,11 @@ typedef struct {
 } iui_vec2;
 
 typedef struct {
-    const char *name;
     uint32_t id;
     iui_vec2 pos;
     float width, height;
     float min_width, min_height;
     uint32_t options;
-    bool closed;
 } iui_window;
 
 typedef struct {
@@ -211,10 +208,8 @@ typedef struct {
 
 /* Blocking region for input layer system */
 typedef struct {
-    iui_rect_t bounds;      /* Bounds that blocks input */
-    int layer_id, z_order;  /* Layer ID and z-order */
-    int registration_order; /* Order within frame */
-    bool blocks_input;      /* If true, input blocks below */
+    iui_rect_t bounds;     /* Bounds that blocks input */
+    int layer_id, z_order; /* Layer ID and z-order */
 } iui_block_region_t;
 
 /* Layer stack entry for nested overlays */
@@ -229,7 +224,6 @@ typedef struct {
     iui_block_region_t regions[2][IUI_MAX_BLOCKING_REGIONS];
     int region_count[2]; /* Count per buffer */
     int current_buffer;  /* 0 or 1, swapped each frame */
-    int next_reg_order;  /* Registration order counter */
 
     /* Layer stack for nested overlays (stores both ID and z_order) */
     iui_layer_entry_t layer_stack[IUI_MAX_INPUT_LAYERS];
@@ -248,37 +242,6 @@ typedef struct {
     uint32_t id;           /* hash of the modal's identifier */
     int layer_id;          /* input layer ID for unified modal system */
 } iui_modal_state;
-
-/* Focus trap state for accessibility
- * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
- * When active, focus navigation is constrained to the trapped layer.
- */
-typedef struct {
-    int layer_id;            /* layer ID to trap focus within (0 = none) */
-    int first_focusable_idx; /* first focusable widget index in trap */
-    int last_focusable_idx;  /* last focusable widget index in trap */
-    bool active;             /* true when focus trap is active */
-} iui_focus_trap_state;
-
-/* Input capture state for drag operations
- * Prevents accidental activation when mouse enters component mid-drag.
- */
-typedef struct {
-    uint32_t owner_id;        /* hash of widget owning capture (0 = none) */
-    float bounds_x, bounds_y; /* capture bounds position */
-    float bounds_w, bounds_h; /* capture bounds size */
-    bool active;              /* true when capture is active */
-    bool require_start; /* if true, require mouse down started in bounds */
-} iui_input_capture_state;
-
-/* IME (Input Method Editor) state for international text input
- * Reference: raym3 NativeTextInput.h
- */
-typedef struct {
-    char composing_text[64]; /* text being composed (not yet committed) */
-    int composing_cursor;    /* cursor position within composing text */
-    bool is_composing;       /* true when IME composition is active */
-} iui_ime_state;
 
 typedef struct {
     uint16_t minx, miny, maxx, maxy;
@@ -306,59 +269,6 @@ typedef struct {
 
 /* Performance optimization structures */
 
-/* Draw command types for batching */
-typedef enum iui_draw_cmd_type {
-    IUI_CMD_RECT,   /* filled rectangle */
-    IUI_CMD_TEXT,   /* text string */
-    IUI_CMD_LINE,   /* line segment */
-    IUI_CMD_CIRCLE, /* circle (fill and/or stroke) */
-    IUI_CMD_ARC,    /* arc segment */
-} iui_draw_cmd_type_t;
-
-/* Draw command data */
-typedef struct {
-    iui_draw_cmd_type_t type;
-    union {
-        struct {
-            float x, y, w, h, radius;
-        } rect;
-        struct {
-            float x, y;
-            char text[64]; /* inline text buffer */
-        } text;
-        struct {
-            float x0, y0, x1, y1, width;
-        } line;
-        struct {
-            float cx, cy, radius;
-            uint32_t fill_color;
-            float stroke_width;
-        } circle;
-        struct {
-            float cx, cy, radius;
-            float start_angle, end_angle, width;
-        } arc;
-    } data;
-    uint32_t color;     /* primary color */
-    uint32_t color2;    /* secondary color (stroke for circle) */
-    iui_clip_rect clip; /* clip rect at time of command */
-} iui_draw_cmd;
-
-/* Draw call batch state */
-typedef struct {
-    iui_draw_cmd commands[IUI_DRAW_CMD_BUFFER_SIZE];
-    int count;
-    bool enabled;
-} iui_draw_batch;
-
-/* Dirty rectangle tracking state */
-typedef struct {
-    iui_rect_t regions[IUI_DIRTY_REGION_SIZE];
-    int count;
-    bool full_redraw; /* true = entire screen is dirty */
-    bool enabled;
-} iui_dirty_state;
-
 /* Per-frame ink-bounds tracking: union bounding box of all draw calls.
  * Backend can use this to blit only the drawn region instead of the full
  * framebuffer. Reset each frame in iui_begin_frame().
@@ -371,8 +281,8 @@ typedef struct {
 
 /* Text width cache entry */
 typedef struct {
-    uint32_t hash;    /* 0 = empty slot */
-    const char *text; /* pointer for collision detection */
+    uint32_t hash; /* 0 = empty slot */
+    char text[IUI_TEXT_CACHE_KEY_SIZE];
     /* font size at cache time (prevents cross-size poisoning) */
     float font_height;
     float width;  /* cached width */
@@ -422,13 +332,11 @@ struct iui_context {
     /* WARM PATH - Modal and Input Layer */
     iui_modal_state modal;
     iui_layer_state_t input_layer;
-    iui_input_capture_state input_capture;
-    iui_focus_trap_state focus_trap;
 
     /* WARM PATH - Animation and Interaction */
     iui_animation animation;
     iui_hover hover;
-    void *dragging_object;
+    iui_window *dragging_window;
     iui_vec2 dragging_offset;
 
     /* WARM PATH - Text Editing (ptr -> size_t -> float to avoid padding) */
@@ -466,14 +374,10 @@ struct iui_context {
         float action_x, bar_y, bar_height;
     } appbar;
 
-    int menu_item_index;
-    float menu_prev_height;
-
     struct {
         bool open;
         float x, y, width;
-        int hovered_index;
-        int frames_since_open;
+        bool click_ready;
         const int *selected;
     } dropdown;
 
@@ -490,27 +394,20 @@ struct iui_context {
     iui_typography_scale typography;
     iui_shape_tokens shapes;
     iui_spacing_tokens spacing;
-    float pen_width, font_ascent_px, font_descent_px;
+    int font_ascent; /* Built-in glyph units */
 
     /* COLD PATH - Accessibility */
     iui_a11y_callbacks a11y_callbacks;
-    iui_a11y_hint a11y_stack[8];
-    int a11y_stack_depth;
-    bool a11y_enabled;
-
-    /* COLD PATH - IME and Clipboard */
-    iui_ime_state ime;
-    iui_clipboard_t clipboard;
 
     /* COLD PATH - Window Management */
     iui_window windows[IUI_MAX_WINDOWS];
     iui_window *resizing_window;
     uint32_t num_windows;
+    float window_title_min_width;
+    int window_clip_depth;
 
     /* COLD PATH - Large Arrays (focus navigation, ~1.5KB) */
     uint32_t focus_order[IUI_MAX_FOCUSABLE_WIDGETS];
-    iui_rect_t focus_rects[IUI_MAX_FOCUSABLE_WIDGETS];
-    float focus_corners[IUI_MAX_FOCUSABLE_WIDGETS];
 
     /* COLD PATH - ID Stack and String Buffer */
     uint32_t id_stack[IUI_ID_STACK_SIZE];
@@ -518,10 +415,8 @@ struct iui_context {
     char string_buffer[IUI_STRING_BUFFER_SIZE];
 
     /* PERFORMANCE SYSTEMS - Optimization Caches */
-    iui_dirty_state dirty;
     iui_ink_bounds_t ink_bounds;
     iui_text_cache_state text_cache;
-    iui_draw_batch batch;
     iui_field_tracking field_tracking;
 };
 
@@ -541,6 +436,13 @@ static inline bool in_rect(const iui_rect_t *rect, iui_vec2 pos)
 {
     return ((pos.x >= rect->x) && (pos.x < rect->x + rect->width) &&
             (pos.y >= rect->y) && (pos.y < rect->y + rect->height));
+}
+
+static inline bool iui_rect_intersects(iui_rect_t a, iui_rect_t b)
+{
+    return a.width > 0.f && a.height > 0.f && b.width > 0.f && b.height > 0.f &&
+           a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+           b.y < a.y + a.height;
 }
 
 static inline void expand_rect(iui_rect_t *rect, float amount)
@@ -615,7 +517,7 @@ static inline size_t iui_safe_copy(char *dst,
  */
 static inline uint16_t iui_float_to_u16(float v)
 {
-    if (v <= 0.f)
+    if (!(v > 0.f))
         return 0;
     if (v >= (float) UINT16_MAX)
         return UINT16_MAX;
@@ -624,54 +526,66 @@ static inline uint16_t iui_float_to_u16(float v)
 
 /* Core internal functions (iui_core.c) */
 
-/* Hash function (FNV-1a) */
-static inline uint32_t iui_hash(const void *data, size_t length)
+/* Append bytes to an FNV-1a hash. */
+static inline uint32_t iui_hash_extend(uint32_t hash,
+                                       const void *data,
+                                       size_t length)
 {
-    uint32_t hash = 0x811c9dc5;
-    const uint8_t *p = (uint8_t *) data;
+    const unsigned char *bytes = data;
     for (size_t i = 0; i < length; ++i)
-        hash = (hash ^ *p++) * 0x01000193;
+        hash = (hash ^ bytes[i]) * 0x01000193u;
     return hash;
 }
 
-/* Hash a null-terminated string for widget IDs */
+static inline uint32_t iui_hash(const void *data, size_t length)
+{
+    return iui_hash_extend(0x811c9dc5u, data, length);
+}
+
 static inline uint32_t iui_hash_str(const char *str)
 {
-    return iui_hash(str, strlen(str));
+    return str ? iui_hash(str, strlen(str)) : iui_hash(NULL, 0);
 }
 
-/* Generate position-based widget ID safely (avoids multiplication overflow).
- * Uses same *1000 scaling as original but with clamping for large values. */
+/* Quantize signed positions and hash the axes in order. */
 static inline uint32_t iui_hash_pos(float x, float y)
 {
-    /* Clamp to prevent overflow: max safe value is UINT32_MAX/1000 ~ 4.29M */
-    const float max_coord = 4000000.0f;
-    float cx = (x > max_coord) ? max_coord : ((x < 0.f) ? 0.f : x);
-    float cy = (y > max_coord) ? max_coord : ((y < 0.f) ? 0.f : y);
-    return (uint32_t) (cx * 1000.f) ^ (uint32_t) (cy * 1000.f);
+    const float limit = 2000000.f;
+    int32_t coords[] = {
+        (int32_t) (clamp_float(-limit, limit, isnan(x) ? 0.f : x) * 1000.f),
+        (int32_t) (clamp_float(-limit, limit, isnan(y) ? 0.f : y) * 1000.f),
+    };
+    return iui_hash(coords, sizeof(coords));
 }
 
-/* Generate unique widget ID from label string and bounding rect.
- * Combines label hash with position for stable per-instance identity.
- *
- * Design Rationale:
- *   Position is intentionally included to allow duplicate labels in different
- *   locations (e.g., multiple "OK" buttons in a dialog row). This is a common
- *   immediate-mode UI pattern where the same label appears multiple times.
- *
- * Trade-off:
- *   If widgets move (e.g., list reordering), their IDs change and active state
- *   (focus, press, drag) is lost. For dynamic lists, use iui_push_id()/pop_id()
- *   with a stable index instead of relying on position.
- *
- * Alternative for dynamic content:
- *   iui_push_id(ctx, item_index);
- *   iui_button(ctx, "Delete", ...);  // ID based on stack, not position
- *   iui_pop_id(ctx);
- */
-static inline uint32_t iui_widget_id(const char *label, iui_rect_t rect)
+static inline uint32_t iui_id_seed(const iui_context *ctx)
 {
-    return iui_hash_str(label) ^ iui_hash_pos(rect.x, rect.y);
+    if (ctx->id_stack_index > 0)
+        return ctx->id_stack[ctx->id_stack_index - 1];
+    return 0x811c9dc5u;
+}
+
+static inline uint32_t iui_label_id(const iui_context *ctx, const char *label)
+{
+    uint32_t id =
+        iui_hash_extend(iui_id_seed(ctx), label, label ? strlen(label) : 0);
+    return id ? id : 1;
+}
+
+static inline uint32_t iui_widget_id(const iui_context *ctx,
+                                     const char *label,
+                                     iui_rect_t rect)
+{
+    uint32_t id = iui_label_id(ctx, label);
+    if (ctx->id_stack_index > 0)
+        return id;
+
+    uint32_t key[] = {
+        ctx->current_window ? ctx->current_window->id : 0,
+        iui_hash_pos(rect.x, rect.y),
+    };
+    id = iui_hash_extend(id, key, sizeof(key));
+    return id ? id : 1;
 }
 
 /* Color blending - clamp t to [0,1] to prevent integer overflow */
@@ -768,7 +682,7 @@ static inline size_t iui_utf8_next(const char *buffer, size_t pos, size_t len)
     if (pos >= len)
         return len;
     size_t cp_len = iui_utf8_codepoint_len((unsigned char) buffer[pos]);
-    return (pos + cp_len > len) ? len : pos + cp_len;
+    return cp_len > len - pos ? len : pos + cp_len;
 }
 
 /* Move to the previous UTF-8 code point boundary.
@@ -794,28 +708,26 @@ static inline uint32_t iui_utf8_decode(const char *buffer,
                                        size_t len)
 {
     if (pos >= len)
-        return 0xFFFD; /* Out of bounds */
-    unsigned char c = (unsigned char) buffer[pos];
-    if ((c & 0x80) == 0)
-        return c; /* ASCII */
-    if ((c & 0xE0) == 0xC0) {
-        if (pos + 1 >= len)
-            return 0xFFFD; /* Truncated */
-        return ((c & 0x1F) << 6) | (buffer[pos + 1] & 0x3F);
+        return 0xFFFD;
+
+    unsigned char first = (unsigned char) buffer[pos];
+    if (first < 0x80)
+        return first;
+    size_t count = iui_utf8_codepoint_len(first);
+    if (count == 1 || count > len - pos)
+        return 0xFFFD;
+
+    static const uint32_t minimum[] = {0, 0, 0x80, 0x800, 0x10000};
+    uint32_t cp = first & (0x7Fu >> count);
+    for (size_t i = 1; i < count; i++) {
+        unsigned char byte = (unsigned char) buffer[pos + i];
+        if (!iui_utf8_is_continuation(byte))
+            return 0xFFFD;
+        cp = (cp << 6) | (byte & 0x3F);
     }
-    if ((c & 0xF0) == 0xE0) {
-        if (pos + 2 >= len)
-            return 0xFFFD; /* Truncated */
-        return ((c & 0x0F) << 12) | ((buffer[pos + 1] & 0x3F) << 6) |
-               (buffer[pos + 2] & 0x3F);
-    }
-    if ((c & 0xF8) == 0xF0) {
-        if (pos + 3 >= len)
-            return 0xFFFD; /* Truncated */
-        return ((c & 0x07) << 18) | ((buffer[pos + 1] & 0x3F) << 12) |
-               ((buffer[pos + 2] & 0x3F) << 6) | (buffer[pos + 3] & 0x3F);
-    }
-    return 0xFFFD; /* Invalid lead byte */
+    if (cp < minimum[count] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+        return 0xFFFD;
+    return cp;
 }
 
 /* Check if a Unicode code point is a word character (letters, digits, _).
@@ -893,6 +805,41 @@ static inline size_t iui_utf8_encode(uint32_t cp, char *out)
     return 4;
 }
 
+/* Validate a caller-owned edit buffer without reading past its capacity. */
+static inline bool iui_edit_buffer_valid(const char *buffer, size_t size)
+{
+    return buffer && size > 0 && memchr(buffer, '\0', size) != NULL;
+}
+
+static inline size_t iui_utf8_clamp_pos(const char *buffer,
+                                        size_t pos,
+                                        size_t len)
+{
+    if (pos > len)
+        pos = len;
+    while (pos > 0 && iui_utf8_is_continuation((unsigned char) buffer[pos]))
+        pos--;
+    return pos;
+}
+
+/* Replace a span whose endpoints are UTF-8 boundaries. */
+static inline size_t iui_edit_insert(char *buffer,
+                                     size_t size,
+                                     size_t len,
+                                     size_t start,
+                                     size_t end,
+                                     uint32_t codepoint)
+{
+    char encoded[4];
+    size_t count = iui_utf8_encode(codepoint, encoded);
+    if (count >= size - (len - (end - start)))
+        return 0;
+
+    memmove(buffer + start + count, buffer + end, len - end + 1);
+    memcpy(buffer + start, encoded, count);
+    return count;
+}
+
 /* Common text edit input processing (reduces code duplication)
  * Returns true if text was modified, also updates cursor position.
  * Handles: char input, backspace, delete, cursor movement, home/end.
@@ -905,30 +852,21 @@ static inline bool iui_process_text_input(iui_context *ctx,
                                           size_t *cursor,
                                           bool handle_word_nav)
 {
+    if (!iui_edit_buffer_valid(buffer, buffer_size))
+        return false;
+
     bool modified = false;
     size_t len = strlen(buffer);
-    size_t pos = *cursor;
+    size_t pos = iui_utf8_clamp_pos(buffer, *cursor, len);
+    *cursor = pos;
 
-    /* Clamp cursor to valid UTF-8 boundary */
-    if (pos > len)
-        pos = len;
-
-    /* Ensure cursor is not on a continuation byte */
-    while (pos > 0 && iui_utf8_is_continuation((unsigned char) buffer[pos]))
-        pos--;
-    if (pos != *cursor)
-        *cursor = pos;
-
-    /* Character input - support full Unicode via char_input */
     if (ctx->char_input >= 32) {
-        char utf8_buf[4];
-        size_t cp_len = iui_utf8_encode(ctx->char_input, utf8_buf);
-        if (len + cp_len < buffer_size && pos + cp_len < buffer_size) {
-            memmove(buffer + pos + cp_len, buffer + pos, len - pos + 1);
-            memcpy(buffer + pos, utf8_buf, cp_len);
-            *cursor = pos + cp_len;
-            modified = true;
-        }
+        size_t inserted = iui_edit_insert(buffer, buffer_size, len, pos, pos,
+                                          ctx->char_input);
+        pos += inserted;
+        len += inserted;
+        *cursor = pos;
+        modified = inserted > 0;
     }
 
     /* Key handling with UTF-8 awareness */
@@ -1033,28 +971,25 @@ void iui_draw_textfield_icon(iui_context *ctx,
                              float cy,
                              float size,
                              uint32_t color);
-void iui_draw_fab_icon(iui_context *ctx,
-                       float cx,
-                       float cy,
-                       float size,
-                       const char *icon_name,
-                       uint32_t color);
+void iui_draw_icon(iui_context *ctx,
+                   float cx,
+                   float cy,
+                   float size,
+                   const char *icon_name,
+                   uint32_t color);
 
-/* Vector font rendering (implemented in core.c) */
+/* Vector font rendering (implemented in font.c) */
 void iui_draw_text_vec(iui_context *ctx,
                        float x,
                        float y,
                        const char *text,
                        uint32_t color);
-void iui_compute_vector_metrics(float font_height,
-                                float *out_ascent_px,
-                                float *out_descent_px);
-float iui_vector_pen_for_height(float font_height);
 float iui_codepoint_width_vec(uint32_t cp, float font_height);
 
-/* Theme globals (defined in iui_core.c) */
-extern const iui_theme_t g_theme_light;
-extern const iui_theme_t g_theme_dark;
+/* Width of @text in the built-in vector font at @font_height. Widgets measure
+ * through iui_get_text_width(), which uses the renderer and the text cache.
+ */
+float iui_text_width_vec(const char *text, float font_height);
 
 /* Typography, shape, and spacing token presets (defined in iui_core.c) */
 extern const iui_typography_scale iui_typography_scale_default;
@@ -1126,10 +1061,7 @@ void iui_input_layer_frame_begin(iui_context *ctx);
 
 /* Focus system functions (iui_core.c) */
 
-bool iui_register_focusable(iui_context *ctx,
-                            uint32_t id,
-                            iui_rect_t bounds,
-                            float corner);
+void iui_register_focusable(iui_context *ctx, uint32_t id);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
 
@@ -1137,59 +1069,15 @@ bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
 
 /* Performance optimization functions (draw.c, layout.c) */
 
-/* Draw call batching - internal functions (draw.c)
- * Note: iui_batch_enable(), iui_batch_count() are public, declared in iui.h
- */
-void iui_batch_init(iui_context *ctx);
-bool iui_batch_is_enabled(const iui_context *ctx);
-void iui_batch_flush(iui_context *ctx);
-bool iui_batch_add_rect(iui_context *ctx,
-                        float x,
-                        float y,
-                        float w,
-                        float h,
-                        float radius,
-                        uint32_t color);
-bool iui_batch_add_text(iui_context *ctx,
-                        float x,
-                        float y,
-                        const char *text,
-                        uint32_t color);
-bool iui_batch_add_line(iui_context *ctx,
-                        float x0,
-                        float y0,
-                        float x1,
-                        float y1,
-                        float width,
-                        uint32_t color);
-bool iui_batch_add_circle(iui_context *ctx,
-                          float cx,
-                          float cy,
-                          float radius,
-                          uint32_t fill_color,
-                          uint32_t stroke_color,
-                          float stroke_width);
-bool iui_batch_add_arc(iui_context *ctx,
-                       float cx,
-                       float cy,
-                       float radius,
-                       float start_angle,
-                       float end_angle,
-                       float width,
-                       uint32_t color);
-
 /* Ink-bounds tracking - internal functions (draw.c)
  *
  * Tracks the union bounding box of all draw calls within a frame.
- * Note: iui_ink_bounds_enable/get/valid are public in iui.h
+ *
+ * Note: iui_ink_bounds_enable/get are public in iui.h
  */
-void iui_ink_bounds_init(iui_context *ctx);
 void iui_ink_bounds_reset(iui_context *ctx);
 
-/* Internal draw emission: updates ink-bounds and routes through batch when
- * enabled. All internal code should call iui_emit_box() instead of
- * ctx->renderer.draw_box() directly.
- *
+/*
  * Branchless accumulation: reset initializes bounds to FLT_MAX/-FLT_MAX
  * so the first extend unconditionally wins all comparisons. Eliminates the
  * per-call 'valid' branch on Arm Cortex-M pipeline.
@@ -1207,10 +1095,9 @@ static inline void iui_ink_bounds_extend(iui_context *ctx,
      * untouched) and Inf corrupts the bounding box geometry. isfinite() is C99
      * <math.h>, typically a compiler builtin on ARM.
      */
-    if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h))
-        return;
-
     float x1 = x + w, y1 = y + h;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(x1) || !isfinite(y1))
+        return;
 
     /* Normalize: handle negative width/height */
     if (w < 0) {
@@ -1235,38 +1122,15 @@ static inline void iui_ink_bounds_extend(iui_context *ctx,
     ctx->ink_bounds.valid = true;
 }
 
-/* Universal draw emission: updates ink-bounds then routes to batch or
- * direct renderer.  All internal code should call iui_emit_box() instead
- * of ctx->renderer.draw_box() directly.
- */
 static inline void iui_emit_box(iui_context *ctx,
                                 iui_rect_t rect,
                                 float radius,
                                 uint32_t color)
 {
     iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height);
-    if (ctx->batch.enabled)
-        iui_batch_add_rect(ctx, rect.x, rect.y, rect.width, rect.height, radius,
-                           color);
-    else
-        ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
+    ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
 
-/* Dirty rectangle tracking - internal functions (layout.c)
- * Note: iui_dirty_enable/mark/invalidate_all/check/count are public in iui.h
- */
-void iui_dirty_init(iui_context *ctx);
-bool iui_dirty_is_enabled(const iui_context *ctx);
-void iui_dirty_clear(iui_context *ctx);
-bool iui_dirty_get_region(const iui_context *ctx, int index, iui_rect_t *out);
-
-/* Text width caching - internal functions (draw.c)
- * Note: iui_text_cache_enable/clear/stats are public, declared in iui.h
- */
-void iui_text_cache_init(iui_context *ctx);
-bool iui_text_cache_is_enabled(const iui_context *ctx);
-bool iui_text_cache_get(iui_context *ctx, const char *text, float *width);
-void iui_text_cache_put(iui_context *ctx, const char *text, float width);
 void iui_text_cache_frame_end(iui_context *ctx);
 
 /* Date/time, Dialog, and Internal widget implementations */
@@ -1277,7 +1141,7 @@ void iui_text_cache_frame_end(iui_context *ctx);
     void iui_text_##name(iui_context *ctx, iui_text_alignment_t alignment,  \
                          const char *string, ...)                           \
     {                                                                       \
-        if (!ctx->current_window || !string)                                \
+        if (!ctx || !ctx->current_window || !string)                        \
             return;                                                         \
         va_list args;                                                       \
         va_start(args, string);                                             \
@@ -1296,7 +1160,7 @@ void iui_text_cache_frame_end(iui_context *ctx);
     void iui_text_##name(iui_context *ctx, iui_text_alignment_t a,          \
                          const char *s, ...)                                \
     {                                                                       \
-        if (!ctx->current_window || !s)                                     \
+        if (!ctx || !ctx->current_window || !s)                             \
             return;                                                         \
         va_list args;                                                       \
         va_start(args, s);                                                  \
@@ -1309,7 +1173,9 @@ void iui_text_cache_frame_end(iui_context *ctx);
                         ctx->colors.on_surface, a);                         \
     }
 
-/* Note: iui_release_capture() is public, declared in iui.h */
+
+/* Current accessibility callbacks, or NULL if none is set (core.c) */
+const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx);
 
 /* Per-frame field tracking functions (core.c) */
 
@@ -1661,6 +1527,46 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
  * any single optional source file.
  */
 
+/* Overlay open/close animation speed (progress units per second) */
+#define IUI_OVERLAY_ANIM_SPEED 8.f
+
+/* Draw a hover/press state layer over @bounds.
+ * Unlike iui_draw_state_layer(), this draws nothing for the disabled state:
+ * MD3 conveys "disabled" by dimming content, not by an overlay.
+ */
+static inline void iui_draw_hover_layer(iui_context *ctx,
+                                        iui_rect_t bounds,
+                                        float corner,
+                                        uint32_t color,
+                                        iui_state_t state)
+{
+    if (iui_state_is_interactive(state))
+        iui_emit_box(ctx, bounds, corner,
+                     iui_state_layer(color, iui_state_get_alpha(state)));
+}
+
+/* Draw @text centered horizontally and vertically inside @rect */
+static inline void iui_draw_text_centered(iui_context *ctx,
+                                          iui_rect_t rect,
+                                          const char *text,
+                                          uint32_t color)
+{
+    float text_w = iui_get_text_width(ctx, text);
+    iui_internal_draw_text(ctx, rect.x + (rect.width - text_w) * 0.5f,
+                           rect.y + (rect.height - ctx->font_height) * 0.5f,
+                           text, color);
+}
+
+/* Step an overlay open/close animation toward 1 (open) or 0 (closed) */
+static inline void iui_anim_step(float *progress, bool open, float dt)
+{
+    float target = open ? 1.f : 0.f, step = dt * IUI_OVERLAY_ANIM_SPEED;
+    if (*progress < target)
+        *progress = fminf(target, *progress + step);
+    else if (*progress > target)
+        *progress = fmaxf(target, *progress - step);
+}
+
 /* Close the modal named @id if it is still active.
  * Overlays call this when they find themselves closed (by the user, by a
  * click handler, or by the caller clearing the state) so the modal does not
@@ -1691,6 +1597,87 @@ static inline void iui_overlay_modal_release(iui_context *ctx,
     if (*held) {
         iui_modal_release(ctx, id);
         *held = false;
+    }
+}
+
+/* Begin a centered modal surface (dialogs, pickers): enter the modal, block
+ * input behind @rect, then draw the scrim, elevation shadow and container.
+ */
+static inline void iui_modal_surface(iui_context *ctx,
+                                     const char *modal_id,
+                                     bool *modal_held,
+                                     iui_rect_t rect,
+                                     float corner,
+                                     float screen_width,
+                                     float screen_height)
+{
+    iui_overlay_modal_begin(ctx, modal_id, modal_held);
+    iui_register_blocking_region(ctx, rect);
+    iui_emit_box(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 0.f,
+                 ctx->colors.scrim);
+    iui_draw_shadow(ctx, rect, corner, IUI_ELEVATION_3);
+    iui_emit_box(ctx, rect, corner, ctx->colors.surface_container_high);
+}
+
+/* Draw a dialog action button (filled primary or text style) with a centered
+ * label. Returns the interaction state so callers can apply their own
+ * click-through protection before acting on IUI_STATE_PRESSED.
+ */
+static inline iui_state_t iui_dialog_button(iui_context *ctx,
+                                            iui_rect_t rect,
+                                            float corner,
+                                            const char *label,
+                                            bool filled)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    uint32_t fg = filled ? ctx->colors.on_primary : ctx->colors.primary;
+    if (filled)
+        iui_emit_box(ctx, rect, corner, ctx->colors.primary);
+    iui_draw_hover_layer(ctx, rect, corner, fg, state);
+    iui_draw_text_centered(ctx, rect, label, fg);
+    return state;
+}
+
+/* Draw a circular icon action (close, back, clear, ...) centered in @rect.
+ * Returns the interaction state of @rect.
+ */
+static inline iui_state_t iui_icon_action(iui_context *ctx,
+                                          iui_rect_t rect,
+                                          const char *icon,
+                                          float icon_size,
+                                          uint32_t layer_color,
+                                          uint32_t icon_color)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    iui_draw_hover_layer(ctx, rect, fminf(rect.width, rect.height) * 0.5f,
+                         layer_color, state);
+    iui_draw_icon(ctx, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f,
+                  icon_size, icon, icon_color);
+    return state;
+}
+
+/* MD3 FAB dimensions for a size variant (shared by FAB, navigation rail and
+ * bottom app bar FABs).
+ */
+typedef struct {
+    float size, corner, icon;
+} iui_fab_metrics_t;
+
+static inline iui_fab_metrics_t iui_fab_metrics(iui_fab_size_t size)
+{
+    switch (size) {
+    case IUI_FAB_SMALL:
+        return (iui_fab_metrics_t) {IUI_FAB_SMALL_SIZE,
+                                    IUI_FAB_SMALL_CORNER_RADIUS,
+                                    IUI_FAB_SMALL_ICON_SIZE};
+    case IUI_FAB_LARGE:
+        return (iui_fab_metrics_t) {IUI_FAB_LARGE_SIZE,
+                                    IUI_FAB_LARGE_CORNER_RADIUS,
+                                    IUI_FAB_LARGE_ICON_SIZE};
+    case IUI_FAB_STANDARD:
+    default:
+        return (iui_fab_metrics_t) {IUI_FAB_SIZE, IUI_FAB_CORNER_RADIUS,
+                                    IUI_FAB_ICON_SIZE};
     }
 }
 

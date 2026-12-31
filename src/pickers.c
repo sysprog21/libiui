@@ -51,6 +51,81 @@ static const char *iui_month_names[] = {
 /* Short weekday names */
 static const char *iui_weekday_short[] = {"S", "M", "T", "W", "T", "F", "S"};
 
+/* Shared picker chrome */
+
+#define PICKER_BUTTON_HEIGHT 40.f /* confirmation button height */
+
+typedef enum {
+    PICKER_ACTION_NONE,
+    PICKER_ACTION_CANCEL,
+    PICKER_ACTION_OK,
+} picker_action;
+
+/* Draw right-aligned "Cancel" (text) and "OK" (filled) buttons whose right
+ * edge is @right_x, and report which one is pressed this frame.
+ */
+static picker_action picker_confirm_buttons(iui_context *ctx,
+                                            float right_x,
+                                            float y)
+{
+    const float spacing = 8.f, padding_h = 24.f, h = PICKER_BUTTON_HEIGHT;
+    float cancel_w = iui_get_text_width(ctx, "Cancel") + padding_h * 2.f;
+    float ok_w = iui_get_text_width(ctx, "OK") + padding_h * 2.f;
+    float ok_x = right_x - ok_w;
+    float cancel_x = ok_x - spacing - cancel_w;
+
+    iui_state_t cancel =
+        iui_dialog_button(ctx, (iui_rect_t) {cancel_x, y, cancel_w, h},
+                          h * 0.5f, "Cancel", false);
+    iui_state_t ok = iui_dialog_button(ctx, (iui_rect_t) {ok_x, y, ok_w, h},
+                                       h * 0.5f, "OK", true);
+
+    if (cancel == IUI_STATE_PRESSED)
+        return PICKER_ACTION_CANCEL;
+    if (ok == IUI_STATE_PRESSED)
+        return PICKER_ACTION_OK;
+    return PICKER_ACTION_NONE;
+}
+
+/* Month navigation button with a chevron pointing left or right */
+static iui_state_t picker_nav_button(iui_context *ctx,
+                                     iui_rect_t rect,
+                                     bool forward)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    iui_draw_hover_layer(ctx, rect, rect.width * 0.5f, ctx->colors.on_surface,
+                         state);
+
+    const float arrow = 8.f;
+    float dir = forward ? 1.f : -1.f;
+    float cx = rect.x + rect.width * 0.5f, cy = rect.y + rect.height * 0.5f;
+    float tip_x = cx + dir * arrow * 0.5f, tail_x = cx - dir * arrow * 0.3f;
+    iui_draw_line_soft(ctx, tail_x, cy - arrow, tip_x, cy, 2.f,
+                       ctx->colors.on_surface);
+    iui_draw_line_soft(ctx, tip_x, cy, tail_x, cy + arrow, 2.f,
+                       ctx->colors.on_surface);
+    return state;
+}
+
+/* Selectable box with a centered label (time segments, AM/PM toggle).
+ * @text_h is the height used to center the label vertically.
+ */
+static iui_state_t picker_toggle_box(iui_context *ctx,
+                                     iui_rect_t rect,
+                                     const char *label,
+                                     float text_h,
+                                     uint32_t bg,
+                                     uint32_t fg)
+{
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    iui_emit_box(ctx, rect, 8.f, bg);
+    iui_draw_hover_layer(ctx, rect, 8.f, fg, state);
+    float text_w = iui_get_text_width(ctx, label);
+    iui_internal_draw_text(ctx, rect.x + (rect.width - text_w) * 0.5f,
+                           rect.y + (rect.height - text_h) * 0.5f, label, fg);
+    return state;
+}
+
 /* Date Picker */
 
 void iui_date_picker_show(iui_date_picker_state *picker,
@@ -81,7 +156,7 @@ void iui_date_picker_show(iui_date_picker_state *picker,
     picker->day = day;
     picker->view_year = year;
     picker->view_month = month;
-    picker->is_open = true;
+    picker->open = true;
     picker->frames_since_open = 0;
     picker->confirmed = false;
 }
@@ -91,14 +166,9 @@ void iui_date_picker_close(iui_date_picker_state *picker)
     if (!picker)
         return;
 
-    picker->is_open = false;
+    picker->open = false;
     picker->frames_since_open = 0;
     picker->confirmed = false;
-}
-
-bool iui_date_picker_is_open(const iui_date_picker_state *picker)
-{
-    return picker && picker->is_open;
 }
 
 bool iui_date_picker(iui_context *ctx,
@@ -110,7 +180,7 @@ bool iui_date_picker(iui_context *ctx,
         return false;
 
     /* Closed via iui_date_picker_close(): release the modal it still holds */
-    if (!picker->is_open) {
+    if (!picker->open) {
         iui_overlay_modal_release(ctx, "date_picker_modal",
                                   &picker->modal_held);
         return false;
@@ -142,7 +212,7 @@ bool iui_date_picker(iui_context *ctx,
     float nav_h = IUI_DATE_PICKER_NAV_HEIGHT;
     float nav_btn_size = IUI_DATE_PICKER_NAV_BUTTON_SIZE;
     float touch_target = IUI_DATE_PICKER_TOUCH_TARGET;
-    float button_h = 40.f; /* Confirmation button height */
+    float button_h = PICKER_BUTTON_HEIGHT;
 
     /* Grid: 7 columns (days) x 6 rows max - use touch target for cell spacing
      */
@@ -155,27 +225,13 @@ bool iui_date_picker(iui_context *ctx,
     float dialog_h =
         padding + nav_h + weekday_h + grid_h + padding + button_h + padding;
 
-    /* Center on screen */
+    /* Center on screen, then draw scrim, shadow and container */
     float dialog_x = (screen_width - dialog_w) * 0.5f;
     float dialog_y = (screen_height - dialog_h) * 0.5f;
-
-    /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "date_picker_modal", &picker->modal_held);
-
-    /* Register blocking region for input layer system */
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
-    iui_register_blocking_region(ctx, dialog_rect);
-
-    /* Draw scrim */
-    iui_rect_t scrim_rect = {0, 0, screen_width, screen_height};
-    iui_emit_box(ctx, scrim_rect, 0, ctx->colors.scrim);
-
-    /* Draw dialog shadow */
-    float corner = IUI_DIALOG_CORNER_RADIUS;
-    iui_draw_shadow(ctx, dialog_rect, corner, IUI_ELEVATION_3);
-
-    /* Draw dialog background */
-    iui_emit_box(ctx, dialog_rect, corner, ctx->colors.surface_container_high);
+    iui_modal_surface(ctx, "date_picker_modal", &picker->modal_held,
+                      dialog_rect, IUI_DIALOG_CORNER_RADIUS, screen_width,
+                      screen_height);
 
     /* Navigation: Month Year with arrows (MD3 uses nav_h for this row) */
     float nav_y = dialog_y + padding;
@@ -191,39 +247,16 @@ bool iui_date_picker(iui_context *ctx,
     iui_internal_draw_text(ctx, header_text_x, header_text_y, header_text,
                            ctx->colors.on_surface);
 
-    /* Previous month button (left arrow) */
-    iui_rect_t prev_btn = {nav_x, nav_y + (nav_h - nav_btn_size) * 0.5f,
-                           nav_btn_size, nav_btn_size};
-    iui_state_t prev_state = iui_get_component_state(ctx, prev_btn, false);
-    iui_draw_state_layer(ctx, prev_btn, nav_btn_size * 0.5f,
-                         ctx->colors.on_surface, prev_state);
-    /* Draw left arrow */
-    float cx_prev = prev_btn.x + nav_btn_size * 0.5f;
-    float cy_prev = prev_btn.y + nav_btn_size * 0.5f;
-    float arrow_size = 8.f;
-    iui_draw_line_soft(ctx, cx_prev + arrow_size * 0.3f, cy_prev - arrow_size,
-                       cx_prev - arrow_size * 0.5f, cy_prev, 2.f,
-                       ctx->colors.on_surface);
-    iui_draw_line_soft(ctx, cx_prev - arrow_size * 0.5f, cy_prev,
-                       cx_prev + arrow_size * 0.3f, cy_prev + arrow_size, 2.f,
-                       ctx->colors.on_surface);
-
-    /* Next month button (right arrow) */
-    iui_rect_t next_btn = {dialog_x + dialog_w - padding - nav_btn_size,
-                           nav_y + (nav_h - nav_btn_size) * 0.5f, nav_btn_size,
-                           nav_btn_size};
-    iui_state_t next_state = iui_get_component_state(ctx, next_btn, false);
-    iui_draw_state_layer(ctx, next_btn, nav_btn_size * 0.5f,
-                         ctx->colors.on_surface, next_state);
-    /* Draw right arrow */
-    float cx_next = next_btn.x + nav_btn_size * 0.5f;
-    float cy_next = next_btn.y + nav_btn_size * 0.5f;
-    iui_draw_line_soft(ctx, cx_next - arrow_size * 0.3f, cy_next - arrow_size,
-                       cx_next + arrow_size * 0.5f, cy_next, 2.f,
-                       ctx->colors.on_surface);
-    iui_draw_line_soft(ctx, cx_next + arrow_size * 0.5f, cy_next,
-                       cx_next - arrow_size * 0.3f, cy_next + arrow_size, 2.f,
-                       ctx->colors.on_surface);
+    /* Previous / next month buttons */
+    float nav_btn_y = nav_y + (nav_h - nav_btn_size) * 0.5f;
+    iui_state_t prev_state = picker_nav_button(
+        ctx, (iui_rect_t) {nav_x, nav_btn_y, nav_btn_size, nav_btn_size},
+        false);
+    iui_state_t next_state = picker_nav_button(
+        ctx,
+        (iui_rect_t) {dialog_x + dialog_w - padding - nav_btn_size, nav_btn_y,
+                      nav_btn_size, nav_btn_size},
+        true);
 
     /* Handle navigation clicks - use pre-increment value to ensure first frame
      * after opening is protected against click-through
@@ -297,16 +330,10 @@ bool iui_date_picker(iui_context *ctx,
             if (is_selected) {
                 /* Selected day: filled primary rounded rect */
                 iui_emit_box(ctx, vis_rect, day_corner, ctx->colors.primary);
-            } else if (cell_state == IUI_STATE_HOVERED ||
-                       cell_state == IUI_STATE_PRESSED) {
-                /* State layer covers full touch target for proper feedback */
-                uint8_t alpha = (cell_state == IUI_STATE_PRESSED)
-                                    ? IUI_STATE_PRESS_ALPHA
-                                    : IUI_STATE_HOVER_ALPHA;
-                /* circular touch feedback */
-                float touch_corner = cell_w * 0.5f;
-                iui_emit_box(ctx, touch_rect, touch_corner,
-                             iui_state_layer(ctx->colors.on_surface, alpha));
+            } else {
+                /* Circular state layer over the full touch target */
+                iui_draw_hover_layer(ctx, touch_rect, cell_w * 0.5f,
+                                     ctx->colors.on_surface, cell_state);
             }
 
             /* Draw day number centered in visual rect */
@@ -333,63 +360,15 @@ bool iui_date_picker(iui_context *ctx,
         picker->year = picker->view_year;
     }
 
-    /* Confirmation buttons (Cancel / OK) */
-    float btn_y = grid_y + grid_h + padding;
-    float btn_spacing = 8.f;
-    float btn_padding_h = 24.f;
-
-    /* Calculate button widths */
-    const char *cancel_label = "Cancel";
-    const char *ok_label = "OK";
-    float cancel_w =
-        iui_get_text_width(ctx, cancel_label) + btn_padding_h * 2.f;
-    float ok_w = iui_get_text_width(ctx, ok_label) + btn_padding_h * 2.f;
-
-    /* Position buttons right-aligned */
-    float ok_x = dialog_x + dialog_w - padding - ok_w;
-    float cancel_x = ok_x - btn_spacing - cancel_w;
-
-    /* Cancel button (text style) */
-    iui_rect_t cancel_rect = {cancel_x, btn_y, cancel_w, button_h};
-    iui_state_t cancel_state = iui_get_component_state(ctx, cancel_rect, false);
-    iui_draw_state_layer(ctx, cancel_rect, button_h * 0.5f, ctx->colors.primary,
-                         cancel_state);
-    float cancel_text_x =
-        cancel_rect.x +
-        (cancel_rect.width - iui_get_text_width(ctx, cancel_label)) * 0.5f;
-    float cancel_text_y =
-        cancel_rect.y + (cancel_rect.height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, cancel_text_x, cancel_text_y, cancel_label,
-                           ctx->colors.primary);
-
-    /* OK button (filled style) */
-    iui_rect_t ok_rect = {ok_x, btn_y, ok_w, button_h};
-    iui_state_t ok_state = iui_get_component_state(ctx, ok_rect, false);
-    iui_emit_box(ctx, ok_rect, button_h * 0.5f, ctx->colors.primary);
-    iui_draw_state_layer(ctx, ok_rect, button_h * 0.5f, ctx->colors.on_primary,
-                         ok_state);
-    float ok_text_x =
-        ok_rect.x + (ok_rect.width - iui_get_text_width(ctx, ok_label)) * 0.5f;
-    float ok_text_y = ok_rect.y + (ok_rect.height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, ok_text_x, ok_text_y, ok_label,
-                           ctx->colors.on_primary);
-
-    /* Handle button clicks - use frames_active for consistent protection */
-    if (frames_active >= 1) {
-        if (cancel_state == IUI_STATE_PRESSED) {
-            picker->confirmed = false;
-            picker->is_open = false;
-            iui_overlay_modal_release(ctx, "date_picker_modal",
-                                      &picker->modal_held);
-            return false;
-        }
-        if (ok_state == IUI_STATE_PRESSED) {
-            picker->confirmed = true;
-            picker->is_open = false;
-            iui_overlay_modal_release(ctx, "date_picker_modal",
-                                      &picker->modal_held);
-            return true;
-        }
+    /* Confirmation buttons (Cancel / OK), with click-through protection */
+    picker_action action = picker_confirm_buttons(
+        ctx, dialog_x + dialog_w - padding, grid_y + grid_h + padding);
+    if (frames_active >= 1 && action != PICKER_ACTION_NONE) {
+        picker->confirmed = (action == PICKER_ACTION_OK);
+        picker->open = false;
+        iui_overlay_modal_release(ctx, "date_picker_modal",
+                                  &picker->modal_held);
+        return picker->confirmed;
     }
 
     iui_end_modal(ctx);
@@ -430,7 +409,7 @@ void iui_time_picker_show(iui_time_picker_state *picker,
     }
 
     picker->minute = minute;
-    picker->is_open = true;
+    picker->open = true;
     picker->frames_since_open = 0;
     picker->confirmed = false;
     picker->selecting_minute = false; /* Start with hour selection */
@@ -441,14 +420,9 @@ void iui_time_picker_close(iui_time_picker_state *picker)
     if (!picker)
         return;
 
-    picker->is_open = false;
+    picker->open = false;
     picker->frames_since_open = 0;
     picker->confirmed = false;
-}
-
-bool iui_time_picker_is_open(const iui_time_picker_state *picker)
-{
-    return picker && picker->is_open;
 }
 
 /* Helper: convert polar coordinates to cartesian */
@@ -472,7 +446,7 @@ bool iui_time_picker(iui_context *ctx,
         return false;
 
     /* Closed via iui_time_picker_close(): release the modal it still holds */
-    if (!picker->is_open) {
+    if (!picker->open) {
         iui_overlay_modal_release(ctx, "time_picker_modal",
                                   &picker->modal_held);
         return false;
@@ -490,7 +464,7 @@ bool iui_time_picker(iui_context *ctx,
     float header_h = IUI_TIME_PICKER_HEADER_HEIGHT;
     float selector_size = IUI_TIME_PICKER_SELECTOR_SIZE;
     float center_dot = IUI_TIME_PICKER_CENTER_DOT;
-    float button_h = 40.f;
+    float button_h = PICKER_BUTTON_HEIGHT;
 
     float dialog_w = dial_size + padding * 2.f;
     float dialog_h =
@@ -503,27 +477,13 @@ bool iui_time_picker(iui_context *ctx,
         dialog_w += ampm_width + padding;
     }
 
-    /* Center on screen */
+    /* Center on screen, then draw scrim, shadow and container */
     float dialog_x = (screen_width - dialog_w) * 0.5f;
     float dialog_y = (screen_height - dialog_h) * 0.5f;
-
-    /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "time_picker_modal", &picker->modal_held);
-
-    /* Register blocking region for input layer system */
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
-    iui_register_blocking_region(ctx, dialog_rect);
-
-    /* Draw scrim */
-    iui_rect_t scrim_rect = {0, 0, screen_width, screen_height};
-    iui_emit_box(ctx, scrim_rect, 0, ctx->colors.scrim);
-
-    /* Draw dialog shadow */
-    float corner = IUI_SHAPE_EXTRA_LARGE;
-    iui_draw_shadow(ctx, dialog_rect, corner, IUI_ELEVATION_3);
-
-    /* Draw dialog background */
-    iui_emit_box(ctx, dialog_rect, corner, ctx->colors.surface_container_high);
+    iui_modal_surface(ctx, "time_picker_modal", &picker->modal_held,
+                      dialog_rect, IUI_SHAPE_EXTRA_LARGE, screen_width,
+                      screen_height);
 
     /* Header: Time display (HH:MM) */
     float header_y = dialog_y + padding;
@@ -549,51 +509,31 @@ bool iui_time_picker(iui_context *ctx,
     float minute_box_x = hour_box_x + time_box_w + colon_w;
     float time_box_y = header_y + (header_h - time_box_h) * 0.5f;
 
-    /* Hour box (selectable) */
-    iui_rect_t hour_rect = {hour_box_x, time_box_y, time_box_w, time_box_h};
-    iui_state_t hour_state = iui_get_component_state(ctx, hour_rect, false);
-    bool hour_active = !picker->selecting_minute;
-
-    uint32_t hour_bg = hour_active ? ctx->colors.primary_container
-                                   : ctx->colors.surface_container_highest;
-    uint32_t hour_text =
-        hour_active ? ctx->colors.on_primary_container : ctx->colors.on_surface;
-    iui_emit_box(ctx, hour_rect, 8.f, hour_bg);
-    iui_draw_state_layer(ctx, hour_rect, 8.f, hour_text, hour_state);
-    float hour_text_w = iui_get_text_width(ctx, hour_str);
-    float hour_text_x = hour_rect.x + (hour_rect.width - hour_text_w) * 0.5f;
-    float hour_text_y =
-        hour_rect.y + (hour_rect.height - ctx->font_height * 2.f) * 0.5f;
-    iui_internal_draw_text(ctx, hour_text_x, hour_text_y, hour_str, hour_text);
+    /* Hour and minute boxes (selectable); the active one is highlighted.
+     * Labels are centered for the 2x display type size.
+     */
+    bool minute_active = picker->selecting_minute;
+    float display_h = ctx->font_height * 2.f;
+    iui_state_t hour_state = picker_toggle_box(
+        ctx, (iui_rect_t) {hour_box_x, time_box_y, time_box_w, time_box_h},
+        hour_str, display_h,
+        !minute_active ? ctx->colors.primary_container
+                       : ctx->colors.surface_container_highest,
+        !minute_active ? ctx->colors.on_primary_container
+                       : ctx->colors.on_surface);
 
     /* Colon */
-    float colon_x = hour_box_x + time_box_w +
-                    (colon_w - iui_get_text_width(ctx, ":")) * 0.5f;
-    float colon_y = time_box_y + (time_box_h - ctx->font_height * 2.f) * 0.5f;
-    iui_internal_draw_text(ctx, colon_x, colon_y, ":", ctx->colors.on_surface);
+    float colon_y = time_box_y + (time_box_h - display_h) * 0.5f;
+    iui_internal_draw_text(ctx, hour_box_x + time_box_w, colon_y, ":",
+                           ctx->colors.on_surface);
 
-    /* Minute box (selectable) */
-    iui_rect_t minute_rect = {minute_box_x, time_box_y, time_box_w, time_box_h};
-    iui_state_t minute_state = iui_get_component_state(ctx, minute_rect, false);
-    bool minute_active = picker->selecting_minute;
-
-    uint32_t min_bg = minute_active ? ctx->colors.primary_container
-                                    : ctx->colors.surface_container_highest;
-    uint32_t min_text = minute_active ? ctx->colors.on_primary_container
-                                      : ctx->colors.on_surface;
-    iui_emit_box(ctx, minute_rect, 8.f, min_bg);
-    if (minute_state == IUI_STATE_HOVERED ||
-        minute_state == IUI_STATE_PRESSED) {
-        uint8_t alpha = (minute_state == IUI_STATE_PRESSED)
-                            ? IUI_STATE_PRESS_ALPHA
-                            : IUI_STATE_HOVER_ALPHA;
-        iui_emit_box(ctx, minute_rect, 8.f, iui_state_layer(min_text, alpha));
-    }
-    float min_text_w = iui_get_text_width(ctx, minute_str);
-    float min_text_x = minute_rect.x + (minute_rect.width - min_text_w) * 0.5f;
-    float min_text_y =
-        minute_rect.y + (minute_rect.height - ctx->font_height * 2.f) * 0.5f;
-    iui_internal_draw_text(ctx, min_text_x, min_text_y, minute_str, min_text);
+    iui_state_t minute_state = picker_toggle_box(
+        ctx, (iui_rect_t) {minute_box_x, time_box_y, time_box_w, time_box_h},
+        minute_str, display_h,
+        minute_active ? ctx->colors.primary_container
+                      : ctx->colors.surface_container_highest,
+        minute_active ? ctx->colors.on_primary_container
+                      : ctx->colors.on_surface);
 
     /* Handle hour/minute selection toggle */
     if (frames_active >= 1) {
@@ -611,42 +551,25 @@ bool iui_time_picker(iui_context *ctx,
         float ampm_gap = 12.f; /* material_clock_period_toggle_vertical_gap */
         float ampm_h = (ampm_total_height - ampm_gap) * 0.5f; /* 42dp each */
 
-        /* AM button - vertically centered with time display */
+        /* AM/PM buttons stacked, vertically centered with time display */
         float ampm_start_y =
             time_box_y + (time_box_h - ampm_total_height) * 0.5f;
-        iui_rect_t am_rect = {ampm_x, ampm_start_y, ampm_width, ampm_h};
-        iui_state_t am_state = iui_get_component_state(ctx, am_rect, false);
-        bool am_selected = !picker->is_pm;
-
-        uint32_t am_bg = am_selected ? ctx->colors.tertiary_container
-                                     : ctx->colors.surface_container_highest;
-        uint32_t am_text_color = am_selected ? ctx->colors.on_tertiary_container
-                                             : ctx->colors.on_surface_variant;
-        iui_emit_box(ctx, am_rect, 8.f, am_bg);
-        iui_draw_state_layer(ctx, am_rect, 8.f, am_text_color, am_state);
-        float am_w = iui_get_text_width(ctx, "AM");
-        iui_internal_draw_text(
-            ctx, am_rect.x + (am_rect.width - am_w) * 0.5f,
-            am_rect.y + (am_rect.height - ctx->font_height) * 0.5f, "AM",
-            am_text_color);
-
-        /* PM button */
-        iui_rect_t pm_rect = {ampm_x, ampm_start_y + ampm_h + ampm_gap,
-                              ampm_width, ampm_h};
-        iui_state_t pm_state = iui_get_component_state(ctx, pm_rect, false);
-        bool pm_selected = picker->is_pm;
-
-        uint32_t pm_bg = pm_selected ? ctx->colors.tertiary_container
-                                     : ctx->colors.surface_container_highest;
-        uint32_t pm_text_color = pm_selected ? ctx->colors.on_tertiary_container
-                                             : ctx->colors.on_surface_variant;
-        iui_emit_box(ctx, pm_rect, 8.f, pm_bg);
-        iui_draw_state_layer(ctx, pm_rect, 8.f, pm_text_color, pm_state);
-        float pm_w = iui_get_text_width(ctx, "PM");
-        iui_internal_draw_text(
-            ctx, pm_rect.x + (pm_rect.width - pm_w) * 0.5f,
-            pm_rect.y + (pm_rect.height - ctx->font_height) * 0.5f, "PM",
-            pm_text_color);
+        iui_state_t am_state = picker_toggle_box(
+            ctx, (iui_rect_t) {ampm_x, ampm_start_y, ampm_width, ampm_h}, "AM",
+            ctx->font_height,
+            !picker->is_pm ? ctx->colors.tertiary_container
+                           : ctx->colors.surface_container_highest,
+            !picker->is_pm ? ctx->colors.on_tertiary_container
+                           : ctx->colors.on_surface_variant);
+        iui_state_t pm_state = picker_toggle_box(
+            ctx,
+            (iui_rect_t) {ampm_x, ampm_start_y + ampm_h + ampm_gap, ampm_width,
+                          ampm_h},
+            "PM", ctx->font_height,
+            picker->is_pm ? ctx->colors.tertiary_container
+                          : ctx->colors.surface_container_highest,
+            picker->is_pm ? ctx->colors.on_tertiary_container
+                          : ctx->colors.on_surface_variant);
 
         /* Handle AM/PM toggle */
         if (frames_active >= 1) {
@@ -719,13 +642,9 @@ bool iui_time_picker(iui_context *ctx,
         if (is_selected) {
             iui_emit_box(ctx, num_rect, selector_size * 0.5f,
                          ctx->colors.primary);
-        } else if (num_state == IUI_STATE_HOVERED ||
-                   num_state == IUI_STATE_PRESSED) {
-            uint8_t alpha = (num_state == IUI_STATE_PRESSED)
-                                ? IUI_STATE_PRESS_ALPHA
-                                : IUI_STATE_HOVER_ALPHA;
-            iui_emit_box(ctx, num_rect, selector_size * 0.5f,
-                         iui_state_layer(ctx->colors.on_surface, alpha));
+        } else {
+            iui_draw_hover_layer(ctx, num_rect, selector_size * 0.5f,
+                                 ctx->colors.on_surface, num_state);
         }
 
         /* Draw number text */
@@ -774,69 +693,22 @@ bool iui_time_picker(iui_context *ctx,
         }
     }
 
-    /* Confirmation buttons */
-    float btn_y = dial_y + dial_size + padding;
-    float btn_spacing = 8.f;
-    float btn_padding_h = 24.f;
-
-    const char *cancel_label = "Cancel";
-    const char *ok_label = "OK";
-    float cancel_w =
-        iui_get_text_width(ctx, cancel_label) + btn_padding_h * 2.f;
-    float ok_w = iui_get_text_width(ctx, ok_label) + btn_padding_h * 2.f;
-
-    float ok_x = dialog_x + dialog_w - padding - ok_w;
-    float cancel_x = ok_x - btn_spacing - cancel_w;
-
-    /* Cancel button */
-    iui_rect_t cancel_rect = {cancel_x, btn_y, cancel_w, button_h};
-    iui_state_t cancel_state = iui_get_component_state(ctx, cancel_rect, false);
-    iui_draw_state_layer(ctx, cancel_rect, button_h * 0.5f, ctx->colors.primary,
-                         cancel_state);
-    float cancel_text_x =
-        cancel_rect.x +
-        (cancel_rect.width - iui_get_text_width(ctx, cancel_label)) * 0.5f;
-    float cancel_text_y =
-        cancel_rect.y + (cancel_rect.height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, cancel_text_x, cancel_text_y, cancel_label,
-                           ctx->colors.primary);
-
-    /* OK button */
-    iui_rect_t ok_rect = {ok_x, btn_y, ok_w, button_h};
-    iui_state_t ok_state = iui_get_component_state(ctx, ok_rect, false);
-    iui_emit_box(ctx, ok_rect, button_h * 0.5f, ctx->colors.primary);
-    iui_draw_state_layer(ctx, ok_rect, button_h * 0.5f, ctx->colors.on_primary,
-                         ok_state);
-    float ok_text_x =
-        ok_rect.x + (ok_rect.width - iui_get_text_width(ctx, ok_label)) * 0.5f;
-    float ok_text_y = ok_rect.y + (ok_rect.height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, ok_text_x, ok_text_y, ok_label,
-                           ctx->colors.on_primary);
-
-    /* Handle button clicks - use frames_active for consistent protection */
-    if (frames_active >= 1) {
-        if (cancel_state == IUI_STATE_PRESSED) {
-            picker->confirmed = false;
-            picker->is_open = false;
-            iui_overlay_modal_release(ctx, "time_picker_modal",
-                                      &picker->modal_held);
-            return false;
+    /* Confirmation buttons, with click-through protection */
+    picker_action action = picker_confirm_buttons(
+        ctx, dialog_x + dialog_w - padding, dial_y + dial_size + padding);
+    if (frames_active >= 1 && action != PICKER_ACTION_NONE) {
+        picker->confirmed = (action == PICKER_ACTION_OK);
+        /* Report the confirmed time in 24H form */
+        if (picker->confirmed && !picker->use_24h) {
+            if (picker->hour == 12)
+                picker->hour = picker->is_pm ? 12 : 0;
+            else if (picker->is_pm)
+                picker->hour += 12;
         }
-        if (ok_state == IUI_STATE_PRESSED) {
-            picker->confirmed = true;
-            /* Convert 12H back to 24H if needed for output */
-            if (!picker->use_24h) {
-                if (picker->hour == 12) {
-                    picker->hour = picker->is_pm ? 12 : 0;
-                } else if (picker->is_pm) {
-                    picker->hour += 12;
-                }
-            }
-            picker->is_open = false;
-            iui_overlay_modal_release(ctx, "time_picker_modal",
-                                      &picker->modal_held);
-            return true;
-        }
+        picker->open = false;
+        iui_overlay_modal_release(ctx, "time_picker_modal",
+                                  &picker->modal_held);
+        return picker->confirmed;
     }
 
     iui_end_modal(ctx);

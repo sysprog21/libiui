@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "internal.h"
 #include "port-sw.h"
 #include "port.h"
 
@@ -25,8 +26,7 @@
 struct iui_port_ctx {
     SDL_Window *window;
     SDL_Renderer *renderer;
-    float scale;       /* HiDPI scale factor */
-    float font_height; /* Logical font height for libiui */
+    float scale; /* HiDPI scale factor */
 
     /* Vector path state for font rendering (uses shared state from port-sw.h)
      *
@@ -617,14 +617,12 @@ static void sdl2_configure(iui_port_ctx *ctx)
         return;
 
     /* Calculate HiDPI scale factor */
-    int window_w, window_h, render_w, render_h;
-    SDL_GetWindowSize(ctx->window, &window_w, &window_h);
-    SDL_GetRendererOutputSize(ctx->renderer, &render_w, &render_h);
-    ctx->scale = (float) render_w / (float) window_w;
-
-    /* Set default font height */
-    float logical_font_size = 14.0f;
-    ctx->font_height = logical_font_size * 1.5f;
+    int window_w, render_w;
+    SDL_GetWindowSize(ctx->window, &window_w, NULL);
+    if (window_w > 0 &&
+        SDL_GetRendererOutputSize(ctx->renderer, &render_w, NULL) == 0 &&
+        render_w > 0)
+        ctx->scale = (float) render_w / (float) window_w;
 
     /* Initialize renderer callbacks with port context as user data */
     ctx->render_ops.draw_box = sdl2_draw_box;
@@ -648,15 +646,7 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
     if (!ctx)
         return false;
 
-    /* Reset per-frame input state */
-    ctx->queued_input.mouse_pressed = 0;
-    ctx->queued_input.mouse_released = 0;
-    ctx->queued_input.key = 0;
-    ctx->queued_input.text = 0;
-    ctx->queued_input.scroll_x = 0;
-    ctx->queued_input.scroll_y = 0;
-    ctx->queued_input.shift_down = false;
-
+    iui_port_reset_input(&ctx->queued_input);
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
@@ -699,8 +689,6 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
 
         case SDL_KEYDOWN: {
             SDL_Keycode key = event.key.keysym.sym;
-            if (event.key.keysym.mod & KMOD_SHIFT)
-                ctx->queued_input.shift_down = true;
 
             /* First key per frame only */
             if (ctx->queued_input.key != 0)
@@ -729,13 +717,23 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             } else if (key == SDLK_DOWN) {
                 ctx->queued_input.key = IUI_KEY_DOWN;
             }
+            if (ctx->queued_input.key != IUI_KEY_NONE) {
+                Uint16 mod = event.key.keysym.mod;
+                if (mod & KMOD_CTRL)
+                    ctx->queued_input.modifiers |= IUI_MOD_CTRL;
+                if (mod & KMOD_SHIFT)
+                    ctx->queued_input.modifiers |= IUI_MOD_SHIFT;
+                if (mod & KMOD_ALT)
+                    ctx->queued_input.modifiers |= IUI_MOD_ALT;
+            }
             break;
         }
 
         case SDL_TEXTINPUT:
             /* First text event per frame only */
             if (ctx->queued_input.text == 0 && event.text.text[0] != '\0')
-                ctx->queued_input.text = (uint32_t) event.text.text[0];
+                ctx->queued_input.text = iui_utf8_decode(
+                    event.text.text, 0, strlen(event.text.text));
             break;
 
         case SDL_MOUSEWHEEL:
@@ -822,51 +820,6 @@ static void sdl2_get_window_size(iui_port_ctx *ctx, int *width, int *height)
     SDL_GetWindowSize(ctx->window, width, height);
 }
 
-static void sdl2_set_window_size(iui_port_ctx *ctx, int width, int height)
-{
-    if (!ctx)
-        return;
-    SDL_SetWindowSize(ctx->window, width, height);
-}
-
-static float sdl2_get_dpi_scale(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->scale : 1.0f;
-}
-
-static bool sdl2_is_window_focused(iui_port_ctx *ctx)
-{
-    if (!ctx)
-        return false;
-    Uint32 flags = SDL_GetWindowFlags(ctx->window);
-    return (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
-}
-
-static bool sdl2_is_window_visible(iui_port_ctx *ctx)
-{
-    if (!ctx)
-        return false;
-    Uint32 flags = SDL_GetWindowFlags(ctx->window);
-    return (flags & SDL_WINDOW_MINIMIZED) == 0;
-}
-
-static const char *sdl2_get_clipboard_text(iui_port_ctx *ctx)
-{
-    (void) ctx;
-    return SDL_GetClipboardText();
-}
-
-static void sdl2_set_clipboard_text(iui_port_ctx *ctx, const char *text)
-{
-    (void) ctx;
-    SDL_SetClipboardText(text);
-}
-
-static void *sdl2_get_native_renderer(iui_port_ctx *ctx)
-{
-    return ctx ? ctx->renderer : NULL;
-}
-
 /* Global Backend Instance */
 const iui_port_t g_iui_port = {
     .init = sdl2_init,
@@ -882,11 +835,4 @@ const iui_port_t g_iui_port = {
     .get_vector_callbacks = sdl2_get_vector_callbacks,
     .get_delta_time = sdl2_get_delta_time,
     .get_window_size = sdl2_get_window_size,
-    .set_window_size = sdl2_set_window_size,
-    .get_dpi_scale = sdl2_get_dpi_scale,
-    .is_window_focused = sdl2_is_window_focused,
-    .is_window_visible = sdl2_is_window_visible,
-    .get_clipboard_text = sdl2_get_clipboard_text,
-    .set_clipboard_text = sdl2_set_clipboard_text,
-    .get_native_renderer = sdl2_get_native_renderer,
 };

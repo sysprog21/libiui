@@ -1175,10 +1175,12 @@ void draw_pixelwall_window(iui_context *ui,
 
     /* Grid render area — fill all remaining vertical space after the tab bar */
     float avail_h = iui_get_remaining_height(ui);
-    iui_box_begin(ui, &(iui_box_config_t) {.child_count = 1, .cross = avail_h});
-    iui_rect_t area = iui_box_next(ui);
-    pw_render_grid(ui, port, &pw->grid, area);
-    iui_box_end(ui);
+    if (iui_box_begin(
+            ui, &(iui_box_config_t) {.child_count = 1, .cross = avail_h})) {
+        iui_rect_t area = iui_box_next(ui);
+        pw_render_grid(ui, port, &pw->grid, area);
+        iui_box_end(ui);
+    }
 
     iui_end_window(ui);
 }

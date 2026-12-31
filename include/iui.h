@@ -213,16 +213,6 @@ typedef struct {
     iui_easing_t exit_easing;  /* Easing curve for exit animations */
 } iui_motion_config;
 
-/* Pre-defined motion presets (accessed via getter functions)
- * Usage:
- * iui_motion_apply(t, is_entering, iui_motion_get_standard())
- */
-const iui_motion_config *iui_motion_get_standard(void);   /* General-purpose */
-const iui_motion_config *iui_motion_get_emphasized(void); /* Attention-grab */
-const iui_motion_config *iui_motion_get_quick(void);      /* Fast micro */
-const iui_motion_config *iui_motion_get_dialog(void); /* Modal/dialog reveal */
-const iui_motion_config *iui_motion_get_menu(void);   /* Menu/dropdown expand */
-
 typedef enum iui_key_code {
     IUI_KEY_NONE = 0,
     IUI_KEY_BACKSPACE = 8,
@@ -255,24 +245,13 @@ typedef uint8_t iui_result_t;
 #define IUI_SUBMIT (1 << 2)  /* Action completed (click/enter pressed) */
 #define IUI_CHANGED (1 << 3) /* Value was modified */
 
-/* Clipboard callbacks for copy/paste support
- * User provides platform-specific clipboard implementation.
- */
-typedef struct {
-    const char *(*get)(void *user); /* get clipboard text */
-    void (*set)(const char *text,
-                size_t len,
-                void *user); /* set clipboard text */
-    void *user;              /* user context */
-} iui_clipboard_t;
-
 /* Snackbar state structure for timed notification messages */
 typedef struct {
     const char *message;      /* message to display */
     const char *action_label; /* optional action button label */
     float duration;           /* display duration in seconds */
     float timer;              /* internal countdown timer */
-    bool active;              /* true when snackbar is visible */
+    bool open;                /* true when snackbar is visible */
 } iui_snackbar_state;
 
 /* Scrollable container state (user-provided)
@@ -298,9 +277,8 @@ typedef struct {
 
 /* Menu options for customization */
 typedef struct {
-    bool icon_only_mode; /* reserved for future: horizontal icon bar mode */
-    float min_width;     /* minimum menu width (0 = use default 200) */
-    float max_width;     /* maximum menu width (0 = use default 400) */
+    float min_width; /* minimum menu width (0 = use default 200) */
+    float max_width; /* maximum menu width (0 = use default 400) */
 } iui_menu_options;
 
 /* Menu state structure (user-provided for menu lifecycle) */
@@ -308,7 +286,6 @@ typedef struct {
     bool open;             /* true when menu is visible */
     float x, y;            /* menu position */
     float width, height;   /* computed menu dimensions */
-    uint32_t id;           /* hash of menu identifier */
     int hovered_index;     /* currently hovered item index */
     int item_count;        /* internal: items added so far this frame */
     int frames_since_open; /* prevents premature close */
@@ -324,7 +301,7 @@ typedef struct {
     const char *message;   /* dialog body message */
     const char *buttons;   /* semicolon-separated button labels */
     int selected_button;   /* 0-N for clicked button, -1 if dismissed */
-    bool is_open;          /* true when dialog is visible */
+    bool open;             /* true when dialog is visible */
     int frames_since_open; /* frame counter for open protection */
     int button_count;      /* parsed button count (internal) */
     bool modal_held;       /* internal: dialog owns the active modal */
@@ -339,7 +316,7 @@ typedef struct {
 typedef struct {
     int year, month, day;      /* selected date (year/month/day) */
     int view_year, view_month; /* currently viewing year/month (1-12) */
-    bool is_open;              /* true when picker is visible */
+    bool open;                 /* true when picker is visible */
     int frames_since_open;     /* frame counter for open protection */
     bool confirmed;            /* true when user confirmed selection */
     bool modal_held;           /* internal: picker owns the active modal */
@@ -355,7 +332,7 @@ typedef struct {
     int hour, minute;      /* selected time (hour/minute) */
     bool is_pm;            /* AM/PM indicator (for 12H format) */
     bool use_24h;          /* true for 24H format, false for 12H */
-    bool is_open;          /* true when picker is visible */
+    bool open;             /* true when picker is visible */
     int frames_since_open; /* frame counter for open protection */
     bool confirmed;        /* true when user confirmed selection */
     bool selecting_minute; /* true when selecting minute */
@@ -370,11 +347,10 @@ typedef struct {
  */
 typedef struct {
     const char *title;     /* dialog title in header */
-    bool is_open;          /* true when dialog is visible */
+    bool open;             /* true when dialog is visible */
     int frames_since_open; /* frame counter for open protection */
     int action_count;      /* number of actions added this frame */
     float action_x;        /* next action button x position (internal) */
-    float content_y;       /* content area start y (internal) */
     bool modal_held;       /* internal: dialog owns the active modal */
 } iui_fullscreen_dialog_state;
 
@@ -387,21 +363,20 @@ typedef struct {
 typedef struct {
     char query[IUI_SEARCH_QUERY_SIZE]; /* current search query text */
     size_t cursor;                     /* cursor position in query */
-    bool is_open;                      /* true when search view is visible */
+    bool open;                         /* true when search view is visible */
     int frames_since_open; /* frame counter for open protection (internal) */
-    int suggestion_count;  /* suggestions added this frame (internal) */
     float suggestion_y;    /* next suggestion y position (internal) */
     bool modal_held;       /* internal: view owns the active modal */
 } iui_search_view_state;
 
 /* Dropdown menu options for configuration */
 typedef struct {
-    const char **options;    /* array of option strings */
-    int option_count;        /* number of options */
-    int *selected_index;     /* pointer to selected option index */
-    const char *label;       /* floating label text */
-    const char *helper_text; /* helper text below field */
-    bool disabled;           /* grayed out, no interaction */
+    const char *const *options; /* array of option strings */
+    int option_count;           /* number of options */
+    int *selected_index;        /* pointer to selected option index */
+    const char *label;          /* floating label text */
+    const char *helper_text;    /* helper text below field */
+    bool disabled;              /* grayed out, no interaction */
 } iui_dropdown_options;
 
 /* MD3 List types
@@ -433,13 +408,14 @@ typedef enum iui_list_trailing {
     IUI_LIST_TRAILING_SWITCH,   /* switch toggle */
 } iui_list_trailing_t;
 
-/* List item configuration structure */
+/* List item configuration, passed to iui_list_item() */
 typedef struct {
+    iui_list_type_t type;      /* line count (zero = IUI_LIST_ONE_LINE) */
     const char *headline;      /* primary text (required) */
     const char *supporting;    /* secondary text (optional, for 2/3 line) */
     const char *overline;      /* overline text above headline (optional) */
-    const char *leading_icon;  /* FAB icon name for leading_icon type */
-    const char *trailing_icon; /* FAB icon name for trailing_icon type */
+    const char *leading_icon;  /* icon name (see iui_draw_icon) for ICON */
+    const char *trailing_icon; /* icon name (see iui_draw_icon) for ICON */
     const char *trailing_text; /* meta text for trailing_text type */
     iui_list_leading_t leading_type;   /* leading element type */
     iui_list_trailing_t trailing_type; /* trailing element type */
@@ -448,7 +424,7 @@ typedef struct {
     int radio_option;                  /* this item's radio option value */
     bool disabled;                     /* grayed out, no interaction */
     bool show_divider;                 /* draw divider below this item */
-} iui_list_item;
+} iui_list_item_options;
 
 /* MD3 Navigation Rail state
  *
@@ -495,7 +471,7 @@ typedef struct {
 
 /* MD3 Side Sheet state */
 typedef struct {
-    bool is_open;
+    bool open;
     bool modal;
     float x, y;          /* side sheet position */
     float width;         /* current or target width */
@@ -707,10 +683,11 @@ typedef struct {
 } iui_vector_t;
 
 typedef struct {
-    void *buffer;            /* must be aligned on 8 bytes */
+    void *buffer;            /* malloc-aligned storage */
+    size_t buffer_size;      /* at least iui_min_memory_size() bytes */
     iui_renderer_t renderer; /* draw_box and set_clip_rect required */
     float font_height;       /* logical font height in pixels */
-    /* optional; when NULL, draw_text/text_width are used */
+    /* Optional fallback when the raster text callbacks are unavailable */
     const iui_vector_t *vector;
 } iui_config_t;
 
@@ -798,20 +775,6 @@ size_t iui_min_memory_size(void);
  */
 iui_context *iui_init(const iui_config_t *config);
 
-/* Convenience helper to build iui_config_t initialization structure
- * @buffer:      memory buffer to use for context allocation
- * @renderer:    function pointers for drawing operations
- * @font_height: base font height in pixels
- * @vector:      optional callbacks for vector font rendering
- *
- * Returns initialized iui_config_t structure
- */
-iui_config_t iui_make_config(void *buffer,
-                             iui_renderer_t renderer,
-                             float font_height,
-                             const iui_vector_t *vector);
-bool iui_config_is_valid(const iui_config_t *config);
-
 /* Updates the position of mouse in screen coordinate in pixels */
 void iui_update_mouse_pos(iui_context *ctx, float x, float y);
 
@@ -833,7 +796,7 @@ void iui_update_char(iui_context *ctx, int codepoint);
  */
 void iui_update_modifiers(iui_context *ctx, uint8_t modifiers);
 
-/* Updates mouse button state for multi-button support
+/* Accumulates mouse button edges until iui_end_frame()
  * @pressed: buttons pressed this frame
  * @released: buttons released this frame
  */
@@ -841,11 +804,8 @@ void iui_update_mouse_buttons(iui_context *ctx,
                               uint8_t pressed,
                               uint8_t released);
 
-/* Theme API
- * Returns pointer to the current theme (can be modified directly for custom
- * colors)
- */
-const iui_theme_t *iui_get_theme(iui_context *ctx);
+/* Returns the current theme, or NULL if ctx is NULL. */
+const iui_theme_t *iui_get_theme(const iui_context *ctx);
 
 /* Returns the built-in light theme (warm beige tones) */
 const iui_theme_t *iui_theme_light(void);
@@ -858,14 +818,9 @@ const iui_theme_t *iui_theme_dark(void);
  */
 void iui_set_theme(iui_context *ctx, const iui_theme_t *theme);
 
-/* ID stack for handling duplicate labels
- * Push a unique identifier onto the stack to differentiate widgets with same
- * labels
- * @ctx:  current UI context
- * @data: pointer to unique data (e.g., loop index, object pointer)
- * @size: size of the data in bytes
- *
- * Returns true on success, false if ID stack overflow
+/* Give a labeled control a stable identity independent of layout position.
+ * Use a unique key per scope and pair each successful push with iui_pop_id()
+ * within the frame. Returns false on invalid data or stack overflow.
  */
 bool iui_push_id(iui_context *ctx, const void *data, size_t size);
 
@@ -877,28 +832,35 @@ void iui_pop_id(iui_context *ctx);
  * Supports FIXED, GROW, and PERCENT sizing with min/max constraints. Nests up
  * to IUI_MAX_BOX_DEPTH levels. Gap and padding snap to 4dp grid.
  *
+ * iui_box_begin() returns false, pushing nothing, outside a window, for a
+ * child_count outside 1..IUI_MAX_BOX_CHILDREN or past IUI_MAX_BOX_DEPTH. Like
+ * iui_push_id(), pair only a successful begin with iui_box_end().
+ *
  * Usage:
  *   iui_sizing_t sizes[] = { IUI_FIXED(200), IUI_GROW(1) };
- *   iui_box_begin(ctx, &(iui_box_config_t){
- *       .direction = IUI_DIR_ROW, .child_count = 2,
- *       .sizes = sizes, .gap = 8,
- *   });
- *   iui_rect_t left = iui_box_next(ctx);
- *   // ... draw widgets in left ...
- *   iui_rect_t right = iui_box_next(ctx);
- *   // ... draw widgets in right ...
- *   iui_box_end(ctx);
+ *   if (iui_box_begin(ctx, &(iui_box_config_t){
+ *           .direction = IUI_DIR_ROW, .child_count = 2,
+ *           .sizes = sizes, .gap = 8,
+ *       })) {
+ *       iui_rect_t left = iui_box_next(ctx);
+ *       // ... draw widgets in left ...
+ *       iui_rect_t right = iui_box_next(ctx);
+ *       // ... draw widgets in right ...
+ *       iui_box_end(ctx);
+ *   }
  */
-iui_rect_t iui_box_begin(iui_context *ctx, const iui_box_config_t *config);
+bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config);
 iui_rect_t iui_box_next(iui_context *ctx);
 void iui_box_end(iui_context *ctx);
-int iui_box_depth(const iui_context *ctx);
 
-/* MD3 adaptive layout queries */
-iui_size_class_t iui_size_class(float width);
-int iui_layout_columns(iui_size_class_t sc);
-float iui_layout_margin(iui_size_class_t sc);
-float iui_layout_gutter(iui_size_class_t sc);
+/* MD3 adaptive layout metrics for a viewport width in dp. */
+typedef struct {
+    iui_size_class_t size_class;
+    int columns;
+    float margin, gutter;
+} iui_layout_metrics_t;
+
+iui_layout_metrics_t iui_layout_metrics(float width);
 
 /* @ctx: current UI context
  * @delta_time: elapsed time in seconds since the previous frame
@@ -914,7 +876,7 @@ void iui_begin_frame(iui_context *ctx, float delta_time);
  * @height: initial height in pixels, can be changed by the user
  * @options: combination of options from iui_window_option_t
  *
- * Returns true on success, false if nested call or window limit reached
+ * Returns true on success. Call iui_end_window only after a successful begin.
  */
 bool iui_begin_window(iui_context *ctx,
                       const char *name,
@@ -946,12 +908,6 @@ void iui_newline(iui_context *ctx);
  */
 void iui_divider(iui_context *ctx);
 
-/* MD3 Inset Divider - divider with left padding (16dp) */
-void iui_divider_inset(iui_context *ctx);
-
-/* MD3 Middle-Inset Divider - divider with left and right padding (16dp) */
-void iui_divider_middle_inset(iui_context *ctx);
-
 /* Displays a segmented control with mutually exclusive options
  * @ctx: current UI context
  * @entries: array of strings, must have a size of num_entries
@@ -959,7 +915,7 @@ void iui_divider_middle_inset(iui_context *ctx);
  * @selected: pointer to the index of the active segment
  */
 void iui_segmented(iui_context *ctx,
-                   const char **entries,
+                   const char *const *entries,
                    uint32_t num_entries,
                    uint32_t *selected);
 
@@ -1006,7 +962,7 @@ bool iui_range_slider(iui_context *ctx,
 /* Displays a clickable button
  * @ctx: current UI context
  * @label: button label text
- * @alignment: horizontal alignment of the the button in the window
+ * @alignment: horizontal alignment of the button in the window
  *
  * Returns true if the button was pressed this frame
  */
@@ -1019,7 +975,8 @@ bool iui_button(iui_context *ctx,
  * @label: text displayed next to the checkbox
  * @checked: pointer to the boolean state
  *
- * Returns true if the checkbox was toggled this frame
+ * Returns true if the checkbox was toggled this frame. Draws nothing and
+ * returns false when @label or @checked is NULL.
  */
 bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
 
@@ -1029,7 +986,8 @@ bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
  * @group_value: pointer to the group's selected value
  * @button_value: value this button represents
  *
- * Returns true if this radio button was selected this frame
+ * Returns true if this radio button was selected this frame. Draws nothing and
+ * returns false when @label or @group_value is NULL.
  */
 bool iui_radio(iui_context *ctx,
                const char *label,
@@ -1066,10 +1024,10 @@ iui_rect_t iui_get_layout_rect(const iui_context *ctx);
  */
 iui_rect_t iui_get_window_rect(const iui_context *ctx);
 
-/* Returns the height remaining from the current layout cursor to the bottom
- * of the WINDOW clip rect (clip.stack[0]).  Unlike iui_get_window_rect(),
- * this reads the live clip stack so it correctly accounts for title bars and
- * padding without callers needing to know the internal geometry.
+/* Returns the height remaining from the current layout cursor to the bottom of
+ * the window clip rect. Unlike iui_get_window_rect(), this reads the live clip
+ * stack so it correctly accounts for title bars and padding without callers
+ * needing to know the internal geometry.
  * Returns 0 if no window is active.
  *
  * Note: always reads the window-level clip, not any nested scroll clip. Use
@@ -1091,11 +1049,6 @@ void iui_end_window(iui_context *ctx);
  * more calls to lean_ui.
  */
 void iui_end_frame(iui_context *ctx);
-
-/* Vector font text width measurement (uses built-in glyph table)
- * Returns width in pixels at the given font height
- */
-float iui_text_width_vec(const char *text, float font_height);
 
 /* Draw a line from (x0, y0) to (x1, y1) with specified width and color
  * @ctx: current UI context
@@ -1170,17 +1123,6 @@ bool iui_has_vector_primitives(const iui_context *ctx);
  */
 float iui_ease(float t, iui_easing_t easing);
 
-/* Apply motion configuration for asymmetric enter/exit animations
- * @t:           normalized time (0.0 to 1.0, where 0=start, 1=complete)
- * @is_entering: true for enter/show, false for exit/hide
- * @config:      motion configuration (durations ignored, only easing used)
- *
- * Returns eased value (0.0 to 1.0)
- */
-float iui_motion_apply(float t,
-                       bool is_entering,
-                       const iui_motion_config *config);
-
 /* Calculate animation progress from elapsed time using motion config
  * @elapsed: elapsed time in seconds
  * @is_entering: true for enter/show, false for exit/hide
@@ -1192,39 +1134,12 @@ float iui_motion_progress(float elapsed,
                           bool is_entering,
                           const iui_motion_config *config);
 
-/* Get appropriate duration from motion config
- * @is_entering: true for enter duration, false for exit duration
- *
- * Returns duration in seconds
- */
-float iui_motion_get_duration(bool is_entering,
-                              const iui_motion_config *config);
-
-/* Convenience: apply standard easing (most common case) */
-static inline float iui_ease_standard(float t)
-{
-    return iui_ease(t, IUI_EASING_STANDARD);
-}
-
-/* Convenience: apply emphasized decelerate (attention-grabbing enter) */
-static inline float iui_ease_emphasized_decel(float t)
-{
-    return iui_ease(t, IUI_EASING_EMPHASIZED_DECELERATE);
-}
-
 /* Component state helper functions
  * Get the current state of a component based on bounds and interaction
  */
 iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
                                     bool disabled);
-
-/* Get appropriate color for a component based on its state */
-uint32_t iui_get_state_color(iui_context *ctx,
-                             iui_state_t state,
-                             uint32_t base_color,
-                             uint32_t hover_color,
-                             uint32_t pressed_color);
 
 /* MD3 Elevation/Shadow System
  *
@@ -1271,7 +1186,6 @@ void iui_draw_elevated_box(iui_context *ctx,
  */
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect);
 void iui_pop_clip(iui_context *ctx);
-bool iui_is_clipped(iui_context *ctx, iui_rect_t rect);
 
 /* Modal blocking functions
  *
@@ -1284,18 +1198,20 @@ bool iui_is_clipped(iui_context *ctx, iui_rect_t rect);
  * 6. Call iui_close_modal(ctx) when user confirms/cancels to fully deactivate
  *
  * Overlay Naming Conventions:
- * The library uses two patterns for overlay lifecycle functions:
  *
- * show/close - Transient modals with confirmation semantics:
- *   iui_dialog_show/close, iui_snackbar_show, iui_date_picker_show/close,
- *   iui_time_picker_show/close
+ * Every overlay state has an `open` field. The library uses two patterns for
+ * the lifecycle functions:
+ *
+ * show/close - Transient overlays that take their content when shown:
+ *   iui_dialog_show/close, iui_snackbar_show/close,
+ *   iui_date_picker_show/close, iui_time_picker_show/close
  *   These appear briefly, typically await user action, then disappear.
  *
  * open/close - Persistent overlays with toggle semantics:
  *   iui_menu_open/close, iui_nav_drawer_open/close,
- * iui_bottom_sheet_open/close, iui_fullscreen_dialog_open/close,
- * iui_search_view_open/close These remain visible until explicitly dismissed,
- * can be toggled.
+ *   iui_bottom_sheet_open/close, iui_side_sheet_open/close,
+ *   iui_fullscreen_dialog_open/close, iui_search_view_open/close
+ *   These remain visible until explicitly dismissed, can be toggled.
  */
 
 /* Begin a modal window
@@ -1357,9 +1273,6 @@ bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds);
 /* Get current layer ID (0 = base layer, no overlay active) */
 int iui_get_current_layer(const iui_context *ctx);
 
-/* Check if any input layer is active (overlay is showing) */
-bool iui_has_active_layer(const iui_context *ctx);
-
 /* Get current layer stack depth (0 = no layers, 1 = one overlay, etc.) */
 int iui_get_layer_depth(const iui_context *ctx);
 
@@ -1373,7 +1286,6 @@ int iui_get_layer_depth(const iui_context *ctx);
  * - Tab/Shift+Tab navigation between focusable widgets
  * - Arrow keys for navigation within component groups
  * - Escape clears focus or closes modals
- * - Focus trap: modals contain focus within bounds
  * - Visual focus indicator: 3dp primary color ring with 2dp offset
  * - Focus state layer: 12% opacity
  *
@@ -1410,136 +1322,11 @@ void iui_focus_prev(iui_context *ctx);
 /* Get the currently focused widget ID (0 if none) */
 uint32_t iui_get_focused_id(const iui_context *ctx);
 
-/* Check if any widget currently has focus */
-bool iui_has_any_focus(const iui_context *ctx);
-
-/* Focus Trapping for Modal Layers
- * Reference: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
- *
- * When a modal is active, focus navigation must be constrained to that layer.
- * This is required for accessibility compliance (ARIA modal pattern).
- *
- * Usage:
- * iui_begin_modal(ctx, "dialog");
- * iui_focus_trap_begin(ctx, layer_id);  // Trap focus to modal
- * // ... render modal content with focusable widgets ...
- * iui_focus_trap_end(ctx);
- * iui_end_modal(ctx);
- */
-
-/* Begin focus trap - constrains Tab/Shift+Tab to current layer
- * @layer_id: layer ID from iui_push_layer() or modal.layer_id
- */
-void iui_focus_trap_begin(iui_context *ctx, int layer_id);
-
-/* End focus trap - restores normal focus navigation */
-void iui_focus_trap_end(iui_context *ctx);
-
-/* Check if focus trap is active for a given layer */
-bool iui_layer_is_focused(const iui_context *ctx, int layer_id);
-
-/* Input Capture for Drag Operations
- * Reference: raym3 InputLayer.cpp:BeginInputCapture()
- *
- * Prevents accidental activation when mouse enters component mid-drag.
- * When capture is active, only the capturing widget receives input.
- *
- * Usage:
- * if (iui_begin_input_capture(ctx, bounds, true)) {
- *     // This widget owns mouse input until release
- *     if (mouse_held) update_drag(ctx);
- *     if (mouse_released) iui_release_capture(ctx);
- * }
- */
-
-/* Begin input capture for a widget
- * @bounds: widget bounds to capture within
- * @require_start_in_bounds: if true, only capture if mouse down started here
- *
- * Returns true if this widget owns capture (should process drag input)
- */
-bool iui_begin_input_capture(iui_context *ctx,
-                             iui_rect_t bounds,
-                             bool require_start_in_bounds);
-
-/* Check if input capture is currently active */
-bool iui_is_input_captured(const iui_context *ctx);
-
-/* Release input capture (call on mouse release) */
-void iui_release_capture(iui_context *ctx);
-
-/* IME (Input Method Editor) Support
- * For international text input (Chinese, Japanese, Korean, etc.)
- *
- * Usage:
- * // Platform callback for IME composition update
- * void on_ime_composition(const char *text, int cursor) {
- *     iui_update_composition(ctx, text, cursor);
- * }
- * void on_ime_commit(const char *text) {
- *     iui_commit_composition(ctx, text);
- * }
- */
-
-/* Update IME composition text (called by platform during composition) */
-void iui_update_composition(iui_context *ctx, const char *text, int cursor);
-
-/* Commit IME composition (called when user confirms composition) */
-void iui_commit_composition(iui_context *ctx, const char *text);
-
-/* Check if IME composition is active */
-bool iui_ime_is_composing(const iui_context *ctx);
-
-/* Get current IME composition text (NULL if not composing) */
-const char *iui_ime_get_text(const iui_context *ctx);
-
-/* Clipboard Support
- *
- * Usage:
- * iui_clipboard_t clipboard = {
- *     .get = my_get_clipboard,
- *     .set = my_set_clipboard,
- *     .user = my_context
- * };
- * iui_set_clipboard_callbacks(ctx, &clipboard);
- *
- * // Then Ctrl+C/V work automatically in text fields
- */
-
-/* Set clipboard callbacks for copy/paste support */
-void iui_set_clipboard_callbacks(iui_context *ctx, const iui_clipboard_t *cb);
-
-/* Copy selected text to clipboard (returns true if copied) */
-bool iui_clipboard_copy(iui_context *ctx, const char *text, size_t len);
-
-/* Paste text from clipboard into buffer (returns bytes pasted) */
-size_t iui_clipboard_paste(iui_context *ctx, char *buffer, size_t buffer_size);
-
-/* Per-frame field tracking - prevents stale state for conditionally hidden
- * widgets. Text fields and sliders register themselves automatically each
- * frame. State is cleared for fields not seen during the current frame.
- * This is called automatically by iui_begin_frame()/iui_end_frame().
- * Exposed for advanced use cases (e.g., manual stale state cleanup).
- */
-void iui_reset_field_ids(iui_context *ctx);
-
-/* MD3 Button variants */
+/* MD3 button with an explicit style (iui_button() uses IUI_BUTTON_TONAL) */
 bool iui_button_styled(iui_context *ctx,
                        const char *label,
                        iui_text_alignment_t alignment,
                        iui_button_style_t style);
-
-/* Convenience macros for different button styles */
-#define iui_filled_button(ctx, lbl, align) \
-    iui_button_styled(ctx, lbl, align, IUI_BUTTON_FILLED)
-#define iui_outlined_button(ctx, lbl, align) \
-    iui_button_styled(ctx, lbl, align, IUI_BUTTON_OUTLINED)
-#define iui_text_button(ctx, lbl, align) \
-    iui_button_styled(ctx, lbl, align, IUI_BUTTON_TEXT)
-#define iui_elevated_button(ctx, lbl, align) \
-    iui_button_styled(ctx, lbl, align, IUI_BUTTON_ELEVATED)
-#define iui_tonal_button(ctx, lbl, align) \
-    iui_button_styled(ctx, lbl, align, IUI_BUTTON_TONAL)
 
 /* MD3 FAB (Floating Action Button) Component
  *
@@ -1559,10 +1346,10 @@ bool iui_button_styled(iui_context *ctx,
  *
  * Usage:
  * Standard FAB with add icon
- * if (iui_fab(ctx, "add")) handle_add();
+ * if (iui_fab(ctx, x, y, "add", IUI_FAB_STANDARD)) handle_add();
  *
  * Extended FAB with icon and label
- * if (iui_fab_extended(ctx, "compose", "New message")) handle_compose();
+ * if (iui_fab_extended(ctx, x, y, "edit", "New message")) handle_compose();
  *
  * Icon names: "add", "edit", "check", "close", "search", "favorite", "share"
  *
@@ -1577,18 +1364,15 @@ typedef enum iui_fab_size {
     IUI_FAB_LARGE     /* 96dp */
 } iui_fab_size_t;
 
-/* Small FAB (40dp)
+/* Floating action button with an icon, top-left corner at (@x, @y)
+ * @size: IUI_FAB_STANDARD (56dp), IUI_FAB_SMALL (40dp) or IUI_FAB_LARGE (96dp)
  * Returns true if clicked this frame
  */
-bool iui_fab_small(iui_context *ctx, float x, float y, const char *icon);
-
-/* Standard FAB (56dp)
- * Returns true if clicked this frame
- */
-bool iui_fab(iui_context *ctx, float x, float y, const char *icon);
-
-/* Large FAB (96dp) */
-bool iui_fab_large(iui_context *ctx, float x, float y, const char *icon);
+bool iui_fab(iui_context *ctx,
+             float x,
+             float y,
+             const char *icon,
+             iui_fab_size_t size);
 
 /* Extended FAB with label (56dp height, variable width)
  * @icon: optional icon name (NULL for label-only)
@@ -1626,12 +1410,12 @@ bool iui_fab_extended(iui_context *ctx,
  *
  * Usage:
  * Standard icon button
- * if (iui_icon_button(ctx, "settings")) handle_settings();
+ * if (iui_icon_button(ctx, "settings", IUI_ICON_BUTTON_STANDARD, NULL))
+ *     handle_settings();
  *
  * Toggle icon button (selected state)
  * static bool bookmarked = false;
- * if (iui_icon_button_toggle(ctx, "favorite", &bookmarked)) { }
- *
+ * iui_icon_button(ctx, "favorite", IUI_ICON_BUTTON_FILLED, &bookmarked);
  */
 /* Icon names: "add", "edit", "check", "close", "search", "favorite", "share",
  * "settings", "menu", "more_vert", "arrow_back", "arrow_forward"
@@ -1640,30 +1424,24 @@ bool iui_fab_extended(iui_context *ctx,
  * absolutely).
  */
 
-/* Standard Icon Button (no container)
+/* Icon button style variants */
+typedef enum iui_icon_button_style {
+    IUI_ICON_BUTTON_STANDARD, /* no container, icon only */
+    IUI_ICON_BUTTON_FILLED,   /* primary container */
+    IUI_ICON_BUTTON_TONAL,    /* secondary container */
+    IUI_ICON_BUTTON_OUTLINED, /* outline border */
+} iui_icon_button_style_t;
+
+/* Icon button
+ * @style:    visual variant
+ * @selected: toggle state, flipped on click; NULL for a plain (non-toggle)
+ *            button
  * Returns true if clicked this frame
  */
-bool iui_icon_button(iui_context *ctx, const char *icon);
-
-/* Filled Icon Button (primary container) */
-bool iui_icon_button_filled(iui_context *ctx, const char *icon);
-
-/* Filled Tonal Icon Button (secondary_container) */
-bool iui_icon_button_tonal(iui_context *ctx, const char *icon);
-
-/* Outlined Icon Button (outline border) */
-bool iui_icon_button_outlined(iui_context *ctx, const char *icon);
-
-/* Toggle Icon Button (standard style with selected state)
- * @selected: pointer to toggle state
- * Returns true if clicked this frame (toggle happens automatically)
- */
-bool iui_icon_button_toggle(iui_context *ctx, const char *icon, bool *selected);
-
-/* Toggle Icon Button with Filled style */
-bool iui_icon_button_toggle_filled(iui_context *ctx,
-                                   const char *icon,
-                                   bool *selected);
+bool iui_icon_button(iui_context *ctx,
+                     const char *icon,
+                     iui_icon_button_style_t style,
+                     bool *selected);
 
 /* MD3 Top App Bar Component
  *
@@ -1749,38 +1527,39 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon);
  * - Container: surface
  *
  * Usage:
- * static int selected_tab = 0;
- * const char *labels[] = {"Home", "Search", "Settings"};
- * int new_selection = iui_tabs(ctx, selected_tab, 3, labels);
- * if (new_selection != selected_tab) {
- *     selected_tab = new_selection;
- *     // Handle tab change
- * }
+ *   static int selected_tab = 0;
+ *   const char *labels[] = {"Home", "Search", "Settings"};
+ *   int new_selection =
+ *       iui_tabs(ctx, selected_tab, 3, labels, NULL, IUI_TAB_PRIMARY);
+ *   if (new_selection != selected_tab) {
+ *       selected_tab = new_selection;
+ *       // Handle tab change
+ *   }
  *
  * Note: Tabs occupy full layout width and advance the layout cursor.
  */
 
-/* Primary Tabs (label only)
+typedef enum iui_tab_style {
+    IUI_TAB_PRIMARY,   /* full-width indicator, for top-level destinations */
+    IUI_TAB_SECONDARY, /* shorter indicator, for content within a page */
+} iui_tab_style_t;
+
+/* Tabs
+ * @selected: currently selected tab index
+ * @count: number of tabs
+ * @labels: @count tab labels
+ * @icons: optional @count icon names (see iui_draw_icon) shown above the
+ *            labels, or NULL for text only
+ * @style: primary or secondary tabs
+ *
  * Returns the newly selected tab index (may be same as input if no change)
  */
-int iui_tabs(iui_context *ctx, int selected, int count, const char **labels);
-
-/* Primary Tabs with Icons (icon + label)
- * @icons: array of icon names (same icons as FAB/icon buttons)
- *
- * Returns the newly selected tab index
- */
-int iui_tabs_with_icons(iui_context *ctx,
-                        int selected,
-                        int count,
-                        const char **labels,
-                        const char **icons);
-
-/* Secondary Tabs (text only, simpler styling) */
-int iui_tabs_secondary(iui_context *ctx,
-                       int selected,
-                       int count,
-                       const char **labels);
+int iui_tabs(iui_context *ctx,
+             int selected,
+             int count,
+             const char *const *labels,
+             const char *const *icons,
+             iui_tab_style_t style);
 
 /* MD3 Typography functions - headline, title, body, label variants.
  * All share the same signature: (ctx, alignment, format_string, ...)
@@ -1883,7 +1662,13 @@ iui_textfield_result iui_textfield_with_selection(
     iui_edit_state *state,
     const iui_textfield_options *options);
 
-/* Switch (Toggle) with Icons */
+/* Switch (Toggle) with Icons
+ *
+ * @value: the on/off state, flipped when the switch is toggled
+ *
+ * Returns true if the switch was toggled this frame. Draws nothing and returns
+ * false when @label or @value is NULL.
+ */
 bool iui_switch(iui_context *ctx,
                 const char *label,
                 bool *value,
@@ -1927,7 +1712,7 @@ void iui_snackbar_show(iui_snackbar_state *snackbar,
                        const char *message,
                        float duration,
                        const char *action_label);
-void iui_snackbar_hide(iui_snackbar_state *snackbar);
+void iui_snackbar_close(iui_snackbar_state *snackbar);
 bool iui_snackbar(iui_context *ctx,
                   iui_snackbar_state *snackbar,
                   float screen_width,
@@ -2053,34 +1838,20 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options);
  *   iui_table_end(ctx, &table);
  */
 
-/* Table state for layout and optional selection/sorting
+/* Table layout state
+ *
  * User must provide this struct to table functions for proper state tracking.
- * This enables multiple tables, nested tables, and thread-safe rendering.
- *
- * PUBLIC FIELDS (user-managed, read/write):
- *   sort_column, sort_ascending, selected_row, multi_select, selected_mask
- *   Initialize these before first use; library reads but never modifies them.
- *
- * INTERNAL FIELDS (library-managed, read-only for user):
- *   cols, widths, start_x, current_x, row_y, current_col, in_header, row_index
- *   Do not modify these; they are managed by iui_table_* functions.
+ * This enables multiple tables, nested tables, and thread-safe rendering. All
+ * fields are managed by the iui_table_* functions; treat them as read-only.
+ * Sorting and selection, if needed, are application state.
  */
 typedef struct {
-    /* PUBLIC: Selection/sorting state (user-managed) */
-    int sort_column;        /* column index for sorting (-1 = none) */
-    bool sort_ascending;    /* true = ascending, false = descending */
-    int selected_row;       /* selected row index (-1 = none) */
-    bool multi_select;      /* enable multiple row selection */
-    uint64_t selected_mask; /* bitmask for multi-selection (up to 64 rows) */
-
-    /* INTERNAL: Layout state (managed by table functions - do not modify) */
     int cols;                         /* number of columns */
     float widths[IUI_MAX_TABLE_COLS]; /* computed column widths */
     float start_x;                    /* table start x position */
     float current_x;                  /* current cell x position */
     float row_y;                      /* current row y position */
     int current_col;                  /* current column index */
-    bool in_header;                   /* rendering header row */
     int row_index;                    /* current data row index */
 } iui_table_state;
 
@@ -2141,7 +1912,7 @@ void iui_table_end(iui_context *ctx, const iui_table_state *state);
  * static iui_scroll_state scroll = {0};
  * iui_scroll_begin(ctx, &scroll, 200, 300);  // 200x300 viewport
  * for (int i = 0; i < 50; i++) {
- *     iui_text(ctx, align_left, "Item %d", i);
+ *     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
  *     iui_newline(ctx);
  * }
  * iui_scroll_end(ctx, &scroll);  // measures content, renders scrollbar
@@ -2186,73 +1957,33 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy);
  * Reference: https://m3.material.io/components/lists
  *
  * Usage:
- * for (int i = 0; i < item_count; i++) {
- *     iui_list_item item = {
- *         .headline = items[i].name,
- *         .supporting = items[i].description,
- *         .leading_type = list_leading_icon,
- *         .leading_icon = items[i].icon,
- *         .trailing_type = list_trailing_text,
- *         .trailing_text = items[i].date,
- *         .show_divider = (i < item_count - 1),
- *     };
- *     if (iui_list_item_ex(ctx, list_two_line, &item))
- *         handle_item_click(i);
- * }
+ *   for (int i = 0; i < item_count; i++) {
+ *       iui_list_item_options item = {
+ *           .type = IUI_LIST_TWO_LINE,
+ *           .headline = items[i].name,
+ *           .supporting = items[i].description,
+ *           .leading_type = IUI_LIST_LEADING_ICON,
+ *           .leading_icon = items[i].icon,
+ *           .trailing_type = IUI_LIST_TRAILING_TEXT,
+ *           .trailing_text = items[i].date,
+ *           .show_divider = (i < item_count - 1),
+ *       };
+ *       if (iui_list_item(ctx, &item))
+ *           handle_item_click(i);
+ *   }
  *
  * Simple one-line list:
- * if (iui_list_item_simple(ctx, "Settings", "settings"))
- *     open_settings();
+ *   if (iui_list_item(ctx, &(iui_list_item_options) {.headline = "Settings"}))
+ *       open_settings();
  */
 
-/* Render a list item with full configuration
+/* Render a list item
  * @ctx: current UI context
- * @type: list item type (one_line, two_line, three_line)
- * @item: list item configuration
+ * @item: list item configuration, including its type (one to three lines)
  *
  * Returns true if item was clicked (for navigation/selection)
  */
-bool iui_list_item_ex(iui_context *ctx,
-                      iui_list_type_t type,
-                      const iui_list_item *item);
-
-/* Simple one-line list item with optional leading icon
- * @ctx:      current UI context
- * @headline: primary text
- * @icon:     optional leading icon name (NULL = no icon)
- *
- * Returns true if item was clicked
- */
-bool iui_list_item_simple(iui_context *ctx,
-                          const char *headline,
-                          const char *icon);
-
-/* Two-line list item with headline and supporting text
- * @ctx:        current UI context
- * @headline:   primary text
- * @supporting: secondary text
- * @icon:       optional leading icon name (NULL = no icon)
- *
- * Returns true if item was clicked
- */
-bool iui_list_item_two_line(iui_context *ctx,
-                            const char *headline,
-                            const char *supporting,
-                            const char *icon);
-
-/* Three-line list item (88dp) with overline, headline, and supporting text
- * @overline:   category/overline text above headline
- * @headline:   primary text
- * @supporting: secondary text below headline
- * @icon:       optional leading icon name (NULL = no icon)
- *
- * Returns true if item was clicked
- */
-bool iui_list_item_three_line(iui_context *ctx,
-                              const char *overline,
-                              const char *headline,
-                              const char *supporting,
-                              const char *icon);
+bool iui_list_item(iui_context *ctx, const iui_list_item_options *item);
 
 /* List divider (inset by 16dp from left) */
 void iui_list_divider(iui_context *ctx);
@@ -2314,9 +2045,6 @@ bool iui_nav_rail_item(iui_context *ctx,
 
 /* End navigation rail rendering */
 void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state);
-
-/* Toggle rail expanded/collapsed state */
-void iui_nav_rail_toggle(iui_nav_rail_state *state);
 
 /* Navigation Bar Component
  *
@@ -2434,33 +2162,26 @@ void iui_carousel_end(iui_context *ctx, iui_carousel_state *state);
  * - Modal: blocks interaction with rest of screen
  *
  * Usage:
- * static iui_bottom_sheet_state sheet = {.height = 300.f};
- * if (iui_button(ctx, "Show Sheet", align_left))
- *     iui_bottom_sheet_open(&sheet);
- * if (iui_bottom_sheet_begin(ctx, &sheet, screen_width, screen_height)) {
- *     // Sheet content
- *     iui_text(ctx, align_left, "Sheet content");
- *     iui_bottom_sheet_end(ctx, &sheet);
- * }
+ *   static iui_bottom_sheet_state sheet = {.height = 300.f};
+ *   if (iui_button(ctx, "Show Sheet", IUI_ALIGN_LEFT))
+ *       iui_bottom_sheet_open(&sheet);
+ *   if (iui_bottom_sheet_begin(ctx, &sheet, screen_width, screen_height)) {
+ *       // Sheet content
+ *       iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+ *       iui_bottom_sheet_end(ctx, &sheet);
+ *   }
  */
-
-/* Bottom sheet types */
-typedef enum iui_bottom_sheet_type {
-    IUI_SHEET_STANDARD, /* Non-blocking, coexists with content */
-    IUI_SHEET_MODAL     /* Blocks underlying content */
-} iui_bottom_sheet_type_t;
 
 /* Bottom sheet state - persistent across frames */
 typedef struct {
-    bool open;               /* Whether sheet is visible */
-    bool modal;              /* Modal or standard sheet */
-    float height;            /* Current sheet height */
-    float target_height;     /* Target height for animation */
-    float min_height;        /* Minimum draggable height */
-    float max_height;        /* Maximum draggable height */
-    float anim_progress;     /* Animation progress 0-1 */
-    bool dragging;           /* Currently being dragged */
-    float drag_start_y;      /* Y position when drag started */
+    bool open;           /* Whether sheet is visible */
+    bool modal;          /* Modal or standard sheet */
+    float height;        /* Current height; set it directly when not dragging */
+    float min_height;    /* Minimum draggable height */
+    float max_height;    /* Maximum draggable height */
+    float anim_progress; /* Animation progress 0-1 */
+    bool dragging;       /* Currently being dragged */
+    float drag_start_y;  /* Y position when drag started */
     float drag_start_height; /* Height when drag started */
     int layer_id;            /* internal: input layer of a modal sheet */
 } iui_bottom_sheet_state;
@@ -2477,9 +2198,6 @@ void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state);
 /* Open/close bottom sheet */
 void iui_bottom_sheet_open(iui_bottom_sheet_state *state);
 void iui_bottom_sheet_close(iui_bottom_sheet_state *state);
-
-/* Set sheet height (for programmatic control) */
-void iui_bottom_sheet_set_height(iui_bottom_sheet_state *state, float height);
 
 /* Bottom App Bar
  *
@@ -2537,31 +2255,30 @@ void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state);
  * behavior
  *
  * Usage:
- * static iui_menu_state menu = {0};
- * if (iui_button(ctx, "File", align_left))
- *     iui_menu_open(&menu, "file_menu", button_x, button_y + button_h);
- * if (iui_menu_begin(ctx, &menu, NULL)) {  // NULL = default options
- *     if (iui_menu_add_item(ctx, &menu,
- *                           &(iui_menu_item){.text = "New",
- *                                            .trailing_text = "Ctrl+N"}))
- *         handle_new();
- *     if (iui_menu_add_item(ctx, &menu,
- *                           &(iui_menu_item){.text = "Open",
- *                                            .trailing_text = "Ctrl+O"}))
- *         handle_open();
- *     iui_menu_add_item(ctx, &menu, &(iui_menu_item){.is_divider = true});
- *     if (iui_menu_add_item(ctx, &menu, &(iui_menu_item){.text = "Exit"}))
- *         handle_exit();
- *     iui_menu_end(ctx, &menu);
- * }
+ *   static iui_menu_state menu = {0};
+ *   if (iui_button(ctx, "File", IUI_ALIGN_LEFT))
+ *       iui_menu_open(&menu, button_x, button_y + button_h);
+ *   if (iui_menu_begin(ctx, &menu, NULL)) {  // NULL = default options
+ *       if (iui_menu_add_item(ctx, &menu,
+ *                             &(iui_menu_item){.text = "New",
+ *                                              .trailing_text = "Ctrl+N"}))
+ *           handle_new();
+ *       if (iui_menu_add_item(ctx, &menu,
+ *                             &(iui_menu_item){.text = "Open",
+ *                                              .trailing_text = "Ctrl+O"}))
+ *           handle_open();
+ *       iui_menu_add_item(ctx, &menu, &(iui_menu_item){.is_divider = true});
+ *       if (iui_menu_add_item(ctx, &menu, &(iui_menu_item){.text = "Exit"}))
+ *           handle_exit();
+ *       iui_menu_end(ctx, &menu);
+ *   }
  */
 
 /* Open a menu at the specified position
- * @id:    unique identifier for the menu (hashed internally)
  * @x: x position where menu should appear (typically below trigger button)
  * @y: y position where menu should appear (typically below trigger button)
  */
-void iui_menu_open(iui_menu_state *menu, const char *id, float x, float y);
+void iui_menu_open(iui_menu_state *menu, float x, float y);
 
 /* Close the menu */
 void iui_menu_close(iui_menu_state *menu);
@@ -2588,9 +2305,6 @@ bool iui_menu_add_item(iui_context *ctx,
 
 /* End menu rendering. Handles outside-click-to-close. */
 void iui_menu_end(iui_context *ctx, iui_menu_state *menu);
-
-/* Check if a menu is currently open */
-bool iui_menu_is_open(const iui_menu_state *menu);
 
 /* Dialog Component
  *
@@ -2635,9 +2349,6 @@ int iui_dialog(iui_context *ctx,
                iui_dialog_state *dialog,
                float screen_width,
                float screen_height);
-
-/* Check if dialog is currently open */
-bool iui_dialog_is_open(const iui_dialog_state *dialog);
 
 /* MD3 Full-Screen Dialog Component
  *
@@ -2702,9 +2413,6 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
 /* End full-screen dialog rendering */
 void iui_fullscreen_dialog_end(iui_context *ctx,
                                iui_fullscreen_dialog_state *dialog);
-
-/* Check if full-screen dialog is open */
-bool iui_fullscreen_dialog_is_open(const iui_fullscreen_dialog_state *dialog);
 
 /* MD3 Search View Component
  *
@@ -2772,12 +2480,6 @@ bool iui_search_view_suggestion(iui_context *ctx,
 
 /* End search view rendering */
 void iui_search_view_end(iui_context *ctx, iui_search_view_state *search);
-
-/* Check if search view is open */
-bool iui_search_view_is_open(const iui_search_view_state *search);
-
-/* Get current search query (convenience accessor) */
-const char *iui_search_view_get_query(const iui_search_view_state *search);
 
 /* MD3 Exposed Dropdown Menu Component
  *
@@ -2878,9 +2580,6 @@ bool iui_date_picker(iui_context *ctx,
                      float screen_width,
                      float screen_height);
 
-/* Check if date picker is currently open */
-bool iui_date_picker_is_open(const iui_date_picker_state *picker);
-
 /* MD3 Time Picker Component
  *
  * Modal clock dial picker for selecting time
@@ -2940,9 +2639,6 @@ bool iui_time_picker(iui_context *ctx,
                      float screen_width,
                      float screen_height);
 
-/* Check if time picker is currently open */
-bool iui_time_picker_is_open(const iui_time_picker_state *picker);
-
 /* MD3 Search Bar Component
  *
  * Reference: https://m3.material.io/components/search
@@ -2969,13 +2665,15 @@ bool iui_time_picker_is_open(const iui_time_picker_state *picker);
  * - Placeholder: on_surface_variant
  *
  * Usage:
- * static char search_text[256] = "";
- * static size_t search_cursor = 0;
- * if (iui_search_bar(ui, search_text, sizeof(search_text), &search_cursor,
- *                    "Search...")) {
- *     // User pressed Enter or clicked search
- *     handle_search(search_text);
- * }
+ *   static char search_text[256] = "";
+ *   static size_t search_cursor = 0;
+ *   iui_search_bar_options opts = {.placeholder = "Search..."};
+ *   if (iui_search_bar(ui, search_text, sizeof(search_text), &search_cursor,
+ *                      &opts)
+ *           .submitted) {
+ *       // User pressed Enter
+ *       handle_search(search_text);
+ *   }
  *
  * Note: Search bars participate in layout (occupy full layout width).
  */
@@ -2987,33 +2685,26 @@ typedef struct {
     bool cleared;       /* clear button was clicked */
 } iui_search_bar_result;
 
-/* Simple Search Bar with default search icon and clear icon
- * @buffer:      user-provided buffer for text storage
- * @size:        size of the buffer in bytes
- * @cursor:      pointer to cursor position (updated by the widget)
- * @placeholder: placeholder text shown when buffer is empty (can be NULL)
- *
- * Returns true if user submitted (pressed Enter)
- */
-bool iui_search_bar(iui_context *ctx,
-                    char *buffer,
-                    size_t size,
-                    size_t *cursor,
-                    const char *placeholder);
+/* Search Bar options (all optional) */
+typedef struct {
+    const char *placeholder;   /* text shown when the buffer is empty */
+    const char *leading_icon;  /* NULL = "search" */
+    const char *trailing_icon; /* NULL = clear icon, shown only with text */
+} iui_search_bar_options;
 
-/* Extended Search Bar with custom icons
- * @leading_icon:  icon name for leading icon (NULL = "search")
- * @trailing_icon: icon name for trailing icon (NULL = "clear")
+/* Search Bar
+ * @buffer:  user-provided buffer for text storage
+ * @size:    size of the buffer in bytes
+ * @cursor:  pointer to cursor position (updated by the widget)
+ * @options: placeholder and icons (NULL = defaults, no placeholder)
  *
  * Returns result struct with value_changed, submitted, and cleared states
  */
-iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
-                                        char *buffer,
-                                        size_t size,
-                                        size_t *cursor,
-                                        const char *placeholder,
-                                        const char *leading_icon,
-                                        const char *trailing_icon);
+iui_search_bar_result iui_search_bar(iui_context *ctx,
+                                     char *buffer,
+                                     size_t size,
+                                     size_t *cursor,
+                                     const iui_search_bar_options *options);
 
 /* MD3 Chip Component
  *
@@ -3025,7 +2716,7 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
  * - Assist chip: Contextual actions (no state, icon optional)
  * - Filter chip: Selection from options (toggleable, checkmark when selected)
  * - Input chip: User-entered information (removable with trailing X)
- * - Suggestion chip: Dynamic suggestions (no state, no icon)
+ * - Suggestion chip: Dynamic suggestions (no state, icon optional)
  *
  * Dimensions (MD3):
  * - Height: 32dp
@@ -3043,50 +2734,52 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
  * State layers follow MD3: hover 8%, focus 12%, pressed 12%
  *
  * Usage:
- * Assist chip with icon
- * if (iui_chip_assist(ctx, "Add event", "add")) handle_add_event();
+ *   // Assist chip with icon
+ *   if (iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, "add", NULL))
+ *       handle_add_event();
  *
- * Filter chip (toggleable)
- * static bool filter_active = false;
- * if (iui_chip_filter(ctx, "Active", &filter_active)) refresh_list();
+ *   // Filter chip (toggleable)
+ *   static bool filter_active = false;
+ *   if (iui_chip(ctx, "Active", IUI_CHIP_FILTER, NULL, &filter_active))
+ *       refresh_list();
  *
- * Input chip (removable tag)
- * static bool tag_visible = true;
- * if (iui_chip_input(ctx, "user@example.com", &tag_visible)) { }
- * if (!tag_visible) remove_tag();
+ *   // Input chip (removable tag)
+ *   bool removed;
+ *   iui_chip(ctx, "user@example.com", IUI_CHIP_INPUT, NULL, &removed);
+ *   if (removed) remove_tag();
  *
- * Suggestion chip
- * if (iui_chip_suggestion(ctx, "Try this")) apply_suggestion();
+ *   // Suggestion chip
+ *   if (iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL))
+ *       apply_suggestion();
  *
  * Note: Chips participate in layout and advance the cursor. For horizontal chip
  * rows, use iui_box_begin() with IUI_DIR_ROW.
  */
 
-/* Assist Chip - Contextual action
- * @icon: optional icon name (NULL for text-only)
- *
- * Returns true if clicked this frame
- */
-bool iui_chip_assist(iui_context *ctx, const char *label, const char *icon);
+typedef enum iui_chip_type {
+    IUI_CHIP_ASSIST,     /* contextual action */
+    IUI_CHIP_FILTER,     /* toggleable selection, checkmark when selected */
+    IUI_CHIP_INPUT,      /* user-entered item with a remove (X) icon */
+    IUI_CHIP_SUGGESTION, /* dynamically generated suggestion */
+} iui_chip_type_t;
 
-/* Filter Chip - Toggleable selection
- * @selected: pointer to toggle state (shows checkmark when true)
+/* Chip
+ * @label: chip text
+ * @type: chip type
+ * @icon: optional leading icon name (see iui_draw_icon), or NULL. A selected
+ *         filter chip shows its checkmark instead.
+ * @value: per type, or NULL: a filter chip's selection, toggled on click; an
+ *         input chip's removed flag, set to whether the remove icon was
+ *         clicked this frame. Ignored by assist and suggestion chips.
  *
- * Returns true if clicked this frame (toggle happens automatically)
+ * Returns true if the chip body (not an input chip's remove icon) was clicked
+ * this frame
  */
-bool iui_chip_filter(iui_context *ctx, const char *label, bool *selected);
-
-/* Input Chip - User-entered information with remove action
- * @removed: set to true when user clicks remove (X) icon
- *
- * Returns true if chip body was clicked (not the remove icon)
- */
-bool iui_chip_input(iui_context *ctx, const char *label, bool *removed);
-
-/* Suggestion Chip - Dynamic suggestion
- * Returns true if clicked this frame
- */
-bool iui_chip_suggestion(iui_context *ctx, const char *label);
+bool iui_chip(iui_context *ctx,
+              const char *label,
+              iui_chip_type_t type,
+              const char *icon,
+              bool *value);
 
 /* WCAG Accessibility - Color Contrast Utilities
  *
@@ -3111,26 +2804,6 @@ float iui_relative_luminance(uint32_t color);
  * Formula: (L1 + 0.05) / (L2 + 0.05) where L1 >= L2
  */
 float iui_contrast_ratio(uint32_t color1, uint32_t color2);
-
-/* Check if contrast meets WCAG AA for normal text (4.5:1)
- * Returns true if contrast ratio >= 4.5
- */
-bool iui_wcag_aa_normal(uint32_t foreground, uint32_t background);
-
-/* Check if contrast meets WCAG AA for large text (3:1)
- * Returns true if contrast ratio >= 3.0
- */
-bool iui_wcag_aa_large(uint32_t foreground, uint32_t background);
-
-/* Check if contrast meets WCAG AAA for normal text (7:1)
- * Returns true if contrast ratio >= 7.0
- */
-bool iui_wcag_aaa_normal(uint32_t foreground, uint32_t background);
-
-/* Check if contrast meets WCAG AAA for large text (4.5:1)
- * Returns true if contrast ratio >= 4.5
- */
-bool iui_wcag_aaa_large(uint32_t foreground, uint32_t background);
 
 /* Validate a theme's color accessibility
  *
@@ -3289,49 +2962,11 @@ typedef struct {
  */
 void iui_set_a11y_callbacks(iui_context *ctx, const iui_a11y_callbacks *cbs);
 
-/* Get current accessibility callbacks (returns NULL if not set) */
-const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx);
-
-/* Check if accessibility is enabled (callbacks are set) */
-bool iui_a11y_enabled(const iui_context *ctx);
-
 /* Announce text to screen reader
  *
  * Priority: a11y_live_polite (wait for idle) or a11y_live_assertive (interrupt)
  */
 void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority);
-
-/* Announce formatted text to screen reader */
-void iui_announcef(iui_context *ctx,
-                   iui_a11y_live_t priority,
-                   const char *fmt,
-                   ...);
-
-/* Create a default accessibility hint with label and role
- * Returns hint struct that can be further customized
- */
-iui_a11y_hint iui_a11y_make_hint(const char *label, iui_a11y_role_t role);
-
-/* Create hint for slider/progress with value range */
-iui_a11y_hint iui_a11y_make_slider_hint(const char *label,
-                                        float value,
-                                        float min,
-                                        float max);
-
-/* Create hint for item in a set (radio, tab, listitem) */
-iui_a11y_hint iui_a11y_make_set_hint(const char *label,
-                                     iui_a11y_role_t role,
-                                     int position,
-                                     int total);
-
-/* Push accessibility context for a region
- * All widgets inside will inherit this context
- * Must be paired with iui_a11y_pop()
- */
-void iui_a11y_push(iui_context *ctx, const iui_a11y_hint *hint);
-
-/* Pop accessibility context */
-void iui_a11y_pop(iui_context *ctx);
 
 /* Notify accessibility system of state change
  *
@@ -3359,17 +2994,6 @@ void iui_a11y_notify_focus(iui_context *ctx,
                            const iui_a11y_hint *widget,
                            iui_rect_t bounds);
 
-/* Get role name as string for screen reader announcements
- * Used by iui_a11y_describe() to generate accessible text.
- */
-const char *iui_a11y_role_name(iui_a11y_role_t role);
-
-/* Get state description as string for screen reader announcements
- * Used by iui_a11y_describe() to generate accessible text.
- * Returns static buffer, not thread-safe.
- */
-const char *iui_a11y_state_description(uint32_t state);
-
 /* Build accessible description from hint
  *
  * Combines label, role, state, and value into natural language
@@ -3379,56 +3003,6 @@ const char *iui_a11y_state_description(uint32_t state);
  * Returns number of characters written (excluding null terminator)
  */
 int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size);
-
-/* Performance Optimization API
- *
- * Four core performance systems (always available, disabled by default):
- * 1. Draw Call Batching - buffers draw commands to reduce state changes
- * 2. Dirty Rectangle Tracking - skips redrawing unchanged regions
- * 3. Ink-Bounds Tracking - tracks union bounding box of all draw calls
- * 4. Text Width Caching - caches text measurement results
- *
- * Usage:
- * iui_batch_enable(ctx, true);      // Enable draw batching
- * iui_dirty_enable(ctx, true);      // Enable dirty rect tracking
- * iui_ink_bounds_enable(ctx, true); // Enable ink-bounds tracking
- * iui_text_cache_enable(ctx, true); // Enable text cache
- */
-
-/* Draw Call Batching
- * Enable/disable draw command batching. When enabled, draw calls are buffered
- * and flushed at frame end or when batch is full.
- */
-void iui_batch_enable(iui_context *ctx, bool enable);
-
-/* Query batching statistics
- * Returns number of batched commands in current frame
- */
-int iui_batch_count(const iui_context *ctx);
-
-/* Dirty Rectangle Tracking
- * Enable/disable dirty region tracking. When enabled, only regions marked
- * dirty are redrawn.
- */
-void iui_dirty_enable(iui_context *ctx, bool enable);
-
-/* Mark a region as needing redraw
- * @region: rectangular area that changed
- */
-void iui_dirty_mark(iui_context *ctx, iui_rect_t region);
-
-/* Check if a region needs redraw
- * Returns true if region overlaps any dirty region
- */
-bool iui_dirty_check(const iui_context *ctx, iui_rect_t region);
-
-/* Force full screen redraw next frame */
-void iui_dirty_invalidate_all(iui_context *ctx);
-
-/* Query dirty region count
- * Returns number of dirty regions in current frame
- */
-int iui_dirty_count(const iui_context *ctx);
 
 /* Ink-Bounds Tracking
  * Tracks the union bounding box of all draw calls within a frame.
@@ -3442,9 +3016,6 @@ void iui_ink_bounds_enable(iui_context *ctx, bool enable);
  */
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
 
-/* Check if any draw calls were made this frame */
-bool iui_ink_bounds_valid(const iui_context *ctx);
-
 /* Text Width Caching
  *
  * Enable/disable text measurement caching. When enabled, text width
@@ -3452,7 +3023,7 @@ bool iui_ink_bounds_valid(const iui_context *ctx);
  */
 void iui_text_cache_enable(iui_context *ctx, bool enable);
 
-/* Clear the text cache (call after font size changes) */
+/* Clear cached widths after changing the renderer font. */
 void iui_text_cache_clear(iui_context *ctx);
 
 /* Query text cache statistics */

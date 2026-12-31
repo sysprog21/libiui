@@ -292,7 +292,7 @@ static size_t cur = 0;""",
         description="Tab switching",
         state_vars="""static int active = 0;
 static const char *labels[] = {"One", "Two", "Three"};""",
-        code="active = iui_tabs(ctx, active, 3, labels);",
+        code="active = iui_tabs(ctx, active, 3, labels, NULL, IUI_TAB_PRIMARY);",
         inject_code="""
         if (frame == 1) {
             /* Click second tab (approximately 1/3 across) */
@@ -390,7 +390,7 @@ TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 /* Test state */
 {STATE_VARS}
@@ -405,9 +405,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 10);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -461,7 +465,7 @@ MD3_TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 /* MD3 dimension check helpers */
 static int violations = 0;
@@ -484,9 +488,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 1);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -759,7 +767,7 @@ MD3_RUNTIME_TEST_TEMPLATE = """
 #include "ports/port.h"
 #include "ports/headless.h"
 
-static uint8_t buffer[65536];
+_Alignas(max_align_t) static uint8_t buffer[65536];
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
@@ -770,9 +778,13 @@ int main(int argc, char **argv) {
     g_iui_port.configure(port);
     iui_headless_set_max_frames(port, 3);
 
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) { fprintf(stderr, "ctx init failed\\n"); g_iui_port.shutdown(port); return 1; }
 
@@ -819,7 +831,7 @@ int main(int argc, char **argv) {
 
         static int tab_index = 0;
         static const char *tab_labels[] = {"One", "Two", "Three"};
-        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels);
+        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
 
         static int radio_sel = 0;
         iui_radio(ctx, "Radio A", &radio_sel, 0);
@@ -830,16 +842,17 @@ int main(int argc, char **argv) {
         iui_segmented(ctx, seg_entries, 3, &seg_selected);
 
         static bool chip_selected = false;
-        iui_chip_filter(ctx, "Filter Chip", &chip_selected);
+        iui_chip(ctx, "Filter Chip", IUI_CHIP_FILTER, NULL, &chip_selected);
 
-        iui_fab(ctx, 60.f, 420.f, "add");
-        iui_fab_large(ctx, 160.f, 420.f, "edit");
+        iui_fab(ctx, 60.f, 420.f, "add", IUI_FAB_STANDARD);
+        iui_fab(ctx, 160.f, 420.f, "edit", IUI_FAB_LARGE);
 
         static char search_buf[64] = "";
         static size_t search_cur = 0;
-        iui_search_bar(ctx, search_buf, sizeof(search_buf), &search_cur, "Search...");
+        iui_search_bar(ctx, search_buf, sizeof(search_buf), &search_cur,
+            &(iui_search_bar_options){.placeholder = "Search..."});
 
-        static iui_side_sheet_state side_sheet = { .is_open = true, .modal = false };
+        static iui_side_sheet_state side_sheet = { .open = true, .modal = false };
         if (iui_side_sheet_begin(ctx, &side_sheet, 580.f, 580.f)) {
             iui_side_sheet_end(ctx, &side_sheet);
         }
@@ -1114,7 +1127,7 @@ def run_shm_test(verbose: bool = False) -> tuple[bool, dict]:
 #include "ports/headless.h"
 #include "ports/headless-shm.h"
 
-static uint8_t buffer[64 * 1024];
+_Alignas(max_align_t) static uint8_t buffer[64 * 1024];
 
 int main(void) {
     int tests_passed = 0;
@@ -1193,9 +1206,13 @@ int main(void) {
     }
 
     /* Run a few frames to test stats sync */
-    iui_config_t cfg = iui_make_config(buffer,
-        g_iui_port.get_renderer_callbacks(port), 14.0f,
-        g_iui_port.get_vector_callbacks(port));
+    iui_config_t cfg = {
+        .buffer = buffer,
+        .buffer_size = sizeof(buffer),
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .font_height = 14.0f,
+        .vector = g_iui_port.get_vector_callbacks(port),
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) {
         fprintf(stderr, "ctx init failed\\n");
@@ -1235,11 +1252,11 @@ int main(void) {
 
     /* Test 10: Framebuffer API */
     tests_total++;
-    size_t fb_w = 0, fb_h = 0;
+    int fb_w = 0, fb_h = 0;
     iui_headless_get_framebuffer_size(port, &fb_w, &fb_h);
     const uint32_t *fb = iui_headless_get_framebuffer(port);
     if (fb && fb_w == 400 && fb_h == 300) {
-        printf("PASS: framebuffer_api (%zux%zu)\\n", fb_w, fb_h);
+        printf("PASS: framebuffer_api (%dx%d)\\n", fb_w, fb_h);
         tests_passed++;
     } else {
         printf("FAIL: framebuffer_api\\n");

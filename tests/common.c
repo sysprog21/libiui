@@ -179,6 +179,7 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims)
 {
     iui_config_t config = {
         .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
         .font_height = 16.0f,
         .renderer =
             {

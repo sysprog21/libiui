@@ -2,18 +2,12 @@
 
 #include "internal.h"
 
-/* Tab style variants */
-typedef enum {
-    TAB_STYLE_PRIMARY,   /* Primary tabs with full indicator */
-    TAB_STYLE_SECONDARY, /* Secondary tabs with simpler styling */
-} tab_style;
-
-static int iui_tabs_internal(iui_context *ctx,
-                             int selected,
-                             int count,
-                             const char **labels,
-                             const char **icons,
-                             tab_style style)
+int iui_tabs(iui_context *ctx,
+             int selected,
+             int count,
+             const char *const *labels,
+             const char *const *icons,
+             iui_tab_style_t style)
 {
     if (!ctx || !labels || count <= 0)
         return selected;
@@ -89,11 +83,9 @@ static int iui_tabs_internal(iui_context *ctx,
         /* Draw state layer for hover/press (only for non-selected tabs in
          * primary style)
          */
-        if (!is_selected && iui_state_is_interactive(state)) {
-            uint32_t layer_color = iui_state_layer(ctx->colors.on_surface,
-                                                   iui_state_get_alpha(state));
-            iui_emit_box(ctx, tab_rect, 0.f, layer_color);
-        }
+        if (!is_selected)
+            iui_draw_hover_layer(ctx, tab_rect, 0.f, ctx->colors.on_surface,
+                                 state);
 
         /* Determine text/icon colors based on selection state */
         uint32_t content_color =
@@ -112,8 +104,8 @@ static int iui_tabs_internal(iui_context *ctx,
             /* Draw icon */
             float icon_cx = tab_x + tab_width * 0.5f,
                   icon_cy = content_start_y + icon_size * 0.5f;
-            iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icons[i],
-                              content_color);
+            iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, icons[i],
+                          content_color);
 
             /* Draw label below icon */
             float label_x = tab_x + (tab_width - text_width) * 0.5f,
@@ -150,7 +142,7 @@ static int iui_tabs_internal(iui_context *ctx,
     float indicator_height = IUI_TAB_INDICATOR_HEIGHT;
     float indicator_y = tabs_y + tab_height - indicator_height;
 
-    if (style == TAB_STYLE_PRIMARY) {
+    if (style == IUI_TAB_PRIMARY) {
         /* Primary tabs: full-width indicator with rounded corners */
         iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
                                      indicator_height};
@@ -177,32 +169,4 @@ static int iui_tabs_internal(iui_context *ctx,
     ctx->layout.y += tab_height + ctx->padding;
 
     return new_selected;
-}
-
-/* Primary Tabs (label only) */
-int iui_tabs(iui_context *ctx, int selected, int count, const char **labels)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, NULL,
-                             TAB_STYLE_PRIMARY);
-}
-
-/* Primary Tabs with Icons */
-int iui_tabs_with_icons(iui_context *ctx,
-                        int selected,
-                        int count,
-                        const char **labels,
-                        const char **icons)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, icons,
-                             TAB_STYLE_PRIMARY);
-}
-
-/* Secondary Tabs */
-int iui_tabs_secondary(iui_context *ctx,
-                       int selected,
-                       int count,
-                       const char **labels)
-{
-    return iui_tabs_internal(ctx, selected, count, labels, NULL,
-                             TAB_STYLE_SECONDARY);
 }

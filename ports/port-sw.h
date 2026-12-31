@@ -105,14 +105,14 @@ static inline uint32_t iui_blend_aa(uint32_t dst,
                                     uint32_t color,
                                     float brightness)
 {
-    if (brightness <= 0.0f)
+    if (!(brightness > 0.0f))
         return dst;
     if (brightness > 1.0f)
         brightness = 1.0f;
 
     uint8_t base_alpha = iui_color_alpha(color);
     uint8_t new_alpha = (uint8_t) (base_alpha * brightness);
-    uint32_t aa_color = (new_alpha << 24) | (color & 0x00FFFFFF);
+    uint32_t aa_color = ((uint32_t) new_alpha << 24) | (color & 0x00FFFFFF);
     return iui_blend_pixel(dst, aa_color);
 }
 

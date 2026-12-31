@@ -20,15 +20,11 @@ void iui_update_mouse_buttons(iui_context *ctx,
 {
     if (!ctx)
         return;
-    ctx->mouse_pressed = pressed;
-    ctx->mouse_released = released;
+    ctx->mouse_pressed |= pressed;
+    ctx->mouse_released |= released;
     /* Update held buttons: add newly pressed, remove newly released */
     ctx->mouse_held |= pressed;
     ctx->mouse_held &= ~released;
-
-    /* Auto-release input capture when left mouse button is released */
-    if ((released & IUI_MOUSE_LEFT) && ctx->input_capture.active)
-        iui_release_capture(ctx);
 }
 
 /* Keyboard key update (navigation keys) */
@@ -69,9 +65,7 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy)
     ctx->scroll_wheel_dy += dy;
 }
 
-/* Frame start: clear per-frame input state
- * Called by iui_begin_frame() in layout.c
- */
+/* Clear input edges after widgets have consumed the frame. */
 void iui_input_frame_begin(iui_context *ctx)
 {
     if (!ctx)

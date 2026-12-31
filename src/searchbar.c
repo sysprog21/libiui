@@ -32,13 +32,11 @@ static float prefix_width(iui_context *ctx, const char *text, size_t len)
  * - Leading/trailing icon spacing: 16dp from edges
  */
 
-iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
-                                        char *buffer,
-                                        size_t size,
-                                        size_t *cursor,
-                                        const char *placeholder,
-                                        const char *leading_icon,
-                                        const char *trailing_icon)
+iui_search_bar_result iui_search_bar(iui_context *ctx,
+                                     char *buffer,
+                                     size_t size,
+                                     size_t *cursor,
+                                     const iui_search_bar_options *options)
 {
     iui_search_bar_result result = {0};
 
@@ -47,6 +45,10 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
 
     /* Register this text field for per-frame tracking */
     iui_register_textfield(ctx, buffer);
+
+    const char *placeholder = options ? options->placeholder : NULL;
+    const char *leading_icon = options ? options->leading_icon : NULL;
+    const char *trailing_icon = options ? options->trailing_icon : NULL;
 
     /* Default icons */
     const char *lead_icon = leading_icon ? leading_icon : "search";
@@ -143,12 +145,12 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
                  ctx->colors.surface_container_high);
 
     /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, bar_rect, corner_radius, ctx->colors.on_surface,
+    iui_draw_hover_layer(ctx, bar_rect, corner_radius, ctx->colors.on_surface,
                          state);
 
     /* Draw leading icon */
-    iui_draw_fab_icon(ctx, leading_icon_x, icon_cy, icon_size, lead_icon,
-                      ctx->colors.on_surface_variant);
+    iui_draw_icon(ctx, leading_icon_x, icon_cy, icon_size, lead_icon,
+                  ctx->colors.on_surface_variant);
 
     /* Draw text or placeholder */
     float text_y = bar_rect.y + (bar_height - ctx->font_height) * 0.5f;
@@ -183,24 +185,14 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
 
     /* Draw trailing icon (if present) */
     if (trail_icon) {
-        uint32_t trail_color = ctx->colors.on_surface_variant;
-
-        /* Draw hover/press state layer on trailing icon area */
-        if (trail_state == IUI_STATE_HOVERED ||
-            trail_state == IUI_STATE_PRESSED) {
-            uint8_t alpha = (trail_state == IUI_STATE_PRESSED)
-                                ? IUI_STATE_PRESS_ALPHA
-                                : IUI_STATE_HOVER_ALPHA;
-            uint32_t layer_color =
-                iui_state_layer(ctx->colors.on_surface, alpha);
-            iui_rect_t trail_layer_rect = {trailing_icon_x - icon_size * 0.5f,
-                                           icon_cy - icon_size * 0.5f,
-                                           icon_size, icon_size};
-            iui_emit_box(ctx, trail_layer_rect, icon_size * 0.5f, layer_color);
-        }
-
-        iui_draw_fab_icon(ctx, trailing_icon_x, icon_cy, icon_size, trail_icon,
-                          trail_color);
+        /* State layer covers the icon itself, not the larger hit area */
+        iui_rect_t trail_layer_rect = {trailing_icon_x - icon_size * 0.5f,
+                                       icon_cy - icon_size * 0.5f, icon_size,
+                                       icon_size};
+        iui_draw_hover_layer(ctx, trail_layer_rect, icon_size * 0.5f,
+                             ctx->colors.on_surface, trail_state);
+        iui_draw_icon(ctx, trailing_icon_x, icon_cy, icon_size, trail_icon,
+                      ctx->colors.on_surface_variant);
     }
 
     /* Track component for MD3 validation */
@@ -213,17 +205,6 @@ iui_search_bar_result iui_search_bar_ex(iui_context *ctx,
 }
 
 /* Search Bar (simplified interface) */
-bool iui_search_bar(iui_context *ctx,
-                    char *buffer,
-                    size_t size,
-                    size_t *cursor,
-                    const char *placeholder)
-{
-    iui_search_bar_result result =
-        iui_search_bar_ex(ctx, buffer, size, cursor, placeholder, NULL, NULL);
-    return result.submitted;
-}
-
 /* Search View Implementation
  *
  * Reference: https://m3.material.io/components/search
@@ -238,9 +219,8 @@ void iui_search_view_open(iui_search_view_state *search)
 
     search->query[0] = '\0';
     search->cursor = 0;
-    search->is_open = true;
+    search->open = true;
     search->frames_since_open = 0;
-    search->suggestion_count = 0;
     search->suggestion_y = 0.f;
 }
 
@@ -249,19 +229,8 @@ void iui_search_view_close(iui_search_view_state *search)
     if (!search)
         return;
 
-    search->is_open = false;
+    search->open = false;
     search->frames_since_open = 0;
-    search->suggestion_count = 0;
-}
-
-bool iui_search_view_is_open(const iui_search_view_state *search)
-{
-    return search && search->is_open;
-}
-
-const char *iui_search_view_get_query(const iui_search_view_state *search)
-{
-    return search ? search->query : "";
 }
 
 bool iui_search_view_begin(iui_context *ctx,
@@ -276,7 +245,7 @@ bool iui_search_view_begin(iui_context *ctx,
     /* If search view was closed externally (e.g., via suggestion click), clean
      * up the orphaned modal state to prevent blocking other modals.
      */
-    if (!search->is_open) {
+    if (!search->open) {
         iui_overlay_modal_release(ctx, "search_view_modal",
                                   &search->modal_held);
         return false;
@@ -288,7 +257,6 @@ bool iui_search_view_begin(iui_context *ctx,
      */
 
     /* Reset suggestion count for this frame */
-    search->suggestion_count = 0;
 
     /* Begin modal blocking */
     iui_overlay_modal_begin(ctx, "search_view_modal", &search->modal_held);
@@ -306,25 +274,12 @@ bool iui_search_view_begin(iui_context *ctx,
     float icon_size = IUI_SEARCH_VIEW_ICON_SIZE;
     float touch_target = 48.f;
 
-    /* Draw back arrow button on left */
-    iui_rect_t back_rect = {
-        .x = padding,
-        .y = (header_h - touch_target) * 0.5f,
-        .width = touch_target,
-        .height = touch_target,
-    };
-
-    iui_state_t back_state = iui_get_component_state(ctx, back_rect, false);
-
-    /* Draw state layer for back button */
-    iui_draw_state_layer(ctx, back_rect, touch_target * 0.5f,
-                         ctx->colors.on_surface_variant, back_state);
-
-    /* Draw back arrow icon */
-    float back_cx = back_rect.x + touch_target * 0.5f;
-    float back_cy = back_rect.y + touch_target * 0.5f;
-    iui_draw_fab_icon(ctx, back_cx, back_cy, icon_size, "arrow_back",
-                      ctx->colors.on_surface_variant);
+    /* Back arrow button on the left */
+    iui_rect_t back_rect = {padding, (header_h - touch_target) * 0.5f,
+                            touch_target, touch_target};
+    iui_state_t back_state = iui_icon_action(
+        ctx, back_rect, "arrow_back", icon_size, ctx->colors.on_surface_variant,
+        ctx->colors.on_surface_variant);
 
     /* Handle back click */
     if (search->frames_since_open >= 1 && back_state == IUI_STATE_PRESSED) {
@@ -387,15 +342,9 @@ bool iui_search_view_begin(iui_context *ctx,
         iui_rect_t clear_rect = {clear_x - touch_target * 0.5f,
                                  clear_cy - touch_target * 0.5f, touch_target,
                                  touch_target};
-
-        iui_state_t clear_state =
-            iui_get_component_state(ctx, clear_rect, false);
-
-        iui_draw_state_layer(ctx, clear_rect, touch_target * 0.5f,
-                             ctx->colors.on_surface_variant, clear_state);
-
-        iui_draw_fab_icon(ctx, clear_x, clear_cy, icon_size, "close",
-                          ctx->colors.on_surface_variant);
+        iui_state_t clear_state = iui_icon_action(
+            ctx, clear_rect, "close", icon_size, ctx->colors.on_surface_variant,
+            ctx->colors.on_surface_variant);
 
         /* Handle clear click */
         if (search->frames_since_open >= 1 &&
@@ -416,7 +365,7 @@ bool iui_search_view_suggestion(iui_context *ctx,
                                 const char *icon,
                                 const char *text)
 {
-    if (!ctx || !search || !search->is_open || !text)
+    if (!ctx || !search || !search->open || !text)
         return false;
 
     float padding = IUI_SEARCH_VIEW_PADDING;
@@ -432,7 +381,7 @@ bool iui_search_view_suggestion(iui_context *ctx,
     iui_state_t state = iui_get_component_state(ctx, item_rect, false);
 
     /* Draw state layer for hover/press */
-    iui_draw_state_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
+    iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
 
     /* Draw icon if provided */
     float content_x = padding;
@@ -440,8 +389,8 @@ bool iui_search_view_suggestion(iui_context *ctx,
     if (icon) {
         float icon_cx = padding + icon_size * 0.5f;
         float icon_cy = item_y + item_h * 0.5f;
-        iui_draw_fab_icon(ctx, icon_cx, icon_cy, icon_size, icon,
-                          ctx->colors.on_surface_variant);
+        iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, icon,
+                      ctx->colors.on_surface_variant);
         content_x += icon_size + padding;
     }
 
@@ -452,7 +401,6 @@ bool iui_search_view_suggestion(iui_context *ctx,
 
     /* Advance suggestion y for next item */
     search->suggestion_y += item_h;
-    search->suggestion_count++;
 
     /* Handle click */
     if (search->frames_since_open >= 1 && state == IUI_STATE_PRESSED)
@@ -467,7 +415,7 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
         return;
 
     /* A suggestion handler closed the view during this frame */
-    if (!search->is_open) {
+    if (!search->open) {
         iui_overlay_modal_release(ctx, "search_view_modal",
                                   &search->modal_held);
         return;

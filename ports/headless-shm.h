@@ -44,6 +44,7 @@
 #define IUI_HEADLESS_SHM_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "port.h"
@@ -149,12 +150,16 @@ typedef struct {
     uint8_t _reserved[40];
 } iui_shm_header_t;
 
-/* Calculate total shared memory size */
+/* Return the mapping size, or zero for invalid or oversized dimensions. */
 static inline size_t iui_shm_total_size(int width, int height)
 {
-    return IUI_SHM_HEADER_SIZE +
-           (IUI_SHM_EVENT_RING_SIZE * sizeof(iui_shm_event_t)) +
-           ((size_t) width * (size_t) height * 4);
+    const size_t header =
+        IUI_SHM_HEADER_SIZE + IUI_SHM_EVENT_RING_SIZE * sizeof(iui_shm_event_t);
+    if (width <= 0 || height <= 0 ||
+        (size_t) width > (SIZE_MAX - header) / sizeof(uint32_t) / height)
+        return 0;
+
+    return header + (size_t) width * (size_t) height * sizeof(uint32_t);
 }
 
 /* Get pointer to event ring buffer */

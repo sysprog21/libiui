@@ -50,11 +50,6 @@ static void test_component_state_functions(void)
     iui_state_t state = iui_get_component_state(ctx, bounds, false);
     ASSERT_TRUE(state == IUI_STATE_DEFAULT || state == IUI_STATE_HOVERED);
 
-    /* Test state color function */
-    uint32_t color = iui_get_state_color(ctx, IUI_STATE_HOVERED, 0xFF0000FF,
-                                         0x00FF00FF, 0x0000FFFF);
-    ASSERT_TRUE(color != 0);
-
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -341,6 +336,31 @@ static void test_widgets_outside_window(void)
     PASS();
 }
 
+/* Widget entry points accept a NULL context like the rest of the API */
+static void test_widgets_null_context(void)
+{
+    TEST(widgets_null_context);
+    iui_range_slider_state range = {.value_low = 10.f, .value_high = 20.f};
+    bool flag = false;
+    int choice = 0;
+
+    ASSERT_NEAR(iui_slider(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f, 0.001f);
+    ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL));
+    ASSERT_FALSE(
+        iui_button_styled(NULL, "B", IUI_ALIGN_LEFT, IUI_BUTTON_FILLED));
+    iui_progress_linear(NULL, 1.f, 2.f, false);
+    iui_progress_circular(NULL, 1.f, 2.f, 24.f, false);
+    ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL));
+    ASSERT_FALSE(iui_checkbox(NULL, "C", &flag));
+    ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1));
+    iui_text(NULL, IUI_ALIGN_LEFT, "t");
+    iui_text_body_medium(NULL, IUI_ALIGN_LEFT, "t");
+    iui_divider(NULL);
+    iui_card_begin(NULL, 0.f, 0.f, 10.f, 10.f, IUI_CARD_FILLED);
+
+    PASS();
+}
+
 /* Drag a range slider from @from_frac to @to_frac of its row width */
 static void drag_range_slider(iui_context *ctx,
                               iui_range_slider_state *rs,
@@ -389,6 +409,31 @@ static void test_range_slider_stacked_thumbs(void)
     PASS();
 }
 
+/* The list item type comes from its options; zero means one line */
+static void test_list_item_type_in_options(void)
+{
+    TEST(list_item_type_in_options);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 600, 0);
+    float y = ctx->layout.y;
+    iui_list_item(ctx, &(iui_list_item_options) {.headline = "One"});
+    ASSERT_NEAR(ctx->layout.y - y, IUI_LIST_ONE_LINE_HEIGHT, 0.001f);
+    y = ctx->layout.y;
+    iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_THREE_LINE,
+                                                 .headline = "Three",
+                                                 .supporting = "Body"});
+    ASSERT_NEAR(ctx->layout.y - y, IUI_LIST_THREE_LINE_HEIGHT, 0.001f);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Two buttons with the same label literal must keep separate hover state: the
  * hovered one shows its hover layer while its twin stays idle.
  */
@@ -420,7 +465,36 @@ static void test_same_label_buttons_hover_independently(void)
     PASS();
 }
 
-/* Test Suite Runner */
+/* Test Suite Runner Toggles given no state pointer draw nothing and report no
+ * toggle, even when pressed, rather than dereferencing NULL
+ */
+static void test_toggles_null_state(void)
+{
+    TEST(toggles_null_state);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (frame == 1) {
+            iui_update_mouse_pos(ctx, ctx->layout.x + 4.f, ctx->layout.y + 4.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        float y = ctx->layout.y;
+        ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL));
+        ASSERT_FALSE(iui_checkbox(ctx, "C", NULL));
+        ASSERT_FALSE(iui_radio(ctx, "R", NULL, 1));
+        ASSERT_EQ(ctx->layout.y, y);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+
+    free(buffer);
+    PASS();
+}
+
 void run_widget_tests(void)
 {
     SECTION_BEGIN("Widget Edge Cases");
@@ -436,7 +510,10 @@ void run_widget_tests(void)
     test_edit_empty_buffer();
     test_edit_buffer_size_one();
     test_widgets_outside_window();
+    test_widgets_null_context();
+    test_toggles_null_state();
     test_range_slider_stacked_thumbs();
+    test_list_item_type_in_options();
     test_same_label_buttons_hover_independently();
     SECTION_END();
 }

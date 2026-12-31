@@ -251,12 +251,12 @@ static void scene_dashboard(iui_context *ctx)
     iui_begin_window(ctx, "dash", 0, 0, SCREEN_W, SCREEN_H, 0);
 
     /* Filter chip bar */
-    iui_chip_filter(ctx, "All items", &filters[0]);
-    iui_chip_filter(ctx, "Active", &filters[1]);
-    iui_chip_filter(ctx, "Pending review", &filters[2]);
-    iui_chip_filter(ctx, "Archived", &filters[3]);
-    iui_chip_filter(ctx, "Starred", &filters[4]);
-    iui_chip_filter(ctx, "Flagged", &filters[5]);
+    iui_chip(ctx, "All items", IUI_CHIP_FILTER, NULL, &filters[0]);
+    iui_chip(ctx, "Active", IUI_CHIP_FILTER, NULL, &filters[1]);
+    iui_chip(ctx, "Pending review", IUI_CHIP_FILTER, NULL, &filters[2]);
+    iui_chip(ctx, "Archived", IUI_CHIP_FILTER, NULL, &filters[3]);
+    iui_chip(ctx, "Starred", IUI_CHIP_FILTER, NULL, &filters[4]);
+    iui_chip(ctx, "Flagged", IUI_CHIP_FILTER, NULL, &filters[5]);
 
     /* Metric cards */
     for (int i = 0; i < 6; i++) {
@@ -547,7 +547,12 @@ int main(void)
         .text_width = sim_text_width,
         .draw_text = sim_draw_text,
     };
-    iui_config_t cfg = iui_make_config(mem.buf, renderer, 14.f, NULL);
+    iui_config_t cfg = {
+        .buffer = mem.buf,
+        .buffer_size = sizeof(mem.buf),
+        .renderer = renderer,
+        .font_height = 14.f,
+    };
     iui_context *ctx = iui_init(&cfg);
     if (!ctx) {
         fprintf(stderr, "iui_init failed\n");
