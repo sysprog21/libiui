@@ -76,13 +76,21 @@ typedef struct {
     /* Positions of the mouse_released and released_first releases */
     bool has_release_pos, has_first_release_pos;
     float release_x, release_y, first_release_x, first_release_y;
+
+    /* Set by iui_port_queue_button_after(): the button edges wait until the key
+     * queue has handed out press_after entries in all
+     */
+    bool press_waits;
+    unsigned press_after;
 } iui_port_input;
 
 /* Queue a mouse button edge at (@x, @y) in event order. A release followed by a
  * new press of the same button in one batch belongs to an earlier click; it is
  * kept in released_first so iui_port_apply_input() reports the edges in their
  * real order. Press and release positions are kept even if the pointer moves on
- * before the frame. The caller updates mouse_x/mouse_y.
+ * before the frame. They are those of the left button, the only one the library
+ * records positions for, so another button cannot overwrite them. The caller
+ * updates mouse_x/mouse_y.
  */
 static inline void iui_port_queue_button(iui_port_input *input,
                                          uint8_t buttons,
@@ -92,12 +100,15 @@ static inline void iui_port_queue_button(iui_port_input *input,
 {
     if (!buttons)
         return;
+    bool left = buttons & IUI_MOUSE_LEFT;
     if (!down) {
         input->mouse_released |= buttons;
         input->pressed_again &= ~buttons;
-        input->has_release_pos = true;
-        input->release_x = x;
-        input->release_y = y;
+        if (left) {
+            input->has_release_pos = true;
+            input->release_x = x;
+            input->release_y = y;
+        }
         return;
     }
 
@@ -108,24 +119,29 @@ static inline void iui_port_queue_button(iui_port_input *input,
     uint8_t again = buttons & input->mouse_pressed & input->mouse_released;
     if (again) {
         input->pressed_again |= again;
-        input->again_x = x;
-        input->again_y = y;
+        if (again & IUI_MOUSE_LEFT) {
+            input->again_x = x;
+            input->again_y = y;
+        }
         buttons &= ~again;
         if (!buttons)
             return;
     }
     uint8_t earlier = buttons & input->mouse_released & ~input->mouse_pressed;
-    if (earlier) {
+    if (earlier & IUI_MOUSE_LEFT) {
         input->has_first_release_pos = input->has_release_pos;
         input->first_release_x = input->release_x;
         input->first_release_y = input->release_y;
-        input->released_first |= earlier;
-        input->mouse_released &= ~earlier;
+        input->has_release_pos = false;
     }
+    input->released_first |= earlier;
+    input->mouse_released &= ~earlier;
     input->mouse_pressed |= buttons;
-    input->has_press_pos = true;
-    input->press_x = x;
-    input->press_y = y;
+    if (buttons & IUI_MOUSE_LEFT) {
+        input->has_press_pos = true;
+        input->press_x = x;
+        input->press_y = y;
+    }
 }
 
 /* Keys and typed code points in arrival order. iui.h takes one key and one code
@@ -145,6 +161,7 @@ typedef struct {
         uint8_t modifiers;  /* iui_modifier_t flags of the key */
     } entries[IUI_PORT_KEY_QUEUE_SIZE];
     unsigned head, count;
+    unsigned pushed, taken; /* entries ever queued and handed out */
 } iui_port_key_queue;
 
 /* Append a key (@text 0) or a code point (@key IUI_KEY_NONE).
@@ -164,6 +181,7 @@ static inline bool iui_port_key_queue_push(iui_port_key_queue *q,
     q->entries[tail].key = key;
     q->entries[tail].text = key == IUI_KEY_NONE ? text : 0;
     q->entries[tail].modifiers = modifiers;
+    q->pushed++;
     return true;
 }
 
@@ -180,6 +198,28 @@ static inline void iui_port_key_queue_pop(iui_port_key_queue *q,
     input->modifiers = q->entries[q->head].modifiers;
     q->head = (q->head + 1) % IUI_PORT_KEY_QUEUE_SIZE;
     q->count--;
+    q->taken++;
+}
+
+/* Queue a mouse button edge as iui_port_queue_button() does, ordered after the
+ * keys and code points already in @keys: a left press with input queued ahead
+ * of it, and the edges queued with it, are held back from the frames until that
+ * input has been handed out. A click therefore cannot move focus before the
+ * text typed ahead of it lands in the field it was typed into.
+ */
+static inline void iui_port_queue_button_after(iui_port_input *input,
+                                               const iui_port_key_queue *keys,
+                                               uint8_t buttons,
+                                               bool down,
+                                               float x,
+                                               float y)
+{
+    if (down && (buttons & IUI_MOUSE_LEFT) && !input->press_waits &&
+        keys->count > 0) {
+        input->press_waits = true;
+        input->press_after = keys->pushed;
+    }
+    iui_port_queue_button(input, buttons, down, x, y);
 }
 
 /* Clear event data while preserving the last mouse position. */
@@ -194,15 +234,34 @@ static inline void iui_port_reset_input(iui_port_input *input)
 
 /* Hand this frame its input: move the events queued since the last frame from
  * @queued, with the oldest key or code point from @keys, into @frame. @queued
- * keeps only the mouse position for the events of the next frame.
+ * keeps only the mouse position for the events of the next frame, and the
+ * button edges while they wait for input queued ahead of them (handed out in an
+ * earlier frame, so the press comes a frame after the last of it).
  */
 static inline void iui_port_take_frame_input(iui_port_input *frame,
                                              iui_port_input *queued,
                                              iui_port_key_queue *keys)
 {
+    bool hold =
+        queued->press_waits && (int) (queued->press_after - keys->taken) > 0;
     iui_port_key_queue_pop(keys, queued);
     *frame = *queued;
     iui_port_reset_input(queued);
+    if (!hold) {
+        frame->press_waits = false;
+        return;
+    }
+
+    /* @queued keeps the edges, @frame everything else */
+    *queued = *frame;
+    queued->key = IUI_KEY_NONE;
+    queued->text = 0;
+    queued->modifiers = 0;
+    queued->scroll_x = queued->scroll_y = 0.f;
+    frame->mouse_pressed = frame->mouse_released = 0;
+    frame->released_first = frame->pressed_again = 0;
+    frame->has_press_pos = frame->has_release_pos = false;
+    frame->has_first_release_pos = frame->press_waits = false;
 }
 
 /* Port lifecycle helper: request exit from application. Sets both running and
@@ -311,9 +370,14 @@ static inline void iui_port_apply_input(iui_context *ui,
             input->has_press_pos ? input->press_y : input->mouse_y);
     }
     iui_update_mouse_buttons(ui, input->mouse_pressed, 0);
-    /* The release lands where it happened, then the pointer moves on */
-    if (input->mouse_released && input->has_release_pos)
-        iui_update_mouse_pos(ui, input->release_x, input->release_y);
+
+    /* The release lands where it happened (at the pointer if filled in by
+     * hand), then the pointer moves on
+     */
+    if (input->mouse_released)
+        iui_update_mouse_pos(
+            ui, input->has_release_pos ? input->release_x : input->mouse_x,
+            input->has_release_pos ? input->release_y : input->mouse_y);
     iui_update_mouse_buttons(ui, 0, input->mouse_released);
     iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
     /* A new press after that release keeps the button down */

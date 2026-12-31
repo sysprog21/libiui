@@ -572,7 +572,8 @@ void iui_headless_inject_click(iui_port_ctx *ctx, float x, float y)
         return;
     ctx->pending_input.mouse_x = x;
     ctx->pending_input.mouse_y = y;
-    iui_port_queue_button(&ctx->pending_input, IUI_MOUSE_LEFT, true, x, y);
+    iui_port_queue_button_after(&ctx->pending_input, &ctx->keys, IUI_MOUSE_LEFT,
+                                true, x, y);
     iui_port_queue_button(&ctx->pending_input, IUI_MOUSE_LEFT, false, x, y);
 }
 
@@ -1299,8 +1300,9 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
             if (ev->type != IUI_SHM_EVENT_MOUSE_UP)
-                iui_port_queue_button(&ctx->pending_input, (uint8_t) ev->key,
-                                      true, ev->x, ev->y);
+                iui_port_queue_button_after(&ctx->pending_input, &ctx->keys,
+                                            (uint8_t) ev->key, true, ev->x,
+                                            ev->y);
             if (ev->type != IUI_SHM_EVENT_MOUSE_DOWN)
                 iui_port_queue_button(&ctx->pending_input, (uint8_t) ev->key,
                                       false, ev->x, ev->y);

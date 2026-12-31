@@ -364,6 +364,46 @@ static void test_shm_input_queues(void)
     PASS();
 }
 
+/* A click the peer sends after text arrives once the text has been handed out
+ */
+static void test_shm_click_after_text(void)
+{
+    TEST(shm_click_after_text);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "order");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'a'},
+        {.type = IUI_SHM_EVENT_TEXT_INPUT, .text = 'b'},
+        {.type = IUI_SHM_EVENT_MOUSE_CLICK, .x = 5.f, .y = 6.f, .key = 1},
+    };
+    for (unsigned i = 0; i < 3; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 3;
+
+    iui_port_input in;
+    g_iui_port.poll_events(port);
+    uint32_t text[3];
+    uint8_t pressed[3];
+    for (int f = 0; f < 3; f++) {
+        g_iui_port.poll_events(port);
+        g_iui_port.get_input(port, &in);
+        text[f] = in.text;
+        pressed[f] = in.mouse_pressed;
+    }
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(pressed[1], 0);
+    ASSERT_EQ(pressed[2], IUI_MOUSE_LEFT);
+    ASSERT_NEAR(in.press_x, 5.f, 0.001f);
+    PASS();
+}
+
 /* Pointer coordinates the peer sends are finite and near the framebuffer: an
  * infinite or NaN one is dropped, a huge one clamped.
  */
@@ -464,6 +504,101 @@ static void test_port_key_queue(void)
     PASS();
 }
 
+/* Queued edges of other buttons leave the left button's press and release
+ * positions alone, and a release filled in by hand lands at the pointer.
+ */
+static void test_port_left_edge_positions(void)
+{
+    TEST(port_left_edge_positions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Left down over A, right down over B */
+    iui_port_input in = {0};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, true, 10.f, 10.f);
+    iui_port_queue_button(&in, IUI_MOUSE_RIGHT, true, 90.f, 90.f);
+    in.mouse_x = in.mouse_y = 90.f;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 press = ctx->left_press_pos;
+    iui_end_frame(ctx);
+
+    /* Left up over A, right up over B */
+    in = (iui_port_input) {.mouse_x = 90.f, .mouse_y = 90.f};
+    iui_port_queue_button(&in, IUI_MOUSE_LEFT, false, 20.f, 20.f);
+    iui_port_queue_button(&in, IUI_MOUSE_RIGHT, false, 90.f, 90.f);
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 release = ctx->left_release_pos;
+    iui_end_frame(ctx);
+
+    /* A press and a release filled in by hand */
+    in = (iui_port_input) {.mouse_x = 30.f, .mouse_y = 30.f};
+    in.mouse_pressed = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    in = (iui_port_input) {.mouse_x = 70.f, .mouse_y = 60.f};
+    in.mouse_released = IUI_MOUSE_LEFT;
+    iui_port_apply_input(ctx, &in);
+    iui_begin_frame(ctx, 0.016f);
+    iui_vec2 by_hand = ctx->left_release_pos;
+    iui_end_frame(ctx);
+    free(buffer);
+
+    ASSERT_NEAR(press.x, 10.f, 0.01f);
+    ASSERT_NEAR(release.x, 20.f, 0.01f);
+    ASSERT_NEAR(by_hand.x, 70.f, 0.01f);
+    ASSERT_NEAR(by_hand.y, 60.f, 0.01f);
+    PASS();
+}
+
+/* A left press queued after text waits until that text has been handed out: the
+ * last of it comes a frame ahead of the press, and text typed after the press
+ * is not held back.
+ */
+static void test_port_press_after_text(void)
+{
+    TEST(port_press_after_text);
+    static iui_port_key_queue keys;
+    memset(&keys, 0, sizeof(keys));
+    iui_port_input queued = {0}, frame;
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'a');
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'b');
+    queued.mouse_x = queued.mouse_y = 40.f;
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, true, 40.f,
+                                40.f);
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, false, 40.f,
+                                40.f);
+    iui_port_key_queue_push(&keys, IUI_KEY_NONE, 0, 'c');
+
+    uint32_t text[4];
+    uint8_t pressed[4], released[4];
+    for (int f = 0; f < 4; f++) {
+        iui_port_take_frame_input(&frame, &queued, &keys);
+        text[f] = frame.text;
+        pressed[f] = frame.mouse_pressed;
+        released[f] = frame.mouse_released;
+    }
+    ASSERT_EQ(text[0], (uint32_t) 'a');
+    ASSERT_EQ(pressed[0], 0);
+    ASSERT_EQ(text[1], (uint32_t) 'b');
+    ASSERT_EQ(pressed[1], 0);
+    ASSERT_EQ(released[1], 0);
+    ASSERT_EQ(pressed[2], IUI_MOUSE_LEFT);
+    ASSERT_EQ(released[2], IUI_MOUSE_LEFT);
+    ASSERT_EQ(text[2], (uint32_t) 'c');
+    ASSERT_EQ(pressed[3], 0);
+    ASSERT_NEAR(frame.mouse_x, 40.f, 0.001f);
+
+    /* With nothing queued ahead, the press is handed out at once */
+    iui_port_queue_button_after(&queued, &keys, IUI_MOUSE_LEFT, true, 5.f, 5.f);
+    iui_port_take_frame_input(&frame, &queued, &keys);
+    ASSERT_EQ(frame.mouse_pressed, IUI_MOUSE_LEFT);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
@@ -475,8 +610,11 @@ void run_port_tests(void)
     test_shm_event_indices_bounded();
     test_shm_input_queues();
     test_shm_pointer_bounded();
+    test_shm_click_after_text();
 #endif
     test_raster_far_coords();
     test_port_key_queue();
+    test_port_left_edge_positions();
+    test_port_press_after_text();
     SECTION_END();
 }

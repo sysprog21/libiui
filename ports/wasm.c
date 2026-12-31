@@ -450,8 +450,8 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
 
     g_wasm_ctx->queued_input.mouse_x = (float) x;
     g_wasm_ctx->queued_input.mouse_y = (float) y;
-    iui_port_queue_button(&g_wasm_ctx->queued_input, iui_button, down != 0,
-                          (float) x, (float) y);
+    iui_port_queue_button_after(&g_wasm_ctx->queued_input, &g_wasm_ctx->keys,
+                                iui_button, down != 0, (float) x, (float) y);
 }
 
 EMSCRIPTEN_KEEPALIVE

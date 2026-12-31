@@ -704,7 +704,8 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
                 button = IUI_MOUSE_RIGHT;
             else if (event.button.button == SDL_BUTTON_MIDDLE)
                 button = IUI_MOUSE_MIDDLE;
-            iui_port_queue_button(&ctx->queued_input, button, down, x, y);
+            iui_port_queue_button_after(&ctx->queued_input, &ctx->keys, button,
+                                        down, x, y);
             break;
         }
 
