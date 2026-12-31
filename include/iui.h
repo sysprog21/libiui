@@ -1007,10 +1007,18 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
                           float cell_h,
                           float pad);
 
-/* Advances to the next cell in the grid */
+/* Advances to the next cell in the grid. Call it after each cell's widget, the
+ * last one included or not.
+ *
+ * Returns the new cell.
+ */
 iui_rect_t iui_grid_next(iui_context *ctx);
 
-/* Ends the grid layout and returns to normal row layout */
+/* Ends the grid layout and returns to normal row layout below the last row that
+ * holds a cell. A row begun by the final iui_grid_next() call takes no space
+ * while nothing has been drawn in it; once a widget is drawn in its first cell,
+ * it counts.
+ */
 void iui_grid_end(iui_context *ctx);
 
 

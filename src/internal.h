@@ -254,6 +254,7 @@ typedef struct {
     float start_x, start_y;  /* starting position */
     iui_rect_t saved_layout; /* parent layout to restore */
     float saved_row_height;  /* row_height before grid overwrite */
+    unsigned cell_draws;     /* draw_count when the current cell began */
 } iui_grid_state;
 
 typedef struct {
@@ -351,6 +352,10 @@ struct iui_context {
     /* WARM PATH - Focus System (counters only, arrays moved to COLD) */
     uint32_t focused_widget_id;
     int focus_count, focus_index, focus_navigation_direction;
+    /* Primitives drawn so far (wrapping), so a grid tells whether its current
+     * cell holds anything
+     */
+    unsigned draw_count;
 
     /* COOL PATH - Layout Systems */
     iui_grid_state grid;
@@ -1088,6 +1093,8 @@ static inline void iui_ink_bounds_extend(iui_context *ctx,
                                          float w,
                                          float h)
 {
+    /* Every box, line, circle and arc the library draws passes here */
+    ctx->draw_count++;
     if (!ctx->ink_bounds.enabled)
         return;
 

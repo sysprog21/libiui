@@ -174,6 +174,7 @@ void iui_internal_draw_text(iui_context *ctx,
 {
     if (!text)
         return;
+    ctx->draw_count++; /* see iui_ink_bounds_extend() */
 
     /* Track text bounding box in ink-bounds: (x, y) to (x + width, y + h) */
     if (ctx->ink_bounds.enabled && *text) {

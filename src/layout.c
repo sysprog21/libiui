@@ -597,6 +597,7 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
         .current_col = 0,
         .saved_layout = ctx->layout,
         .saved_row_height = ctx->row_height,
+        .cell_draws = ctx->draw_count,
     };
     ctx->layout.width = cell_w;
     ctx->layout.height = cell_h;
@@ -614,6 +615,7 @@ iui_rect_t iui_grid_next(iui_context *ctx)
         ctx->grid.current_col = 0;
         ctx->grid.start_y += ctx->grid.cell_h + ctx->grid.pad;
     }
+    ctx->grid.cell_draws = ctx->draw_count;
     ctx->layout.x = ctx->grid.start_x +
                     ctx->grid.current_col * (ctx->grid.cell_w + ctx->grid.pad);
     ctx->layout.y = ctx->grid.start_y;
@@ -629,9 +631,19 @@ void iui_grid_end(iui_context *ctx)
 
     ctx->in_grid = false;
 
-    /* Restore saved layout and advance past the grid */
+    /* Restore saved layout and advance past the grid. A row that the last
+     * iui_grid_next() started, after the cell that filled the row before it,
+     * takes no space while nothing was drawn in its first cell: the grid is
+     * back in column 0 below its first row. (With rows of no height, skipping
+     * that row or not ends at the same y.)
+     */
+    bool empty_row = ctx->grid.current_col == 0 &&
+                     ctx->grid.start_y != ctx->grid.saved_layout.y &&
+                     ctx->draw_count == ctx->grid.cell_draws;
     ctx->layout = ctx->grid.saved_layout;
-    ctx->layout.y = ctx->grid.start_y + ctx->grid.cell_h + ctx->grid.pad;
+    ctx->layout.y = ctx->grid.start_y;
+    if (!empty_row)
+        ctx->layout.y += ctx->grid.cell_h + ctx->grid.pad;
     ctx->row_height = ctx->grid.saved_row_height;
 }
 
