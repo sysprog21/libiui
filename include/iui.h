@@ -310,6 +310,7 @@ typedef struct {
     float width, height;   /* computed menu dimensions */
     uint32_t id;           /* hash of menu identifier */
     int hovered_index;     /* currently hovered item index */
+    int item_count;        /* internal: items added so far this frame */
     int frames_since_open; /* prevents premature close */
     bool modal_held;       /* internal: menu owns the active modal */
 } iui_menu_state;
@@ -459,6 +460,7 @@ typedef struct {
     bool expanded;  /* true = expanded (shows labels), false = collapsed */
     int item_count; /* number of items added */
     int selected;   /* currently selected item index */
+    bool clipped;   /* internal: begin pushed a clip rect */
 } iui_nav_rail_state;
 
 /* MD3 Navigation Bar state
@@ -471,6 +473,7 @@ typedef struct {
     int item_count;  /* number of items added so far */
     int total_items; /* expected total items (for width calculation) */
     int selected;    /* currently selected item index */
+    bool clipped;    /* internal: begin pushed a clip rect */
 } iui_nav_bar_state;
 
 /* MD3 Navigation Drawer state
@@ -483,8 +486,11 @@ typedef struct {
     float x, y;          /* drawer position */
     float height;        /* drawer height */
     int item_count;      /* number of items added */
+    float content_h;     /* internal: height of items and dividers so far */
     int selected;        /* currently selected item index */
     float anim_progress; /* 0.0 = closed, 1.0 = fully open */
+    int layer_id;        /* internal: input layer pushed by a modal drawer */
+    bool clipped;        /* internal: begin pushed a clip rect */
 } iui_nav_drawer_state;
 
 /* MD3 Side Sheet state */
@@ -498,6 +504,7 @@ typedef struct {
     float saved_layout_x, saved_layout_y;
     float saved_layout_w, saved_layout_h;
     int layer_id; /* input layer ID for standard sheets */
+    bool clipped; /* internal: begin pushed a clip rect */
 } iui_side_sheet_state;
 
 /* MD3 Carousel State */
@@ -2282,7 +2289,9 @@ void iui_nav_rail_begin(iui_context *ctx,
                         float y,
                         float height);
 
-/* Optional FAB at top of rail
+/* Optional FAB at top of rail. The rail keeps room for it above the items
+ * (16dp + FAB + 16dp) whether or not it is drawn, so the items do not move when
+ * a FAB comes or goes.
  *
  * Returns true if FAB was clicked
  */
@@ -2304,7 +2313,7 @@ bool iui_nav_rail_item(iui_context *ctx,
                        int index);
 
 /* End navigation rail rendering */
-void iui_nav_rail_end(iui_context *ctx, const iui_nav_rail_state *state);
+void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state);
 
 /* Toggle rail expanded/collapsed state */
 void iui_nav_rail_toggle(iui_nav_rail_state *state);
@@ -2345,7 +2354,7 @@ bool iui_nav_bar_item(iui_context *ctx,
                       int index);
 
 /* End navigation bar rendering */
-void iui_nav_bar_end(iui_context *ctx, const iui_nav_bar_state *state);
+void iui_nav_bar_end(iui_context *ctx, iui_nav_bar_state *state);
 
 /* Navigation Drawer Component
  *
@@ -2354,17 +2363,17 @@ void iui_nav_bar_end(iui_context *ctx, const iui_nav_bar_state *state);
  * Reference: https://m3.material.io/components/navigation-drawer
  *
  * Usage:
- * static iui_nav_drawer_state drawer = {.modal = true};
- * if (hamburger_button_clicked)
- *     drawer.open = !drawer.open;
- * if (iui_nav_drawer_begin(ctx, &drawer, 0, 0, screen_height)) {
- *     if (iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 0))
- *         current_view = VIEW_INBOX;
- *     iui_nav_drawer_divider(ctx);
- *     if (iui_nav_drawer_item(ctx, &drawer, "settings", "Settings", 1))
- *         current_view = VIEW_SETTINGS;
- *     iui_nav_drawer_end(ctx, &drawer);
- * }
+ *   static iui_nav_drawer_state drawer = {.modal = true};
+ *   if (hamburger_button_clicked)
+ *       drawer.open = !drawer.open;
+ *   if (iui_nav_drawer_begin(ctx, &drawer, 0, 0, screen_height)) {
+ *       if (iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 0))
+ *           current_view = VIEW_INBOX;
+ *       iui_nav_drawer_divider(ctx, &drawer);
+ *       if (iui_nav_drawer_item(ctx, &drawer, "settings", "Settings", 1))
+ *           current_view = VIEW_SETTINGS;
+ *       iui_nav_drawer_end(ctx, &drawer);
+ *   }
  */
 
 /* Begin navigation drawer (modal or standard)
@@ -2384,11 +2393,11 @@ bool iui_nav_drawer_item(iui_context *ctx,
                          const char *label,
                          int index);
 
-/* Drawer section divider */
-void iui_nav_drawer_divider(iui_context *ctx);
+/* Drawer section divider, placed after the items added so far */
+void iui_nav_drawer_divider(iui_context *ctx, iui_nav_drawer_state *state);
 
 /* End navigation drawer rendering */
-void iui_nav_drawer_end(iui_context *ctx, const iui_nav_drawer_state *state);
+void iui_nav_drawer_end(iui_context *ctx, iui_nav_drawer_state *state);
 
 /* Open/close drawer */
 void iui_nav_drawer_open(iui_nav_drawer_state *state);
@@ -2453,6 +2462,7 @@ typedef struct {
     bool dragging;           /* Currently being dragged */
     float drag_start_y;      /* Y position when drag started */
     float drag_start_height; /* Height when drag started */
+    int layer_id;            /* internal: input layer of a modal sheet */
 } iui_bottom_sheet_state;
 
 /* Begin bottom sheet rendering. Returns true if sheet is visible */
@@ -2462,8 +2472,7 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
                             float screen_height);
 
 /* End bottom sheet rendering */
-void iui_bottom_sheet_end(iui_context *ctx,
-                          const iui_bottom_sheet_state *state);
+void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state);
 
 /* Open/close bottom sheet */
 void iui_bottom_sheet_open(iui_bottom_sheet_state *state);
@@ -2497,6 +2506,7 @@ void iui_bottom_sheet_set_height(iui_bottom_sheet_state *state, float height);
 typedef struct {
     float x, y, width;
     int action_count;
+    bool clipped; /* internal: begin pushed a clip rect */
 } iui_bottom_app_bar_state;
 
 /* Begin bottom app bar rendering */
@@ -2518,8 +2528,7 @@ bool iui_bottom_app_bar_fab(iui_context *ctx,
                             iui_fab_size_t size);
 
 /* End bottom app bar rendering */
-void iui_bottom_app_bar_end(iui_context *ctx,
-                            const iui_bottom_app_bar_state *state);
+void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state);
 
 /* Menu Component
  *

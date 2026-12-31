@@ -34,8 +34,8 @@ void iui_nav_rail_begin(iui_context *ctx,
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_NAV_RAIL(rail_rect, 0.f);
 
-    /* Push clip for rail content */
-    iui_push_clip(ctx, rail_rect);
+    /* Push clip for rail content; end pops only what was pushed */
+    state->clipped = iui_push_clip(ctx, rail_rect);
 }
 
 bool iui_nav_rail_fab(iui_context *ctx,
@@ -187,12 +187,14 @@ bool iui_nav_rail_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_rail_end(iui_context *ctx, const iui_nav_rail_state *state)
+void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state)
 {
     if (!ctx || !state)
         return;
 
-    iui_pop_clip(ctx);
+    if (state->clipped)
+        iui_pop_clip(ctx);
+    state->clipped = false;
 }
 
 void iui_nav_rail_toggle(iui_nav_rail_state *state)
@@ -226,8 +228,8 @@ void iui_nav_bar_begin(iui_context *ctx,
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_NAV_BAR(bar_rect, 0.f);
 
-    /* Push clip for bar content */
-    iui_push_clip(ctx, bar_rect);
+    /* Push clip for bar content; end pops only what was pushed */
+    state->clipped = iui_push_clip(ctx, bar_rect);
 }
 
 bool iui_nav_bar_item(iui_context *ctx,
@@ -308,12 +310,14 @@ bool iui_nav_bar_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_bar_end(iui_context *ctx, const iui_nav_bar_state *state)
+void iui_nav_bar_end(iui_context *ctx, iui_nav_bar_state *state)
 {
     if (!ctx || !state)
         return;
 
-    iui_pop_clip(ctx);
+    if (state->clipped)
+        iui_pop_clip(ctx);
+    state->clipped = false;
 }
 
 /* Navigation Drawer */
@@ -360,6 +364,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     state->y = y;
     state->height = height;
     state->item_count = 0;
+    state->content_h = 0.f;
 
     float drawer_width = IUI_NAV_DRAWER_WIDTH;
     float animated_x = x - drawer_width * (1.0f - state->anim_progress);
@@ -372,8 +377,8 @@ bool iui_nav_drawer_begin(iui_context *ctx,
         iui_emit_box(ctx, screen_rect, 0.f,
                      (scrim_alpha << 24) | (ctx->colors.scrim & 0x00FFFFFF));
 
-        /* Push modal layer for input blocking */
-        iui_push_layer(ctx, 100);
+        /* Push modal layer for input blocking (0 on stack overflow) */
+        state->layer_id = iui_push_layer(ctx, 100);
 
         /* Handle click outside to close */
         iui_rect_t drawer_rect = {animated_x, y, drawer_width, height};
@@ -393,7 +398,7 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     iui_register_blocking_region(ctx, drawer_rect);
 
     /* Push clip for drawer content */
-    iui_push_clip(ctx, drawer_rect);
+    state->clipped = iui_push_clip(ctx, drawer_rect);
 
     /* Store animated x for items */
     state->x = animated_x;
@@ -410,8 +415,7 @@ bool iui_nav_drawer_item(iui_context *ctx,
     if (!ctx || !state)
         return false;
 
-    float item_y = state->y + IUI_NAV_DRAWER_PADDING_H +
-                   state->item_count * IUI_NAV_DRAWER_ITEM_HEIGHT;
+    float item_y = state->y + IUI_NAV_DRAWER_PADDING_H + state->content_h;
     float item_width = IUI_NAV_DRAWER_WIDTH - IUI_NAV_DRAWER_PADDING_H * 2;
     float item_x = state->x + IUI_NAV_DRAWER_PADDING_H;
 
@@ -453,6 +457,7 @@ bool iui_nav_drawer_item(iui_context *ctx,
     }
 
     state->item_count++;
+    state->content_h += IUI_NAV_DRAWER_ITEM_HEIGHT;
 
     if (comp_state == IUI_STATE_PRESSED) {
         state->selected = index;
@@ -463,31 +468,33 @@ bool iui_nav_drawer_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_drawer_divider(iui_context *ctx)
-{
-    if (!ctx || !ctx->current_window)
-        return;
-
-    /* MD3 drawer divider: 1dp line with 8dp vertical padding on each side */
-    ctx->layout.y += 8.f;
-    float x = ctx->layout.x + IUI_NAV_DRAWER_PADDING_H;
-    float w = IUI_NAV_DRAWER_WIDTH - 2 * IUI_NAV_DRAWER_PADDING_H;
-    iui_emit_box(ctx, (iui_rect_t) {x, ctx->layout.y, w, 1.f}, 0.f,
-                 ctx->colors.outline_variant);
-    ctx->layout.y += 1.f + 8.f;
-}
-
-void iui_nav_drawer_end(iui_context *ctx, const iui_nav_drawer_state *state)
+void iui_nav_drawer_divider(iui_context *ctx, iui_nav_drawer_state *state)
 {
     if (!ctx || !state)
         return;
 
-    iui_pop_clip(ctx);
+    /* MD3 drawer divider: 1dp line with 8dp vertical padding on each side */
+    float x = state->x + IUI_NAV_DRAWER_PADDING_H;
+    float y = state->y + IUI_NAV_DRAWER_PADDING_H + state->content_h + 8.f;
+    float w = IUI_NAV_DRAWER_WIDTH - 2 * IUI_NAV_DRAWER_PADDING_H;
+    iui_emit_box(ctx, (iui_rect_t) {x, y, w, 1.f}, 0.f,
+                 ctx->colors.outline_variant);
+    state->content_h += 8.f + 1.f + 8.f;
+}
 
-    /* Pop modal layer if used */
-    if (state->modal && state->anim_progress > 0.0f) {
+void iui_nav_drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
+{
+    if (!ctx || !state)
+        return;
+
+    if (state->clipped)
+        iui_pop_clip(ctx);
+    state->clipped = false;
+
+    /* Pop the modal layer only if begin actually pushed one */
+    if (state->layer_id > 0)
         iui_pop_layer(ctx);
-    }
+    state->layer_id = 0;
 }
 
 /* Bottom App Bar
@@ -516,8 +523,8 @@ void iui_bottom_app_bar_begin(iui_context *ctx,
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_BOTTOM_APP_BAR(bar_rect, 0.f);
 
-    /* Push clip for bar content */
-    iui_push_clip(ctx, bar_rect);
+    /* Push clip for bar content; end pops only what was pushed */
+    state->clipped = iui_push_clip(ctx, bar_rect);
 }
 
 bool iui_bottom_app_bar_action(iui_context *ctx,
@@ -607,13 +614,14 @@ bool iui_bottom_app_bar_fab(iui_context *ctx,
     return comp_state == IUI_STATE_PRESSED;
 }
 
-void iui_bottom_app_bar_end(iui_context *ctx,
-                            const iui_bottom_app_bar_state *state)
+void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
 {
     if (!ctx || !state)
         return;
 
-    iui_pop_clip(ctx);
+    if (state->clipped)
+        iui_pop_clip(ctx);
+    state->clipped = false;
 }
 
 /* MD3 Side Sheet */
@@ -742,7 +750,7 @@ bool iui_side_sheet_begin(iui_context *ctx,
     ctx->layout.height = sheet_height - IUI_SIDE_SHEET_PADDING * 2;
 
     /* Push clip for sheet content */
-    iui_push_clip(ctx, sheet_rect);
+    state->clipped = iui_push_clip(ctx, sheet_rect);
 
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_SIDE_SHEET(sheet_rect, 0.f);
@@ -755,7 +763,9 @@ void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
     if (!ctx || !state)
         return;
 
-    iui_pop_clip(ctx);
+    if (state->clipped)
+        iui_pop_clip(ctx);
+    state->clipped = false;
 
     /* Pop input layer for standard sheets */
     if (!state->modal && state->layer_id > 0) {

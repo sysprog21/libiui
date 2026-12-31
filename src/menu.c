@@ -71,11 +71,15 @@ bool iui_menu_begin(iui_context *ctx,
     if (menu->width > max_width)
         menu->width = max_width;
 
-    /* Use stored height from previous frame, or estimate if first frame */
-    float bg_height = (ctx->menu_prev_height > 0.f)
-                          ? ctx->menu_prev_height
-                          : (IUI_MENU_PADDING_V * 2.f +
-                             IUI_MENU_ITEM_HEIGHT * 4); /* Default ~4 items */
+    /* The background is drawn before the items are known, so use this
+     * menu's height from the previous frame (iui_menu_open() zeroes it),
+     * or estimate ~4 items on the first frame. Keeping it per menu avoids
+     * one menu inheriting another menu's height when they are switched.
+     */
+    float bg_height =
+        (menu->height > 0.f)
+            ? menu->height
+            : (IUI_MENU_PADDING_V * 2.f + IUI_MENU_ITEM_HEIGHT * 4);
 
     /* MD3 corner radius for menus */
     float corner = 4.f;
@@ -99,7 +103,7 @@ bool iui_menu_begin(iui_context *ctx,
     menu->height = IUI_MENU_PADDING_V;
 
     /* Reset item index counter for hover tracking */
-    ctx->menu_item_index = 0;
+    menu->item_count = 0;
 
     /* Enable modal blocking for click-outside-to-close.
      * This blocks input to widgets rendered before the menu.
@@ -160,7 +164,7 @@ bool iui_menu_add_item(iui_context *ctx,
 
     /* Update hovered_index for keyboard navigation */
     if (iui_state_is_interactive(state))
-        menu->hovered_index = ctx->menu_item_index;
+        menu->hovered_index = menu->item_count;
 
     /* Draw hover/press state layer */
     iui_draw_state_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
@@ -219,7 +223,7 @@ bool iui_menu_add_item(iui_context *ctx,
         clicked = true;
 
     menu->height += item_h;
-    ctx->menu_item_index++; /* Increment for next item */
+    menu->item_count++; /* Index of the next item */
     return clicked;
 }
 
@@ -236,9 +240,6 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
 
     /* Add bottom padding to final height */
     menu->height += IUI_MENU_PADDING_V;
-
-    /* Store height for next frame's background drawing */
-    ctx->menu_prev_height = menu->height;
 
     /* Menu bounds for hit testing */
     iui_rect_t menu_rect = {

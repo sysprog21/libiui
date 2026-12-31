@@ -48,6 +48,19 @@ static void test_bottom_sheet_open_close(void)
     PASS();
 }
 
+/* Opening a zero-initialized sheet must give it a usable height */
+static void test_bottom_sheet_open_default_height(void)
+{
+    TEST(bottom_sheet_open_default_height);
+
+    iui_bottom_sheet_state sheet = {0};
+    iui_bottom_sheet_open(&sheet);
+    ASSERT_TRUE(sheet.open);
+    ASSERT_TRUE(sheet.height > 0.f);
+
+    PASS();
+}
+
 static void test_bottom_sheet_set_height(void)
 {
     TEST(bottom_sheet_set_height);
@@ -445,6 +458,7 @@ void run_bottom_sheet_tests(void)
     /* State management */
     test_bottom_sheet_init_state();
     test_bottom_sheet_open_close();
+    test_bottom_sheet_open_default_height();
     test_bottom_sheet_set_height();
     test_bottom_sheet_null_safety();
 

@@ -2710,6 +2710,7 @@ static void draw_navigation_demo_window(iui_context *ui)
             iui_nav_drawer_item(ui, &drawer_state, "star", "Starred", 1);
             iui_nav_drawer_item(ui, &drawer_state, "send", "Sent", 2);
             iui_nav_drawer_item(ui, &drawer_state, "drafts", "Drafts", 3);
+            iui_nav_drawer_divider(ui, &drawer_state);
             iui_nav_drawer_item(ui, &drawer_state, "delete", "Trash", 4);
 
             iui_nav_drawer_end(ui, &drawer_state);

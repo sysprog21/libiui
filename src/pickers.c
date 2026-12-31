@@ -2,6 +2,10 @@
 
 #include "internal.h"
 
+/* Year range accepted by the date picker */
+#define DATE_PICKER_MIN_YEAR 1900
+#define DATE_PICKER_MAX_YEAR 2100
+
 /* Calendar helpers */
 
 static bool iui_is_leap_year(int year)
@@ -58,10 +62,10 @@ void iui_date_picker_show(iui_date_picker_state *picker,
         return;
 
     /* Validate and clamp input */
-    if (year < 1900)
-        year = 1900;
-    if (year > 2100)
-        year = 2100;
+    if (year < DATE_PICKER_MIN_YEAR)
+        year = DATE_PICKER_MIN_YEAR;
+    if (year > DATE_PICKER_MAX_YEAR)
+        year = DATE_PICKER_MAX_YEAR;
     if (month < 1)
         month = 1;
     if (month > 12)
@@ -117,6 +121,17 @@ bool iui_date_picker(iui_context *ctx,
      * clicks, preventing click-through from the button that opened this picker.
      */
     int frames_active = picker->frames_since_open++;
+
+    /* Keep the view inside the supported range. This also bounds the
+     * month-name lookup below if the caller edited the state directly.
+     */
+    if (picker->view_month < 1 || picker->view_month > 12)
+        picker->view_month =
+            picker->month >= 1 && picker->month <= 12 ? picker->month : 1;
+    if (picker->view_year < DATE_PICKER_MIN_YEAR)
+        picker->view_year = DATE_PICKER_MIN_YEAR;
+    if (picker->view_year > DATE_PICKER_MAX_YEAR)
+        picker->view_year = DATE_PICKER_MAX_YEAR;
 
     /* Calculate dialog dimensions using MD3 specs */
     float day_w = IUI_DATE_PICKER_DAY_WIDTH;
@@ -213,15 +228,19 @@ bool iui_date_picker(iui_context *ctx,
     /* Handle navigation clicks - use pre-increment value to ensure first frame
      * after opening is protected against click-through
      */
+    bool at_first_month =
+        picker->view_year == DATE_PICKER_MIN_YEAR && picker->view_month == 1;
+    bool at_last_month =
+        picker->view_year == DATE_PICKER_MAX_YEAR && picker->view_month == 12;
     if (frames_active >= 1) {
-        if (prev_state == IUI_STATE_PRESSED) {
+        if (prev_state == IUI_STATE_PRESSED && !at_first_month) {
             picker->view_month--;
             if (picker->view_month < 1) {
                 picker->view_month = 12;
                 picker->view_year--;
             }
         }
-        if (next_state == IUI_STATE_PRESSED) {
+        if (next_state == IUI_STATE_PRESSED && !at_last_month) {
             picker->view_month++;
             if (picker->view_month > 12) {
                 picker->view_month = 1;
@@ -660,18 +679,11 @@ bool iui_time_picker(iui_context *ctx,
     int num_count = 12;                /* 12 numbers for both hour and minute */
     float num_radius = dial_r * 0.75f; /* Position numbers at 75% of radius */
 
-    int selected_value;
-    if (picker->selecting_minute) {
-        selected_value = picker->minute / 5; /* 0-11 for minute markers */
-    } else {
-        if (picker->use_24h) {
-            selected_value = picker->hour % 12;
-            if (picker->hour == 0)
-                selected_value = 0;
-        } else {
-            selected_value = picker->hour % 12;
-        }
-    }
+    /* Dial position 0-11 of the current value (position 0 is "12"/"00").
+     * The dial shows one ring, so 24H hours map onto it modulo 12.
+     */
+    int selected_value =
+        picker->selecting_minute ? picker->minute / 5 : picker->hour % 12;
 
     /* Track clicked number */
     int clicked_num = -1;
@@ -698,14 +710,8 @@ bool iui_time_picker(iui_context *ctx,
                                num_y - selector_size * 0.5f, selector_size,
                                selector_size};
 
-        /* Check if this number is selected */
-        bool is_selected;
-        if (picker->selecting_minute) {
-            is_selected = (picker->minute / 5 == i);
-        } else {
-            int check_val = (picker->hour == 12) ? 0 : picker->hour;
-            is_selected = (check_val == i);
-        }
+        /* Highlight the same position the selector hand points at */
+        bool is_selected = (selected_value == i);
 
         iui_state_t num_state = iui_get_component_state(ctx, num_rect, false);
 
@@ -754,7 +760,15 @@ bool iui_time_picker(iui_context *ctx,
         if (picker->selecting_minute) {
             picker->minute = clicked_num * 5;
         } else {
-            picker->hour = (clicked_num == 0) ? 12 : clicked_num;
+            if (picker->use_24h) {
+                /* Keep the current half of the day: the single ring cannot
+                 * express 13-23, so clicking "3" at 15:00 stays at 15:00
+                 * rather than jumping to 03:00.
+                 */
+                picker->hour = (picker->hour >= 12 ? 12 : 0) + clicked_num;
+            } else {
+                picker->hour = (clicked_num == 0) ? 12 : clicked_num;
+            }
             /* Auto-advance to minute selection after hour is selected */
             picker->selecting_minute = true;
         }

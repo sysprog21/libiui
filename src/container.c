@@ -514,7 +514,10 @@ void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
 {
     if (state) {
         state->open = true;
-        state->target_height = state->height > 0.f ? state->height : 300.f;
+        /* A zero-initialized sheet would otherwise open with no height */
+        if (state->height <= 0.f)
+            state->height = 300.f;
+        state->target_height = state->height;
     }
 }
 
@@ -578,8 +581,8 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         iui_emit_box(ctx, scrim_rect, 0.f,
                      (scrim_alpha << 24) | (ctx->colors.scrim & 0x00FFFFFF));
 
-        /* Push modal layer */
-        iui_push_layer(ctx, 100);
+        /* Push modal layer (0 on stack overflow; end pops only if pushed) */
+        state->layer_id = iui_push_layer(ctx, 100);
 
         /* Click outside to close */
         iui_rect_t sheet_rect = {0, sheet_y, screen_width, current_height};
@@ -642,24 +645,26 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
                                current_height - (content_y - sheet_y)};
     if (!iui_push_clip(ctx, content_rect)) {
         /* Rollback modal layer pushed above to keep the layer stack balanced */
-        if (state->modal && state->anim_progress > 0.0f)
+        if (state->layer_id > 0)
             iui_pop_layer(ctx);
+        state->layer_id = 0;
         return false; /* clip overflow: abort sheet content */
     }
 
     return true;
 }
 
-void iui_bottom_sheet_end(iui_context *ctx, const iui_bottom_sheet_state *state)
+void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
 {
     if (!ctx || !state)
         return;
 
     iui_pop_clip(ctx);
 
-    /* Pop modal layer if used */
-    if (state->modal && state->anim_progress > 0.0f)
+    /* Pop modal layer only if begin actually pushed one */
+    if (state->layer_id > 0)
         iui_pop_layer(ctx);
+    state->layer_id = 0;
 }
 
 /* Tooltip
@@ -861,9 +866,9 @@ void iui_badge_number(iui_context *ctx,
     if (!ctx || !ctx->current_window || count <= 0)
         return;
 
-    /* Clamp max_count to 999 to ensure formatted text fits in buffer.
-     * Buffer size (8) must hold: max 3 digits + '+' + '\0' = 5 chars minimum.
-     * Example outputs: "1", "99", "999", "999+" */
+    /* Clamp max_count to 999 so the label is at most "999+".
+     * Example outputs: "1", "99", "999", "999+"
+     */
     int effective_max = (max_count > 0 && max_count < 1000) ? max_count : 999;
 
     char badge_text[16]; /* sized for any int so snprintf never truncates */
@@ -1035,7 +1040,13 @@ void iui_table_begin(iui_context *ctx,
                      int cols,
                      const float *widths)
 {
-    if (!ctx || !ctx->current_window || !state || cols <= 0 ||
+    if (!state)
+        return;
+    /* Invalid arguments leave an empty table so later header/cell calls
+     * become no-ops instead of reusing stale column widths.
+     */
+    state->cols = 0;
+    if (!ctx || !ctx->current_window || cols <= 0 ||
         cols > IUI_MAX_TABLE_COLS || !widths)
         return;
 
@@ -1206,11 +1217,13 @@ void iui_carousel_begin(iui_context *ctx,
     state->item_count = 0;
     state->item_width = IUI_CAROUSEL_ITEM_WIDTH;
 
-    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative) */
-    iui_scroll_begin(ctx, &state->scroll, width, height);
+    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative).
+     * On failure the viewport is empty and items are skipped.
+     */
+    iui_rect_t viewport = iui_scroll_begin(ctx, &state->scroll, width, height);
 
     /* Derive item height from resolved viewport height */
-    state->item_height = ctx->scroll_viewport.height;
+    state->item_height = viewport.height;
 }
 
 bool iui_carousel_item(iui_context *ctx,
@@ -1218,7 +1231,8 @@ bool iui_carousel_item(iui_context *ctx,
                        const char *image_label,
                        const char *title)
 {
-    if (!ctx || !state)
+    /* Items only make sense inside the carousel's own scroll region */
+    if (!ctx || !state || ctx->active_scroll != &state->scroll)
         return false;
 
     float item_x = ctx->layout.x;

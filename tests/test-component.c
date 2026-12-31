@@ -427,6 +427,51 @@ static void test_date_time_picker_functions(void)
     PASS();
 }
 
+/* In 24H mode the dial has a single ring: picking a number must keep the
+ * current half of the day instead of collapsing to 1-12.
+ */
+static void test_time_picker_24h_keeps_half_day(void)
+{
+    TEST(time_picker_24h_keeps_half_day);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    const float sw = 800.f, sh = 600.f;
+    iui_time_picker_state picker = {0};
+    iui_time_picker_show(&picker, 15, 0, true);
+
+    /* Frame 1: open protection frame */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_time_picker(ctx, &picker, sw, sh);
+    iui_end_frame(ctx);
+
+    /* Frame 2: click the "3" position (3 o'clock, right of center) */
+    float pad = IUI_TIME_PICKER_PADDING, dial = IUI_TIME_PICKER_DIAL_SIZE;
+    float dialog_w = dial + pad * 2.f;
+    float dialog_h = pad * 4.f + IUI_TIME_PICKER_HEADER_HEIGHT + dial + 40.f;
+    float cx = (sw - dialog_w) * 0.5f + pad + dial * 0.5f;
+    float cy = (sh - dialog_h) * 0.5f + pad * 2.f +
+               IUI_TIME_PICKER_HEADER_HEIGHT + dial * 0.5f;
+    iui_update_mouse_pos(ctx, cx + dial * 0.5f * 0.75f, cy);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_time_picker(ctx, &picker, sw, sh);
+    iui_end_frame(ctx);
+
+    ASSERT_EQ(picker.hour, 15);
+    ASSERT_TRUE(picker.selecting_minute);
+
+    iui_time_picker_close(&picker);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_time_picker(ctx, &picker, sw, sh);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_new_component_tests(void)
@@ -445,5 +490,6 @@ void run_new_component_tests(void)
     test_search_bar_functions();
     test_search_bar_clear_blocked_by_modal();
     test_date_time_picker_functions();
+    test_time_picker_24h_keeps_half_day();
     SECTION_END();
 }

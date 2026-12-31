@@ -233,6 +233,66 @@ static void test_nav_drawer_basic(void)
     PASS();
 }
 
+static iui_rect_t g_boxes[64];
+static uint32_t g_box_colors[64];
+static int g_box_count;
+static void capture_box(iui_rect_t rect, float r, uint32_t color, void *user)
+{
+    (void) r, (void) user;
+    if (g_box_count < 64) {
+        g_box_colors[g_box_count] = color;
+        g_boxes[g_box_count++] = rect;
+    }
+}
+
+/* Find the last captured box of @color, or a zero rect */
+static iui_rect_t last_box_of(uint32_t color)
+{
+    for (int i = g_box_count - 1; i >= 0; i--) {
+        if (g_box_colors[i] == color)
+            return g_boxes[i];
+    }
+    return (iui_rect_t) {0};
+}
+
+/* A divider sits inside the drawer, between the items around it, and pushes the
+ * next item down instead of drawing at the window's layout cursor.
+ */
+static void test_nav_drawer_divider_between_items(void)
+{
+    TEST(nav_drawer_divider_between_items);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = capture_box;
+    const iui_theme_t *theme = iui_get_theme(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .open = true, .anim_progress = 1.f, .selected = 1};
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 300, 300, 400, 300, 0);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0, 0, 600));
+    iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
+    g_box_count = 0;
+    iui_nav_drawer_divider(ctx, &drawer);
+    iui_rect_t divider = last_box_of(theme->outline_variant);
+    iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 1);
+    iui_rect_t second = last_box_of(theme->secondary_container);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    float first_bottom = IUI_NAV_DRAWER_PADDING_H + IUI_NAV_DRAWER_ITEM_HEIGHT;
+    ASSERT_TRUE(divider.width > 0.f);
+    ASSERT_TRUE(divider.x >= 0.f && divider.x < IUI_NAV_DRAWER_WIDTH);
+    ASSERT_TRUE(divider.y > first_bottom);
+    ASSERT_TRUE(second.y > divider.y + divider.height);
+    ASSERT_EQ(drawer.item_count, 2);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_nav_drawer_closed(void)
 {
     TEST(nav_drawer_closed);
@@ -420,6 +480,7 @@ void run_navigation_tests(void)
 
     /* Nav Drawer tests */
     test_nav_drawer_basic();
+    test_nav_drawer_divider_between_items();
     test_nav_drawer_closed();
 
     /* Nav Rail tests */
