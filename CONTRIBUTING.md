@@ -49,7 +49,7 @@ However, participation requires adherence to fundamental ground rules:
 Software requirement:
 * [clang-format](https://clang.llvm.org/docs/ClangFormat.html) version 20+.
 * [shfmt](https://github.com/mvdan/sh).
-* [black](https://github.com/psf/black) version 25.1.0.
+* [black](https://github.com/psf/black) version 26.x, which CI requires.
 
 To maintain a uniform style across languages, run:
 * `clang-format -i *.{c,h}` to apply the project’s C/C++ formatting rules from the up-to-date .clang-format file.
