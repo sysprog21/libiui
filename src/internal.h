@@ -643,6 +643,16 @@ static inline bool iui_modal_press_armed(const iui_context *ctx)
            m->stack[m->rendering - 1].open_frame != ctx->left_press_frame;
 }
 
+/* @buffer is the focused text field and takes input now. A field covered by a
+ * modal keeps its focus for when the modal closes, but takes no keys and
+ * ignores presses meant for the modal.
+ */
+static inline bool iui_edit_has_focus(const iui_context *ctx,
+                                      const void *buffer)
+{
+    return ctx->focused_edit == buffer && !iui_modal_blocks_input(ctx);
+}
+
 /* The left button still drives a drag of the content drawn now: it is held and
  * no modal has since opened over that content. Drags stop as soon as a modal
  * covers them, as new presses there are already blocked.
@@ -952,6 +962,33 @@ static inline bool iui_utf8_is_word_char(uint32_t cp)
     return false;
 }
 
+/* Start of the run of word characters ending at byte @pos of @buffer (@len
+ * bytes long), or @pos if the code point before it is not a word character
+ */
+static inline size_t iui_utf8_word_start(const char *buffer,
+                                         size_t len,
+                                         size_t pos)
+{
+    while (pos > 0) {
+        size_t prev = iui_utf8_prev(buffer, pos);
+        if (!iui_utf8_is_word_char(iui_utf8_decode(buffer, prev, len)))
+            break;
+        pos = prev;
+    }
+    return pos;
+}
+
+/* End of the run of word characters starting at byte @pos */
+static inline size_t iui_utf8_word_end(const char *buffer,
+                                       size_t len,
+                                       size_t pos)
+{
+    while (pos < len &&
+           iui_utf8_is_word_char(iui_utf8_decode(buffer, pos, len)))
+        pos = iui_utf8_next(buffer, pos, len);
+    return pos;
+}
+
 /* Encode a Unicode code point to UTF-8.
  *
  * Returns bytes written (1-4). Buffer must have at least 4 bytes available.
@@ -1035,6 +1072,30 @@ bool iui_edit_process_cursor(iui_context *ctx,
                              char *buffer,
                              size_t size,
                              size_t *cursor);
+
+/* Widths as drawn of the code points of @buffer (@len bytes) that start before
+ * each of the byte positions @pos[0..@n-1] (@n below 32), measured in one walk.
+ * @masked measures one '*' per code point, as password mode draws them.
+ */
+void iui_edit_widths_to(iui_context *ctx,
+                        const char *buffer,
+                        size_t len,
+                        bool masked,
+                        const size_t *pos,
+                        float *width,
+                        int n);
+
+/* Width of the first @pos bytes of @buffer (@len bytes) as drawn */
+static inline float iui_edit_width_to(iui_context *ctx,
+                                      const char *buffer,
+                                      size_t len,
+                                      size_t pos,
+                                      bool masked)
+{
+    float width;
+    iui_edit_widths_to(ctx, buffer, len, masked, &pos, &width, 1);
+    return width;
+}
 
 /* Text rendering helpers (implemented in draw.c) */
 float iui_get_text_width(iui_context *ctx, const char *text);
@@ -1163,8 +1224,8 @@ void iui_draw_arc_soft(iui_context *ctx,
 
 /* Event system functions (event.c) */
 
-/* Frame start: clear per-frame input state */
-void iui_input_frame_begin(iui_context *ctx);
+/* Frame end: clear the input edges the frame consumed */
+void iui_input_frame_end(iui_context *ctx);
 
 /* Input layer system functions (core.c) */
 

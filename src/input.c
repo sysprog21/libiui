@@ -102,47 +102,6 @@ static float textfield_codepoint_width(iui_context *ctx,
         ctx, masked ? '*' : iui_utf8_decode(buffer, pos, len));
 }
 
-/* Widths as drawn of the code points of @buffer (@len bytes) that start before
- * each of the byte positions @pos[0..@n-1], measured in one walk. Password mode
- * measures the '*' once.
- */
-static void textfield_widths_to(iui_context *ctx,
-                                const char *buffer,
-                                size_t len,
-                                bool masked,
-                                const size_t *pos,
-                                float *width,
-                                int n)
-{
-    float star = masked ? iui_get_codepoint_width(ctx, '*') : 0.f;
-    float w = 0.f;
-    unsigned pending = (1u << n) - 1;
-    for (size_t i = 0; pending; i = iui_utf8_next(buffer, i, len)) {
-        for (int k = 0; k < n; k++) {
-            if ((pending & (1u << k)) && (pos[k] <= i || i >= len)) {
-                width[k] = w;
-                pending &= ~(1u << k);
-            }
-        }
-        if (pending)
-            w += masked ? star
-                        : iui_get_codepoint_width(
-                              ctx, iui_utf8_decode(buffer, i, len));
-    }
-}
-
-/* Width of the first @pos bytes of @buffer (@len bytes) as drawn */
-static float textfield_width_to(iui_context *ctx,
-                                const char *buffer,
-                                size_t len,
-                                size_t pos,
-                                bool masked)
-{
-    float width;
-    textfield_widths_to(ctx, buffer, len, masked, &pos, &width, 1);
-    return width;
-}
-
 /* Draw @buffer, or one '*' per code point in password mode. The mask is drawn
  * in fixed-size runs, so text of any length is fully masked.
  */
@@ -264,30 +223,12 @@ static void iui_find_word_boundaries(const char *buffer,
         return;
     }
 
-    /* Clamp pos to valid range and ensure at code point boundary */
-    if (pos >= len)
-        pos = len - 1;
-    while (pos > 0 && iui_utf8_is_continuation((unsigned char) buffer[pos]))
-        pos--;
+    /* Clamp pos to the last code point */
+    pos = iui_utf8_clamp_pos(buffer, pos < len ? pos : len - 1, len);
 
-    /* Find start: scan backward to find word boundary (UTF-8 aware) */
-    *start = pos;
-    while (*start > 0) {
-        size_t prev = iui_utf8_prev(buffer, *start);
-        uint32_t cp = iui_utf8_decode(buffer, prev, len);
-        if (!iui_utf8_is_word_char(cp))
-            break;
-        *start = prev;
-    }
-
-    /* Find end: scan forward to find word boundary (UTF-8 aware) */
-    *end = pos;
-    while (*end < len) {
-        uint32_t cp = iui_utf8_decode(buffer, *end, len);
-        if (!iui_utf8_is_word_char(cp))
-            break;
-        *end = iui_utf8_next(buffer, *end, len);
-    }
+    /* Extend to the word boundaries on both sides (UTF-8 aware) */
+    *start = iui_utf8_word_start(buffer, len, pos);
+    *end = iui_utf8_word_end(buffer, len, pos);
 
     /* If landed on non-word char, select the single code point */
     if (*start == *end && len > 0)
@@ -364,9 +305,9 @@ static bool textfield_pointer(iui_context *ctx,
                               iui_textfield_result *result,
                               bool *hovered_out)
 {
-    bool input_allowed = !iui_modal_blocks_input(ctx);
-    bool pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
-    bool has_focus = input_allowed && ctx->focused_edit == buffer;
+    bool pressed =
+        (ctx->mouse_pressed & IUI_MOUSE_LEFT) && !iui_modal_blocks_input(ctx);
+    bool has_focus = iui_edit_has_focus(ctx, buffer);
     /* A modal or a surface above the field (standard sheet) takes the press */
     bool hovered = iui_pointer_in(ctx, g->field);
     *hovered_out = hovered;
@@ -394,8 +335,8 @@ static bool textfield_pointer(iui_context *ctx,
         has_focus = true;
         ctx->cursor_blink = 0.f;
         size_t pos = iui_find_cursor_from_x(
-            ctx, buffer, g->text_x, ctx->mouse_pos.x + state->scroll_offset,
-            opts->password_mode);
+            ctx, buffer, g->text_x,
+            ctx->left_press_pos.x + state->scroll_offset, opts->password_mode);
         textfield_select_click(buffer, len, state, pos);
     } else if (pressed && !hovered && has_focus) {
         ctx->focused_edit = NULL;
@@ -453,6 +394,11 @@ static void textfield_draw_content(iui_context *ctx,
         }
     }
 
+    /* Keep scrolled or long text inside the text area, off the icons and the
+     * border. A full clip stack draws it unclipped rather than not at all.
+     */
+    bool clipped = iui_push_clip(
+        ctx, (iui_rect_t) {g->text_x, g->field.y, g->text_w, g->field.height});
     if (buffer[0] == '\0' && opts->placeholder) {
         iui_internal_draw_text(
             ctx, g->text_x, g->text_y, opts->placeholder,
@@ -460,6 +406,8 @@ static void textfield_draw_content(iui_context *ctx,
     } else {
         textfield_draw_text(ctx, x, g->text_y, buffer, len, masked, text_color);
     }
+    if (clipped)
+        iui_pop_clip(ctx);
 
     if (has_focus && !opts->disabled && ctx->cursor_blink < 0.5f) {
         float caret = x + at[0];
@@ -506,7 +454,7 @@ iui_textfield_result iui_textfield(iui_context *ctx,
      */
     if (state->scroll_offset != 0.f && (ctx->mouse_pressed & IUI_MOUSE_LEFT)) {
         float max_scroll = fmaxf(
-            0.f, textfield_width_to(ctx, buffer, len, len, masked) - g.text_w);
+            0.f, iui_edit_width_to(ctx, buffer, len, len, masked) - g.text_w);
         state->scroll_offset =
             clamp_float(0.f, max_scroll, state->scroll_offset);
     }
@@ -534,8 +482,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     bool selected = state->selection_start != state->selection_end;
     bool scrolled = state->scroll_offset != 0.f;
     if (has_focus || selected || scrolled)
-        textfield_widths_to(ctx, buffer, len, masked, at_pos, at,
-                            scrolled ? 4 : (selected ? 3 : 1));
+        iui_edit_widths_to(ctx, buffer, len, masked, at_pos, at,
+                           scrolled ? 4 : (selected ? 3 : 1));
     if (scrolled)
         state->scroll_offset = clamp_float(0.f, fmaxf(0.f, at[3] - g.text_w),
                                            state->scroll_offset);
@@ -550,7 +498,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     textfield_draw_content(ctx, buffer, len, state, &opts, &g, has_focus,
                            colors.text, at);
 
-    iui_newline(ctx);
+    /* Advance past the whole 56dp field, not one text row */
+    ctx->layout.y += g.field.height + ctx->padding;
 
     /* Only clear input if this field consumed it */
     if (editable) {

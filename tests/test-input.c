@@ -387,6 +387,63 @@ static void test_shift_home_end_selection(void)
     PASS();
 }
 
+/* Press @key with @mods on @state through the shared edit core */
+static void edit_key(iui_context *ctx,
+                     char *text,
+                     iui_edit_state *state,
+                     int key,
+                     uint8_t mods)
+{
+    size_t len = strlen(text);
+    ctx->key_pressed = key;
+    ctx->modifiers = mods;
+    ctx->char_input = 0;
+    iui_edit_process(ctx, text, 64, &len, state);
+    iui_edit_normalize(state);
+}
+
+/* Shift selection keeps its anchor: moving the cursor across it selects from
+ * the anchor to the cursor, not from the old far edge
+ */
+static void test_shift_selection_keeps_anchor(void)
+{
+    TEST(shift_selection_keeps_anchor);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "hello world";
+    iui_edit_state s = {.cursor = 5, .selection_start = 5, .selection_end = 5};
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 5);
+    ASSERT_EQ(s.selection_end, 7);
+    edit_key(ctx, text, &s, IUI_KEY_HOME, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 0);
+    ASSERT_EQ(s.selection_end, 5);
+    ASSERT_EQ(s.cursor, 0);
+    edit_key(ctx, text, &s, IUI_KEY_END, IUI_MOD_SHIFT);
+    ASSERT_EQ(s.selection_start, 5);
+    ASSERT_EQ(s.selection_end, 11);
+
+    /* Anchor 3, cursor 4: a word jump left crosses the anchor */
+    s = (iui_edit_state) {
+        .cursor = 3, .selection_start = 3, .selection_end = 3};
+    edit_key(ctx, text, &s, IUI_KEY_RIGHT, IUI_MOD_SHIFT);
+    edit_key(ctx, text, &s, IUI_KEY_LEFT, IUI_MOD_SHIFT | IUI_MOD_CTRL);
+    ASSERT_EQ(s.selection_start, 0);
+    ASSERT_EQ(s.selection_end, 3);
+    ASSERT_EQ(s.cursor, 0);
+
+    /* End without Shift drops the selection at the end */
+    edit_key(ctx, text, &s, IUI_KEY_END, IUI_MOD_NONE);
+    ASSERT_EQ(s.selection_start, 11);
+    ASSERT_EQ(s.selection_end, 11);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_delete_selection(void)
 {
     TEST(delete_selection);
@@ -498,6 +555,17 @@ static void test_type_replaces_selection(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
+    /* DEL is a control character, not text */
+    state.selection_start = state.selection_end = state.cursor = 1;
+    iui_update_char(ctx, 127);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
+    ASSERT_FALSE(iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
+                     .value_changed);
+    ASSERT_STR_EQ(text_buf, "X World");
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
     free(buffer);
     PASS();
 }
@@ -513,6 +581,45 @@ static void test_selection_constants(void)
     ASSERT_TRUE(IUI_DOUBLE_CLICK_TIME > 0.0f);
     ASSERT_TRUE(IUI_TRIPLE_CLICK_TIME > 0.0f);
 
+    PASS();
+}
+
+/* A press that the pointer moves on from within the same frame places the caret
+ * where it was pressed, not where the pointer ended up: a held button then
+ * selects from there.
+ */
+static void test_textfield_caret_at_press(void)
+{
+    TEST(textfield_caret_at_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[32] = "Hello World";
+    iui_edit_state state = {0};
+    iui_rect_t field = {0};
+    for (int frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            /* Press just inside the text start, then move far right */
+            iui_update_mouse_pos(ctx, field.x + 18.f, field.y + 28.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            iui_update_mouse_pos(ctx, field.x + field.width - 4.f,
+                                 field.y + 28.f);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 200, 0);
+        field = iui_get_layout_rect(ctx);
+        iui_textfield(ctx, text, sizeof(text), &state, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    /* The pointer still holds the button, so the move selects from there */
+    size_t anchor = state.selection_start < state.selection_end
+                        ? state.selection_start
+                        : state.selection_end;
+    ASSERT_TRUE(anchor < 3);
+
+    free(buffer);
     PASS();
 }
 
@@ -1577,6 +1684,155 @@ static void test_search_view_suggestion_full_width(void)
     PASS();
 }
 
+/* Run one frame with two filled text fields stacked in a 400px window */
+static void two_fields_frame(iui_context *ctx,
+                             char *a,
+                             iui_edit_state *sa,
+                             char *b,
+                             iui_edit_state *sb,
+                             float *y0,
+                             float *advance)
+{
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    float top = ctx->layout.y;
+    iui_textfield(ctx, a, 32, sa, NULL);
+    float after = ctx->layout.y;
+    iui_textfield(ctx, b, 32, sb, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    if (y0)
+        *y0 = top;
+    if (advance)
+        *advance = after - top;
+}
+
+/* A text field moves the layout past its 56dp height, so a press in the lower
+ * half of the first field focuses that field, not the one below it
+ */
+static void test_textfield_advances_full_height(void)
+{
+    TEST(textfield_advances_full_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char a[32] = "", b[32] = "";
+    iui_edit_state sa = {0}, sb = {0};
+    float y0 = 0.f, advance = 0.f;
+    two_fields_frame(ctx, a, &sa, b, &sb, &y0, &advance);
+    ASSERT_TRUE(advance >= IUI_TEXTFIELD_HEIGHT);
+
+    iui_update_mouse_pos(ctx, 100.f, y0 + IUI_TEXTFIELD_HEIGHT - 8.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    two_fields_frame(ctx, a, &sa, b, &sb, NULL, NULL);
+    ASSERT_TRUE(ctx->focused_edit == a);
+
+    free(buffer);
+    PASS();
+}
+
+/* Clip in effect when the last text starting with 'a' was drawn */
+static uint16_t g_text_clip[4];
+static void capture_text_clip(float x,
+                              float y,
+                              const char *text,
+                              uint32_t color,
+                              void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    if (text[0] == 'a') {
+        g_text_clip[0] = g_last_clip_min_x, g_text_clip[1] = g_last_clip_min_y;
+        g_text_clip[2] = g_last_clip_max_x, g_text_clip[3] = g_last_clip_max_y;
+    }
+}
+
+/* Text scrolled to its end starts left of the field: it is drawn clipped to the
+ * text area, not over the field border and whatever lies left of it
+ */
+static void test_textfield_clips_text(void)
+{
+    TEST(textfield_clips_text);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_text_clip;
+
+    static char text[128];
+    memset(text, 'a', 100);
+    text[100] = '\0';
+    iui_edit_state state = {.cursor = 100};
+    ctx->focused_edit = text;
+    float text_x = 0.f, text_end = 0.f, field_y = 0.f;
+    memset(g_text_clip, 0, sizeof(g_text_clip));
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    text_x = ctx->layout.x + ctx->padding;
+    text_end = ctx->layout.x + ctx->layout.width - ctx->padding;
+    field_y = ctx->layout.y;
+    iui_textfield(ctx, text, sizeof(text), &state, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    ASSERT_TRUE(state.scroll_offset > 0.f);
+    ASSERT_TRUE(g_text_clip[0] >= (uint16_t) text_x);
+    ASSERT_TRUE(g_text_clip[2] <= (uint16_t) (text_end + 1.f));
+    ASSERT_TRUE(g_text_clip[1] >= (uint16_t) field_y);
+
+    free(buffer);
+    PASS();
+}
+
+/* Origin of the last text starting with 'a' */
+static float g_a_text_x;
+static void capture_a_text(float x,
+                           float y,
+                           const char *text,
+                           uint32_t color,
+                           void *user)
+{
+    capture_text_clip(x, y, text, color, user);
+    if (text[0] == 'a')
+        g_a_text_x = x;
+}
+
+/* A focused search bar scrolls its text to keep the caret in view, also past
+ * byte 255, and clips the text to the area left of the trailing icon
+ */
+static void test_search_bar_scrolls_long_query(void)
+{
+    TEST(search_bar_scrolls_long_query);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_a_text;
+
+    static char text[600];
+    memset(text, 'a', 500);
+    text[500] = '\0';
+    size_t cursor = 400;
+    ctx->focused_edit = text;
+    iui_rect_t bar = {0};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    bar = iui_get_layout_rect(ctx);
+    iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* The trailing (clear) icon sits right of this edge */
+    float text_end = bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
+                     IUI_SEARCH_BAR_ICON_SIZE - IUI_SEARCH_BAR_ICON_GAP;
+    float caret_x = g_a_text_x + 8.f * 400.f;
+    ASSERT_TRUE(caret_x <= text_end);
+    ASSERT_TRUE(caret_x >= text_end - 8.f);
+    ASSERT_TRUE(g_text_clip[2] <= (uint16_t) (text_end + 1.f));
+    ASSERT_TRUE(g_text_clip[0] >= (uint16_t) bar.x);
+
+    free(buffer);
+    PASS();
+}
+
 /* Renderer text_width calls, counted */
 static int g_text_width_calls;
 static float counting_text_width(const char *text, void *user)
@@ -1648,13 +1904,21 @@ void run_input_tests(void)
     test_edit_with_selection_basic();
     test_shift_arrow_selection();
     test_shift_home_end_selection();
+    test_shift_selection_keeps_anchor();
     test_delete_selection();
     test_type_replaces_selection();
     test_selection_constants();
     test_textfield_with_selection();
+    test_textfield_caret_at_press();
     SECTION_END();
 
+    SECTION_BEGIN("Text Field Layout");
+    test_textfield_advances_full_height();
+    test_textfield_clips_text();
+    test_search_bar_scrolls_long_query();
     test_textfield_measures_text_once();
+    SECTION_END();
+
     SECTION_BEGIN("UTF-8 String Handling");
     test_utf8_codepoint_length();
     test_utf8_continuation_detection();

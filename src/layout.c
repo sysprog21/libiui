@@ -792,7 +792,7 @@ void iui_end_frame(iui_context *ctx)
     iui_modal_frame_end(ctx);
 
     /* Reset per-frame input edges (event.c) */
-    iui_input_frame_begin(ctx);
+    iui_input_frame_end(ctx);
 
     /* Reset scroll state for next frame */
     ctx->scroll_wheel_dx = 0;

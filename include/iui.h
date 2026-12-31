@@ -1619,6 +1619,9 @@ void iui_text_styled(iui_context *ctx,
  * than the field scrolls to keep the caret visible. Selected text is drawn with
  * a primary highlight (40% opacity focused, 20% unfocused).
  *
+ * The field spans the layout width and is 56dp tall; the layout then moves down
+ * past it and the padding, so consecutive fields do not overlap.
+ *
  * @state: per-field editing state kept by the caller across frames;
  *           zero-initialize it (iui_edit_state state = {0};)
  * @options: style and behavior (NULL = filled, no icons)

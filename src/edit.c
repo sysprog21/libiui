@@ -89,13 +89,7 @@ static size_t edit_left(const char *buffer, size_t len, size_t pos, bool word)
             break;
         pos = prev;
     }
-    while (pos > 0) {
-        size_t prev = iui_utf8_prev(buffer, pos);
-        if (!iui_utf8_is_word_char(iui_utf8_decode(buffer, prev, len)))
-            break;
-        pos = prev;
-    }
-    return pos;
+    return iui_utf8_word_start(buffer, len, pos);
 }
 
 /* Cursor one code point right, or with @word past the current word and the
@@ -105,17 +99,28 @@ static size_t edit_right(const char *buffer, size_t len, size_t pos, bool word)
 {
     if (!word)
         return iui_utf8_next(buffer, pos, len);
-    while (pos < len &&
-           iui_utf8_is_word_char(iui_utf8_decode(buffer, pos, len)))
-        pos = iui_utf8_next(buffer, pos, len);
+    pos = iui_utf8_word_end(buffer, len, pos);
     while (pos < len && edit_is_space(iui_utf8_decode(buffer, pos, len)))
         pos = iui_utf8_next(buffer, pos, len);
     return pos;
 }
 
+/* The fixed end of the selection that Shift extends: the edge the cursor is not
+ * on, or the cursor itself when nothing is selected
+ */
+static size_t edit_anchor(iui_edit_state *state)
+{
+    if (!edit_has_selection(state))
+        return state->cursor;
+    iui_edit_normalize(state);
+    return state->cursor == state->selection_start ? state->selection_end
+                                                   : state->selection_start;
+}
+
 /* Arrow, Home and End keys. Without Shift they collapse the selection (an arrow
- * first jumps to the selection edge in its direction); with Shift they extend
- * it.
+ * first jumps to the selection edge in its direction); with Shift the cursor
+ * moves and the selection spans from the anchor to it, whichever side of the
+ * anchor it lands on.
  */
 static void edit_move(const char *buffer,
                       size_t len,
@@ -125,68 +130,57 @@ static void edit_move(const char *buffer,
                       bool word)
 {
     bool selected = edit_has_selection(state);
-    switch (key) {
-    case IUI_KEY_LEFT:
-        if (shift) {
-            if (state->cursor == 0)
-                return;
-            if (!selected)
-                edit_collapse(state);
-            state->cursor = edit_left(buffer, len, state->cursor, word);
-            if (state->cursor < state->selection_start)
-                state->selection_start = state->cursor;
-            else
-                state->selection_end = state->cursor;
+    if (shift) {
+        size_t anchor = edit_anchor(state), pos = state->cursor;
+        switch (key) {
+        case IUI_KEY_LEFT:
+            pos = edit_left(buffer, len, pos, word);
+            break;
+        case IUI_KEY_RIGHT:
+            pos = edit_right(buffer, len, pos, word);
+            break;
+        case IUI_KEY_HOME:
+            pos = 0;
+            break;
+        case IUI_KEY_END:
+            pos = len;
+            break;
+        default:
             return;
         }
+        state->cursor = pos;
+        state->selection_start = pos < anchor ? pos : anchor;
+        state->selection_end = pos < anchor ? anchor : pos;
+        return;
+    }
+
+    switch (key) {
+    case IUI_KEY_LEFT:
         if (selected) {
             iui_edit_normalize(state);
             state->cursor = state->selection_start;
         } else if (state->cursor > 0) {
             state->cursor = edit_left(buffer, len, state->cursor, word);
         }
-        edit_collapse(state);
-        return;
+        break;
     case IUI_KEY_RIGHT:
-        if (shift) {
-            if (state->cursor >= len)
-                return;
-            if (!selected)
-                edit_collapse(state);
-            state->cursor = edit_right(buffer, len, state->cursor, word);
-            if (state->cursor > state->selection_end)
-                state->selection_end = state->cursor;
-            else
-                state->selection_start = state->cursor;
-            return;
-        }
         if (selected) {
             iui_edit_normalize(state);
             state->cursor = state->selection_end;
         } else if (state->cursor < len) {
             state->cursor = edit_right(buffer, len, state->cursor, word);
         }
-        edit_collapse(state);
-        return;
+        break;
     case IUI_KEY_HOME:
-        if (shift && !selected)
-            state->selection_end = state->cursor;
         state->cursor = 0;
-        state->selection_start = 0;
-        if (!shift)
-            state->selection_end = 0;
-        return;
+        break;
     case IUI_KEY_END:
-        if (shift && !selected)
-            state->selection_start = state->cursor;
         state->cursor = len;
-        state->selection_end = len;
-        if (!shift)
-            state->selection_start = len;
-        return;
+        break;
     default:
         return;
     }
+    edit_collapse(state);
 }
 
 bool iui_edit_process(iui_context *ctx,
@@ -199,7 +193,7 @@ bool iui_edit_process(iui_context *ctx,
     size_t len = *text_len;
 
     /* Typed text replaces the selection */
-    if (ctx->char_input >= 32) {
+    if (ctx->char_input >= 32 && ctx->char_input != 127) {
         iui_edit_normalize(state);
         size_t start = state->selection_start, end = state->selection_end;
         if (start == end)
@@ -269,4 +263,29 @@ bool iui_edit_process_cursor(iui_context *ctx,
     bool modified = iui_edit_process(ctx, buffer, size, &len, &state);
     *cursor = state.cursor;
     return modified;
+}
+
+void iui_edit_widths_to(iui_context *ctx,
+                        const char *buffer,
+                        size_t len,
+                        bool masked,
+                        const size_t *pos,
+                        float *width,
+                        int n)
+{
+    float star = masked ? iui_get_codepoint_width(ctx, '*') : 0.f;
+    float w = 0.f;
+    unsigned pending = (1u << n) - 1;
+    for (size_t i = 0; pending; i = iui_utf8_next(buffer, i, len)) {
+        for (int k = 0; k < n; k++) {
+            if ((pending & (1u << k)) && (pos[k] <= i || i >= len)) {
+                width[k] = w;
+                pending &= ~(1u << k);
+            }
+        }
+        if (pending)
+            w += masked ? star
+                        : iui_get_codepoint_width(
+                              ctx, iui_utf8_decode(buffer, i, len));
+    }
 }

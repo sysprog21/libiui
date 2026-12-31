@@ -113,7 +113,7 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy)
 }
 
 /* Clear input edges after widgets have consumed the frame. */
-void iui_input_frame_begin(iui_context *ctx)
+void iui_input_frame_end(iui_context *ctx)
 {
     if (!ctx)
         return;

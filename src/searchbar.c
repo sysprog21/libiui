@@ -1,54 +1,50 @@
 /* Search Bar component implementation */
 
-#include <float.h>
-
 #include "internal.h"
 
-/* Width of the first @len bytes of @text, for caret placement. @len is clamped
- * to the string length so a stale cursor cannot read past the text.
- */
-static float prefix_width(iui_context *ctx, const char *text, size_t len)
-{
-    char temp[256];
-    size_t text_len = strlen(text);
-    if (len > text_len)
-        len = text_len;
-    if (len > sizeof(temp) - 1)
-        len = sizeof(temp) - 1;
-    memcpy(temp, text, len);
-    temp[len] = '\0';
-    return iui_get_text_width(ctx, temp);
-}
-
-/* Draw @text at (@x, @y), or @placeholder when it is empty, and the caret
- * before byte @cursor in its visible blink phase if @caret, no further right
- * than @max_caret_x
+/* Draw @text in @area, its top at @text_y, or @placeholder when it is empty,
+ * and the caret before byte @cursor in its visible blink phase if @caret. Text
+ * wider than the area scrolls left to keep the caret in view, and all of it is
+ * clipped to the area.
  */
 static void search_draw_text(iui_context *ctx,
-                             float x,
-                             float y,
+                             iui_rect_t area,
+                             float text_y,
                              const char *text,
                              const char *placeholder,
                              bool caret,
-                             size_t cursor,
-                             float max_caret_x)
+                             size_t cursor)
 {
+    /* A stale cursor is snapped back to a code point boundary in the text. A
+     * caret at the end measures the whole text, so drawing reuses its width.
+     */
+    size_t len = strlen(text);
+    cursor = iui_utf8_clamp_pos(text, cursor, len);
+    float caret_w =
+        caret ? iui_edit_width_to(ctx, text, len, cursor, false) : 0.f;
+    float text_w = caret && cursor == len ? caret_w : -1.f;
+    float scroll =
+        fmaxf(0.f, caret_w + IUI_TEXTFIELD_CURSOR_WIDTH - area.width);
+    float x = area.x - scroll;
+
+    /* A full clip stack draws unclipped rather than not at all */
+    bool clipped = iui_push_clip(ctx, area);
     if (text[0])
-        iui_internal_draw_text(ctx, x, y, text, ctx->colors.on_surface);
+        iui_internal_draw_text_w(ctx, x, text_y, text, text_w,
+                                 ctx->colors.on_surface);
     else if (placeholder)
-        iui_internal_draw_text(ctx, x, y, placeholder,
+        iui_internal_draw_text(ctx, area.x, text_y, placeholder,
                                ctx->colors.on_surface_variant);
 
     /* Blink phase advanced by iui_begin_frame() */
-    if (!caret || ctx->cursor_blink >= 0.5f)
-        return;
-    float caret_x = x + prefix_width(ctx, text, cursor);
-    if (caret_x > max_caret_x)
-        caret_x = max_caret_x;
-    iui_emit_box(
-        ctx,
-        (iui_rect_t) {caret_x, y, IUI_TEXTFIELD_CURSOR_WIDTH, ctx->font_height},
-        0.f, ctx->colors.primary);
+    if (caret && ctx->cursor_blink < 0.5f)
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {x + caret_w, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
+                          ctx->font_height},
+            0.f, ctx->colors.primary);
+    if (clipped)
+        iui_pop_clip(ctx);
 }
 
 /* MD3 Search Bar
@@ -157,17 +153,14 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
         result.cleared = true;
     }
 
-    /* Focus handling. Like a text field, a bar covered by a modal keeps its
-     * focus but takes no keys and ignores presses meant for the modal.
-     */
-    bool input_allowed = !iui_modal_blocks_input(ctx);
-    bool has_focus = input_allowed && ctx->focused_edit == buffer;
+    /* Focus handling, as for a text field (see iui_edit_has_focus()) */
+    bool has_focus = iui_edit_has_focus(ctx, buffer);
     if (state == IUI_STATE_PRESSED && !trail_pressed) {
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
-    } else if (input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-               !in_rect(&bar_rect, ctx->mouse_pos) && has_focus) {
+    } else if (has_focus && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+               !in_rect(&bar_rect, ctx->mouse_pos)) {
         ctx->focused_edit = NULL;
         has_focus = false;
     }
@@ -203,11 +196,13 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     /* Text or placeholder, and the caret (kept in the text area) when focused
      */
     float text_y = bar_rect.y + (bar_height - ctx->font_height) * 0.5f;
-    float max_cursor_x = bar_rect.x + bar_rect.width - padding_h - 2.f;
+    float text_end = bar_rect.x + bar_rect.width - padding_h;
     if (trail_icon)
-        max_cursor_x -= icon_size + icon_gap;
-    search_draw_text(ctx, text_x_start, text_y, buffer, placeholder, has_focus,
-                     *cursor, max_cursor_x);
+        text_end -= icon_size + icon_gap;
+    iui_rect_t text_area = {text_x_start, bar_rect.y,
+                            fmaxf(0.f, text_end - text_x_start), bar_height};
+    search_draw_text(ctx, text_area, text_y, buffer, placeholder, has_focus,
+                     *cursor);
 
     /* Draw trailing icon (if present) */
     if (trail_icon) {
@@ -312,8 +307,13 @@ bool iui_search_view_begin(iui_context *ctx,
 
     /* Text or placeholder, and the caret */
     bool has_text = (search->query[0] != '\0');
-    search_draw_text(ctx, text_x, text_y, search->query, placeholder, true,
-                     search->cursor, FLT_MAX);
+    float text_end = field_x + field_w - padding;
+    if (has_text)
+        text_end -= icon_size + padding * 0.5f;
+    iui_rect_t text_area = {text_x, field_y, fmaxf(0.f, text_end - text_x),
+                            field_h};
+    search_draw_text(ctx, text_area, text_y, search->query, placeholder, true,
+                     search->cursor);
 
     /* Draw clear button if text present */
     if (has_text) {
