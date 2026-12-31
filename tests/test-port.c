@@ -23,10 +23,27 @@
 #include "port.h"
 
 #ifndef _WIN32
-/* A per-process SHM name with @tag */
+/* A per-process SHM name with @tag, with no object left under it */
 static void port_shm_name(char *buf, size_t size, const char *tag)
 {
     snprintf(buf, size, "/libiui_test_%s_%ld", tag, (long) getpid());
+    shm_unlink(buf);
+}
+
+/* A 64x48 headless port with SHM enabled under the name port_shm_name() gives
+ * for @tag, stored in @name.
+ *
+ * Returns NULL on failure.
+ */
+static iui_port_ctx *port_shm_open(char *name, size_t size, const char *tag)
+{
+    port_shm_name(name, size, tag);
+    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    if (port && !iui_headless_enable_shm(port, name)) {
+        g_iui_port.shutdown(port);
+        return NULL;
+    }
+    return port;
 }
 
 /* An object another party created first is not adopted, and the one created
@@ -37,7 +54,6 @@ static void test_shm_private_object(void)
     TEST(shm_private_object);
     char name[64];
     port_shm_name(name, sizeof(name), "own");
-    shm_unlink(name);
 
     /* Planted with open permissions before the backend starts */
     int planted = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0666);
@@ -99,16 +115,13 @@ static void test_shm_screenshot_confined(void)
 {
     TEST(shm_screenshot_confined);
     char name[64], dir[] = "/tmp/libiui_test_shotXXXXXX";
-    port_shm_name(name, sizeof(name), "shot");
-    shm_unlink(name);
     ASSERT_NOT_NULL(mkdtemp(dir));
     char outside[sizeof(dir) + 16], inside[sizeof(dir) + 16];
     snprintf(outside, sizeof(outside), "%s/../escape.png", dir);
     snprintf(inside, sizeof(inside), "%s/ok.png", dir);
 
-    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "shot");
     ASSERT_NOT_NULL(port);
-    ASSERT_TRUE(iui_headless_enable_shm(port, name));
 
     /* No directory set: refused */
     uint32_t no_dir = port_shm_screenshot(port, "ok.png");
@@ -122,10 +135,8 @@ static void test_shm_screenshot_confined(void)
 
     bool saved = access(inside, F_OK) == 0;
     remove(inside);
-    char escaped[sizeof(dir) + 16];
-    snprintf(escaped, sizeof(escaped), "%s/../escape.png", dir);
-    bool escaped_exists = access(escaped, F_OK) == 0;
-    remove(escaped);
+    bool escaped = access(outside, F_OK) == 0;
+    remove(outside);
     rmdir(dir);
 
     ASSERT_EQ(no_dir, IUI_SHM_STATUS_ERROR);
@@ -134,7 +145,7 @@ static void test_shm_screenshot_confined(void)
     ASSERT_EQ(parent, IUI_SHM_STATUS_ERROR);
     ASSERT_EQ(plain, IUI_SHM_STATUS_OK);
     ASSERT_TRUE(saved);
-    ASSERT_FALSE(escaped_exists);
+    ASSERT_FALSE(escaped);
     PASS();
 }
 
@@ -143,11 +154,8 @@ static void test_shm_event_indices_bounded(void)
 {
     TEST(shm_event_indices_bounded);
     char name[64];
-    port_shm_name(name, sizeof(name), "ring");
-    shm_unlink(name);
-    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "ring");
     ASSERT_NOT_NULL(port);
-    ASSERT_TRUE(iui_headless_enable_shm(port, name));
     iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
 
     iui_shm_event_t *events = iui_shm_get_events(hdr);
@@ -189,11 +197,8 @@ static void test_shm_input_queues(void)
 {
     TEST(shm_input_queues);
     char name[64];
-    port_shm_name(name, sizeof(name), "keys");
-    shm_unlink(name);
-    iui_port_ctx *port = g_iui_port.init(64, 48, "shm");
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "keys");
     ASSERT_NOT_NULL(port);
-    ASSERT_TRUE(iui_headless_enable_shm(port, name));
     iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
     iui_shm_event_t *events = iui_shm_get_events(hdr);
     const iui_shm_event_t batch[] = {

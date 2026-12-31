@@ -264,8 +264,8 @@ static void test_grid_restores_layout(void)
 
 /* iui_get_remaining_height() measures from the layout cursor to the bottom of
  * the window's content clip (window bottom minus one padding), shrinks as rows
- * are added, ignores a nested scroll region's clip, and is 0 past the bottom
- * or outside a window.
+ * are added, ignores a nested scroll region's clip, and is 0 past the bottom or
+ * outside a window.
  */
 static void test_remaining_height(void)
 {

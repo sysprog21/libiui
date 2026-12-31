@@ -1763,21 +1763,6 @@ static void test_textfield_advances_full_height(void)
     PASS();
 }
 
-/* Clip in effect when the last text starting with 'a' was drawn */
-static uint16_t g_text_clip[4];
-static void capture_text_clip(float x,
-                              float y,
-                              const char *text,
-                              uint32_t color,
-                              void *user)
-{
-    (void) x, (void) y, (void) color, (void) user;
-    if (text[0] == 'a') {
-        g_text_clip[0] = g_last_clip_min_x, g_text_clip[1] = g_last_clip_min_y;
-        g_text_clip[2] = g_last_clip_max_x, g_text_clip[3] = g_last_clip_max_y;
-    }
-}
-
 /* Text scrolled to its end starts left of the field: it is drawn clipped to the
  * text area, not over the field border and whatever lies left of it
  */
@@ -1787,7 +1772,8 @@ static void test_textfield_clips_text(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_text = capture_text_clip;
+    ctx->renderer.draw_text = test_capture_text_clip;
+    g_text_clip_first = 'a';
 
     static char text[128];
     memset(text, 'a', 100);
@@ -1822,7 +1808,7 @@ static void capture_a_text(float x,
                            uint32_t color,
                            void *user)
 {
-    capture_text_clip(x, y, text, color, user);
+    test_capture_text_clip(x, y, text, color, user);
     if (text[0] == 'a')
         g_a_text_x = x;
 }
@@ -1837,6 +1823,7 @@ static void test_search_bar_scrolls_long_query(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     ctx->renderer.draw_text = capture_a_text;
+    g_text_clip_first = 'a';
 
     static char text[600];
     memset(text, 'a', 500);

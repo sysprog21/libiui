@@ -978,8 +978,8 @@ static void test_md3_validate_rounding(void)
     PASS();
 }
 
-/* Inputs that used to reach undefined behavior: NaN or out-of-range floats
- * cast to int, and size differences that overflow for very negative sizes.
+/* Inputs that used to reach undefined behavior: NaN or out-of-range floats cast
+ * to int, and size differences that overflow for very negative sizes.
  */
 static void test_md3_validate_nan_and_overflow(void)
 {

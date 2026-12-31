@@ -1025,19 +1025,6 @@ static void test_dialog_long_utf8_button_label(void)
     PASS();
 }
 
-/* Clip in effect when the last text starting with 'm' was drawn */
-static uint16_t g_msg_clip_max_x;
-static void capture_msg_clip(float x,
-                             float y,
-                             const char *text,
-                             uint32_t color,
-                             void *user)
-{
-    (void) x, (void) y, (void) color, (void) user;
-    if (text[0] == 'm')
-        g_msg_clip_max_x = g_last_clip_max_x;
-}
-
 /* A message wider than the largest dialog is clipped to the dialog's content
  * area instead of running past its right edge
  */
@@ -1047,21 +1034,22 @@ static void test_dialog_clips_long_message(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_text = capture_msg_clip;
+    ctx->renderer.draw_text = test_capture_text_clip;
+    g_text_clip_first = 'm';
 
     static char message[128];
     memset(message, 'm', 100); /* 800px at 8px per character */
     message[100] = '\0';
     iui_dialog_state dialog = {0};
     iui_dialog_show(&dialog, "Title", message, "OK");
-    g_msg_clip_max_x = 0;
+    g_text_clip[2] = 0;
     iui_begin_frame(ctx, 0.016f);
     iui_dialog(ctx, &dialog, 800.f, 600.f);
     iui_end_frame(ctx);
 
     float right = (800.f + IUI_DIALOG_MAX_WIDTH) * 0.5f - IUI_DIALOG_PADDING;
-    ASSERT_TRUE(g_msg_clip_max_x > 0);
-    ASSERT_TRUE(g_msg_clip_max_x <= (uint16_t) (right + 1.f));
+    ASSERT_TRUE(g_text_clip[2] > 0);
+    ASSERT_TRUE(g_text_clip[2] <= (uint16_t) (right + 1.f));
 
     free(buffer);
     PASS();
@@ -2151,9 +2139,9 @@ static void test_time_picker_24h_inner_ring(void)
 /* Overlay Click Consumption Tests
  *
  * A control on an overlay that closes it (dialog button, picker Cancel/OK,
- * search view back, ...) acts on the press. The overlay drops its modal in
- * that same call, so a widget drawn later in the frame underneath the pointer
- * is no longer blocked: only iui_consume_left_click() keeps the press, and the
+ * search view back, ...) acts on the press. The overlay drops its modal in that
+ * same call, so a widget drawn later in the frame underneath the pointer is no
+ * longer blocked: only iui_consume_left_click() keeps the press, and the
  * release that follows it, from reaching that widget.
  */
 
@@ -2183,8 +2171,8 @@ static void find_label_text(float x,
  */
 static bool under_button(iui_context *ctx, const char *name, float x, float y)
 {
-    /* iui_begin_window() starts rows two paddings in and one title row plus
-     * two paddings down; aim 8px into the button.
+    /* iui_begin_window() starts rows two paddings in and one title row plus two
+     * paddings down; aim 8px into the button.
      */
     float ox = ctx->padding * 2.f + 8.f;
     float oy = ctx->padding * 2.f + ctx->row_height + 8.f;
@@ -2234,9 +2222,9 @@ typedef struct {
 } overlay_click;
 
 /* Click (x, y) on an overlay that has passed its open-protection frame. With
- * @deferred the release arrives in the frame after the press. A final click
- * at the same spot checks that the button underneath does work once the
- * overlay is gone, so a quiet button proves consumption, not bad geometry.
+ * @deferred the release arrives in the frame after the press. A final click at
+ * the same spot checks that the button underneath does work once the overlay is
+ * gone, so a quiet button proves consumption, not bad geometry.
  */
 static overlay_click overlay_click_at(iui_context *ctx,
                                       overlay_draw_fn draw,
@@ -2337,8 +2325,8 @@ static void test_dialog_button_consumes_click(void)
     PASS();
 }
 
-/* Full-screen dialog: the close button closes it; an action handler that
- * closes it behaves the same way.
+/* Full-screen dialog: the close button closes it; an action handler that closes
+ * it behaves the same way.
  */
 static int draw_fullscreen(iui_context *ctx, void *state)
 {
@@ -2493,8 +2481,8 @@ static void test_search_view_consumes_click(void)
  *
  * Window moves, window resizes and scrollbar drags end on the left release.
  * iui_consume_left_click() hides that release, so it must end them itself:
- * otherwise the drag stays armed and follows the pointer on the next,
- * unrelated press anywhere on screen.
+ * otherwise the drag stays armed and follows the pointer on the next, unrelated
+ * press anywhere on screen.
  */
 
 #define DRAG_VIEW_W 160.f
@@ -2546,9 +2534,9 @@ static iui_vec2 drag_window_pos(const iui_context *ctx,
 }
 
 /* Press at (x, y) in one frame that draws the window and then calls
- * iui_consume_left_click() (standing in for an overlay control on top).
- * Then press far from the window, below and right of it, hold, and move
- * down-left: a drag still armed would move, grow or scroll the window.
+ * iui_consume_left_click() (standing in for an overlay control on top). Then
+ * press far from the window, below and right of it, hold, and move down-left: a
+ * drag still armed would move, grow or scroll the window.
  */
 static void drag_then_consume(iui_context *ctx,
                               const char *name,
@@ -2589,9 +2577,9 @@ static void drag_then_consume(iui_context *ctx,
     iui_end_frame(ctx);
 }
 
-/* A window drag, a window resize and a scrollbar drag each start on the
- * press, and iui_consume_left_click() in the same frame ends them: the next
- * press-drag elsewhere moves, resizes and scrolls nothing.
+/* A window drag, a window resize and a scrollbar drag each start on the press,
+ * and iui_consume_left_click() in the same frame ends them: the next press-drag
+ * elsewhere moves, resizes and scrolls nothing.
  */
 static void test_consume_left_click_ends_drags(void)
 {
@@ -2635,10 +2623,10 @@ static void test_consume_left_click_ends_drags(void)
     PASS();
 }
 
-/* Same as above through an overlay: a window under a dialog's OK button
- * starts a drag on the press (windows do not check the modal), and the
- * dialog, drawn after it, consumes the press. Whether or not the drag starts,
- * the window must not follow a later press-drag elsewhere.
+/* Same as above through an overlay: a window under a dialog's OK button starts
+ * a drag on the press (windows do not check the modal), and the dialog, drawn
+ * after it, consumes the press. Whether or not the drag starts, the window must
+ * not follow a later press-drag elsewhere.
  */
 static void test_dialog_click_ends_window_drag(void)
 {
@@ -2708,7 +2696,9 @@ static void test_dialog_click_ends_window_drag(void)
 }
 
 /* One frame of a background window (drawn outside the modal) and an open
- * dialog. Returns the window's content origin.
+ * dialog.
+ *
+ * Returns the window's content origin.
  */
 static iui_vec2 blocked_window_frame(iui_context *ctx,
                                      iui_dialog_state *dialog,
@@ -3275,9 +3265,9 @@ static void overlay_draw(iui_context *ctx, overlay_set *s, overlay_kind k)
     }
 }
 
-/* A closed overlay of another kind, still drawn every frame before or after
- * the open one (the usual unguarded call), must not release the modal the
- * open overlay holds.
+/* A closed overlay of another kind, still drawn every frame before or after the
+ * open one (the usual unguarded call), must not release the modal the open
+ * overlay holds.
  */
 static void test_stale_overlay_keeps_other_owner(void)
 {
@@ -3321,9 +3311,9 @@ static void test_stale_overlay_keeps_other_owner(void)
     PASS();
 }
 
-/* An open overlay whose draw call simply stops (the application switched
- * views) releases its modal at the end of the first frame it is missing, and
- * a button behind it works again on the next frame.
+/* An open overlay whose draw call simply stops (the application switched views)
+ * releases its modal at the end of the first frame it is missing, and a button
+ * behind it works again on the next frame.
  */
 static void test_orphaned_overlays_release_modal(void)
 {
@@ -3363,8 +3353,8 @@ static void test_orphaned_overlays_release_modal(void)
     PASS();
 }
 
-/* A picker that stops being drawn inside a full-screen dialog or search view
- * is released alone: its parent keeps the modal and gets input back. When the
+/* A picker that stops being drawn inside a full-screen dialog or search view is
+ * released alone: its parent keeps the modal and gets input back. When the
  * parent stops being drawn, both go.
  */
 static void test_orphaned_nested_picker_releases_modal(void)
@@ -3403,8 +3393,8 @@ static void test_orphaned_nested_picker_releases_modal(void)
             (app.fullscreen ? (void *) &app.dialog : (void *) &app.search));
         ASSERT_TRUE(picker_app_picker_open(&app));
 
-        /* The parent's own control works again (the still-open picker is
-         * drawn again first, so close it to keep it from re-nesting)
+        /* The parent's own control works again (the still-open picker is drawn
+         * again first, so close it to keep it from re-nesting)
          */
         if (app.time)
             iui_time_picker_close(&app.clock);

@@ -67,8 +67,8 @@ static void test_slider_min_greater_than_max(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* An inverted range is rejected: the value is returned unchanged, even
-     * one outside both bounds, instead of being clamped against them.
+    /* An inverted range is rejected: the value is returned unchanged, even one
+     * outside both bounds, instead of being clamped against them.
      */
     reset_counters();
     float value = iui_slider(
@@ -96,8 +96,8 @@ static void test_slider_step_larger_than_range(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* With no interaction, a step wider than the range snaps the value to
-     * the nearest step multiple (0) and keeps it inside [min, max].
+    /* With no interaction, a step wider than the range snaps the value to the
+     * nearest step multiple (0) and keeps it inside [min, max].
      */
     float value = iui_slider(
         ctx, 5.0f, 0.0f, 10.0f, 100.0f,

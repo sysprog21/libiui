@@ -1154,20 +1154,6 @@ static void test_list_item_heights_clicks_controls(void)
     PASS();
 }
 
-/* Box draw log: rect and color of each box, in order */
-typedef struct {
-    iui_rect_t rect;
-    uint32_t color;
-} box_log_entry;
-static box_log_entry g_box_log[256];
-static int g_box_log_count;
-static void log_box(iui_rect_t rect, float r, uint32_t color, void *user)
-{
-    (void) r, (void) user;
-    if (g_box_log_count < 256)
-        g_box_log[g_box_log_count++] = (box_log_entry) {rect, color};
-}
-
 /* A scrolled medium app bar draws its elevation shadow under the bar, not over
  * it: no shadow box follows the bar background
  */
@@ -1177,7 +1163,7 @@ static void test_top_app_bar_shadow_under_bar(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_box = log_box;
+    ctx->renderer.draw_box = test_log_draw_box;
 
     g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -1210,12 +1196,12 @@ static void test_top_app_bar_shadow_under_bar(void)
 /* Indicator of three tabs ("A", "Three", "C") with "Three" selected: the last
  * primary-colored box, which must come after the divider
  */
-static box_log_entry tab_indicator(iui_context *ctx,
-                                   iui_tab_style_t style,
-                                   float *tab_w)
+static test_box_entry tab_indicator(iui_context *ctx,
+                                    iui_tab_style_t style,
+                                    float *tab_w)
 {
     static const char *labels[] = {"A", "Three", "C"};
-    box_log_entry found = {{0}, 0};
+    test_box_entry found = {{0}, 0};
     int divider = -1, at = -1;
     g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -1246,10 +1232,10 @@ static void test_tab_indicator_styles(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_box = log_box;
+    ctx->renderer.draw_box = test_log_draw_box;
 
     float tab_w = 0.f;
-    box_log_entry ind = tab_indicator(ctx, IUI_TAB_PRIMARY, &tab_w);
+    test_box_entry ind = tab_indicator(ctx, IUI_TAB_PRIMARY, &tab_w);
     ASSERT_EQ(ind.color, ctx->colors.primary);
     ASSERT_NEAR(ind.rect.width, mock_text_width("Three", NULL), 0.01f);
     /* Drawn twice as tall under a clip, to round only its top corners */
@@ -1266,9 +1252,10 @@ static void test_tab_indicator_styles(void)
 
 /* App bars, badges, tooltips, tables and list dividers */
 
-/* One frame of a window holding a top app bar with two actions. Returns the
- * navigation result; @actions receives the two action results and @after the
- * layout row after the bar.
+/* One frame of a window holding a top app bar with two actions.
+ *
+ * Returns the navigation result; @actions receives the two action results and
+ * @after the layout row after the bar.
  */
 static bool top_app_bar_frame(iui_context *ctx,
                               iui_appbar_size_t size,
@@ -1340,9 +1327,9 @@ static void test_top_app_bar_layout_and_clicks(void)
         ASSERT_EQ(act[1], target == 2);
     }
 
-    /* Actions need a bar drawn this frame: a release over the first action
-     * slot is ignored before the bar and taken after it. They also stop at
-     * the maximum.
+    /* Actions need a bar drawn this frame: a release over the first action slot
+     * is ignored before the bar and taken after it. They also stop at the
+     * maximum.
      */
     iui_update_mouse_pos(ctx, act0_x, cy);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -1408,8 +1395,8 @@ static void bottom_app_bar_frame(iui_context *ctx,
     iui_end_frame(ctx);
 }
 
-/* Bottom app bar actions sit left to right, the FAB on the right; each acts
- * on the press over it. The bar clips its content and restores the clip.
+/* Bottom app bar actions sit left to right, the FAB on the right; each acts on
+ * the press over it. The bar clips its content and restores the clip.
  */
 static void test_bottom_app_bar_actions_and_fab(void)
 {
@@ -1562,9 +1549,9 @@ static void test_plain_tooltip(void)
     PASS();
 }
 
-/* Tables size flex columns from the space fixed columns leave, place header
- * and cell text in their columns, format cells printf-style, stripe odd
- * rows, and move the layout below the table.
+/* Tables size flex columns from the space fixed columns leave, place header and
+ * cell text in their columns, format cells printf-style, stripe odd rows, and
+ * move the layout below the table.
  */
 static void test_table_layout(void)
 {
@@ -1643,8 +1630,8 @@ static void test_table_layout(void)
     END_TEST_WINDOW();
 }
 
-/* The list divider is a 1px outline_variant line inset 16dp from the left
- * that moves the layout down by 1px.
+/* The list divider is a 1px outline_variant line inset 16dp from the left that
+ * moves the layout down by 1px.
  */
 static void test_list_divider(void)
 {

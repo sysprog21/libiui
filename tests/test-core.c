@@ -8,23 +8,6 @@
 #include "common.h"
 #include "port.h"
 
-static iui_context *core_ctx_new(void)
-{
-    void *buffer = malloc(iui_min_memory_size());
-    if (!buffer)
-        return NULL;
-    iui_context *ctx = create_test_context(buffer, false);
-    if (!ctx)
-        free(buffer);
-    return ctx;
-}
-
-/* The context lives at the start of its buffer */
-static void core_ctx_free(iui_context *ctx)
-{
-    free(ctx);
-}
-
 /* Scene of one window holding buttons "A" and "B" on separate rows; @clip, if
  * not NULL, is pushed around "A".
  *
@@ -68,7 +51,8 @@ static float core_find_hit(iui_context *ctx, float x, int mask)
 static void test_clipped_widget_ignores_click(void)
 {
     TEST(clipped_widget_ignores_click);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     core_two_buttons(ctx, NULL);
     float y = core_find_hit(ctx, 30.f, 1);
@@ -96,7 +80,7 @@ static void test_clipped_widget_ignores_click(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -122,7 +106,8 @@ static void core_press_then_move(iui_context *ctx,
 static void test_press_hits_press_position(void)
 {
     TEST(press_hits_press_position);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     core_two_buttons(ctx, NULL);
     float ya = core_find_hit(ctx, 30.f, 1);
@@ -135,7 +120,7 @@ static void test_press_hits_press_position(void)
     core_two_buttons(ctx, NULL);
     ASSERT_EQ(r, 1);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -161,7 +146,8 @@ static bool core_menu_frame(iui_context *ctx, iui_menu_state *menu)
 static void test_menu_press_then_move_off(void)
 {
     TEST(menu_press_then_move_off);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     iui_menu_state menu = {0};
     iui_menu_open(&menu, 100.f, 100.f);
@@ -174,7 +160,7 @@ static void test_menu_press_then_move_off(void)
     bool clicked = core_menu_frame(ctx, &menu);
     ASSERT_TRUE(clicked);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -201,7 +187,8 @@ static bool core_modal_frame(iui_context *ctx)
 static void test_modal_close_judges_its_own_click(void)
 {
     TEST(modal_close_judges_its_own_click);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     core_modal_frame(ctx);
     core_modal_frame(ctx);
@@ -233,7 +220,7 @@ static void test_modal_close_judges_its_own_click(void)
     ASSERT_FALSE(core_modal_frame(ctx));
     ASSERT_TRUE(iui_is_modal_active(ctx));
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -262,7 +249,8 @@ static int core_overlapping_windows(iui_context *ctx)
 static void test_top_window_blocks_lower(void)
 {
     TEST(top_window_blocks_lower);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     core_overlapping_windows(ctx);
     core_overlapping_windows(ctx);
@@ -284,7 +272,7 @@ static void test_top_window_blocks_lower(void)
     core_overlapping_windows(ctx);
     ASSERT_EQ(ctx->input_layer.layer_depth, 0);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -315,7 +303,8 @@ static void core_many_buttons(iui_context *ctx, int count, uint32_t same[2])
 static void test_focus_past_64_widgets(void)
 {
     TEST(focus_past_64_widgets);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     uint32_t same[2];
     core_many_buttons(ctx, 100, same);
@@ -327,7 +316,7 @@ static void test_focus_past_64_widgets(void)
     }
     ASSERT_TRUE(iui_has_focus(ctx, "B99"));
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -352,7 +341,8 @@ static bool core_ok_frame(iui_context *ctx, bool extra)
 static void test_focus_follows_reflow(void)
 {
     TEST(focus_follows_reflow);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     core_ok_frame(ctx, false);
     iui_set_focus(ctx, "OK");
@@ -365,7 +355,7 @@ static void test_focus_follows_reflow(void)
     ASSERT_TRUE(core_ok_frame(ctx, true));
     ASSERT_TRUE(iui_has_focus(ctx, "OK"));
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -457,14 +447,15 @@ static float core_grid_last_cell_height(iui_context *ctx)
 static void test_grid_end_skips_empty_row(void)
 {
     TEST(grid_end_skips_empty_row);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     ASSERT_NEAR(core_grid_height(ctx, 9), 135.f, 0.01f);
     ASSERT_NEAR(core_grid_height(ctx, 8), 135.f, 0.01f);
     ASSERT_NEAR(core_grid_height(ctx, 3), 45.f, 0.01f);
     ASSERT_NEAR(core_grid_height(ctx, 0), 45.f, 0.01f);
     ASSERT_NEAR(core_grid_last_cell_height(ctx), 90.f, 0.01f);
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -491,7 +482,8 @@ static void core_count_box(iui_rect_t rect,
 static void test_focus_ring_matches_window(void)
 {
     TEST(focus_ring_matches_window);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     ctx->renderer.draw_box = core_count_box;
     g_core_box_color = ctx->colors.surface;
@@ -504,7 +496,7 @@ static void test_focus_ring_matches_window(void)
     ASSERT_TRUE(iui_has_focus(ctx, "OK"));
     ASSERT_EQ(g_core_box_hits, 0);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 
@@ -514,7 +506,8 @@ static void test_focus_ring_matches_window(void)
 static void test_consume_keeps_earlier_release(void)
 {
     TEST(consume_keeps_earlier_release);
-    iui_context *ctx = core_ctx_new();
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     iui_update_mouse_pos(ctx, 10.f, 10.f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
@@ -539,7 +532,7 @@ static void test_consume_keeps_earlier_release(void)
     ASSERT_FALSE(ctx->mouse_released & IUI_MOUSE_LEFT);
     iui_end_frame(ctx);
 
-    core_ctx_free(ctx);
+    free(buffer);
     PASS();
 }
 

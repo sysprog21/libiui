@@ -363,8 +363,8 @@ static void test_clip_outside_window(void)
 
 /* Ink Bounds and Text Cache Tests */
 
-/* Ink bounds report the union of everything drawn since the frame began,
- * only while enabled, and nothing for a frame that drew nothing.
+/* Ink bounds report the union of everything drawn since the frame began, only
+ * while enabled, and nothing for a frame that drew nothing.
  */
 static void test_ink_bounds(void)
 {
@@ -428,8 +428,8 @@ static float wide_text_width(const char *text, void *user)
 }
 
 /* The text cache serves repeated widths without asking the renderer, counts
- * hits and misses, keys on font height, and only picks up a new renderer
- * font after iui_text_cache_clear().
+ * hits and misses, keys on font height, and only picks up a new renderer font
+ * after iui_text_cache_clear().
  */
 static void test_text_cache(void)
 {

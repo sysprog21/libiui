@@ -16,30 +16,16 @@ int g_draw_box_calls = 0, g_draw_text_calls = 0, g_set_clip_calls = 0;
 int g_draw_line_calls = 0, g_draw_circle_calls = 0, g_draw_arc_calls = 0;
 
 /* Last call parameters for verification */
-float g_last_box_x, g_last_box_y, g_last_box_w, g_last_box_h, g_last_box_radius;
+float g_last_box_x, g_last_box_y, g_last_box_w, g_last_box_h;
 uint32_t g_last_box_color;
-
-/* Extended last call parameters for text */
-float g_last_text_x, g_last_text_y;
-char g_last_text_content[256];
-uint32_t g_last_text_color;
 
 /* Extended last call parameters for clip */
 uint16_t g_last_clip_min_x, g_last_clip_min_y;
 uint16_t g_last_clip_max_x, g_last_clip_max_y;
 
-/* Extended last call parameters for primitives */
-float g_last_line_x0, g_last_line_y0, g_last_line_x1, g_last_line_y1;
-float g_last_line_width;
+/* Last text origin and line color, for layout and color checks */
+float g_last_text_x;
 uint32_t g_last_line_color;
-
-float g_last_circle_cx, g_last_circle_cy, g_last_circle_radius;
-uint32_t g_last_circle_fill, g_last_circle_stroke;
-float g_last_circle_stroke_w;
-
-float g_last_arc_cx, g_last_arc_cy, g_last_arc_radius;
-float g_last_arc_start, g_last_arc_end, g_last_arc_width;
-uint32_t g_last_arc_color;
 
 /* Section tracking */
 int g_section_failed;
@@ -55,7 +41,6 @@ void mock_draw_box(iui_rect_t rect, float r, uint32_t color, void *user)
     g_last_box_y = rect.y;
     g_last_box_w = rect.width;
     g_last_box_h = rect.height;
-    g_last_box_radius = r;
     g_last_box_color = color;
     if (g_verbose > 1) {
         printf("draw_box(%.1f, %.1f, %.1f, %.1f, %.1f, 0x%08X)\n", rect.x,
@@ -71,16 +56,7 @@ void mock_draw_text(float x,
 {
     (void) user;
     g_draw_text_calls++;
-    g_last_text_x = x, g_last_text_y = y;
-    g_last_text_color = color;
-
-    if (text) {
-        strncpy(g_last_text_content, text, sizeof(g_last_text_content) - 1);
-        g_last_text_content[sizeof(g_last_text_content) - 1] = '\0';
-    } else {
-        g_last_text_content[0] = '\0';
-    }
-
+    g_last_text_x = x;
     if (g_verbose > 1) {
         printf("draw_text(%.1f, %.1f, \"%s\", 0x%08X)\n", x, y,
                text ? text : "(null)", color);
@@ -117,11 +93,9 @@ void mock_draw_line(float x0,
                     uint32_t color,
                     void *user)
 {
-    (void) user;
+    (void) x0, (void) y0, (void) x1, (void) y1;
+    (void) width, (void) user;
     g_draw_line_calls++;
-    g_last_line_x0 = x0, g_last_line_y0 = y0;
-    g_last_line_x1 = x1, g_last_line_y1 = y1;
-    g_last_line_width = width;
     g_last_line_color = color;
 }
 
@@ -133,14 +107,9 @@ void mock_draw_circle(float cx,
                       float stroke_w,
                       void *user)
 {
-    (void) user;
+    (void) cx, (void) cy, (void) radius;
+    (void) fill, (void) stroke, (void) stroke_w, (void) user;
     g_draw_circle_calls++;
-    g_last_circle_cx = cx;
-    g_last_circle_cy = cy;
-    g_last_circle_radius = radius;
-    g_last_circle_fill = fill;
-    g_last_circle_stroke = stroke;
-    g_last_circle_stroke_w = stroke_w;
 }
 
 void mock_draw_arc(float cx,
@@ -152,15 +121,9 @@ void mock_draw_arc(float cx,
                    uint32_t color,
                    void *user)
 {
-    (void) user;
+    (void) cx, (void) cy, (void) radius, (void) start;
+    (void) end, (void) width, (void) color, (void) user;
     g_draw_arc_calls++;
-    g_last_arc_cx = cx;
-    g_last_arc_cy = cy;
-    g_last_arc_radius = radius;
-    g_last_arc_start = start;
-    g_last_arc_end = end;
-    g_last_arc_width = width;
-    g_last_arc_color = color;
 }
 
 void reset_counters(void)
@@ -201,6 +164,41 @@ const test_text_entry *test_find_logged_text(const char *text)
     return NULL;
 }
 
+test_box_entry g_box_log[TEST_BOX_LOG_SIZE];
+int g_box_log_count;
+
+void test_log_draw_box(iui_rect_t rect, float r, uint32_t color, void *user)
+{
+    (void) r, (void) user;
+    if (g_box_log_count < TEST_BOX_LOG_SIZE)
+        g_box_log[g_box_log_count++] = (test_box_entry) {rect, color};
+}
+
+iui_rect_t test_last_box_of(uint32_t color)
+{
+    for (int i = g_box_log_count - 1; i >= 0; i--) {
+        if (g_box_log[i].color == color)
+            return g_box_log[i].rect;
+    }
+    return (iui_rect_t) {0};
+}
+
+char g_text_clip_first;
+uint16_t g_text_clip[4];
+
+void test_capture_text_clip(float x,
+                            float y,
+                            const char *text,
+                            uint32_t color,
+                            void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    if (text[0] == g_text_clip_first) {
+        g_text_clip[0] = g_last_clip_min_x, g_text_clip[1] = g_last_clip_min_y;
+        g_text_clip[2] = g_last_clip_max_x, g_text_clip[3] = g_last_clip_max_y;
+    }
+}
+
 /* Test Context Factory */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims)
@@ -225,48 +223,10 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims)
     return iui_init(&config);
 }
 
-/* Interaction Simulation Helpers */
-
+/* Deliver a full left click (press and release) at (x, y) for the next frame */
 void test_simulate_click(iui_context *ctx, float x, float y)
 {
     iui_update_mouse_pos(ctx, x, y);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-}
-
-void test_simulate_click_frames(iui_context *ctx,
-                                float x,
-                                float y,
-                                float delta_time)
-{
-    /* Frame 1: Move and press */
-    iui_update_mouse_pos(ctx, x, y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_begin_frame(ctx, delta_time);
-    iui_end_frame(ctx);
-
-    /* Frame 2: Release */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-}
-
-void test_simulate_drag(iui_context *ctx,
-                        float x0,
-                        float y0,
-                        float x1,
-                        float y1,
-                        float delta_time)
-{
-    /* Start position and press */
-    iui_update_mouse_pos(ctx, x0, y0);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_begin_frame(ctx, delta_time);
-    iui_end_frame(ctx);
-
-    /* Move to end position */
-    iui_update_mouse_pos(ctx, x1, y1);
-    iui_begin_frame(ctx, delta_time);
-    iui_end_frame(ctx);
-
-    /* Release */
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 }

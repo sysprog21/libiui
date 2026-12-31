@@ -275,28 +275,6 @@ static void test_nav_drawer_basic(void)
     PASS();
 }
 
-static iui_rect_t g_boxes[64];
-static uint32_t g_box_colors[64];
-static int g_box_count;
-static void capture_box(iui_rect_t rect, float r, uint32_t color, void *user)
-{
-    (void) r, (void) user;
-    if (g_box_count < 64) {
-        g_box_colors[g_box_count] = color;
-        g_boxes[g_box_count++] = rect;
-    }
-}
-
-/* Find the last captured box of @color, or a zero rect */
-static iui_rect_t last_box_of(uint32_t color)
-{
-    for (int i = g_box_count - 1; i >= 0; i--) {
-        if (g_box_colors[i] == color)
-            return g_boxes[i];
-    }
-    return (iui_rect_t) {0};
-}
-
 /* A divider sits inside the drawer, between the items around it, and pushes the
  * next item down instead of drawing at the window's layout cursor.
  */
@@ -306,7 +284,7 @@ static void test_nav_drawer_divider_between_items(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_box = capture_box;
+    ctx->renderer.draw_box = test_log_draw_box;
     const iui_theme_t *theme = iui_get_theme(ctx);
 
     iui_nav_drawer_state drawer = {
@@ -315,11 +293,11 @@ static void test_nav_drawer_divider_between_items(void)
     iui_begin_window(ctx, "Test", 300, 300, 400, 300, 0);
     ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0, 0, 600));
     iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
-    g_box_count = 0;
+    g_box_log_count = 0;
     iui_nav_drawer_divider(ctx, &drawer);
-    iui_rect_t divider = last_box_of(theme->outline_variant);
+    iui_rect_t divider = test_last_box_of(theme->outline_variant);
     iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 1);
-    iui_rect_t second = last_box_of(theme->secondary_container);
+    iui_rect_t second = test_last_box_of(theme->secondary_container);
     iui_nav_drawer_end(ctx, &drawer);
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -628,8 +606,8 @@ static void test_modal_side_sheet_consumes_scrim_press(void)
     PASS();
 }
 
-/* Closing from the application (no ctx) animates a modal drawer or side
- * sheet out; once hidden, begin returns false and the modal is released.
+/* Closing from the application (no ctx) animates a modal drawer or side sheet
+ * out; once hidden, begin returns false and the modal is released.
  */
 static void test_drawer_and_side_sheet_close(void)
 {
@@ -701,15 +679,17 @@ static void test_drawer_and_side_sheet_close(void)
     PASS();
 }
 
-/* Runner function Height of the box at the origin wider than the screen: the
- * drawer scrim
+/* Height of the last box at the origin wider than the screen: the drawer scrim,
+ * or 0
  */
-static float g_scrim_h;
-static void scrim_box(iui_rect_t rect, float r, uint32_t color, void *user)
+static float scrim_height(void)
 {
-    (void) r, (void) color, (void) user;
-    if (rect.x == 0.f && rect.y == 0.f && rect.width > 800.f)
-        g_scrim_h = rect.height;
+    for (int i = g_box_log_count - 1; i >= 0; i--) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (r.x == 0.f && r.y == 0.f && r.width > 800.f)
+            return r.height;
+    }
+    return 0.f;
 }
 
 /* A modal drawer placed below the top of the screen (under an app bar) still
@@ -721,16 +701,16 @@ static void test_modal_drawer_scrim_covers_offset_drawer(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_box = scrim_box;
+    ctx->renderer.draw_box = test_log_draw_box;
 
     iui_nav_drawer_state drawer = {
         .modal = true, .open = true, .anim_progress = 1.f};
-    g_scrim_h = 0.f;
+    g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
     if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 100.f, 500.f))
         iui_nav_drawer_end(ctx, &drawer);
     iui_end_frame(ctx);
-    ASSERT_NEAR(g_scrim_h, 600.f, 0.01f);
+    ASSERT_NEAR(scrim_height(), 600.f, 0.01f);
 
     free(buffer);
     PASS();
