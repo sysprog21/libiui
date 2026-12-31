@@ -159,7 +159,8 @@ bool iui_chip(iui_context *ctx,
     if (has_leading_icon) {
         float icon_cx = content_x + icon_size * 0.5f;
         if (is_selected)
-            iui_draw_icon_check(ctx, icon_cx, center_y, icon_size, style.icon);
+            iui_draw_icon(ctx, icon_cx, center_y, icon_size, "check",
+                          style.icon);
         else
             iui_draw_icon(ctx, icon_cx, center_y, icon_size, icon, style.icon);
         content_x += icon_size + gap;

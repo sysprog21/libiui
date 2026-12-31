@@ -3040,7 +3040,9 @@ bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
  */
 void iui_text_cache_enable(iui_context *ctx, bool enable);
 
-/* Clear cached widths after changing the renderer font. */
+/* Clear cached widths after changing the renderer font. This also resets the
+ * hit and miss counts that iui_text_cache_stats() reports.
+ */
 void iui_text_cache_clear(iui_context *ctx);
 
 /* Query text cache statistics */

@@ -1851,14 +1851,6 @@ static void test_search_bar_scrolls_long_query(void)
     PASS();
 }
 
-/* Renderer text_width calls, counted */
-static int g_text_width_calls;
-static float counting_text_width(const char *text, void *user)
-{
-    g_text_width_calls++;
-    return mock_text_width(text, user);
-}
-
 /* A focused field scrolled to its end measures its text once per frame, not
  * once to clamp the scroll and again to place the caret
  */

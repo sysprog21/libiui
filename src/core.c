@@ -344,7 +344,7 @@ iui_context *iui_init(const iui_config_t *config)
         .shapes = iui_shape_tokens_default,
         .spacing = iui_spacing_tokens_default,
     };
-    iui_set_current_clip(ctx, (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
+    iui_ink_bounds_clip(ctx, (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
 
     /* Measurement and drawing must use the same font. */
     if (!ctx->renderer.draw_text || !ctx->renderer.text_width) {

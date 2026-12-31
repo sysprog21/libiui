@@ -207,6 +207,12 @@ void mock_set_clip(uint16_t min_x,
                    uint16_t max_y,
                    void *user);
 float mock_text_width(const char *text, void *user);
+
+/* mock_text_width() that counts its calls in g_text_width_calls, for tests of
+ * how often the library measures
+ */
+extern int g_text_width_calls;
+float counting_text_width(const char *text, void *user);
 void mock_draw_line(float x0,
                     float y0,
                     float x1,

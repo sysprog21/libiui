@@ -3660,6 +3660,75 @@ void run_elevation_tests(void)
     SECTION_END();
 }
 
+/* Vector primitive log: kind and coordinates of each call, in order */
+typedef struct {
+    float kind; /* 'l' line or 'c' circle, as a float to leave no padding */
+    float a, b, c, d;
+} prim_entry;
+static prim_entry g_prims[32];
+static int g_prim_count;
+static void log_line(float x0,
+                     float y0,
+                     float x1,
+                     float y1,
+                     float w,
+                     uint32_t color,
+                     void *user)
+{
+    (void) w, (void) color, (void) user;
+    if (g_prim_count < 32)
+        g_prims[g_prim_count++] = (prim_entry) {'l', x0, y0, x1, y1};
+}
+static void log_circle(float cx,
+                       float cy,
+                       float r,
+                       uint32_t fill,
+                       uint32_t stroke,
+                       float w,
+                       void *user)
+{
+    (void) fill, (void) stroke, (void) w, (void) user;
+    if (g_prim_count < 32)
+        g_prims[g_prim_count++] = (prim_entry) {'c', cx, cy, r, 0};
+}
+
+/* Text field search, clear and check icons are the named "search", "close" and
+ * "check" icons, so one glyph looks the same in every widget
+ */
+static void test_textfield_icons_match_named_icons(void)
+{
+    TEST(textfield_icons_match_named_icons);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_line = log_line;
+    ctx->renderer.draw_circle = log_circle;
+
+    static const struct {
+        iui_textfield_icon_t icon;
+        const char *name;
+    } pairs[] = {
+        {IUI_TEXTFIELD_ICON_SEARCH, "search"},
+        {IUI_TEXTFIELD_ICON_CLEAR, "close"},
+        {IUI_TEXTFIELD_ICON_CHECK, "check"},
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        prim_entry field[32];
+        g_prim_count = 0;
+        iui_draw_textfield_icon(ctx, pairs[i].icon, 50.f, 50.f, 20.f, 0);
+        int n = g_prim_count;
+        memcpy(field, g_prims, sizeof(field));
+        g_prim_count = 0;
+        iui_draw_icon(ctx, 50.f, 50.f, 20.f, pairs[i].name, 0);
+        ASSERT_TRUE(n > 0);
+        ASSERT_EQ(n, g_prim_count);
+        ASSERT_TRUE(!memcmp(field, g_prims, sizeof(prim_entry) * (size_t) n));
+    }
+
+    free(buffer);
+    PASS();
+}
+
 void run_textfield_icon_tests(void)
 {
     SECTION_BEGIN("TextField Icons");
@@ -3667,6 +3736,7 @@ void run_textfield_icon_tests(void)
     test_textfield_with_icons();
     test_textfield_password_mode();
     test_textfield_null_safety();
+    test_textfield_icons_match_named_icons();
     SECTION_END();
 }
 

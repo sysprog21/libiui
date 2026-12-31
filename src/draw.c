@@ -48,14 +48,17 @@ void iui_text_cache_clear(iui_context *ctx)
 {
     if (!ctx)
         return;
-    memset(ctx->text_cache.entries, 0, sizeof(ctx->text_cache.entries));
+    bool enabled = ctx->text_cache.enabled;
+    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
+    ctx->text_cache.enabled = enabled;
 }
 
 /* Hash @text and measure its length in one pass.
  *
  * Returns false when the text is too long to be a cache key. font_height bits
  * are mixed in because typography paths temporarily change ctx->font_height, so
- * the same text at different sizes must not share an entry.
+ * with the vector font the same text at different sizes must not share an
+ * entry.
  */
 static bool text_cache_key(const char *text,
                            float font_height,
@@ -77,29 +80,82 @@ static bool text_cache_key(const char *text,
     return true;
 }
 
-/* Find the entry holding @text, or the slot to store it in: an empty one or the
- * least-used one in its probe window. *@found tells which.
+/* The cache keeps up to IUI_TEXT_CACHE_SIZE entries, any text in any entry: an
+ * open-addressing index of twice as many slots maps a hash to its entry. A new
+ * text replaces an entry that the current frame has not used, found by a clock
+ * hand. Once a frame draws more distinct texts than the cache holds, the rest
+ * are measured uncached, so the texts that are cached stay cached instead of
+ * evicting each other in turn.
  */
-static iui_text_cache_entry *text_cache_slot(iui_context *ctx,
-                                             const char *text,
-                                             size_t len,
-                                             uint32_t hash,
-                                             bool *found)
+#define TEXT_CACHE_INDEX_MASK (IUI_TEXT_CACHE_INDEX_SIZE - 1)
+
+/* Index slot holding the entry for @text, or the empty slot ending its probe
+ * sequence. *@found tells which.
+ */
+static unsigned text_cache_find(const iui_text_cache_state *cache,
+                                const char *text,
+                                size_t len,
+                                uint32_t hash,
+                                float font_height,
+                                bool *found)
 {
-    unsigned mask = IUI_TEXT_CACHE_SIZE - 1;
-    iui_text_cache_entry *candidate = NULL;
-    for (unsigned i = 0; i < IUI_TEXT_CACHE_PROBE_LEN; i++) {
-        iui_text_cache_entry *entry =
-            &ctx->text_cache.entries[(hash + i) & mask];
-        *found = entry->hash == hash &&
-                 entry->font_height == ctx->font_height &&
-                 memcmp(entry->text, text, len + 1) == 0;
-        if (*found || entry->hash == 0)
-            return entry;
-        if (!candidate || entry->hits < candidate->hits)
-            candidate = entry;
+    unsigned slot = hash & TEXT_CACHE_INDEX_MASK;
+    for (; cache->index[slot]; slot = (slot + 1) & TEXT_CACHE_INDEX_MASK) {
+        const iui_text_cache_entry *entry =
+            &cache->entries[cache->index[slot] - 1];
+        if (entry->hash == hash && entry->font_height == font_height &&
+            memcmp(entry->text, text, len + 1) == 0) {
+            *found = true;
+            return slot;
+        }
     }
-    return candidate;
+    *found = false;
+    return slot;
+}
+
+/* Drop entry @e from the index, shifting later members of its probe sequence
+ * back so that no lookup stops early at the hole.
+ */
+static void text_cache_unindex(iui_text_cache_state *cache, unsigned e)
+{
+    unsigned hole = cache->entries[e].hash & TEXT_CACHE_INDEX_MASK;
+    while (cache->index[hole] != e + 1)
+        hole = (hole + 1) & TEXT_CACHE_INDEX_MASK;
+    unsigned slot = hole;
+    for (;;) {
+        slot = (slot + 1) & TEXT_CACHE_INDEX_MASK;
+        if (!cache->index[slot])
+            break;
+        unsigned home =
+            cache->entries[cache->index[slot] - 1].hash & TEXT_CACHE_INDEX_MASK;
+        /* An entry whose home lies cyclically in (hole, slot] stays put */
+        if (((slot - home) & TEXT_CACHE_INDEX_MASK) <
+            ((slot - hole) & TEXT_CACHE_INDEX_MASK))
+            continue;
+        cache->index[hole] = cache->index[slot];
+        hole = slot;
+    }
+    cache->index[hole] = 0;
+}
+
+/* Entry to replace: the next one from the clock hand that this frame has not
+ * used.
+ *
+ * Returns -1 when the frame uses them all, and remembers that until the frame
+ * ends so that later misses do not scan again.
+ */
+static int text_cache_victim(iui_text_cache_state *cache)
+{
+    if (cache->full)
+        return -1;
+    for (unsigned n = 0; n < IUI_TEXT_CACHE_SIZE; n++) {
+        unsigned e = cache->hand;
+        cache->hand = (uint8_t) ((e + 1) & (IUI_TEXT_CACHE_SIZE - 1));
+        if (cache->entries[e].frame != cache->frame)
+            return (int) e;
+    }
+    cache->full = true;
+    return -1;
 }
 
 void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
@@ -114,18 +170,10 @@ void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
 
 void iui_text_cache_frame_end(iui_context *ctx)
 {
-    if (!ctx || !ctx->text_cache.enabled)
+    if (!ctx)
         return;
-
-    /* Amortized decay - O(k) instead of O(N) */
-    for (int i = 0; i < IUI_TEXT_CACHE_DECAY_COUNT; i++) {
-        iui_text_cache_entry *entry =
-            &ctx->text_cache.entries[ctx->text_cache.decay_idx];
-        if (entry->hits > 0)
-            entry->hits--;
-        ctx->text_cache.decay_idx =
-            (ctx->text_cache.decay_idx + 1) & (IUI_TEXT_CACHE_SIZE - 1);
-    }
+    ctx->text_cache.frame++;
+    ctx->text_cache.full = false;
 }
 
 /* Text Width and Drawing */
@@ -134,18 +182,23 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     if (!ctx || !text)
         return 0.f;
 
-    iui_text_cache_entry *entry = NULL;
+    iui_text_cache_state *cache = &ctx->text_cache;
+    /* A renderer measures without a size, so its widths match at any height */
+    float key_height = ctx->renderer.text_width ? 0.f : ctx->font_height;
     uint32_t hash = 0;
     size_t len = 0;
-    if (ctx->text_cache.enabled &&
-        text_cache_key(text, ctx->font_height, &hash, &len)) {
+    unsigned slot = 0;
+    bool cacheable =
+        cache->enabled && text_cache_key(text, key_height, &hash, &len);
+    if (cacheable) {
         bool found;
-        entry = text_cache_slot(ctx, text, len, hash, &found);
+        slot = text_cache_find(cache, text, len, hash, key_height, &found);
         if (found) {
-            if (entry->hits < UINT8_MAX)
-                entry->hits++;
-            if (ctx->text_cache.hits < INT_MAX)
-                ctx->text_cache.hits++;
+            iui_text_cache_entry *entry =
+                &cache->entries[cache->index[slot] - 1];
+            entry->frame = cache->frame;
+            if (cache->hits < INT_MAX)
+                cache->hits++;
             return entry->width;
         }
     }
@@ -153,17 +206,31 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     float width = ctx->renderer.text_width
                       ? ctx->renderer.text_width(text, ctx->renderer.user)
                       : iui_text_width_vec(text, ctx->font_height);
-    if (ctx->text_cache.enabled && ctx->text_cache.misses < INT_MAX)
-        ctx->text_cache.misses++;
-    if (entry) {
-        *entry = (iui_text_cache_entry) {
-            .hash = hash,
-            .font_height = ctx->font_height,
-            .width = width,
-            .hits = 1,
-        };
-        memcpy(entry->text, text, len + 1);
+    if (cache->enabled && cache->misses < INT_MAX)
+        cache->misses++;
+    if (!cacheable)
+        return width;
+
+    int e;
+    if (cache->count < IUI_TEXT_CACHE_SIZE) {
+        e = cache->count++;
+    } else {
+        /* Keep the texts this frame uses rather than cycling through them */
+        e = text_cache_victim(cache);
+        if (e < 0)
+            return width;
+        /* Removing the entry may shift the empty slot found above */
+        text_cache_unindex(cache, (unsigned) e);
+        bool found;
+        slot = text_cache_find(cache, text, len, hash, key_height, &found);
     }
+    cache->index[slot] = (uint8_t) (e + 1);
+    iui_text_cache_entry *entry = &cache->entries[e];
+    entry->hash = hash;
+    entry->font_height = key_height;
+    entry->width = width;
+    entry->frame = cache->frame;
+    memcpy(entry->text, text, len + 1);
     return width;
 }
 
@@ -195,11 +262,31 @@ void iui_internal_draw_text_w(iui_context *ctx,
         return;
     ctx->draw_count++; /* see iui_ink_bounds_extend() */
 
-    /* Track the text box (x, y) to (x + width, y + font height) */
+    /* Track the text box (x, y) to (x + width, y + font height). Vector font
+     * strokes reach past it by half the pen width, plus up to a pixel where the
+     * baseline and the glyph points snap to whole pixels.
+     */
     if (ctx->ink_bounds.enabled && *text) {
-        if (width < 0.f)
-            width = iui_get_text_width(ctx, text);
-        iui_ink_bounds_extend(ctx, x, y, width, ctx->font_height);
+        float pad = ctx->renderer.draw_text
+                        ? 0.f
+                        : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
+        float top = y - pad, bottom = y + ctx->font_height + pad;
+        if (width < 0.f) {
+            /* Text runs right from x and is clipped at the clip's right edge.
+             * When the box from (x, y) to that edge is already inside the
+             * bounds, the width cannot grow them, so skip measuring it.
+             */
+            const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+            float x0 = fmaxf(x - pad, ink->clip_x0);
+            float y0 = fmaxf(top, ink->clip_y0);
+            float y1 = fminf(bottom, ink->clip_y1);
+            if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
+                  ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
+                width = iui_get_text_width(ctx, text);
+        }
+        if (width >= 0.f)
+            iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
+                                  bottom - top);
     }
 
     if (ctx->renderer.draw_text)
@@ -802,8 +889,7 @@ void iui_draw_elevated_box(iui_context *ctx,
     iui_emit_box(ctx, bounds, corner_radius, color);
 }
 
-/* Apply the logical clip to the renderer, including the no-clip state. */
-static void apply_clip(iui_context *ctx)
+void iui_apply_clip(iui_context *ctx)
 {
     iui_clip_rect clip = {0, 0, UINT16_MAX, UINT16_MAX};
     if (ctx->clip.depth > 0) {
@@ -815,7 +901,7 @@ static void apply_clip(iui_context *ctx)
             iui_float_to_u16(rect.y + rect.height),
         };
     }
-    iui_set_current_clip(ctx, clip);
+    iui_ink_bounds_clip(ctx, clip);
     ctx->renderer.set_clip_rect(clip.minx, clip.miny, clip.maxx, clip.maxy,
                                 ctx->renderer.user);
 }
@@ -826,13 +912,13 @@ bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
         return false;
 
     ctx->clip.stack[ctx->clip.depth++] = rect;
-    apply_clip(ctx);
+    iui_apply_clip(ctx);
     return true;
 }
 
 bool iui_push_clip(iui_context *ctx, iui_rect_t rect)
 {
-    if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+    if (!ctx)
         return false;
 
     /* A NaN anywhere or an infinite origin clips everything: fmaxf() and
@@ -842,22 +928,10 @@ bool iui_push_clip(iui_context *ctx, iui_rect_t rect)
     if (isnan(rect.width) || isnan(rect.height) || !isfinite(rect.x) ||
         !isfinite(rect.y))
         rect = (iui_rect_t) {0};
-    if (ctx->clip.depth > 0) {
-        iui_rect_t current = ctx->clip.stack[ctx->clip.depth - 1];
-        float right = fminf(rect.x + rect.width, current.x + current.width);
-        float bottom = fminf(rect.y + rect.height, current.y + current.height);
-        rect.x = fmaxf(rect.x, current.x);
-        rect.y = fmaxf(rect.y, current.y);
-        rect.width = right - rect.x;
-        rect.height = bottom - rect.y;
-    }
-
+    rect = iui_clip_visible(ctx, rect);
     if (!(rect.width > 0.f && rect.height > 0.f))
         rect = (iui_rect_t) {0};
-
-    ctx->clip.stack[ctx->clip.depth++] = rect;
-    apply_clip(ctx);
-    return true;
+    return iui_push_clip_unbounded(ctx, rect);
 }
 
 void iui_pop_clip(iui_context *ctx)
@@ -866,5 +940,5 @@ void iui_pop_clip(iui_context *ctx)
         return;
 
     ctx->clip.depth--;
-    apply_clip(ctx);
+    iui_apply_clip(ctx);
 }

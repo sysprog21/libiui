@@ -34,9 +34,9 @@ static bool list_checkbox(iui_context *ctx,
     iui_draw_rect_outline(ctx, rect, 2.f,
                           checked ? ctx->colors.primary : ctx->colors.outline);
     if (checked)
-        iui_draw_icon_check(ctx, rect.x + rect.width * 0.5f,
-                            rect.y + rect.height * 0.5f, rect.width * 0.6f,
-                            ctx->colors.primary);
+        iui_draw_icon(ctx, rect.x + rect.width * 0.5f,
+                      rect.y + rect.height * 0.5f, rect.width * 0.6f, "check",
+                      ctx->colors.primary);
 
     if (state == IUI_STATE_PRESSED) {
         *item->checkbox_value = !checked;

@@ -45,9 +45,10 @@ int iui_vector_font_ascent(void)
     return ascent;
 }
 
-static float vector_pen_width(float height)
+float iui_text_pen_width_vec(float font_height)
 {
-    return fmaxf(height / IUI_FONT_PEN_WIDTH_DIVISOR, IUI_FONT_PEN_WIDTH_MIN);
+    return fmaxf(font_height / IUI_FONT_PEN_WIDTH_DIVISOR,
+                 IUI_FONT_PEN_WIDTH_MIN);
 }
 
 static float vector_side_bearing(float scale, float pen)
@@ -68,7 +69,8 @@ float iui_text_width_vec(const char *text, float font_height)
         return 0.f;
 
     float scale = font_height / IUI_FONT_UNITS_PER_EM;
-    float side = vector_side_bearing(scale, vector_pen_width(font_height));
+    float side =
+        vector_side_bearing(scale, iui_text_pen_width_vec(font_height));
     float width = 0.f;
     size_t len = strlen(text);
     for (size_t pos = 0; pos < len; pos = iui_utf8_next(text, pos, len)) {
@@ -85,7 +87,8 @@ float iui_codepoint_width_vec(uint32_t cp, float font_height)
         return 0.f;
 
     float scale = font_height / IUI_FONT_UNITS_PER_EM;
-    float side = vector_side_bearing(scale, vector_pen_width(font_height));
+    float side =
+        vector_side_bearing(scale, iui_text_pen_width_vec(font_height));
     return glyph_advance(iui_get_glyph(cp), scale, side);
 }
 
@@ -149,7 +152,7 @@ void iui_draw_text_vec(iui_context *ctx,
                        uint32_t color)
 {
     float scale = ctx->font_height / IUI_FONT_UNITS_PER_EM;
-    float pen = vector_pen_width(ctx->font_height);
+    float pen = iui_text_pen_width_vec(ctx->font_height);
     float side = vector_side_bearing(scale, pen);
     iui_vec2 cursor = {
         .x = snap_px(x),

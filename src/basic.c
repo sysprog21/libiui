@@ -120,7 +120,8 @@ void iui_segmented(iui_context *ctx,
                   icon_cy = seg_y + seg_height / 2.f;
 
             /* Draw checkmark */
-            iui_draw_icon_check(ctx, icon_cx, icon_cy, icon_size, text_color);
+            iui_draw_icon(ctx, icon_cx, icon_cy, icon_size, "check",
+                          text_color);
 
             /* Draw text after checkmark */
             float text_x = content_x + icon_size + gap,

@@ -85,6 +85,14 @@ float mock_text_width(const char *text, void *user)
     return 8.0f * (float) strlen(text);
 }
 
+int g_text_width_calls;
+
+float counting_text_width(const char *text, void *user)
+{
+    g_text_width_calls++;
+    return mock_text_width(text, user);
+}
+
 void mock_draw_line(float x0,
                     float y0,
                     float x1,

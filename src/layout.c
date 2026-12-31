@@ -811,10 +811,7 @@ void iui_end_frame(iui_context *ctx)
          * next frame starts clean rather than with stale clipping applied.
          */
         ctx->clip.depth = 0;
-        iui_set_current_clip(ctx,
-                             (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
-        ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,
-                                    ctx->renderer.user);
+        iui_apply_clip(ctx);
     }
 
     /* Every surface must remove the input layer it pushed. A leaked layer would

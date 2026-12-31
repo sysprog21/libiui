@@ -50,21 +50,15 @@
 #ifndef IUI_TEXT_CACHE_SIZE
 #define IUI_TEXT_CACHE_SIZE 64 /* text width cache entries */
 #endif
-#ifndef IUI_TEXT_CACHE_PROBE_LEN
-#define IUI_TEXT_CACHE_PROBE_LEN 4 /* linear probing length */
-#endif
-#ifndef IUI_TEXT_CACHE_DECAY_COUNT
-#define IUI_TEXT_CACHE_DECAY_COUNT 4 /* entries to age per frame */
-#endif
+/* Hash index slots: four per entry keeps the probe sequences short */
+#define IUI_TEXT_CACHE_INDEX_SIZE (4 * IUI_TEXT_CACHE_SIZE)
 
 #define IUI_TEXT_CACHE_KEY_SIZE 64
 
-/* Text cache uses (size - 1) bitmask for indexing; must be power of two */
-_Static_assert(IUI_TEXT_CACHE_SIZE > 0 &&
+/* The index masks with (slots - 1) and stores entry + 1 in a uint8_t */
+_Static_assert(IUI_TEXT_CACHE_SIZE > 0 && IUI_TEXT_CACHE_SIZE <= 128 &&
                    (IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
-               "IUI_TEXT_CACHE_SIZE must be a power of two");
-
-_Static_assert(IUI_TEXT_CACHE_PROBE_LEN > 0, "Text cache must probe a slot");
+               "IUI_TEXT_CACHE_SIZE must be a power of two up to 128");
 
 /* Slider state encoding constants (shared by basic.c and core.c). Bit 31
  * distinguishes drag (0) from animation (1) states. Bits 0-30 store the masked
@@ -294,26 +288,30 @@ typedef struct {
  */
 typedef struct {
     float min_x, min_y, max_x, max_y;
-    float clip_x0, clip_y0, clip_x1, clip_y1; /* current_clip as floats */
+    float clip_x0, clip_y0, clip_x1, clip_y1; /* clip applied to draw calls */
     bool valid; /* false = no draw calls this frame */
     bool enabled;
 } iui_ink_bounds_t;
 
 /* Text width cache entry */
 typedef struct {
-    uint32_t hash; /* 0 = empty slot */
+    uint32_t hash; /* never 0 */
     char text[IUI_TEXT_CACHE_KEY_SIZE];
-    /* font size at cache time (prevents cross-size poisoning) */
+    /* vector font size at cache time (prevents cross-size poisoning) */
     float font_height;
-    float width;  /* cached width */
-    uint8_t hits; /* usage counter for eviction */
+    float width;    /* cached width */
+    uint16_t frame; /* cache frame of the last use (wraps) */
 } iui_text_cache_entry;
 
-/* Text width cache state */
+/* Text width cache state: a hash index over the entries (see draw.c) */
 typedef struct {
     iui_text_cache_entry entries[IUI_TEXT_CACHE_SIZE];
-    int hits, misses;       /* statistics */
-    unsigned int decay_idx; /* next entry to decay (amortized) */
+    uint8_t index[IUI_TEXT_CACHE_INDEX_SIZE]; /* entry + 1, 0 = empty slot */
+    int hits, misses;                         /* statistics */
+    uint16_t frame;                           /* frames ended, wraps */
+    uint8_t count;                            /* entries in use */
+    uint8_t hand;                             /* next eviction candidate */
+    bool full; /* every entry is in use by this frame */
     bool enabled;
 } iui_text_cache_state;
 
@@ -444,7 +442,6 @@ struct iui_context {
 
     /* WARM PATH - Clipping */
     iui_clip_state clip;
-    iui_clip_rect current_clip;
 
     /* WARM PATH - Focus System (counters only, arrays moved to COLD) */
     uint32_t focused_widget_id;
@@ -1130,11 +1127,6 @@ void draw_align_text(iui_context *ctx,
                      iui_text_alignment_t alignment);
 
 /* Icon rendering helpers (implemented in icons.c) */
-void iui_draw_icon_check(iui_context *ctx,
-                         float cx,
-                         float cy,
-                         float size,
-                         uint32_t color);
 void iui_draw_textfield_icon(iui_context *ctx,
                              iui_textfield_icon_t icon,
                              float cx,
@@ -1160,6 +1152,9 @@ float iui_codepoint_width_vec(uint32_t cp, float font_height);
  * through iui_get_text_width(), which uses the renderer and the text cache.
  */
 float iui_text_width_vec(const char *text, float font_height);
+
+/* Stroke width of the built-in vector font at @font_height */
+float iui_text_pen_width_vec(float font_height);
 
 /* Typography, shape, and spacing token presets (defined in core.c) */
 extern const iui_typography_scale iui_typography_scale_default;
@@ -1192,6 +1187,11 @@ void iui_draw_round_outline(iui_context *ctx,
  * with iui_pop_clip(); returns false if the clip stack is full.
  */
 bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect);
+
+/* Apply the top of the clip stack (or no clip when empty) to the renderer and
+ * the ink bounds
+ */
+void iui_apply_clip(iui_context *ctx);
 
 /* Draw focus ring around a rect (called internally by widgets)
  *
@@ -1377,21 +1377,19 @@ bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
  */
 void iui_ink_bounds_reset(iui_context *ctx);
 
-/*
- * Branchless accumulation: reset initializes bounds to FLT_MAX/-FLT_MAX
- * so the first extend unconditionally wins all comparisons. Eliminates the
- * per-call 'valid' branch on Arm Cortex-M pipeline.
- */
-/* Make @clip the clip that draw calls (and the ink bounds) are limited to */
-static inline void iui_set_current_clip(iui_context *ctx, iui_clip_rect clip)
+/* Limit the ink bounds of later draw calls to @clip */
+static inline void iui_ink_bounds_clip(iui_context *ctx, iui_clip_rect clip)
 {
-    ctx->current_clip = clip;
     ctx->ink_bounds.clip_x0 = clip.minx;
     ctx->ink_bounds.clip_y0 = clip.miny;
     ctx->ink_bounds.clip_x1 = clip.maxx;
     ctx->ink_bounds.clip_y1 = clip.maxy;
 }
 
+/* Branchless accumulation: reset initializes bounds to FLT_MAX/-FLT_MAX so the
+ * first extend unconditionally wins all comparisons. Eliminates the per-call
+ * 'valid' branch on Arm Cortex-M pipeline.
+ */
 static inline void iui_ink_bounds_extend(iui_context *ctx,
                                          float x,
                                          float y,
