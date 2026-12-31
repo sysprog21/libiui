@@ -267,8 +267,6 @@ static void scene_dashboard(iui_context *ctx)
         iui_text(ctx, IUI_ALIGN_LEFT, g_metric_titles[i]);
         iui_progress_linear(ctx, 0.15f * (float) (i + 1), 1.f, false);
         iui_text(ctx, IUI_ALIGN_LEFT, g_metric_details[i]);
-
-        iui_card_end(ctx);
     }
 
     /* Action row */

@@ -2,6 +2,7 @@
 
 #include <float.h>
 #include <limits.h>
+#include <stddef.h>
 
 /* Ink-bounds tracking */
 
@@ -210,6 +211,13 @@ void draw_align_text(iui_context *ctx,
 
 /* Text rendering - always available regardless of MODULE_BASIC */
 
+/* Format into the context string buffer, truncating to its size */
+static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
+{
+    vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    return ctx->string_buffer;
+}
+
 void iui_text(iui_context *ctx,
               iui_text_alignment_t alignment,
               const char *string,
@@ -220,61 +228,65 @@ void iui_text(iui_context *ctx,
 
     va_list args;
     va_start(args, string);
-    int written =
-        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, string, args);
-    if (written >= IUI_STRING_BUFFER_SIZE) {
-        /* Ensure null termination if buffer was too small */
-        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
-    }
+    const char *text = text_vformat(ctx, string, args);
     va_end(args);
 
     /* MD3: Use on_surface for body text */
-    draw_align_text(ctx, &ctx->layout, ctx->string_buffer,
-                    ctx->colors.on_surface, alignment);
-}
-
-/* Helper function to draw text with specific font size */
-static void iui_text_with_size(iui_context *ctx,
-                               iui_text_alignment_t alignment,
-                               const char *string,
-                               float font_size)
-{
-    if (!ctx->current_window)
-        return;
-
-    float original_height = ctx->font_height;
-    ctx->font_height = font_size;
-    draw_align_text(ctx, &ctx->layout, string, ctx->colors.on_surface,
-                    alignment);
-    ctx->font_height = original_height;
-    ctx->layout.y += font_size * 1.2f;
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
 }
 
 #ifdef CONFIG_FEATURE_TYPOGRAPHY
-/* MD3 Typography function implementations using macro */
-IUI_DEFINE_TEXT_FUNC(headline_small, headline_small)
-IUI_DEFINE_TEXT_FUNC(title_large, title_large)
-IUI_DEFINE_TEXT_FUNC(title_medium, title_medium)
-IUI_DEFINE_TEXT_FUNC(title_small, title_small)
-IUI_DEFINE_TEXT_FUNC(body_large, body_large)
-IUI_DEFINE_TEXT_FUNC(body_medium, body_medium)
-IUI_DEFINE_TEXT_FUNC(body_small, body_small)
-IUI_DEFINE_TEXT_FUNC(label_large, label_large)
-IUI_DEFINE_TEXT_FUNC(label_medium, label_medium)
-IUI_DEFINE_TEXT_FUNC(label_small, label_small)
+/* Font size of each iui_text_style_t in the typography scale */
+static float text_style_size(const iui_typography_scale *t,
+                             iui_text_style_t style)
+{
+    static const size_t offsets[] = {
+        [IUI_TEXT_HEADLINE_SMALL] =
+            offsetof(iui_typography_scale, headline_small),
+        [IUI_TEXT_TITLE_LARGE] = offsetof(iui_typography_scale, title_large),
+        [IUI_TEXT_TITLE_MEDIUM] = offsetof(iui_typography_scale, title_medium),
+        [IUI_TEXT_TITLE_SMALL] = offsetof(iui_typography_scale, title_small),
+        [IUI_TEXT_BODY_LARGE] = offsetof(iui_typography_scale, body_large),
+        [IUI_TEXT_BODY_MEDIUM] = offsetof(iui_typography_scale, body_medium),
+        [IUI_TEXT_BODY_SMALL] = offsetof(iui_typography_scale, body_small),
+        [IUI_TEXT_LABEL_LARGE] = offsetof(iui_typography_scale, label_large),
+        [IUI_TEXT_LABEL_MEDIUM] = offsetof(iui_typography_scale, label_medium),
+        [IUI_TEXT_LABEL_SMALL] = offsetof(iui_typography_scale, label_small),
+    };
+    float size;
+    memcpy(&size, (const char *) t + offsets[style], sizeof(size));
+    return size;
+}
+#endif
+
+void iui_text_styled(iui_context *ctx,
+                     iui_text_style_t style,
+                     iui_text_alignment_t alignment,
+                     const char *string,
+                     ...)
+{
+    if (!ctx || !ctx->current_window || !string ||
+        (unsigned) style > IUI_TEXT_LABEL_SMALL)
+        return;
+
+    va_list args;
+    va_start(args, string);
+    const char *text = text_vformat(ctx, string, args);
+    va_end(args);
+
+#ifdef CONFIG_FEATURE_TYPOGRAPHY
+    /* Draw at the style's size, then advance by its line height */
+    float size = text_style_size(&ctx->typography, style);
+    float original_height = ctx->font_height;
+    ctx->font_height = size;
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+    ctx->font_height = original_height;
+    ctx->layout.y += size * 1.2f;
 #else
-/* Stub: Typography disabled - use standard iui_text() for all variants */
-IUI_DEFINE_TEXT_STUB(headline_small)
-IUI_DEFINE_TEXT_STUB(title_large)
-IUI_DEFINE_TEXT_STUB(title_medium)
-IUI_DEFINE_TEXT_STUB(title_small)
-IUI_DEFINE_TEXT_STUB(body_large)
-IUI_DEFINE_TEXT_STUB(body_medium)
-IUI_DEFINE_TEXT_STUB(body_small)
-IUI_DEFINE_TEXT_STUB(label_large)
-IUI_DEFINE_TEXT_STUB(label_medium)
-IUI_DEFINE_TEXT_STUB(label_small)
-#endif /* CONFIG_FEATURE_TYPOGRAPHY */
+    /* Without the type scale every style is body text, like iui_text() */
+    draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+#endif
+}
 
 /* Dividers and separators - always available regardless of MODULE_BASIC */
 

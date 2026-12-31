@@ -115,15 +115,6 @@ static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
  * MD3 requires minimum 48dp touch targets for accessibility. These helpers
  * expand a rect to meet touch target requirements.
  */
-static inline void iui_expand_touch_target_w(iui_rect_t *r, float min_width)
-{
-    if (r->width < min_width) {
-        float expand = (min_width - r->width) * 0.5f;
-        r->x -= expand;
-        r->width = min_width;
-    }
-}
-
 static inline void iui_expand_touch_target_h(iui_rect_t *r, float min_height)
 {
     if (r->height < min_height) {
@@ -135,7 +126,10 @@ static inline void iui_expand_touch_target_h(iui_rect_t *r, float min_height)
 
 static inline void iui_expand_touch_target(iui_rect_t *r, float min_size)
 {
-    iui_expand_touch_target_w(r, min_size);
+    if (r->width < min_size) {
+        r->x -= (min_size - r->width) * 0.5f;
+        r->width = min_size;
+    }
     iui_expand_touch_target_h(r, min_size);
 }
 
@@ -180,17 +174,10 @@ typedef struct {
 
 typedef struct {
     float value_key0, value_key1;
-    uint32_t color_key0, color_key1;
-    bool key0_to_key1;
     float t;
     void *widget;
     uint32_t button_id;
 } iui_animation;
-
-typedef struct {
-    uint32_t button_id;
-    float t;
-} iui_hover;
 
 typedef struct {
     iui_rect_t stack[IUI_CLIP_STACK_SIZE];
@@ -359,12 +346,12 @@ struct iui_context {
 
     /* WARM PATH - Animation and Interaction */
     iui_animation animation;
-    iui_hover hover;
+    uint32_t hovered_button_id; /* button showing its hover layer */
     iui_window *dragging_window;
     iui_vec2 dragging_offset;
 
     /* WARM PATH - Text Editing (ptr -> size_t -> float to avoid padding) */
-    void *focused_edit;
+    const void *focused_edit; /* buffer of the focused text field */
     size_t selection_start;
     float cursor_blink;
 
@@ -478,13 +465,6 @@ static inline bool in_rect(const iui_rect_t *rect, iui_vec2 pos)
 {
     return ((pos.x >= rect->x) && (pos.x < rect->x + rect->width) &&
             (pos.y >= rect->y) && (pos.y < rect->y + rect->height));
-}
-
-static inline bool iui_rect_intersects(iui_rect_t a, iui_rect_t b)
-{
-    return a.width > 0.f && a.height > 0.f && b.width > 0.f && b.height > 0.f &&
-           a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
-           b.y < a.y + a.height;
 }
 
 static inline void expand_rect(iui_rect_t *rect, float amount)
@@ -814,16 +794,6 @@ static inline bool iui_utf8_is_word_char(uint32_t cp)
     return false;
 }
 
-/* Count UTF-8 code points in a string (not bytes) */
-static inline size_t iui_utf8_strlen(const char *buffer)
-{
-    size_t count = 0;
-    for (; *buffer; buffer++)
-        if (!iui_utf8_is_continuation((unsigned char) *buffer))
-            count++;
-    return count;
-}
-
 /* Encode a Unicode code point to UTF-8.
  *
  * Returns bytes written (1-4). Buffer must have at least 4 bytes available.
@@ -870,128 +840,30 @@ static inline size_t iui_utf8_clamp_pos(const char *buffer,
     return pos >= len ? len : iui_utf8_start(buffer, pos);
 }
 
-/* Replace a span whose endpoints are UTF-8 boundaries. */
-static inline size_t iui_edit_insert(char *buffer,
-                                     size_t size,
-                                     size_t len,
-                                     size_t start,
-                                     size_t end,
-                                     uint32_t codepoint)
-{
-    char encoded[4];
-    size_t count = iui_utf8_encode(codepoint, encoded);
-    if (count >= size - (len - (end - start)))
-        return 0;
+/* Text editing core (edit.c), shared by the text field and search widgets */
 
-    memmove(buffer + start + count, buffer + end, len - end + 1);
-    memcpy(buffer + start, encoded, count);
-    return count;
-}
+/* Order the selection so selection_start <= selection_end */
+void iui_edit_normalize(iui_edit_state *state);
 
-/* Common text edit input processing (reduces code duplication)
- * Returns true if text was modified, also updates cursor position.
- * Handles: char input, backspace, delete, cursor movement, home/end.
- * Caller should clear ctx->key_pressed and ctx->char_input after if needed.
- * UTF-8 aware: cursor movement and deletion respect multi-byte sequences.
+/* Snap the cursor, selection and click anchor to code point boundaries */
+void iui_edit_clamp(const char *buffer, size_t len, iui_edit_state *state);
+
+/* Apply this frame's typed character and editing key (arrows with Shift/Ctrl,
+ * Home, End, Backspace, Delete) to @buffer. Typing replaces the selection.
+ * Returns true if the text changed. Callers clear the consumed input.
  */
-static inline bool iui_process_text_input(iui_context *ctx,
-                                          char *buffer,
-                                          size_t buffer_size,
-                                          size_t *cursor,
-                                          bool handle_word_nav)
-{
-    if (!iui_edit_buffer_valid(buffer, buffer_size))
-        return false;
+bool iui_edit_process(iui_context *ctx,
+                      char *buffer,
+                      size_t size,
+                      iui_edit_state *state);
 
-    bool modified = false;
-    size_t len = strlen(buffer);
-    size_t pos = iui_utf8_clamp_pos(buffer, *cursor, len);
-    *cursor = pos;
-
-    if (ctx->char_input >= 32) {
-        size_t inserted = iui_edit_insert(buffer, buffer_size, len, pos, pos,
-                                          ctx->char_input);
-        pos += inserted;
-        len += inserted;
-        *cursor = pos;
-        modified = inserted > 0;
-    }
-
-    /* Key handling with UTF-8 awareness */
-    switch (ctx->key_pressed) {
-    case IUI_KEY_BACKSPACE:
-        if (pos > 0 && len > 0) {
-            /* Find previous code point boundary and delete */
-            size_t prev_pos = iui_utf8_prev(buffer, pos);
-            memmove(buffer + prev_pos, buffer + pos, len - pos + 1);
-            *cursor = prev_pos;
-            modified = true;
-        }
-        break;
-    case IUI_KEY_DELETE:
-        if (pos < len) {
-            /* Find next code point boundary and delete */
-            size_t next_pos = iui_utf8_next(buffer, pos, len);
-            memmove(buffer + pos, buffer + next_pos, len - next_pos + 1);
-            modified = true;
-        }
-        break;
-    case IUI_KEY_LEFT:
-        if (pos > 0) {
-            if (handle_word_nav && (ctx->modifiers & IUI_MOD_CTRL)) {
-                /* Ctrl+Left: skip whitespace then word (UTF-8 aware) */
-                while (*cursor > 0) {
-                    size_t prev = iui_utf8_prev(buffer, *cursor);
-                    uint32_t cp = iui_utf8_decode(buffer, prev, len);
-                    if (cp != ' ' && cp != '\t')
-                        break;
-                    *cursor = prev;
-                }
-                while (*cursor > 0) {
-                    size_t prev = iui_utf8_prev(buffer, *cursor);
-                    uint32_t cp = iui_utf8_decode(buffer, prev, len);
-                    if (!iui_utf8_is_word_char(cp))
-                        break;
-                    *cursor = prev;
-                }
-            } else {
-                *cursor = iui_utf8_prev(buffer, pos);
-            }
-        }
-        break;
-    case IUI_KEY_RIGHT:
-        if (pos < len) {
-            if (handle_word_nav && (ctx->modifiers & IUI_MOD_CTRL)) {
-                /* Ctrl+Right: skip word then whitespace (UTF-8 aware) */
-                while (*cursor < len) {
-                    uint32_t cp = iui_utf8_decode(buffer, *cursor, len);
-                    if (!iui_utf8_is_word_char(cp))
-                        break;
-                    *cursor = iui_utf8_next(buffer, *cursor, len);
-                }
-                while (*cursor < len) {
-                    uint32_t cp = iui_utf8_decode(buffer, *cursor, len);
-                    if (cp != ' ' && cp != '\t')
-                        break;
-                    *cursor = iui_utf8_next(buffer, *cursor, len);
-                }
-            } else {
-                *cursor = iui_utf8_next(buffer, pos, len);
-            }
-        }
-        break;
-    case IUI_KEY_HOME:
-        *cursor = 0;
-        break;
-    case IUI_KEY_END:
-        *cursor = len;
-        break;
-    default:
-        break;
-    }
-
-    return modified;
-}
+/* iui_edit_process() for widgets that keep only a cursor (no selection).
+ * Validates @buffer against @size first.
+ */
+bool iui_edit_process_cursor(iui_context *ctx,
+                             char *buffer,
+                             size_t size,
+                             size_t *cursor);
 
 /* Text rendering helpers (implemented in draw.c) */
 float iui_get_text_width(iui_context *ctx, const char *text);
@@ -1262,50 +1134,6 @@ static inline void iui_emit_box(iui_context *ctx,
 
 void iui_text_cache_frame_end(iui_context *ctx);
 
-/* Date/time, Dialog, and Internal widget implementations */
-
-/* Macro for MD3 typography functions */
-
-#define IUI_DEFINE_TEXT_FUNC(name, size_field)                              \
-    void iui_text_##name(iui_context *ctx, iui_text_alignment_t alignment,  \
-                         const char *string, ...)                           \
-    {                                                                       \
-        if (!ctx || !ctx->current_window || !string)                        \
-            return;                                                         \
-        va_list args;                                                       \
-        va_start(args, string);                                             \
-        int written = vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, \
-                                string, args);                              \
-        if (written >= IUI_STRING_BUFFER_SIZE)                              \
-            ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';          \
-        va_end(args);                                                       \
-        iui_text_with_size(ctx, alignment, ctx->string_buffer,              \
-                           ctx->typography.size_field);                     \
-    }
-
-/* Stub macro for typography functions when CONFIG_FEATURE_TYPOGRAPHY disabled.
- * Properly formats variadic arguments and forwards to draw_align_text(). */
-#define IUI_DEFINE_TEXT_STUB(name)                                          \
-    void iui_text_##name(iui_context *ctx, iui_text_alignment_t a,          \
-                         const char *s, ...)                                \
-    {                                                                       \
-        if (!ctx || !ctx->current_window || !s)                             \
-            return;                                                         \
-        va_list args;                                                       \
-        va_start(args, s);                                                  \
-        int written =                                                       \
-            vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, s, args); \
-        if (written >= IUI_STRING_BUFFER_SIZE)                              \
-            ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';          \
-        va_end(args);                                                       \
-        draw_align_text(ctx, &ctx->layout, ctx->string_buffer,              \
-                        ctx->colors.on_surface, a);                         \
-    }
-
-
-/* Current accessibility callbacks, or NULL if none is set (core.c) */
-const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx);
-
 /* Per-frame field tracking functions (core.c) */
 
 /* Snapshot the focused field and active slider for a new frame */
@@ -1546,68 +1374,6 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
     return &g_md3_validation.components[index];
 }
 
-/* Convenience macros for widget instrumentation */
-#define IUI_MD3_TRACK_BUTTON(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_BUTTON, rect, corner)
-#define IUI_MD3_TRACK_FAB_SMALL(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_FAB_SMALL, rect, corner)
-#define IUI_MD3_TRACK_FAB(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_FAB, rect, corner)
-#define IUI_MD3_TRACK_FAB_LARGE(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_FAB_LARGE, rect, corner)
-#define IUI_MD3_TRACK_CHIP(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_CHIP, rect, corner)
-#define IUI_MD3_TRACK_TEXTFIELD(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_TEXTFIELD, rect, corner)
-#define IUI_MD3_TRACK_SWITCH(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SWITCH, rect, corner)
-#define IUI_MD3_TRACK_SLIDER(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SLIDER, rect, corner)
-#define IUI_MD3_TRACK_TAB(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_TAB, rect, corner)
-#define IUI_MD3_TRACK_CHECKBOX(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_CHECKBOX, rect, corner)
-#define IUI_MD3_TRACK_RADIO(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_RADIO, rect, corner)
-#define IUI_MD3_TRACK_SEGMENTED(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SEGMENTED, rect, corner)
-#define IUI_MD3_TRACK_SEARCH_BAR(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SEARCH_BAR, rect, corner)
-#define IUI_MD3_TRACK_SIDE_SHEET(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SIDE_SHEET, rect, corner)
-#define IUI_MD3_TRACK_CAROUSEL(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_CAROUSEL, rect, corner)
-#define IUI_MD3_TRACK_NAV_RAIL(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_NAV_RAIL, rect, corner)
-#define IUI_MD3_TRACK_NAV_RAIL_INDICATOR(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_NAV_RAIL_INDICATOR, rect, corner)
-#define IUI_MD3_TRACK_NAV_DRAWER(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_NAV_DRAWER, rect, corner)
-#define IUI_MD3_TRACK_NAV_BAR(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_NAV_BAR, rect, corner)
-#define IUI_MD3_TRACK_BOTTOM_APP_BAR(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_BOTTOM_APP_BAR, rect, corner)
-#define IUI_MD3_TRACK_MENU(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_MENU, rect, corner)
-#define IUI_MD3_TRACK_LIST_ITEM_ONE_LINE(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_LIST_ITEM_ONE_LINE, rect, corner)
-#define IUI_MD3_TRACK_LIST_ITEM_TWO_LINE(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_LIST_ITEM_TWO_LINE, rect, corner)
-#define IUI_MD3_TRACK_LIST_ITEM_THREE_LINE(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_LIST_ITEM_THREE_LINE, rect, corner)
-#define IUI_MD3_TRACK_SNACKBAR(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_SNACKBAR, rect, corner)
-#define IUI_MD3_TRACK_CARD(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_CARD, rect, corner)
-#define IUI_MD3_TRACK_DIALOG(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_DIALOG, rect, corner)
-#define IUI_MD3_TRACK_BOTTOM_SHEET(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_BOTTOM_SHEET, rect, corner)
-#define IUI_MD3_TRACK_TOOLTIP(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_TOOLTIP, rect, corner)
-#define IUI_MD3_TRACK_BANNER(rect, corner) \
-    iui_md3_track(IUI_MD3_COMP_BANNER, rect, corner)
-
 #else /* !IUI_MD3_RUNTIME_VALIDATION */
 
 /* No-op stubs when validation disabled */
@@ -1616,37 +1382,6 @@ static inline const iui_md3_tracked_t *iui_md3_get_tracked(int index)
 #define iui_md3_get_violations() (0)
 #define iui_md3_get_tracked_count() (0)
 #define iui_md3_get_tracked(index) ((void *) 0)
-
-#define IUI_MD3_TRACK_BUTTON(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_FAB_SMALL(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_FAB(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_FAB_LARGE(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_CHIP(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_TEXTFIELD(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SWITCH(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SLIDER(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_TAB(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_CHECKBOX(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_RADIO(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SEGMENTED(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SEARCH_BAR(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SIDE_SHEET(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_CAROUSEL(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_NAV_RAIL(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_NAV_RAIL_INDICATOR(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_NAV_DRAWER(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_NAV_BAR(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_BOTTOM_APP_BAR(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_MENU(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_LIST_ITEM_ONE_LINE(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_LIST_ITEM_TWO_LINE(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_LIST_ITEM_THREE_LINE(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_SNACKBAR(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_CARD(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_DIALOG(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_BOTTOM_SHEET(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_TOOLTIP(rect, corner) ((void) 0)
-#define IUI_MD3_TRACK_BANNER(rect, corner) ((void) 0)
 
 #endif /* IUI_MD3_RUNTIME_VALIDATION */
 

@@ -472,7 +472,6 @@ static void test_IUI_CARD_ELEVATED_has_shadow(void)
 
     reset_counters();
     iui_card_begin(ctx, 100.f, 100.f, 150.f, 100.f, IUI_CARD_ELEVATED);
-    iui_card_end(ctx);
 
     ASSERT_TRUE(g_draw_box_calls >= 6);
 
@@ -506,7 +505,7 @@ static void test_textfield_basic(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     static char text[64] = "Hello";
-    static size_t cursor = 5;
+    static iui_edit_state cursor = {.cursor = 5};
 
     iui_textfield_result result =
         iui_textfield(ctx, text, sizeof(text), &cursor, NULL);
@@ -534,7 +533,7 @@ static void test_textfield_with_icons(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     static char text[64] = "";
-    static size_t cursor = 0;
+    static iui_edit_state cursor = {0};
 
     iui_textfield_options opts = {
         .style = IUI_TEXTFIELD_FILLED,
@@ -569,7 +568,7 @@ static void test_textfield_password_mode(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     static char password[64] = "secret123";
-    static size_t cursor = 9;
+    static iui_edit_state cursor = {.cursor = 9};
 
     iui_textfield_options opts = {
         .style = IUI_TEXTFIELD_OUTLINED,
@@ -599,7 +598,7 @@ static void test_textfield_null_safety(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
     iui_textfield_result result = iui_textfield(ctx, NULL, 64, &cursor, NULL);
     ASSERT_FALSE(result.value_changed);
 
@@ -633,7 +632,6 @@ static void test_menu_open_close(void)
     ASSERT_TRUE(menu.open);
     ASSERT_NEAR(menu.x, 100.f, 0.1f);
     ASSERT_NEAR(menu.y, 50.f, 0.1f);
-    ASSERT_EQ(menu.hovered_index, -1);
 
     iui_menu_close(&menu);
     ASSERT_FALSE(menu.open);

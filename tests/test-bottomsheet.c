@@ -152,7 +152,8 @@ static void test_bottom_sheet_modal(void)
     bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
 
     if (result) {
-        iui_text_body_medium(ctx, IUI_ALIGN_CENTER, "Modal Content");
+        iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Modal Content");
     }
 
     iui_bottom_sheet_end(ctx, &sheet);
@@ -187,7 +188,8 @@ static void test_bottom_sheet_types(void)
 
     /* Render standard */
     if (iui_bottom_sheet_begin(ctx, &standard, 400, 600)) {
-        iui_text_body_medium(ctx, IUI_ALIGN_CENTER, "Standard");
+        iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Standard");
     }
     iui_bottom_sheet_end(ctx, &standard);
 
@@ -200,7 +202,7 @@ static void test_bottom_sheet_types(void)
 
     /* Render modal */
     if (iui_bottom_sheet_begin(ctx, &modal, 400, 600)) {
-        iui_text_body_medium(ctx, IUI_ALIGN_CENTER, "Modal");
+        iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "Modal");
     }
     iui_bottom_sheet_end(ctx, &modal);
 
@@ -418,7 +420,8 @@ static void test_bottom_sheet_full_height(void)
 
     bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
     if (result)
-        iui_text_body_medium(ctx, IUI_ALIGN_CENTER, "Full Height Content");
+        iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Full Height Content");
     iui_bottom_sheet_end(ctx, &sheet);
 
     iui_end_window(ctx);

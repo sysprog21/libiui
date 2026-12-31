@@ -40,7 +40,7 @@ int iui_tabs(iui_context *ctx,
     iui_emit_box(ctx, container_rect, 0.f, ctx->colors.surface);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_TAB(container_rect, 0.f);
+    iui_md3_track(IUI_MD3_COMP_TAB, container_rect, 0.f);
 
     /* Animation state for indicator sliding
      *

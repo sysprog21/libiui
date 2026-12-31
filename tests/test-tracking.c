@@ -15,7 +15,7 @@ static void test_textfield_registration(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Test";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
@@ -38,7 +38,7 @@ static void test_textfield_stale_state_cleared(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Hello";
-    size_t cursor = 2;
+    iui_edit_state cursor = {.cursor = 2};
 
     /* Frame 1: Render textfield and focus it */
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
@@ -122,7 +122,7 @@ static void test_multiple_textfields(void)
     char buf1[32] = "One";
     char buf2[32] = "Two";
     char buf3[32] = "Three";
-    size_t c1 = 0, c2 = 0, c3 = 0;
+    iui_edit_state c1 = {0}, c2 = {0}, c3 = {0};
 
     ctx->focused_edit = buf2;
     iui_begin_frame(ctx, 1.0f / 60.0f);
@@ -153,7 +153,7 @@ static void test_edit_with_selection_registers(void)
     ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
 
     iui_end_frame(ctx);
@@ -203,7 +203,7 @@ static void test_textfield_with_selection_registers(void)
     ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_textfield_with_selection(ctx, text_buf, sizeof(text_buf), &state, NULL);
+    iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
 
     iui_end_frame(ctx);
@@ -330,7 +330,7 @@ static void test_focus_switch_between_fields(void)
 
     char buf1[32] = "Field 1";
     char buf2[32] = "Field 2";
-    size_t c1 = 0, c2 = 0;
+    iui_edit_state c1 = {0}, c2 = {0};
 
     /* Frame 1: Click on field 1 to focus it. Window at (0,0), field 1 starts
      * after title bar (~40dp). Click at y=60 should hit field 1 (height=56dp,
@@ -378,7 +378,7 @@ static void test_disabled_field_clears_focus(void)
     ASSERT_NOT_NULL(ctx);
 
     char buf[32] = "Text";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     /* Frame 1: Click to focus the field */
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
@@ -409,15 +409,15 @@ static void test_disabled_field_clears_focus(void)
 }
 
 /* Test that read-only field clears focus when rendered as read_only */
-static void test_read_only_field_clears_focus(void)
+static void test_read_only_field_ignores_typing(void)
 {
-    TEST(read_only_field_clears_focus);
+    TEST(read_only_field_ignores_typing);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
     char buf[32] = "Text";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     /* Frame 1: Click to focus the field */
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
@@ -431,16 +431,22 @@ static void test_read_only_field_clears_focus(void)
 
     ASSERT_EQ(ctx->focused_edit, buf);
 
-    /* Frame 2: Same field, but now read_only */
+    /* Frame 2: Same field, now read_only, receives a character. It keeps focus
+     * for selection but neither edits nor consumes the input.
+     */
+    iui_update_char(ctx, 'x');
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield_options opts = {.read_only = true};
-    iui_textfield(ctx, buf, sizeof(buf), &cursor, &opts);
+    iui_textfield_result r =
+        iui_textfield(ctx, buf, sizeof(buf), &cursor, &opts);
+    ASSERT_EQ(ctx->char_input, 'x');
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* Focus should be NULL because the field became read_only */
-    ASSERT_NULL(ctx->focused_edit);
+    ASSERT_FALSE(r.value_changed);
+    ASSERT_STR_EQ(buf, "Text");
+    ASSERT_EQ(ctx->focused_edit, buf);
 
     free(buffer);
     PASS();
@@ -498,7 +504,7 @@ static void test_rerender_after_skip_frame(void)
     ASSERT_NOT_NULL(ctx);
 
     char buf[32] = "Test";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
 
     /* Frame 1: Render and focus textfield */
     iui_update_mouse_pos(ctx, 200.0f, 150.0f);
@@ -550,7 +556,7 @@ static void test_many_textfields_stress(void)
 
     enum { NUM_FIELDS = 40, FOCUSED = 35 };
     char bufs[NUM_FIELDS][16];
-    size_t cursors[NUM_FIELDS] = {0};
+    iui_edit_state cursors[NUM_FIELDS] = {{0}};
     for (int i = 0; i < NUM_FIELDS; i++)
         snprintf(bufs[i], sizeof(bufs[i]), "Field %d", i);
 
@@ -584,7 +590,7 @@ void run_field_tracking_tests(void)
     test_search_view_registers();
     test_focus_switch_between_fields();
     test_disabled_field_clears_focus();
-    test_read_only_field_clears_focus();
+    test_read_only_field_ignores_typing();
     test_slider_unrendered_clears_active();
     test_rerender_after_skip_frame();
     test_many_textfields_stress();

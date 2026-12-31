@@ -729,7 +729,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     const int sw = 65, sh = 32;
 
     /* Primary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Primary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Primary");
     iui_rect_t r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->primary);
     r = iui_grid_next(ui);
@@ -743,7 +743,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Secondary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Secondary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Secondary");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->secondary);
     r = iui_grid_next(ui);
@@ -757,7 +757,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Tertiary group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Tertiary");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Tertiary");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->tertiary);
     r = iui_grid_next(ui);
@@ -771,7 +771,8 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Surface elevation */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Surface Elevation");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "Surface Elevation");
     r = iui_grid_begin(ui, 5, 52, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0,
                           theme->surface_container_lowest);
@@ -790,7 +791,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Surface */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Surface");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Surface");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->surface);
     r = iui_grid_next(ui);
@@ -803,7 +804,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Error group */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Error");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Error");
     r = iui_grid_begin(ui, 4, sw, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->error);
     r = iui_grid_next(ui);
@@ -816,7 +817,7 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Outline */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Outline");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Outline");
     r = iui_grid_begin(ui, 2, sw * 2, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->outline);
     r = iui_grid_next(ui);
@@ -824,7 +825,8 @@ static void draw_color_scheme_window(iui_context *ui, iui_port_ctx *port)
     iui_grid_end(ui);
 
     /* Inverse & Utility */
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "Inverse & Utility");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "Inverse & Utility");
     r = iui_grid_begin(ui, 5, 52, sh, 2);
     iui_draw_elevated_box(ui, r, 4.f, IUI_ELEVATION_0, theme->inverse_surface);
     r = iui_grid_next(ui);
@@ -863,7 +865,8 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
     if (tab_sel == 0) {
         /* Buttons Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BUTTON STYLES");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "BUTTON STYLES");
         iui_grid_begin(ui, 2, 170, 30, 4);
         iui_button_styled(ui, "Filled", IUI_ALIGN_CENTER, IUI_BUTTON_FILLED);
         iui_grid_next(ui);
@@ -878,7 +881,8 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 #ifdef CONFIG_MODULE_ACTION
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ICON BUTTONS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ICON BUTTONS");
         iui_grid_begin(ui, 6, 60, 44, 4);
         iui_icon_button(ui, "settings", IUI_ICON_BUTTON_STANDARD, NULL);
         iui_grid_next(ui);
@@ -904,7 +908,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "FAB");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "FAB");
         iui_rect_t win_rect = iui_get_window_rect(ui);
         iui_rect_t layout = iui_get_layout_rect(ui);
         float fab_y = layout.y + 8.f;
@@ -923,7 +927,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
     } else if (tab_sel == 1) {
         /* Widgets Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SELECTION");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SELECTION");
 
         static uint32_t seg_sel = 0;
         const char *seg_opts[] = {"Day", "Week", "Month"};
@@ -949,7 +953,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 #ifdef CONFIG_MODULE_SELECTION
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CHIPS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CHIPS");
 
         iui_box_begin(
             ui, &(iui_box_config_t) {
@@ -1009,7 +1013,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SCROLLABLE");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SCROLLABLE");
 
         static iui_scroll_state widget_scroll = {0};
         iui_scroll_begin(ui, &widget_scroll, 0.f, 60.f);
@@ -1021,9 +1025,10 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
     } else if (tab_sel == 2) {
         /* Elevation Tab */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ELEVATION LEVELS");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Shadow depth increases with level");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ELEVATION LEVELS");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Shadow depth increases with level");
 
         uint32_t panel_bg = 0xFFE8E4E0;
         if (iui_box_begin(
@@ -1048,22 +1053,26 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         }
 
         iui_grid_begin(ui, 3, 115, 20, 4);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "0: Flat");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "0: Flat");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "1: Cards");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "1: Cards");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "2: Buttons");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "2: Buttons");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "3: Dialogs");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "3: Dialogs");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "4: Drawers");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "4: Drawers");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "5: Modals");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "5: Modals");
         iui_grid_end(ui);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CARD STYLES");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CARD STYLES");
         if (iui_box_begin(
                 ui, &(iui_box_config_t) {.child_count = 1, .cross = 80.f})) {
             iui_rect_t cp = iui_box_next(ui);
@@ -1084,11 +1093,11 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         }
 
         iui_grid_begin(ui, 3, 115, 20, 4);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Elevated");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Elevated");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Filled");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Filled");
         iui_grid_next(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER, "Outlined");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Outlined");
         iui_grid_end(ui);
 
     } else if (tab_sel == 3) {
@@ -1096,7 +1105,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         static float animated_progress = 0.f;
         animated_progress = fmodf(animated_progress + delta_time * 20.f, 100.f);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SLIDERS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SLIDERS");
 
         static float slider_val = 50.f;
         slider_val =
@@ -1125,15 +1134,18 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LINEAR PROGRESS");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slider-controlled:");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LINEAR PROGRESS");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Slider-controlled:");
         iui_progress_linear(ui, slider_val, 100, false);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Animated:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Animated:");
         iui_progress_linear(ui, animated_progress, 100, false);
 
         iui_divider(ui);
 
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CIRCULAR PROGRESS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CIRCULAR PROGRESS");
         if (iui_has_vector_primitives(ui)) {
             iui_grid_begin(ui, 4, 85, 50, 4);
             iui_progress_circular(ui, slider_val, 100, 40, false);
@@ -1145,8 +1157,8 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             iui_progress_circular(ui, 0, 100, 40, true);
             iui_grid_end(ui);
         } else {
-            iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                                "Requires vector primitives");
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "Requires vector primitives");
         }
 
     } else if (tab_sel == 4) {
@@ -1154,7 +1166,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         static bool show_banner = true;
 
         /* Tooltip demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "TOOLTIPS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "TOOLTIPS");
         iui_grid_begin(ui, 2, 170, 36, 8);
         if (iui_button_styled(ui, "Hover for tip", IUI_ALIGN_CENTER,
                               IUI_BUTTON_FILLED))
@@ -1172,7 +1184,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_divider(ui);
 
         /* Badge demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BADGES");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BADGES");
         if (iui_box_begin(ui, &(iui_box_config_t) {
                                   .child_count = 4, .cross = 50.f, .gap = 8})) {
             /* Badge dot */
@@ -1214,7 +1226,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_divider(ui);
 
         /* Banner demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "BANNER");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BANNER");
         if (show_banner) {
             iui_banner_options banner_opts = {
                 .message = "Network connection lost",
@@ -1238,7 +1250,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_divider(ui);
 
         /* Data Table demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "DATA TABLE");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "DATA TABLE");
         static iui_table_state table = {0}; /* user-provided state */
         const float col_widths[] = {-1.f, 80.f, 60.f};
         iui_table_begin(ui, &table, 3, col_widths);
@@ -1280,36 +1292,41 @@ static void draw_accessibility_window(iui_context *ui)
 
     const iui_theme_t *theme = iui_get_theme(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "THEME CONTRAST (WCAG 2.1)");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "THEME CONTRAST (WCAG 2.1)");
     int failures = iui_theme_validate_contrast(theme);
     if (failures == 0) {
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT,
-                             "All color pairs pass WCAG AA");
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "All color pairs pass WCAG AA");
     } else {
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT,
-                             "Warning: %d pairs fail WCAG AA", failures);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "Warning: %d pairs fail WCAG AA", failures);
     }
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "KEY CONTRAST RATIOS");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "KEY CONTRAST RATIOS");
     float surface_ratio = iui_contrast_ratio(theme->on_surface, theme->surface);
     float primary_ratio = iui_contrast_ratio(theme->on_primary, theme->primary);
     float error_ratio = iui_contrast_ratio(theme->on_error, theme->error);
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Text/Surface: %.1f:1 %s",
-                        surface_ratio,
-                        surface_ratio >= 4.5f ? "(AA)" : "(FAIL)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Primary btn: %.1f:1 %s",
-                        primary_ratio,
-                        primary_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Error btn: %.1f:1 %s", error_ratio,
-                        error_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Text/Surface: %.1f:1 %s", surface_ratio,
+                    surface_ratio >= 4.5f ? "(AA)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Primary btn: %.1f:1 %s", primary_ratio,
+                    primary_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Error btn: %.1f:1 %s", error_ratio,
+                    error_ratio >= 3.0f ? "(AA-lg)" : "(FAIL)");
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "KEYBOARD FOCUS (Tab/Shift+Tab)");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Press Tab to cycle focus");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "KEYBOARD FOCUS (Tab/Shift+Tab)");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Press Tab to cycle focus");
 
     static bool a11y_check = false;
     iui_checkbox(ui, "Checkbox (Enter to toggle)", &a11y_check);
@@ -1321,9 +1338,10 @@ static void draw_accessibility_window(iui_context *ui)
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "SCREEN READER HINTS");
-    iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                        "Semantic descriptions for widgets:");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "SCREEN READER HINTS");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Semantic descriptions for widgets:");
 
     static char desc_buf[256];
 
@@ -1333,7 +1351,8 @@ static void draw_accessibility_window(iui_context *ui)
         .state = a11y_check ? IUI_A11Y_STATE_CHECKED : IUI_A11Y_STATE_NONE,
     };
     iui_a11y_describe(&cb_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "CB: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "CB: \"%s\"",
+                    desc_buf);
 
     const char *radio_labels[] = {"Option A", "Option B", "Option C"};
     iui_a11y_hint radio_hint = {
@@ -1346,7 +1365,8 @@ static void draw_accessibility_window(iui_context *ui)
         .state = IUI_A11Y_STATE_SELECTED,
     };
     iui_a11y_describe(&radio_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Radio: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Radio: \"%s\"",
+                    desc_buf);
 
     static float a11y_slider = 75.f;
     iui_a11y_hint slider_hint = {
@@ -1356,15 +1376,19 @@ static void draw_accessibility_window(iui_context *ui)
         .value_max = 100.f,
     };
     iui_a11y_describe(&slider_hint, desc_buf, sizeof(desc_buf));
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slider: \"%s\"", desc_buf);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Slider: \"%s\"",
+                    desc_buf);
 
     iui_divider(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "RELATIVE LUMINANCE");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "RELATIVE LUMINANCE");
     float surf_lum = iui_relative_luminance(theme->surface);
     float on_surf_lum = iui_relative_luminance(theme->on_surface);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Surface: %.3f", surf_lum);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "On-Surface: %.3f", on_surf_lum);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Surface: %.3f",
+                    surf_lum);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "On-Surface: %.3f",
+                    on_surf_lum);
 
     iui_end_window(ui);
 }
@@ -1857,18 +1881,19 @@ static void fe_draw_op_list(iui_context *ui, const fe_state_t *st)
         const char *type_str = (unsigned) op->type < 3 ? tn[op->type] : "?";
 
         if (op->type == FE_OP_CURVE) {
-            iui_text_body_small(
-                ui, IUI_ALIGN_LEFT, "%s%d:%s(%.0f,%.0f %.0f,%.0f %.0f,%.0f)",
-                is_sel ? ">" : " ", i, type_str, pts[0].x, pts[0].y, pts[1].x,
-                pts[1].y, pts[2].x, pts[2].y);
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "%s%d:%s(%.0f,%.0f %.0f,%.0f %.0f,%.0f)",
+                            is_sel ? ">" : " ", i, type_str, pts[0].x, pts[0].y,
+                            pts[1].x, pts[1].y, pts[2].x, pts[2].y);
         } else {
-            iui_text_body_small(ui, IUI_ALIGN_LEFT, "%s%d:%s(%.0f,%.0f)",
-                                is_sel ? ">" : " ", i, type_str, pts[0].x,
-                                pts[0].y);
+            iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                            "%s%d:%s(%.0f,%.0f)", is_sel ? ">" : " ", i,
+                            type_str, pts[0].x, pts[0].y);
         }
     }
     if (g->n_ops > max_show)
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "  [%d/%d ops]", end, g->n_ops);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "  [%d/%d ops]", end, g->n_ops);
 }
 
 /* Handle mouse clicks on the canvas for point selection */
@@ -2015,11 +2040,12 @@ static void draw_font_editor_window(iui_context *ui)
             st.selected_char = 0x20;
     }
     iui_grid_next(ui);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "'%c' 0x%02X L:%d R:%d",
-                        st.selected_char >= 32 && st.selected_char <= 126
-                            ? (char) st.selected_char
-                            : '?',
-                        st.selected_char, st.glyph.left, st.glyph.right);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "'%c' 0x%02X L:%d R:%d",
+                    st.selected_char >= 32 && st.selected_char <= 126
+                        ? (char) st.selected_char
+                        : '?',
+                    st.selected_char, st.glyph.left, st.glyph.right);
     iui_grid_end(ui);
 
     /* Row 2: ASCII character grid */
@@ -2051,9 +2077,9 @@ static void draw_font_editor_window(iui_context *ui)
     /* Row 5: Compact info bar */
     iui_divider(ui);
     fe_draw_op_list(ui, &st);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                        "A:%d D:%d  Click=sel  Arrows=move  U=undo",
-                        st.glyph.ascent, st.glyph.descent);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "A:%d D:%d  Click=sel  Arrows=move  U=undo",
+                    st.glyph.ascent, st.glyph.descent);
 
     iui_end_window(ui);
 }
@@ -2150,9 +2176,11 @@ static void draw_motion_window(iui_context *ui, float delta_time)
 
     if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
         iui_box_next(ui);
-        iui_text_body_medium(ui, IUI_ALIGN_CENTER, "t = %.2f", t);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "t = %.2f",
+                        t);
         iui_box_next(ui);
-        iui_text_body_medium(ui, IUI_ALIGN_CENTER, "y = %.2f", eased);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "y = %.2f",
+                        eased);
         iui_box_end(ui);
     }
 
@@ -2180,19 +2208,19 @@ static void draw_motion_window(iui_context *ui, float delta_time)
 static void draw_textfield_window(iui_context *ui)
 {
     static char basic_text[64] = "";
-    static size_t basic_cursor = 0;
+    static iui_edit_state basic_edit = {0};
     static char password_text[64] = "";
-    static size_t password_cursor = 0;
+    static iui_edit_state password_edit = {0};
     static bool password_visible = false;
     static char readonly_text[64] = "Read-only content";
-    static size_t readonly_cursor = 0;
+    static iui_edit_state readonly_edit = {0};
     static char disabled_text[64] = "Disabled field";
-    static size_t disabled_cursor = 0;
+    static iui_edit_state disabled_edit = {0};
     static char validated_text[64] = "";
-    static size_t validated_cursor = 0;
+    static iui_edit_state validated_edit = {0};
     /* Text selection demo state */
     static char selection_text[128] = "Select me with mouse drag";
-    static iui_edit_state selection_state = {0};
+    static iui_edit_state selection_edit = {0};
     /* Scroll state for the window content */
     static iui_scroll_state scroll = {0};
 
@@ -2202,29 +2230,29 @@ static void draw_textfield_window(iui_context *ui)
     /* Scrollable content area */
     iui_scroll_begin(ui, &scroll, 0.f, 360.f);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "BASIC (FILLED)");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BASIC (FILLED)");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_FILLED,
             .placeholder = "Enter text...",
         };
-        iui_textfield(ui, basic_text, sizeof(basic_text), &basic_cursor, &opts);
+        iui_textfield(ui, basic_text, sizeof(basic_text), &basic_edit, &opts);
     }
     iui_newline(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "WITH SELECTION");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SELECTION");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
             .placeholder = "Select with mouse or Shift+arrows",
         };
-        iui_textfield_with_selection(ui, selection_text, sizeof(selection_text),
-                                     &selection_state, &opts);
+        iui_textfield(ui, selection_text, sizeof(selection_text),
+                      &selection_edit, &opts);
     }
     iui_newline(ui);
 
 #ifdef CONFIG_MODULE_SEARCH
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "SEARCH BAR");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SEARCH BAR");
     {
         static char searchbar_text[256] = "";
         static size_t searchbar_cursor = 0;
@@ -2241,7 +2269,7 @@ static void draw_textfield_window(iui_context *ui)
     iui_newline(ui);
 #endif /* CONFIG_MODULE_SEARCH */
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "PASSWORD FIELD");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "PASSWORD FIELD");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
@@ -2252,14 +2280,15 @@ static void draw_textfield_window(iui_context *ui)
             .password_mode = !password_visible,
         };
         iui_textfield_result r = iui_textfield(
-            ui, password_text, sizeof(password_text), &password_cursor, &opts);
+            ui, password_text, sizeof(password_text), &password_edit, &opts);
         if (r.trailing_icon_clicked) {
             password_visible = !password_visible;
         }
     }
     iui_newline(ui);
 
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "VALIDATED FIELD");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "VALIDATED FIELD");
     {
         size_t len = strlen(validated_text);
         enum iui_textfield_icon trailing = IUI_TEXTFIELD_ICON_NONE;
@@ -2274,32 +2303,32 @@ static void draw_textfield_window(iui_context *ui)
             .trailing_icon = trailing,
         };
         iui_textfield(ui, validated_text, sizeof(validated_text),
-                      &validated_cursor, &opts);
+                      &validated_edit, &opts);
     }
     iui_newline(ui);
 
     iui_divider(ui);
-    iui_text_label_small(ui, IUI_ALIGN_LEFT, "STATES");
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "STATES");
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Read-only:");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Read-only:");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_OUTLINED,
             .read_only = true,
         };
-        iui_textfield(ui, readonly_text, sizeof(readonly_text),
-                      &readonly_cursor, &opts);
+        iui_textfield(ui, readonly_text, sizeof(readonly_text), &readonly_edit,
+                      &opts);
     }
     iui_newline(ui);
 
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Disabled:");
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Disabled:");
     {
         iui_textfield_options opts = {
             .style = IUI_TEXTFIELD_FILLED,
             .disabled = true,
         };
-        iui_textfield(ui, disabled_text, sizeof(disabled_text),
-                      &disabled_cursor, &opts);
+        iui_textfield(ui, disabled_text, sizeof(disabled_text), &disabled_edit,
+                      &opts);
     }
 
     iui_scroll_end(ui, &scroll);
@@ -2327,8 +2356,10 @@ static void draw_appbar_demo_window(iui_context *ui)
 
     if (appbar_tab == 0) {
         /* Small App Bar (64dp, fixed) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "SMALL APP BAR (64dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Fixed height, title on left");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "SMALL APP BAR (64dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Fixed height, title on left");
         iui_newline(ui);
 
         /* Draw app bar - returns true if nav icon clicked */
@@ -2341,13 +2372,15 @@ static void draw_appbar_demo_window(iui_context *ui)
             printf("Settings action clicked\n");
 
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Click hamburger menu or action icons");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Click hamburger menu or action icons");
 
     } else if (appbar_tab == 1) {
         /* Center-aligned App Bar (64dp, fixed) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "CENTER-ALIGNED (64dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Fixed height, centered title");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "CENTER-ALIGNED (64dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Fixed height, centered title");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Centered", IUI_APPBAR_CENTER, 0))
@@ -2356,13 +2389,15 @@ static void draw_appbar_demo_window(iui_context *ui)
             printf("Favorite action clicked\n");
 
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Title is centered in the bar");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Title is centered in the bar");
 
     } else if (appbar_tab == 2) {
         /* Medium App Bar (112dp -> 64dp on scroll) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "MEDIUM APP BAR (112dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Collapses to 64dp on scroll, title at bottom");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "MEDIUM APP BAR (112dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Collapses to 64dp on scroll, title at bottom");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Medium Bar", IUI_APPBAR_MEDIUM,
@@ -2374,7 +2409,8 @@ static void draw_appbar_demo_window(iui_context *ui)
         if (iui_top_app_bar_action(ui, "bookmark"))
             printf("Bookmark action clicked\n");
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll content below:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Scroll content below:");
         iui_scroll_begin(ui, &appbar_scroll, 0.f, 180.f);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
@@ -2385,9 +2421,10 @@ static void draw_appbar_demo_window(iui_context *ui)
 
     } else if (appbar_tab == 3) {
         /* Large App Bar (152dp -> 64dp on scroll) */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LARGE APP BAR (152dp)");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Collapses to 64dp, prominent title");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LARGE APP BAR (152dp)");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Collapses to 64dp, prominent title");
         iui_newline(ui);
 
         if (iui_top_app_bar(ui, "Large Title", IUI_APPBAR_LARGE,
@@ -2401,7 +2438,8 @@ static void draw_appbar_demo_window(iui_context *ui)
         if (iui_top_app_bar_action(ui, "delete"))
             printf("Delete action clicked\n");
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll content below:");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Scroll content below:");
         iui_scroll_begin(ui, &appbar_scroll, 0.f, 150.f);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
@@ -2412,8 +2450,8 @@ static void draw_appbar_demo_window(iui_context *ui)
     }
 
     iui_divider(ui);
-    iui_text_body_small(ui, IUI_ALIGN_LEFT, "Scroll offset: %.0f px",
-                        scroll_offset);
+    iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                    "Scroll offset: %.0f px", scroll_offset);
 
     iui_end_window(ui);
 }
@@ -2435,7 +2473,8 @@ static void draw_list_demo_window(iui_context *ui)
 
     if (list_tab == 0) {
         /* Simple one-line lists */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "ONE-LINE LISTS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "ONE-LINE LISTS");
         iui_newline(ui);
 
         static const char *const one_line[][2] = {
@@ -2457,7 +2496,8 @@ static void draw_list_demo_window(iui_context *ui)
 
     } else if (list_tab == 1) {
         /* Two-line lists with supporting text */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "TWO-LINE LISTS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "TWO-LINE LISTS");
         iui_newline(ui);
 
         static const char *const two_line[][3] = {
@@ -2503,7 +2543,8 @@ static void draw_list_demo_window(iui_context *ui)
 
     } else if (list_tab == 2) {
         /* Lists with interactive controls */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "LISTS WITH CONTROLS");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "LISTS WITH CONTROLS");
         iui_newline(ui);
 
         /* Checkbox lists */
@@ -2555,7 +2596,7 @@ static void draw_list_demo_window(iui_context *ui)
 
         /* Radio button lists */
         static int sort_option = 0;
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "Sort by:");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Sort by:");
         iui_newline(ui);
 
         iui_list_item_options radio_item = {
@@ -2595,9 +2636,10 @@ static void draw_navigation_demo_window(iui_context *ui)
 
     if (nav_tab == 0) {
         /* Navigation Rail Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION RAIL");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT,
-                            "Vertical navigation for tablet/desktop");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION RAIL");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Vertical navigation for tablet/desktop");
         iui_newline(ui);
 
         static iui_nav_rail_state rail_state = {0};
@@ -2670,32 +2712,35 @@ static void draw_navigation_demo_window(iui_context *ui)
         int skip_rows = (int) ceilf((8.f + rail_height - eps) / row_h);
         for (int i = 0; i < skip_rows; i++)
             iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Selected: %d",
-                            rail_state.selected);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Selected: %d",
+                        rail_state.selected);
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "State: %s",
-                            rail_state.expanded ? "Expanded" : "Collapsed");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "State: %s",
+                        rail_state.expanded ? "Expanded" : "Collapsed");
 
     } else if (nav_tab == 1) {
         /* Navigation Bar Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION BAR");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Bottom navigation for mobile");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION BAR");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Bottom navigation for mobile");
         iui_newline(ui);
 
         static iui_nav_bar_state bar_state = {0};
 
         /* Content area simulation */
-        iui_text_body_medium(ui, IUI_ALIGN_CENTER, "Content Area");
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Content Area");
         for (int i = 0; i < 6; i++)
             iui_newline(ui);
 
         const char *section_names[] = {"Home", "Search", "Favorites", "Profile",
                                        "Settings"};
-        iui_text_body_large(ui, IUI_ALIGN_CENTER, "Current: %s",
-                            section_names[bar_state.selected]);
+        iui_text_styled(ui, IUI_TEXT_BODY_LARGE, IUI_ALIGN_CENTER,
+                        "Current: %s", section_names[bar_state.selected]);
         iui_newline(ui);
-        iui_text_body_small(ui, IUI_ALIGN_CENTER,
-                            "Tap items below to navigate");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "Tap items below to navigate");
 
         /* Push down to bottom */
         for (int i = 0; i < 5; i++)
@@ -2719,8 +2764,10 @@ static void draw_navigation_demo_window(iui_context *ui)
 
     } else if (nav_tab == 2) {
         /* Navigation Drawer Demo */
-        iui_text_label_small(ui, IUI_ALIGN_LEFT, "NAVIGATION DRAWER");
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Slide-out side panel");
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION DRAWER");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Slide-out side panel");
         iui_newline(ui);
 
         static iui_nav_drawer_state drawer_state = {.modal = true};
@@ -2739,8 +2786,8 @@ static void draw_navigation_demo_window(iui_context *ui)
         /* Show current selection */
         const char *drawer_items[] = {"Inbox", "Starred", "Sent", "Drafts",
                                       "Trash"};
-        iui_text_body_medium(ui, IUI_ALIGN_LEFT, "Selected: %s",
-                             drawer_items[drawer_state.selected]);
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "Selected: %s", drawer_items[drawer_state.selected]);
         iui_newline(ui);
 
         /* Modal toggle */
@@ -2751,8 +2798,8 @@ static void draw_navigation_demo_window(iui_context *ui)
         }
         iui_newline(ui);
 
-        iui_text_body_small(ui, IUI_ALIGN_LEFT, "Animation progress: %.2f",
-                            drawer_state.anim_progress);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Animation progress: %.2f", drawer_state.anim_progress);
 
         /* Get position for drawer (left edge of window) */
         iui_rect_t drawer_layout = iui_get_layout_rect(ui);

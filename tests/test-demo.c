@@ -70,7 +70,7 @@ static void demo_new_widgets(iui_context *ctx)
     iui_divider(ctx);
 
     static char edit_buffer[64] = "Hello World";
-    static size_t cursor = 11;
+    static iui_edit_state cursor = {.cursor = 11};
     iui_textfield(ctx, edit_buffer, sizeof(edit_buffer), &cursor, NULL);
 
     iui_end_window(ctx);

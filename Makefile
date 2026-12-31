@@ -69,6 +69,7 @@ libiui.a_files-y := \
     src/event.c \
     src/layout.c \
     src/draw.c \
+    src/edit.c \
     src/font.c \
     src/icons.c \
     src/modal.c

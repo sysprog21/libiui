@@ -18,7 +18,6 @@ static void test_scroll_state_init(void)
     ASSERT_NEAR(scroll.scroll_y, 0.f, 0.001f);
     ASSERT_NEAR(scroll.content_w, 0.f, 0.001f);
     ASSERT_NEAR(scroll.content_h, 0.f, 0.001f);
-    ASSERT_NEAR(scroll.velocity_y, 0.f, 0.001f);
 
     PASS();
 }

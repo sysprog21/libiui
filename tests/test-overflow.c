@@ -236,11 +236,11 @@ static void test_textfield_tracking_overflow(void)
 
     /* Create many textfields in one frame */
     char text_bufs[42][64];
-    size_t cursors[42];
+    iui_edit_state cursors[42];
 
     for (int i = 0; i < 42; i++) {
         snprintf(text_bufs[i], sizeof(text_bufs[i]), "Field %d", i);
-        cursors[i] = 0;
+        cursors[i] = (iui_edit_state) {0};
         iui_textfield(ctx, text_bufs[i], sizeof(text_bufs[i]), &cursors[i],
                       NULL);
         iui_newline(ctx);

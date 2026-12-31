@@ -884,13 +884,20 @@ static void test_wcag_contrast_functions(void)
     PASS();
 }
 
+/* True if any accessibility callback is installed */
+static bool a11y_callbacks_set(const iui_context *ctx)
+{
+    const iui_a11y_callbacks *cbs = &ctx->a11y_callbacks;
+    return cbs->announce || cbs->on_focus || cbs->on_state || cbs->on_value;
+}
+
 static void test_a11y_callbacks_disabled_by_default(void)
 {
     TEST(a11y_callbacks_disabled_by_default);
     const iui_context *ctx = test_init_context();
     ASSERT_NOT_NULL(ctx);
     /* Accessibility should be disabled by default */
-    ASSERT_NULL(iui_get_a11y_callbacks(ctx));
+    ASSERT_FALSE(a11y_callbacks_set(ctx));
     PASS();
 }
 
@@ -924,7 +931,7 @@ static void test_a11y_callbacks_enable_disable(void)
     cbs.user = NULL;
     iui_set_a11y_callbacks(ctx, &cbs);
 
-    ASSERT_NOT_NULL(iui_get_a11y_callbacks(ctx));
+    ASSERT_TRUE(a11y_callbacks_set(ctx));
 
     /* Test announcement */
     g_test_announce_count = 0;
@@ -935,7 +942,7 @@ static void test_a11y_callbacks_enable_disable(void)
 
     /* Disable callbacks */
     iui_set_a11y_callbacks(ctx, NULL);
-    ASSERT_NULL(iui_get_a11y_callbacks(ctx));
+    ASSERT_FALSE(a11y_callbacks_set(ctx));
 
     /* Announcement should not trigger callback */
     g_test_announce_count = 0;

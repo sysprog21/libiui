@@ -6,11 +6,18 @@
 
 #include "common.h"
 
+static bool rect_intersects(iui_rect_t a, iui_rect_t b)
+{
+    return a.width > 0.f && a.height > 0.f && b.width > 0.f && b.height > 0.f &&
+           a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+           b.y < a.y + a.height;
+}
+
 /* True if @rect lies entirely outside the current clip */
 static bool is_clipped(const iui_context *ctx, iui_rect_t rect)
 {
     return ctx && ctx->clip.depth > 0 &&
-           !iui_rect_intersects(rect, ctx->clip.stack[ctx->clip.depth - 1]);
+           !rect_intersects(rect, ctx->clip.stack[ctx->clip.depth - 1]);
 }
 
 /* Clip Stack Basic Tests */

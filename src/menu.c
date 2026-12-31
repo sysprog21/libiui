@@ -12,7 +12,6 @@ void iui_menu_open(iui_menu_state *menu, float x, float y)
     menu->open = true;
     menu->x = x;
     menu->y = y;
-    menu->hovered_index = -1;
     menu->width = 0.f; /* Will be computed in iui_menu_begin */
     menu->height = 0.f;
 }
@@ -23,7 +22,6 @@ void iui_menu_close(iui_menu_state *menu)
         return;
 
     menu->open = false;
-    menu->hovered_index = -1;
 }
 
 bool iui_menu_begin(iui_context *ctx,
@@ -41,7 +39,6 @@ bool iui_menu_begin(iui_context *ctx,
         return false;
     }
 
-    menu->hovered_index = -1;
     /* Get menu dimensions from options or use defaults */
     float min_width = (options && options->min_width > 0.f)
                           ? options->min_width
@@ -82,13 +79,10 @@ bool iui_menu_begin(iui_context *ctx,
     iui_emit_box(ctx, bg_rect, corner, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_MENU(bg_rect, corner);
+    iui_md3_track(IUI_MD3_COMP_MENU, bg_rect, corner);
 
     /* Reset height counter for this frame (will be accumulated by items) */
     menu->height = IUI_MENU_PADDING_V;
-
-    /* Reset item index counter for hover tracking */
-    menu->item_count = 0;
 
     /* Enable modal blocking for click-outside-to-close.
      * This blocks input to widgets rendered before the menu.
@@ -140,10 +134,6 @@ bool iui_menu_add_item(iui_context *ctx,
 
     /* Check interaction state */
     iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
-
-    /* Update hovered_index for keyboard navigation */
-    if (iui_state_is_interactive(state))
-        menu->hovered_index = menu->item_count;
 
     /* Hover/press layer only: disabled items dim their content instead */
     iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);
@@ -203,7 +193,6 @@ bool iui_menu_add_item(iui_context *ctx,
         iui_consume_left_click(ctx);
 
     menu->height += item_h;
-    menu->item_count++; /* Index of the next item */
     return clicked;
 }
 

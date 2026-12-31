@@ -46,15 +46,15 @@ void iui_card_begin(iui_context *ctx,
     iui_draw_elevated_box(ctx, card_rect, ctx->corner, elevation, bg_color);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_CARD(card_rect, ctx->corner);
+    iui_md3_track(IUI_MD3_COMP_CARD, card_rect, ctx->corner);
 
     /* Draw border if specified */
     if (border_width > 0.f)
         iui_draw_round_outline(ctx, card_rect, ctx->corner, border_width,
                                border_color, bg_color);
 
-    /* Lay out the card content inside its padding. The caller's layout is
-     * not restored by iui_card_end(); cards are placed absolutely.
+    /* Lay out the card content inside its padding. Cards are placed absolutely,
+     * so the caller's layout is not restored afterwards.
      */
     ctx->layout = (iui_rect_t) {
         .x = card_rect.x + ctx->padding,
@@ -62,15 +62,6 @@ void iui_card_begin(iui_context *ctx,
         .width = card_rect.width - 2 * ctx->padding,
         .height = card_rect.height - 2 * ctx->padding,
     };
-}
-
-void iui_card_end(iui_context *ctx)
-{
-    /* Intentional no-op for API symmetry with iui_card_begin().
-     * Cards are self-contained visual elements, so no cleanup is needed.
-     * This function is retained for a consistent begin/end pairing pattern.
-     */
-    (void) ctx;
 }
 
 /* Progress indicators */
@@ -255,7 +246,7 @@ bool iui_snackbar(iui_context *ctx,
     iui_emit_box(ctx, bar_rect, corner_radius, ctx->colors.inverse_surface);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_SNACKBAR(bar_rect, corner_radius);
+    iui_md3_track(IUI_MD3_COMP_SNACKBAR, bar_rect, corner_radius);
 
     /* Draw message text */
     float text_y = snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
@@ -590,9 +581,9 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
 
     /* Track component for MD3 validation (use logical height, not padded rect)
      */
-    IUI_MD3_TRACK_BOTTOM_SHEET(
-        ((iui_rect_t) {0, sheet_y, screen_width, current_height}),
-        IUI_BOTTOM_SHEET_CORNER_RADIUS);
+    iui_md3_track(IUI_MD3_COMP_BOTTOM_SHEET,
+                  ((iui_rect_t) {0, sheet_y, screen_width, current_height}),
+                  IUI_BOTTOM_SHEET_CORNER_RADIUS);
 
     /* Draw drag handle */
     float handle_x = (screen_width - IUI_BOTTOM_SHEET_DRAG_HANDLE_WIDTH) * 0.5f;
@@ -722,7 +713,8 @@ void iui_tooltip(iui_context *ctx, const char *text)
                  ctx->colors.inverse_surface);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_TOOLTIP(tooltip_rect, IUI_TOOLTIP_CORNER_RADIUS);
+    iui_md3_track(IUI_MD3_COMP_TOOLTIP, tooltip_rect,
+                  IUI_TOOLTIP_CORNER_RADIUS);
 
     iui_draw_text_centered(ctx, tooltip_rect, text,
                            ctx->colors.inverse_on_surface);
@@ -917,7 +909,7 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     iui_emit_box(ctx, banner_rect, 0.f, ctx->colors.surface_container);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_BANNER(banner_rect, 0.f);
+    iui_md3_track(IUI_MD3_COMP_BANNER, banner_rect, 0.f);
 
     /* Draw divider at bottom */
     iui_emit_box(ctx,
@@ -1235,7 +1227,7 @@ bool iui_carousel_item(iui_context *ctx,
     ctx->layout.height = state->item_height;
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_CAROUSEL(item_rect, IUI_CAROUSEL_CORNER_RADIUS);
+    iui_md3_track(IUI_MD3_COMP_CAROUSEL, item_rect, IUI_CAROUSEL_CORNER_RADIUS);
 
     return comp_state == IUI_STATE_PRESSED;
 }

@@ -20,7 +20,7 @@ static void test_textfield_variants(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     static char buffer1[64] = "Test text";
-    static size_t cursor1 = 9;
+    static iui_edit_state cursor1 = {.cursor = 9};
 
     iui_textfield_options opts1 = {
         .style = IUI_TEXTFIELD_FILLED,
@@ -29,7 +29,7 @@ static void test_textfield_variants(void)
     iui_textfield(ctx, buffer1, sizeof(buffer1), &cursor1, &opts1);
 
     static char buffer2[64] = "";
-    static size_t cursor2 = 0;
+    static iui_edit_state cursor2 = {0};
     iui_textfield_options opts2 = {
         .style = IUI_TEXTFIELD_OUTLINED,
         .placeholder = "Enter text",
@@ -83,15 +83,12 @@ static void test_card_components(void)
 
     iui_card_begin(ctx, 10, 10, 200, 100, IUI_CARD_ELEVATED);
     iui_text(ctx, IUI_ALIGN_LEFT, "Elevated card content");
-    iui_card_end(ctx);
 
     iui_card_begin(ctx, 220, 10, 200, 100, IUI_CARD_FILLED);
     iui_text(ctx, IUI_ALIGN_LEFT, "Filled card content");
-    iui_card_end(ctx);
 
     iui_card_begin(ctx, 10, 120, 200, 100, IUI_CARD_OUTLINED);
     iui_text(ctx, IUI_ALIGN_LEFT, "Outlined card content");
-    iui_card_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -230,19 +227,22 @@ static void test_typography_scale(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 500, 0);
 
-    iui_text_headline_small(ctx, IUI_ALIGN_LEFT, "Headline Small");
-    iui_text_title_large(ctx, IUI_ALIGN_LEFT, "Title Large");
-    iui_text_title_medium(ctx, IUI_ALIGN_LEFT, "Title Medium");
-    iui_text_title_small(ctx, IUI_ALIGN_LEFT, "Title Small");
-    iui_text_body_large(ctx, IUI_ALIGN_LEFT, "Body Large");
-    iui_text_body_medium(ctx, IUI_ALIGN_LEFT, "Body Medium");
-    iui_text_body_small(ctx, IUI_ALIGN_LEFT, "Body Small");
-    iui_text_label_large(ctx, IUI_ALIGN_LEFT, "Label Large");
-    iui_text_label_medium(ctx, IUI_ALIGN_LEFT, "Label Medium");
-    iui_text_label_small(ctx, IUI_ALIGN_LEFT, "Label Small");
+    iui_text_styled(ctx, IUI_TEXT_HEADLINE_SMALL, IUI_ALIGN_LEFT,
+                    "Headline Small");
+    iui_text_styled(ctx, IUI_TEXT_TITLE_LARGE, IUI_ALIGN_LEFT, "Title Large");
+    iui_text_styled(ctx, IUI_TEXT_TITLE_MEDIUM, IUI_ALIGN_LEFT, "Title Medium");
+    iui_text_styled(ctx, IUI_TEXT_TITLE_SMALL, IUI_ALIGN_LEFT, "Title Small");
+    iui_text_styled(ctx, IUI_TEXT_BODY_LARGE, IUI_ALIGN_LEFT, "Body Large");
+    iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "Body Medium");
+    iui_text_styled(ctx, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Body Small");
+    iui_text_styled(ctx, IUI_TEXT_LABEL_LARGE, IUI_ALIGN_LEFT, "Label Large");
+    iui_text_styled(ctx, IUI_TEXT_LABEL_MEDIUM, IUI_ALIGN_LEFT, "Label Medium");
+    iui_text_styled(ctx, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "Label Small");
 
-    iui_text_headline_small(ctx, IUI_ALIGN_CENTER, "Value: %d", 42);
-    iui_text_body_medium(ctx, IUI_ALIGN_RIGHT, "Float: %.2f", 3.14f);
+    iui_text_styled(ctx, IUI_TEXT_HEADLINE_SMALL, IUI_ALIGN_CENTER, "Value: %d",
+                    42);
+    iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_RIGHT, "Float: %.2f",
+                    3.14f);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);

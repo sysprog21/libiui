@@ -287,7 +287,6 @@ static void test_nav_drawer_divider_between_items(void)
     ASSERT_TRUE(divider.x >= 0.f && divider.x < IUI_NAV_DRAWER_WIDTH);
     ASSERT_TRUE(divider.y > first_bottom);
     ASSERT_TRUE(second.y > divider.y + divider.height);
-    ASSERT_EQ(drawer.item_count, 2);
 
     free(buffer);
     PASS();

@@ -141,7 +141,7 @@ int iui_dialog(iui_context *ctx,
                       screen_width, screen_height);
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_DIALOG(dialog_bounds, corner);
+    iui_md3_track(IUI_MD3_COMP_DIALOG, dialog_bounds, corner);
 
     /* Title and message, clipped to the content area: they are not wrapped, and
      * a long one would run past the dialog. A full clip stack draws them

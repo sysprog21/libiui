@@ -699,17 +699,6 @@ void iui_set_a11y_callbacks(iui_context *ctx, const iui_a11y_callbacks *cbs)
         ctx->a11y_callbacks = cbs ? *cbs : (iui_a11y_callbacks) {0};
 }
 
-const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx)
-{
-    if (!ctx)
-        return NULL;
-
-    const iui_a11y_callbacks *cbs = &ctx->a11y_callbacks;
-    return (cbs->announce || cbs->on_focus || cbs->on_state || cbs->on_value)
-               ? cbs
-               : NULL;
-}
-
 void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority)
 {
     if (!ctx || !ctx->a11y_callbacks.announce || !text)

@@ -354,7 +354,6 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     ctx->delta_time = delta_time;
     ctx->animation.t =
         fminf(1.f, ctx->animation.t + delta_time / IUI_DURATION_SHORT_4);
-    ctx->hover.t = fminf(1.f, ctx->hover.t + delta_time / IUI_DURATION_SHORT_2);
     ctx->cursor_blink += fmodf(delta_time, 1.f);
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;

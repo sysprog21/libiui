@@ -234,7 +234,7 @@ bool iui_chip(iui_context *ctx,
         *selected = !*selected;
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
-    IUI_MD3_TRACK_CHIP(touch_rect, corner_radius);
+    iui_md3_track(IUI_MD3_COMP_CHIP, touch_rect, corner_radius);
 
     return clicked;
 }

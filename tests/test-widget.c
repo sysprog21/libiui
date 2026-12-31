@@ -204,7 +204,7 @@ static void test_edit_cursor_beyond_length(void)
     ASSERT_NOT_NULL(ctx);
 
     char text_buf[32] = "Hello";
-    size_t cursor = 100;
+    iui_edit_state cursor = {.cursor = 100};
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -227,7 +227,7 @@ static void test_edit_empty_buffer(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     char text_buf[32] = "";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
 
     iui_end_window(ctx);
@@ -251,7 +251,7 @@ static void test_edit_buffer_size_one(void)
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
 
     char text_buf[1] = "";
-    size_t cursor = 0;
+    iui_edit_state cursor = {0};
     iui_textfield(ctx, text_buf, 1, &cursor, NULL);
 
     iui_end_window(ctx);
@@ -303,7 +303,7 @@ static void test_widgets_outside_window(void)
     iui_button(ctx, "Button", IUI_ALIGN_CENTER);
 
     static char buf[32] = "";
-    static size_t cursor = 0;
+    static iui_edit_state cursor = {0};
     iui_textfield(ctx, buf, sizeof(buf), &cursor, NULL);
 
     const char *entries[] = {"A", "B"};
@@ -350,7 +350,7 @@ static void test_widgets_null_context(void)
     ASSERT_FALSE(iui_checkbox(NULL, "C", &flag));
     ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1));
     iui_text(NULL, IUI_ALIGN_LEFT, "t");
-    iui_text_body_medium(NULL, IUI_ALIGN_LEFT, "t");
+    iui_text_styled(NULL, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "t");
     iui_divider(NULL);
     iui_card_begin(NULL, 0.f, 0.f, 10.f, 10.f, IUI_CARD_FILLED);
 

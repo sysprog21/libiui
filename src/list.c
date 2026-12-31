@@ -235,11 +235,11 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
 
     /* Track component for MD3 validation */
     if (type == IUI_LIST_ONE_LINE)
-        IUI_MD3_TRACK_LIST_ITEM_ONE_LINE(item_rect, 0.f);
+        iui_md3_track(IUI_MD3_COMP_LIST_ITEM_ONE_LINE, item_rect, 0.f);
     else if (type == IUI_LIST_TWO_LINE)
-        IUI_MD3_TRACK_LIST_ITEM_TWO_LINE(item_rect, 0.f);
+        iui_md3_track(IUI_MD3_COMP_LIST_ITEM_TWO_LINE, item_rect, 0.f);
     else if (type == IUI_LIST_THREE_LINE)
-        IUI_MD3_TRACK_LIST_ITEM_THREE_LINE(item_rect, 0.f);
+        iui_md3_track(IUI_MD3_COMP_LIST_ITEM_THREE_LINE, item_rect, 0.f);
 
     /* Calculate content positions */
     float cy = item_y + item_height * 0.5f;

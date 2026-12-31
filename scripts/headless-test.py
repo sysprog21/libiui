@@ -255,7 +255,7 @@ TESTS = {
         name="textfield",
         description="Text input",
         state_vars="""static char buf[64] = "";
-static size_t cur = 0;""",
+static iui_edit_state cur = {0};""",
         code="iui_textfield(ctx, buf, sizeof(buf), &cur, NULL);",
         inject_code="""
         if (frame == 1) iui_headless_inject_click(port, 150.0f, 50.0f);
@@ -336,8 +336,7 @@ static int focus_changes = 0;""",
         name="card",
         description="Card container",
         code="""iui_card_begin(ctx, 20, 20, 340, 100, IUI_CARD_ELEVATED);
-        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);
-        iui_card_end(ctx);""",
+        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);""",
         validate_code="test_passed = 1;",
     ),
     "layout": TestCase(
@@ -808,7 +807,7 @@ int main(int argc, char **argv) {
         /* Use larger window to accommodate MD3 components */
         iui_begin_window(ctx, "Test", 10, 10, 580, 580, 0);
 
-        /* Render various widgets - these should call IUI_MD3_TRACK_* macros */
+        /* Render various widgets - these should call iui_md3_track() */
         iui_button(ctx, "Test Button", IUI_ALIGN_LEFT);
         iui_newline(ctx);
 
@@ -821,7 +820,7 @@ int main(int argc, char **argv) {
         iui_newline(ctx);
 
         static char text[64] = "Hello";
-        static size_t cursor = 5;
+        static iui_edit_state cursor = {.cursor = 5};
         iui_textfield(ctx, text, sizeof(text), &cursor, NULL);
         iui_newline(ctx);
 

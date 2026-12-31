@@ -219,9 +219,9 @@ config FEATURE_TYPOGRAPHY
     default y
     help
       Material 3 type scale with semantic sizing.
-      Functions: headline, title, body, label (small/medium/large).
+      iui_text_styled() roles: headline, title, body, label sizes.
       Maps to consistent font sizes across the application.
-      Stubs to standard text when disabled.
+      Draws every role at the default text size when disabled.
 
 config FEATURE_FOCUS
     bool "Keyboard Focus System"

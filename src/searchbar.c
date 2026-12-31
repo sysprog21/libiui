@@ -140,7 +140,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
             result.submitted = true;
 
         result.value_changed =
-            iui_process_text_input(ctx, buffer, size, cursor, true);
+            iui_edit_process_cursor(ctx, buffer, size, cursor);
 
         /* Clear key/char after processing */
         ctx->key_pressed = IUI_KEY_NONE;
@@ -175,7 +175,6 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
                                ctx->colors.on_surface_variant);
     }
 
-    /* Draw cursor when focused */
     /* Draw cursor when focused (blink phase advanced by iui_begin_frame) */
     if (has_focus && ctx->cursor_blink < 0.5f) {
         float cursor_x = text_x_start + prefix_width(ctx, buffer, *cursor);
@@ -205,7 +204,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     }
 
     /* Track component for MD3 validation */
-    IUI_MD3_TRACK_SEARCH_BAR(bar_rect, corner_radius);
+    iui_md3_track(IUI_MD3_COMP_SEARCH_BAR, bar_rect, corner_radius);
 
     /* Advance layout cursor */
     ctx->layout.y += bar_height + ctx->padding;
@@ -213,7 +212,6 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
     return result;
 }
 
-/* Search Bar (simplified interface) */
 /* Search View Implementation
  *
  * Reference: https://m3.material.io/components/search
@@ -257,8 +255,6 @@ bool iui_search_view_begin(iui_context *ctx,
         return false;
     }
 
-
-    /* Reset suggestion count for this frame */
 
     /* Begin modal blocking */
     iui_overlay_modal_begin(ctx, "search_view_modal", search);
@@ -309,8 +305,8 @@ bool iui_search_view_begin(iui_context *ctx,
     iui_register_textfield(ctx, search->query);
 
     /* Handle text input */
-    iui_process_text_input(ctx, search->query, sizeof(search->query),
-                           &search->cursor, true);
+    iui_edit_process_cursor(ctx, search->query, sizeof(search->query),
+                            &search->cursor);
     ctx->key_pressed = IUI_KEY_NONE;
     ctx->char_input = 0;
 

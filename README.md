@@ -32,7 +32,7 @@ The same codebase scales from a microcontroller to a full-featured desktop appli
 | MD3 Aspect | Specification | Configurable |
 |------------|---------------|--------------|
 | Color system | 32 semantic tokens, light/dark themes | Always included |
-| Typography | MD3 type scale (`iui_text_*` variants) | `CONFIG_FEATURE_TYPOGRAPHY` |
+| Typography | MD3 type scale (`iui_text_styled()` roles) | `CONFIG_FEATURE_TYPOGRAPHY` |
 | Font | Built-in single-line vector font | Always included |
 | Motion | Duration tokens | Always included |
 | Easing | 7 MD3 easing curves (`iui_ease`, `iui_motion_progress`) | `CONFIG_FEATURE_ANIMATION` |
@@ -114,7 +114,7 @@ Available configuration options:
 | `CONFIG_MODULE_*` | Widget modules (basic, input, container, list, navigation, overlay, selection, picker, search, action) |
 | `CONFIG_FEATURE_ANIMATION` | Public MD3 easing API |
 | `CONFIG_FEATURE_SHADOWS` | Elevation shadows (disabled: flat surfaces) |
-| `CONFIG_FEATURE_TYPOGRAPHY` | MD3 type scale (disabled: all `iui_text_*` variants use the default text size) |
+| `CONFIG_FEATURE_TYPOGRAPHY` | MD3 type scale (disabled: `iui_text_styled()` draws every role at the default text size) |
 | `CONFIG_FEATURE_FOCUS` | Keyboard focus traversal and focus ring |
 
 A minimal embedded configuration disables optional features, yielding a smaller binary that still provides full MD3-compliant widgets.

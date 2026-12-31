@@ -112,11 +112,12 @@ typedef struct {
     bool trailing_icon_clicked; /* trailing icon was clicked */
 } iui_textfield_result;
 
-/* Text selection state for advanced text editing
+/* Text field editing state, kept by the caller across frames
+ *
  * Reference: https://m3.material.io/components/text-fields/guidelines#selection
  *
- * Usage: User provides this structure for persistent selection state across
- * frames. The widget updates cursor, selection_start, selection_end as needed.
+ * Zero-initialize it; iui_textfield() updates the cursor, selection and scroll
+ * offset. Set cursor (and an empty selection) to move the caret.
  *
  * When selection_start != selection_end, text between them is selected.
  * Selection is always normalized: selection_start <= selection_end.
@@ -236,15 +237,6 @@ typedef enum iui_modifier {
     IUI_MOD_ALT = 1 << 2,
 } iui_modifier_t;
 
-/* Widget result flags for multiple simultaneous states */
-typedef uint8_t iui_result_t;
-
-#define IUI_NONE 0
-#define IUI_HOVERED (1 << 0) /* Mouse is hovering over widget */
-#define IUI_ACTIVE (1 << 1)  /* Mouse is pressed down on widget */
-#define IUI_SUBMIT (1 << 2)  /* Action completed (click/enter pressed) */
-#define IUI_CHANGED (1 << 3) /* Value was modified */
-
 /* Snackbar state structure for timed notification messages */
 typedef struct {
     const char *message;      /* message to display */
@@ -261,7 +253,6 @@ typedef struct {
 typedef struct {
     float scroll_x, scroll_y;   /* current scroll offset (pixels) */
     float content_w, content_h; /* measured size (set by iui_scroll_end) */
-    float velocity_y; /* for momentum scrolling (optional, user-managed) */
 } iui_scroll_state;
 
 /* Menu item structure for vertical menus */
@@ -283,11 +274,9 @@ typedef struct {
 
 /* Menu state structure (user-provided for menu lifecycle) */
 typedef struct {
-    int hovered_index;   /* currently hovered item index */
     bool open;           /* true when menu is visible */
     float x, y;          /* menu position */
     float width, height; /* computed menu dimensions */
-    int item_count;      /* internal: items added so far this frame */
 } iui_menu_state;
 
 /* Dialog state structure for alert/confirmation dialogs
@@ -450,7 +439,6 @@ typedef struct {
     bool modal;          /* true = modal with scrim, false = standard */
     float x, y;          /* drawer position */
     float height;        /* drawer height */
-    int item_count;      /* number of items added */
     float content_h;     /* internal: height of items and dividers so far */
     int selected;        /* currently selected item index */
     float anim_progress; /* 0.0 = closed, 1.0 = fully open */
@@ -1572,106 +1560,71 @@ int iui_tabs(iui_context *ctx,
              const char *const *icons,
              iui_tab_style_t style);
 
-/* MD3 Typography functions - headline, title, body, label variants.
- * All share the same signature: (ctx, alignment, format_string, ...)
- * Explicit declarations for IDE go-to-definition and grep support.
- */
-void iui_text_headline_small(iui_context *ctx,
-                             iui_text_alignment_t alignment,
-                             const char *string,
-                             ...);
-void iui_text_title_large(iui_context *ctx,
-                          iui_text_alignment_t alignment,
-                          const char *string,
-                          ...);
-void iui_text_title_medium(iui_context *ctx,
-                           iui_text_alignment_t alignment,
-                           const char *string,
-                           ...);
-void iui_text_title_small(iui_context *ctx,
-                          iui_text_alignment_t alignment,
-                          const char *string,
-                          ...);
-void iui_text_body_large(iui_context *ctx,
-                         iui_text_alignment_t alignment,
-                         const char *string,
-                         ...);
-void iui_text_body_medium(iui_context *ctx,
-                          iui_text_alignment_t alignment,
-                          const char *string,
-                          ...);
-void iui_text_body_small(iui_context *ctx,
-                         iui_text_alignment_t alignment,
-                         const char *string,
-                         ...);
-void iui_text_label_large(iui_context *ctx,
-                          iui_text_alignment_t alignment,
-                          const char *string,
-                          ...);
-void iui_text_label_medium(iui_context *ctx,
-                           iui_text_alignment_t alignment,
-                           const char *string,
-                           ...);
-void iui_text_label_small(iui_context *ctx,
-                          iui_text_alignment_t alignment,
-                          const char *string,
-                          ...);
+/* MD3 type scale roles for iui_text_styled() */
+typedef enum iui_text_style {
+    IUI_TEXT_HEADLINE_SMALL, /* 24px */
+    IUI_TEXT_TITLE_LARGE,    /* 22px */
+    IUI_TEXT_TITLE_MEDIUM,   /* 16px */
+    IUI_TEXT_TITLE_SMALL,    /* 14px */
+    IUI_TEXT_BODY_LARGE,     /* 16px */
+    IUI_TEXT_BODY_MEDIUM,    /* 14px */
+    IUI_TEXT_BODY_SMALL,     /* 12px */
+    IUI_TEXT_LABEL_LARGE,    /* 14px */
+    IUI_TEXT_LABEL_MEDIUM,   /* 12px */
+    IUI_TEXT_LABEL_SMALL,    /* 11px */
+} iui_text_style_t;
 
-/* Advanced TextField with icons and extended options
- * Supports leading/trailing icons, password mode, read-only, and disabled
- * states
+/* Formatted text in an MD3 type scale role
+ *
+ * Draws at the role's size from the context typography scale and moves the
+ * layout down by 1.2x that size. Without CONFIG_FEATURE_TYPOGRAPHY it draws
+ * like iui_text() at the context font size and leaves the layout in place.
  *
  * Usage:
- * iui_textfield_options opts = {
- *     .style = textfield_outlined,
- *     .placeholder = "Search...",
- *     .leading_icon = textfield_icon_search,
- *     .trailing_icon = textfield_icon_clear,
- * };
- * iui_textfield_result res = iui_textfield(ctx, buffer, sizeof(buffer),
- *                                          &cursor, &opts);
- * if (res.trailing_icon_clicked) buffer[0] = '\0';  // clear on X click
+ *   iui_text_styled(ctx, IUI_TEXT_TITLE_LARGE, IUI_ALIGN_LEFT, "Settings");
+ *   iui_text_styled(ctx, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "%d items", n);
+ */
+void iui_text_styled(iui_context *ctx,
+                     iui_text_style_t style,
+                     iui_text_alignment_t alignment,
+                     const char *string,
+                     ...);
+
+/* MD3 TextField
  *
- * Returns result struct with value_changed, submitted, and icon click states
+ * Filled or outlined single-line text input with optional leading/trailing
+ * icons, placeholder, password masking, read-only and disabled states.
+ *
+ * Editing: UTF-8 aware typing, Backspace/Delete, arrows (Ctrl skips words,
+ * Shift extends the selection), Home/End, click to place the caret, drag to
+ * select, double-click selects a word and triple-click selects all. Text wider
+ * than the field scrolls to keep the caret visible. Selected text is drawn with
+ * a primary highlight (40% opacity focused, 20% unfocused).
+ *
+ * @state: per-field editing state kept by the caller across frames;
+ *           zero-initialize it (iui_edit_state state = {0};)
+ * @options: style and behavior (NULL = filled, no icons)
+ *
+ * Usage:
+ *   static char buffer[64];
+ *   static iui_edit_state edit;
+ *   iui_textfield_options opts = {
+ *       .style = IUI_TEXTFIELD_OUTLINED,
+ *       .placeholder = "Search...",
+ *       .leading_icon = IUI_TEXTFIELD_ICON_SEARCH,
+ *       .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR,
+ *   };
+ *   iui_textfield_result res =
+ *       iui_textfield(ctx, buffer, sizeof(buffer), &edit, &opts);
+ *   if (res.trailing_icon_clicked) buffer[0] = '\0';  // clear on X click
+ *
+ * Returns value_changed, submitted (Enter) and icon click states.
  */
 iui_textfield_result iui_textfield(iui_context *ctx,
                                    char *buffer,
                                    size_t size,
-                                   size_t *cursor,
+                                   iui_edit_state *state,
                                    const iui_textfield_options *options);
-
-/* Text Edit with Selection Support
- *
- * Enhanced text editing with full selection capabilities:
- * - Selection highlight (primary @ 40% opacity)
- * - Shift+arrow extends selection
- * - Double-click selects word
- * - Triple-click selects all (line)
- * - Click-to-position cursor with nearest-character snapping
- * - Mouse drag selection
- * - Horizontal scroll for text wider than field
- *
- * The iui_edit_state structure maintains selection state across frames.
- * Initialize state to zero on first use: iui_edit_state state = {0};
- *
- * Returns true if text was modified (inserted, deleted, or pasted).
- */
-bool iui_edit_with_selection(iui_context *ctx,
-                             char *buffer,
-                             size_t buffer_size,
-                             iui_edit_state *state);
-
-/* Advanced TextField with Selection and Icons
- *
- * Combines full selection support with textfield styling, icons, and options.
- * Use this for feature-rich text input with leading/trailing icons.
- */
-iui_textfield_result iui_textfield_with_selection(
-    iui_context *ctx,
-    char *buffer,
-    size_t size,
-    iui_edit_state *state,
-    const iui_textfield_options *options);
 
 /* Switch (Toggle) with Icons
  *
@@ -1686,14 +1639,16 @@ bool iui_switch(iui_context *ctx,
                 const char *on_icon,   /* optional: "check" glyph */
                 const char *off_icon); /* optional: "x" glyph */
 
-/* Card Container functions */
+/* Card container: draws the card at an absolute position and moves the layout
+ * inside its padding for the card content. There is no end call: the layout
+ * stays inside the card until the caller moves it.
+ */
 void iui_card_begin(iui_context *ctx,
                     float x,
                     float y,
                     float w,
                     float h,
                     iui_card_style_t style);
-void iui_card_end(iui_context *ctx);
 
 /* Progress Indicators */
 void iui_progress_linear(iui_context *ctx,
@@ -1920,17 +1875,17 @@ void iui_table_end(iui_context *ctx, const iui_table_state *state);
  * between begin/end is clipped and offset by scroll position.
  *
  * Usage:
- * static iui_scroll_state scroll = {0};
- * iui_scroll_begin(ctx, &scroll, 200, 300);  // 200x300 viewport
- * for (int i = 0; i < 50; i++) {
- *     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
- *     iui_newline(ctx);
- * }
- * iui_scroll_end(ctx, &scroll);  // measures content, renders scrollbar
+ *   static iui_scroll_state scroll = {0};
+ *   iui_scroll_begin(ctx, &scroll, 200, 300);  // 200x300 viewport
+ *   for (int i = 0; i < 50; i++) {
+ *       iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
+ *       iui_newline(ctx);
+ *   }
+ *   iui_scroll_end(ctx, &scroll);  // measures content, renders scrollbar
  *
- * Mouse wheel input via iui_update_scroll() adjusts scroll_y automatically.
- * For momentum scrolling, update velocity_y in the game loop and call
- * iui_scroll_by().
+ * Mouse wheel input via iui_update_scroll() adjusts scroll_y automatically. For
+ * momentum scrolling, keep a velocity in the application and call
+ * iui_scroll_by() each frame.
  */
 
 /* Begin a scrollable region with the given viewport size
