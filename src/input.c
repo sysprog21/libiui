@@ -1171,8 +1171,7 @@ static bool toggle_base(iui_context *ctx,
                         iui_toggle_draw_fn draw_fn,
                         void *draw_user_data)
 {
-    uint32_t widget_id = iui_widget_id(ctx, label, widget_rect);
-    iui_register_focusable(ctx, widget_id);
+    uint32_t widget_id = iui_widget_register(ctx, label, widget_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
     iui_state_t state = iui_get_component_state(ctx, hit_rect, false);
@@ -1248,11 +1247,9 @@ bool iui_switch(iui_context *ctx,
         .height = switch_height,
     };
 
-    /* Register as focusable widget for keyboard navigation.
-     * Combine label hash with position to avoid ID collision. */
+    /* Register as focusable widget for keyboard navigation */
     float corner = switch_track_height * 0.5f; /* Full round corners */
-    uint32_t widget_id = iui_widget_id(ctx, label, track_rect);
-    iui_register_focusable(ctx, widget_id);
+    uint32_t widget_id = iui_widget_register(ctx, label, track_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
     /* Expand touch target for accessibility (48dp minimum per MD3) */

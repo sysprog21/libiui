@@ -176,6 +176,15 @@ static void test_modal_blocks_background_keyboard(void)
     ASSERT_EQ(ctx->key_pressed, IUI_KEY_ENTER);
 
     iui_close_modal(ctx);
+    iui_pop_id(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* With the modal gone, the focused button takes Enter again */
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Background", 0, 0, 400, 300, 0);
+    ASSERT_TRUE(iui_push_id(ctx, "window", sizeof("window")));
+    iui_update_key(ctx, IUI_KEY_ENTER);
     ASSERT_TRUE(iui_button(ctx, "Button", IUI_ALIGN_LEFT));
     iui_pop_id(ctx);
     iui_end_window(ctx);

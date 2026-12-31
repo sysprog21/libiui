@@ -404,40 +404,92 @@ void iui_pop_id(iui_context *ctx)
         ctx->id_stack_index--;
 }
 
-/* MD3 keyboard focus system */
+/* MD3 keyboard focus system
+ *
+ * Every focusable widget has an ID, unique within the frame, and a name key:
+ * its label within the iui_push_id() scope it is drawn in. Tab navigation moves
+ * between IDs; iui_set_focus() and iui_has_focus() refer to widgets by name
+ * key, so a name resolves in the scope active at the call.
+ */
 
-void iui_register_focusable(iui_context *ctx, uint32_t id)
+static bool frame_id_used(const iui_context *ctx, uint32_t id)
 {
+    if (!(ctx->frame_id_filter[(id >> 6) & 3] & (1ull << (id & 63))))
+        return false;
+    for (int i = 0; i < ctx->frame_id_count; i++) {
+        if (ctx->frame_ids[i] == id)
+            return true;
+    }
+    return false;
+}
+
+static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
+{
+    /* Focus set by name before its widget was drawn lands on the first one */
+    if (ctx->focus_by_name_pending && key == ctx->focused_key) {
+        ctx->focused_widget_id = id;
+        ctx->focus_by_name_pending = false;
+    }
+
     if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
         iui_modal_blocks_input(ctx))
         return;
 
     if (id == ctx->focused_widget_id)
         ctx->focus_index = ctx->focus_count;
+    ctx->focus_keys[ctx->focus_count] = key;
     ctx->focus_order[ctx->focus_count++] = id;
 }
 
-/* Set focus to a specific widget by its string identifier */
+uint32_t iui_widget_register(iui_context *ctx,
+                             const char *label,
+                             iui_rect_t rect)
+{
+    uint32_t base = iui_widget_id(ctx, label, rect), id = base;
+    for (uint32_t n = 1; frame_id_used(ctx, id); n++) {
+        id = iui_hash_extend(base, &n, sizeof(n));
+        if (!id)
+            id = 1;
+    }
+    /* Past capacity, IDs are no longer deduplicated */
+    if (ctx->frame_id_count < IUI_MAX_FOCUSABLE_WIDGETS) {
+        ctx->frame_ids[ctx->frame_id_count++] = id;
+        ctx->frame_id_filter[(id >> 6) & 3] |= 1ull << (id & 63);
+    }
+
+    register_focusable(ctx, id, iui_label_id(ctx, label));
+    return id;
+}
+
+/* Set focus to a widget by name, resolved in the current ID scope */
 void iui_set_focus(iui_context *ctx, const char *id)
 {
     if (!ctx)
         return;
-    ctx->focused_widget_id = id ? iui_label_id(ctx, id) : 0;
     ctx->focus_index = -1;
-    for (int i = 0; id && i < ctx->focus_count; ++i) {
-        if (ctx->focus_order[i] == ctx->focused_widget_id) {
+    ctx->focus_by_name_pending = false;
+    ctx->focused_key = id ? iui_label_id(ctx, id) : 0;
+    ctx->focused_widget_id = ctx->focused_key;
+    if (!id)
+        return;
+
+    for (int i = 0; i < ctx->focus_count; ++i) {
+        if (ctx->focus_keys[i] == ctx->focused_key) {
+            ctx->focused_widget_id = ctx->focus_order[i];
             ctx->focus_index = i;
-            break;
+            return;
         }
     }
+    /* Not drawn yet (this frame or the last): resolve when it registers */
+    ctx->focus_by_name_pending = true;
 }
 
-/* Check if a widget currently has keyboard focus */
+/* Check if the focused widget has the given name in the current ID scope */
 bool iui_has_focus(const iui_context *ctx, const char *id)
 {
     if (!ctx || !id || ctx->focused_widget_id == 0)
         return false;
-    return ctx->focused_widget_id == iui_label_id(ctx, id);
+    return ctx->focused_key == iui_label_id(ctx, id);
 }
 
 /* Internal: Check if widget with given ID is focused */
@@ -502,9 +554,10 @@ void iui_process_focus_navigation(iui_context *ctx)
             ctx->focus_index = max_index;
     }
 
-    /* Update focused widget ID */
-    if (ctx->focus_index >= 0 && ctx->focus_index < ctx->focus_count)
-        ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
+    /* Update focused widget ID; the index is in range after the wrap above */
+    ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
+    ctx->focused_key = ctx->focus_keys[ctx->focus_index];
+    ctx->focus_by_name_pending = false;
 }
 
 #ifdef CONFIG_FEATURE_FOCUS
@@ -924,136 +977,48 @@ bool iui_should_process_input(const iui_context *ctx, iui_rect_t bounds)
            !layer_blocks_point(ctx, ctx->mouse_pos);
 }
 
-/* Per-Frame Field ID Tracking
- * Prevents stale state bugs when widgets are conditionally hidden or their
- * render order changes. Text fields and sliders register themselves each frame.
- * State is cleared for fields not seen during the current frame.
+/* Per-Frame Field Tracking
+ *
+ * Prevents stale state when the focused text field or the active slider is
+ * conditionally hidden: each widget reports itself while drawn, and state is
+ * cleared at frame end if its owner was not drawn. Only the one focused field
+ * and the one active slider are compared, so any number of fields can be drawn
+ * per frame.
  */
 
 void iui_field_tracking_frame_begin(iui_context *ctx)
 {
-    memset(ctx->field_tracking.textfield_ids, 0,
-           sizeof(ctx->field_tracking.textfield_ids));
-    memset(ctx->field_tracking.slider_ids, 0,
-           sizeof(ctx->field_tracking.slider_ids));
-    ctx->field_tracking.textfield_count = 0;
-    ctx->field_tracking.slider_count = 0;
-    ctx->field_tracking.frame_number++;
+    ctx->field_tracking = (iui_field_tracking) {
+        .edit_at_begin = ctx->focused_edit,
+        .slider_at_begin = ctx->slider.active_id & IUI_SLIDER_ID_MASK,
+    };
 }
 
-/* Hash pointer to table index using multiplicative hash.
- * Simple >> 3 shift causes collisions for page-aligned allocations (4KB apart).
- * Knuth's multiplicative hash (golden ratio) provides better bit mixing.
- */
-static inline uint32_t iui_ptr_hash_idx(const void *ptr, uint32_t mask)
+void iui_register_textfield(iui_context *ctx, const void *buffer)
 {
-    uint32_t h = (uint32_t) ((uintptr_t) ptr >> 3);
-    h *= 2654435769u; /* 2^32 / phi (golden ratio) */
-    return h & mask;
-}
-
-void iui_register_textfield(iui_context *ctx, void *buffer)
-{
-    if (!buffer)
-        return;
-
-    /* Hash index with linear probing for collisions */
-    uint32_t idx = iui_ptr_hash_idx(buffer, IUI_MAX_TRACKED_TEXTFIELDS - 1);
-
-    /* Probe entire table until finding empty slot or duplicate */
-    for (int probe = 0; probe < IUI_MAX_TRACKED_TEXTFIELDS; probe++) {
-        const void *cached = ctx->field_tracking.textfield_ids[idx];
-        if (!cached) {
-            /* Found empty slot, insert here */
-            ctx->field_tracking.textfield_ids[idx] = buffer;
-            ctx->field_tracking.textfield_count++;
-            return;
-        }
-        if (cached == buffer) /* Already registered, done */
-            return;
-
-        /* Collision, continue probing */
-        idx = (idx + 1) & (IUI_MAX_TRACKED_TEXTFIELDS - 1);
-    }
+    if (buffer && buffer == ctx->focused_edit)
+        ctx->field_tracking.edit_seen = true;
 }
 
 void iui_register_slider(iui_context *ctx, uint32_t slider_id)
 {
-    if (slider_id == 0)
-        return;
-
-    /* Direct hash index with linear probing for collisions */
-    uint32_t idx = slider_id & (IUI_MAX_TRACKED_SLIDERS - 1);
-
-    /* Probe entire table until finding empty slot or duplicate */
-    for (int probe = 0; probe < IUI_MAX_TRACKED_SLIDERS; probe++) {
-        uint32_t cached = ctx->field_tracking.slider_ids[idx];
-        if (!cached) {
-            /* Found empty slot, insert here */
-            ctx->field_tracking.slider_ids[idx] = slider_id;
-            ctx->field_tracking.slider_count++;
-            return;
-        }
-        if (cached == slider_id) {
-            /* Already registered, done */
-            return;
-        }
-        /* Collision, continue probing */
-        idx = (idx + 1) & (IUI_MAX_TRACKED_SLIDERS - 1);
-    }
-}
-
-bool iui_textfield_is_registered(const iui_context *ctx, const void *buffer)
-{
-    if (!buffer)
-        return false;
-
-    uint32_t idx = iui_ptr_hash_idx(buffer, IUI_MAX_TRACKED_TEXTFIELDS - 1);
-
-    /* Probe entire table looking for match or empty slot */
-    for (int probe = 0; probe < IUI_MAX_TRACKED_TEXTFIELDS; probe++) {
-        const void *cached = ctx->field_tracking.textfield_ids[idx];
-        if (cached == buffer)
-            return true;
-        if (!cached)
-            return false;
-        idx = (idx + 1) & (IUI_MAX_TRACKED_TEXTFIELDS - 1);
-    }
-    return false;
-}
-
-static bool iui_slider_is_registered(const iui_context *ctx, uint32_t slider_id)
-{
-    if (slider_id == 0)
-        return false;
-
-    uint32_t idx = slider_id & (IUI_MAX_TRACKED_SLIDERS - 1);
-
-    /* Probe entire table looking for match or empty slot */
-    for (int probe = 0; probe < IUI_MAX_TRACKED_SLIDERS; probe++) {
-        uint32_t cached = ctx->field_tracking.slider_ids[idx];
-        if (cached == slider_id)
-            return true;
-        if (!cached)
-            return false;
-        idx = (idx + 1) & (IUI_MAX_TRACKED_SLIDERS - 1);
-    }
-    return false;
+    if (slider_id && slider_id == (ctx->slider.active_id & IUI_SLIDER_ID_MASK))
+        ctx->field_tracking.slider_seen = true;
 }
 
 void iui_field_tracking_frame_end(iui_context *ctx)
 {
-    /* Clear focused_edit if the text field was not rendered this frame */
-    if (ctx->focused_edit &&
-        !iui_textfield_is_registered(ctx, ctx->focused_edit))
+    /* A focus or drag that began this frame was set by a widget being drawn;
+     * one carried over from the previous frame needs its widget drawn again.
+     */
+    const iui_field_tracking *t = &ctx->field_tracking;
+    if (ctx->focused_edit && ctx->focused_edit == t->edit_at_begin &&
+        !t->edit_seen)
         ctx->focused_edit = NULL;
 
-    /* Clear slider state if the active slider was not rendered this frame.
-     * Use IUI_SLIDER_ID_MASK to extract the 31-bit slider ID (ignoring
-     * the animation flag in bit 31) for comparison against tracked sliders.
-     */
     uint32_t active_slider = ctx->slider.active_id & IUI_SLIDER_ID_MASK;
-    if (active_slider != 0 && !iui_slider_is_registered(ctx, active_slider)) {
+    if (active_slider != 0 && active_slider == t->slider_at_begin &&
+        !t->slider_seen) {
         ctx->slider.active_id = 0;
         ctx->slider.drag_offset = 0.f;
         ctx->slider.anim_t = 0.f;

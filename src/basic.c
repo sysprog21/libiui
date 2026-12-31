@@ -673,12 +673,8 @@ bool iui_button_styled(iui_context *ctx,
         }
     }
 
-    /* Register as focusable widget for keyboard navigation.
-     * Combine label hash with layout position to avoid ID collision
-     * when multiple buttons share the same label.
-     */
-    uint32_t widget_id = iui_widget_id(ctx, label, button_rect);
-    iui_register_focusable(ctx, widget_id);
+    /* Register as focusable widget for keyboard navigation */
+    uint32_t widget_id = iui_widget_register(ctx, label, button_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
     /* Center text in button */

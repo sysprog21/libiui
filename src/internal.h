@@ -66,22 +66,12 @@ _Static_assert(IUI_TEXT_CACHE_SIZE > 0 &&
 
 _Static_assert(IUI_TEXT_CACHE_PROBE_LEN > 0, "Text cache must probe a slot");
 
-/* Per-frame field tracking constants */
-#ifndef IUI_MAX_TRACKED_TEXTFIELDS
-#define IUI_MAX_TRACKED_TEXTFIELDS 32 /* max text fields per frame */
-#endif
-#ifndef IUI_MAX_TRACKED_SLIDERS
-#define IUI_MAX_TRACKED_SLIDERS 32 /* max sliders per frame */
-#endif
-
 /* Slider state encoding constants (shared by basic.c and core.c). Bit 31
  * distinguishes drag (0) from animation (1) states. Bits 0-30 store the masked
  * slider_id for identity comparison.
  *
- * These constants MUST be used consistently for:
- *   - iui_register_slider: store masked ID
- *   - iui_slider_is_registered: compare masked IDs
- *   - iui_field_tracking_frame_end: extract and compare masked IDs
+ * These constants MUST be used consistently by iui_register_slider() and
+ * iui_field_tracking_frame_end(), which compare masked IDs.
  */
 #define IUI_SLIDER_ANIM_FLAG 0x80000000u
 #define IUI_SLIDER_ID_MASK 0x7FFFFFFFu
@@ -327,16 +317,14 @@ typedef struct {
     bool enabled;
 } iui_text_cache_state;
 
-/* Per-frame field ID tracking - prevents stale state for conditionally hidden
- * widgets. Text fields and sliders register themselves each frame. State is
- * cleared for fields not seen during the current frame.
+/* Per-frame tracking of the focused text field and the active slider - prevents
+ * stale state for conditionally hidden widgets (see core.c).
  */
 typedef struct {
-    void *textfield_ids[IUI_MAX_TRACKED_TEXTFIELDS]; /* buffer pointers */
-    uint32_t slider_ids[IUI_MAX_TRACKED_SLIDERS];    /* slider hashes */
-    int textfield_count;   /* fields seen this frame */
-    int slider_count;      /* sliders seen this frame */
-    uint32_t frame_number; /* current frame counter */
+    const void *edit_at_begin; /* focused_edit when the frame began */
+    uint32_t slider_at_begin;  /* masked active slider when the frame began */
+    bool edit_seen;            /* the focused field was drawn this frame */
+    bool slider_seen;          /* the active slider was drawn this frame */
 } iui_field_tracking;
 
 /* Full iui_context definition
@@ -382,7 +370,9 @@ struct iui_context {
 
     /* WARM PATH - Focus System (counters only, arrays moved to COLD) */
     uint32_t focused_widget_id;
+    uint32_t focused_key; /* name key (iui_label_id) of the focused widget */
     int focus_count, focus_index, focus_navigation_direction;
+    int frame_id_count; /* entries in frame_ids */
     /* Primitives drawn so far (wrapping), so a grid tells whether its current
      * cell holds anything
      */
@@ -396,7 +386,8 @@ struct iui_context {
         window_content_min_width; /* Max content width requirement this frame */
 
     /* COOL PATH - Layout Mode Flags (grouped to avoid per-struct padding) */
-    bool in_grid, focus_navigation_pending, appbar_active;
+    bool in_grid, focus_navigation_pending, focus_by_name_pending,
+        appbar_active;
 
     /* COOL PATH - Widget-Specific State */
     struct {
@@ -447,8 +438,14 @@ struct iui_context {
     float window_title_min_width;
     int window_clip_depth;
 
-    /* COLD PATH - Large Arrays (focus navigation, ~1.5KB) */
+    /* COLD PATH - Large Arrays (focus navigation and widget IDs) */
     uint32_t focus_order[IUI_MAX_FOCUSABLE_WIDGETS];
+    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS]; /* name key per entry */
+    uint32_t frame_ids[IUI_MAX_FOCUSABLE_WIDGETS];  /* widget IDs this frame */
+    /* Bit (id % 256) set for each ID in frame_ids, so a new ID is usually known
+     * to be unused without scanning them
+     */
+    uint64_t frame_id_filter[4];
 
     /* COLD PATH - ID Stack and String Buffer */
     uint32_t id_stack[IUI_ID_STACK_SIZE];
@@ -599,6 +596,11 @@ static inline uint32_t iui_label_id(const iui_context *ctx, const char *label)
     return id ? id : 1;
 }
 
+/* Base identity of a labeled widget. Inside an iui_push_id() scope it is the
+ * label within that scope, so it survives layout changes; outside any scope
+ * the window and position are mixed in. iui_widget_register() makes the ID
+ * unique within the frame.
+ */
 static inline uint32_t iui_widget_id(const iui_context *ctx,
                                      const char *label,
                                      iui_rect_t rect)
@@ -1160,7 +1162,15 @@ void iui_modal_frame_end(iui_context *ctx);
 
 /* Focus system functions (iui_core.c) */
 
-void iui_register_focusable(iui_context *ctx, uint32_t id);
+/* Identify a labeled focusable widget drawn at @rect and register it for
+ * keyboard focus. Equal base IDs within one frame (a label repeated in the same
+ * iui_push_id() scope) get distinct IDs in draw order.
+ *
+ * Returns the ID.
+ */
+uint32_t iui_widget_register(iui_context *ctx,
+                             const char *label,
+                             iui_rect_t rect);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
 
@@ -1303,23 +1313,17 @@ const iui_a11y_callbacks *iui_get_a11y_callbacks(const iui_context *ctx);
 
 /* Per-frame field tracking functions (core.c) */
 
-/* Reset field tracking for new frame - clears registration arrays */
+/* Snapshot the focused field and active slider for a new frame */
 void iui_field_tracking_frame_begin(iui_context *ctx);
 
-/* Register a text field as active this frame */
-void iui_register_textfield(iui_context *ctx, void *buffer);
+/* Report a text field drawn this frame */
+void iui_register_textfield(iui_context *ctx, const void *buffer);
 
-/* Register a slider as active this frame */
+/* Report a slider (masked ID) drawn this frame */
 void iui_register_slider(iui_context *ctx, uint32_t slider_id);
 
-/* Clear stale state for fields not seen this frame */
+/* Clear focus or drag state whose widget was not drawn this frame */
 void iui_field_tracking_frame_end(iui_context *ctx);
-
-/* Check if a text field was registered this frame */
-bool iui_textfield_is_registered(const iui_context *ctx, const void *buffer);
-
-/* Check if a slider was registered this frame */
-/* iui_slider_is_registered is static in core.c */
 
 /* MD3 Runtime Validation (Debug Builds)
  *

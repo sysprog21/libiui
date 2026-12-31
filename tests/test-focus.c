@@ -344,6 +344,94 @@ static void test_focus_empty_id(void)
     PASS();
 }
 
+/* Focus by name reaches a widget drawn outside any iui_push_id() scope, whose
+ * ID also mixes in the window and position: set_focus() lands on it, Enter
+ * activates it, and has_focus() agrees after Tab navigation.
+ */
+static void focus_frame(iui_context *ctx, bool *clicked)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    bool c = iui_button(ctx, "OK", IUI_ALIGN_LEFT);
+    if (clicked)
+        *clicked = c;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+static void test_focus_by_name_outside_scope(void)
+{
+    TEST(focus_by_name_outside_scope);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Named before the button was ever drawn */
+    iui_set_focus(ctx, "OK");
+    focus_frame(ctx, NULL);
+    ASSERT_TRUE(iui_has_focus(ctx, "OK"));
+
+    bool clicked = false;
+    iui_update_key(ctx, IUI_KEY_ENTER);
+    focus_frame(ctx, &clicked);
+    ASSERT_TRUE(clicked);
+
+    /* Named after it was drawn */
+    iui_clear_focus(ctx);
+    iui_set_focus(ctx, "OK");
+    iui_update_key(ctx, IUI_KEY_ENTER);
+    focus_frame(ctx, &clicked);
+    ASSERT_TRUE(clicked);
+
+    /* Reached by Tab */
+    iui_clear_focus(ctx);
+    iui_focus_next(ctx);
+    focus_frame(ctx, NULL);
+    ASSERT_TRUE(iui_get_focused_id(ctx) != 0);
+    ASSERT_TRUE(iui_has_focus(ctx, "OK"));
+    ASSERT_FALSE(iui_has_focus(ctx, "Cancel"));
+
+    free(buffer);
+    PASS();
+}
+
+/* Repeating a label inside one iui_push_id() scope yields distinct widgets:
+ * Shift+Tab walks through every one instead of sticking on the duplicates.
+ */
+static void test_focus_prev_through_duplicate_labels(void)
+{
+    TEST(focus_prev_through_duplicate_labels);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t seen[3] = {0};
+    for (int frame = 0; frame < 4; frame++) {
+        if (frame > 0)
+            iui_focus_prev(ctx);
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        ASSERT_TRUE(iui_push_id(ctx, "row", sizeof("row")));
+        iui_button(ctx, "Other", IUI_ALIGN_LEFT);
+        iui_newline(ctx);
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_newline(ctx);
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_pop_id(ctx);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        if (frame > 0)
+            seen[frame - 1] = iui_get_focused_id(ctx);
+    }
+    ASSERT_TRUE(seen[0] != 0 && seen[1] != 0 && seen[2] != 0);
+    ASSERT_TRUE(seen[0] != seen[1]);
+    ASSERT_TRUE(seen[1] != seen[2]);
+    ASSERT_TRUE(seen[0] != seen[2]);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_focus_tests(void)
@@ -369,6 +457,8 @@ void run_focus_tests(void)
     test_focus_null_id();
     test_focus_empty_id();
     test_focus_extended_functions();
+    test_focus_by_name_outside_scope();
+    test_focus_prev_through_duplicate_labels();
 
     SECTION_END();
 }

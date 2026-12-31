@@ -515,6 +515,40 @@ static void test_same_label_buttons_hover_independently(void)
     PASS();
 }
 
+/* Same as above inside one iui_push_id() scope, where the ID ignores the
+ * position: the twins still keep separate hover state.
+ */
+static void test_same_label_buttons_in_scope_hover_independently(void)
+{
+    TEST(same_label_buttons_in_scope_hover_independently);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t idle_bg = iui_get_theme(ctx)->surface_container;
+    uint32_t first_bg = 0, hovered_bg = 0;
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
+        ASSERT_TRUE(iui_push_id(ctx, "scope", sizeof("scope")));
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        first_bg = g_last_box_color;
+        iui_newline(ctx);
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        hovered_bg = g_last_box_color;
+        iui_pop_id(ctx);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(hovered_bg != idle_bg);
+    ASSERT_EQ(first_bg, idle_bg);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_button_animation_preserves_widget_id(void)
 {
     TEST(button_animation_preserves_widget_id);
@@ -599,6 +633,7 @@ void run_widget_tests(void)
     test_range_slider_stacked_exact_center();
     test_list_item_type_in_options();
     test_same_label_buttons_hover_independently();
+    test_same_label_buttons_in_scope_hover_independently();
     test_button_animation_preserves_widget_id();
     SECTION_END();
 }

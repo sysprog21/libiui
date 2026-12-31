@@ -368,16 +368,18 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     /* Per-frame field tracking: reset registration arrays */
     iui_field_tracking_frame_begin(ctx);
 
-    /* Reset focus tracking for new frame */
+    /* Reset focus tracking and widget IDs for new frame */
     ctx->focus_count = 0;
     ctx->focus_index = -1;
+    ctx->frame_id_count = 0;
+    memset(ctx->frame_id_filter, 0, sizeof(ctx->frame_id_filter));
 
     /* Reset app bar state for new frame */
     ctx->appbar_active = false;
 
     /* Clear focus on mouse click (MD3: focus is keyboard-only) */
     if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
-        ctx->focused_widget_id = 0;
+        iui_clear_focus(ctx);
 
     /* NOTE: scroll_wheel_dx/dy are NOT reset here - they are accumulated from
      * events processed BEFORE iui_begin_frame() and consumed by
@@ -408,9 +410,12 @@ bool iui_begin_window(iui_context *ctx,
         iui_get_text_width(ctx, name) + ctx->padding * 2.f;
 
     /* already created? */
-    for (uint32_t i = 0; i < ctx->num_windows; ++i)
-        if (ctx->windows[i].id == id)
+    for (uint32_t i = 0; i < ctx->num_windows; ++i) {
+        if (ctx->windows[i].id == id) {
             ctx->current_window = &ctx->windows[i];
+            break;
+        }
+    }
 
     /* not found, create one */
     if (!ctx->current_window) {

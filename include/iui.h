@@ -807,9 +807,20 @@ const iui_theme_t *iui_theme_dark(void);
  */
 void iui_set_theme(iui_context *ctx, const iui_theme_t *theme);
 
-/* Give a labeled control a stable identity independent of layout position.
- * Use a unique key per scope and pair each successful push with iui_pop_id()
- * within the frame. Returns false on invalid data or stack overflow.
+/* Widget identity
+ *
+ * Labeled controls (buttons, checkboxes, radios, switches) are identified by
+ * their label within the current ID scope. Outside any scope the window and
+ * position are mixed in, so equal labels at different places stay distinct.
+ * Inside a scope the position is ignored, so the identity survives layout
+ * changes such as scrolling. A label repeated in the same scope within one
+ * frame is still a distinct widget, told apart by draw order.
+ *
+ * iui_push_id() opens a scope keyed by @data, nested in the current one. Use a
+ * unique key per scope and pair each successful push with iui_pop_id() within
+ * the frame.
+ *
+ * Returns false on invalid data or stack overflow.
  */
 bool iui_push_id(iui_context *ctx, const void *data, size_t size);
 
@@ -1271,24 +1282,32 @@ bool iui_modal_should_close(const iui_context *ctx);
  * - Focus state layer: 12% opacity
  *
  * Usage:
- * In the SDL input handler:
- * if (key == SDLK_TAB) {
- *     if (shift_held)
- *         iui_focus_prev(ui);
- *     else
- *         iui_focus_next(ui);
- * }
+ *   // In the SDL input handler:
+ *   if (key == SDLK_TAB) {
+ *       if (shift_held)
+ *           iui_focus_prev(ui);
+ *       else
+ *           iui_focus_next(ui);
+ *   }
  *
- * Widgets automatically register for focus and show focus ring when
- * focused. Use iui_has_focus() to check if a specific widget has focus.
- * if (iui_has_focus(ui, "my_button")) { ... }
+ * Widgets automatically register for focus and show focus ring when focused. A
+ * widget's focus name is its label, looked up in the ID scope (see iui_push_id)
+ * that is active where iui_set_focus() or iui_has_focus() is called; call them
+ * outside any scope for widgets drawn outside one:
+ *   iui_set_focus(ui, "OK");                 // before or after drawing it
+ *   iui_button(ui, "OK", IUI_ALIGN_CENTER);  // Enter now activates it
+ *   if (iui_has_focus(ui, "OK")) { ... }
  *
  * Note: Focus is automatically cleared when mouse clicks occur.
- * Set focus to a specific widget by its string identifier
+ */
+
+/* Focus the widget named @id in the current ID scope. If it has not been drawn
+ * yet, focus moves to it when it is. With a repeated label the first one drawn
+ * gets focus. NULL clears focus.
  */
 void iui_set_focus(iui_context *ctx, const char *id);
 
-/* Check if a widget currently has keyboard focus */
+/* True if the focused widget is named @id in the current ID scope */
 bool iui_has_focus(const iui_context *ctx, const char *id);
 
 /* Clear all keyboard focus */

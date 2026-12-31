@@ -234,11 +234,11 @@ static void test_textfield_tracking_overflow(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* Create more textfields than can be tracked */
-    char text_bufs[IUI_MAX_TRACKED_TEXTFIELDS + 10][64];
-    size_t cursors[IUI_MAX_TRACKED_TEXTFIELDS + 10];
+    /* Create many textfields in one frame */
+    char text_bufs[42][64];
+    size_t cursors[42];
 
-    for (int i = 0; i < IUI_MAX_TRACKED_TEXTFIELDS + 10; i++) {
+    for (int i = 0; i < 42; i++) {
         snprintf(text_bufs[i], sizeof(text_bufs[i]), "Field %d", i);
         cursors[i] = 0;
         iui_textfield(ctx, text_bufs[i], sizeof(text_bufs[i]), &cursors[i],
@@ -266,10 +266,10 @@ static void test_slider_tracking_overflow(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-    /* Create more sliders than can be tracked */
-    float values[IUI_MAX_TRACKED_SLIDERS + 10];
+    /* Create many sliders in one frame */
+    float values[42];
 
-    for (int i = 0; i < IUI_MAX_TRACKED_SLIDERS + 10; i++) {
+    for (int i = 0; i < 42; i++) {
         values[i] = iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
         iui_newline(ctx);
     }

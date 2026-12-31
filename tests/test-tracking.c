@@ -6,7 +6,7 @@
 
 #include "common.h"
 
-/* Test textfield registration */
+/* A focused text field keeps focus while it is drawn every frame */
 static void test_textfield_registration(void)
 {
     TEST(textfield_registration);
@@ -17,38 +17,13 @@ static void test_textfield_registration(void)
     char text_buf[32] = "Test";
     size_t cursor = 0;
 
-    /* Render a frame with the textfield */
+    ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
-
-    /* Before end_frame, field should be registered */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, text_buf));
     iui_end_frame(ctx);
-
-    free(buffer);
-    PASS();
-}
-
-/* Test slider registration */
-static void test_slider_registration(void)
-{
-    TEST(slider_registration);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    float value = 0.5f;
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_slider(ctx, value, 0.0f, 1.0f, 0.1f, NULL);
-    iui_end_window(ctx);
-
-    /* At least one slider should be registered */
-    ASSERT_TRUE(ctx->field_tracking.slider_count > 0);
-    iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, text_buf);
 
     free(buffer);
     PASS();
@@ -136,7 +111,7 @@ static void test_slider_stale_state_cleared(void)
     PASS();
 }
 
-/* Test multiple textfields per frame */
+/* Focus survives frames that draw other fields around the focused one */
 static void test_multiple_textfields(void)
 {
     TEST(multiple_textfields);
@@ -149,131 +124,15 @@ static void test_multiple_textfields(void)
     char buf3[32] = "Three";
     size_t c1 = 0, c2 = 0, c3 = 0;
 
+    ctx->focused_edit = buf2;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_textfield(ctx, buf1, sizeof(buf1), &c1, NULL);
     iui_textfield(ctx, buf2, sizeof(buf2), &c2, NULL);
     iui_textfield(ctx, buf3, sizeof(buf3), &c3, NULL);
     iui_end_window(ctx);
-
-    /* All three should be registered */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf1));
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf2));
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf3));
-    ASSERT_EQ(ctx->field_tracking.textfield_count, 3);
-
     iui_end_frame(ctx);
-
-    free(buffer);
-    PASS();
-}
-
-/* Test multiple sliders per frame */
-static void test_multiple_sliders(void)
-{
-    TEST(multiple_sliders);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_slider(ctx, 10.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_slider(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_slider(ctx, 90.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_end_window(ctx);
-
-    /* All three should be registered */
-    ASSERT_EQ(ctx->field_tracking.slider_count, 3);
-
-    iui_end_frame(ctx);
-
-    free(buffer);
-    PASS();
-}
-
-/* Test frame counter increments */
-static void test_frame_counter(void)
-{
-    TEST(frame_counter);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    uint32_t initial_frame = ctx->field_tracking.frame_number;
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-
-    ASSERT_EQ(ctx->field_tracking.frame_number, initial_frame + 1);
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-
-    ASSERT_EQ(ctx->field_tracking.frame_number, initial_frame + 2);
-
-    free(buffer);
-    PASS();
-}
-
-/* Test tracking reset between frames */
-static void test_tracking_reset_between_frames(void)
-{
-    TEST(tracking_reset_between_frames);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    char text_buf[32] = "Test";
-    size_t cursor = 0;
-
-    /* Frame 1: Register several fields */
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
-    iui_slider(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-
-    /* Frame 2: Empty frame - counts should reset */
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    /* After begin_frame, counts should be reset to 0 */
-    ASSERT_EQ(ctx->field_tracking.textfield_count, 0);
-    ASSERT_EQ(ctx->field_tracking.slider_count, 0);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-
-    free(buffer);
-    PASS();
-}
-
-/* Test duplicate registration (same field rendered twice) */
-static void test_duplicate_registration(void)
-{
-    TEST(duplicate_registration);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    char text_buf[32] = "Test";
-    size_t cursor = 0;
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    /* Register same buffer twice */
-    iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
-    iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
-    iui_end_window(ctx);
-
-    /* Should only count once (deduplication) */
-    ASSERT_EQ(ctx->field_tracking.textfield_count, 1);
-
-    iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, buf2);
 
     free(buffer);
     PASS();
@@ -291,39 +150,14 @@ static void test_edit_with_selection_registers(void)
     iui_edit_state state = {0};
     state.cursor = 5;
 
+    ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_edit_with_selection(ctx, text_buf, sizeof(text_buf), &state);
     iui_end_window(ctx);
 
-    /* edit_with_selection should register the field */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, text_buf));
-
     iui_end_frame(ctx);
-
-    free(buffer);
-    PASS();
-}
-
-/* Frame start resets the previous registrations. */
-static void test_frame_resets_field_ids(void)
-{
-    TEST(frame_resets_field_ids);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_NOT_NULL(ctx);
-
-    char text_buf[32] = "Test";
-
-    /* Manually register a field */
-    iui_register_textfield(ctx, text_buf);
-    ASSERT_EQ(ctx->field_tracking.textfield_count, 1);
-
-    iui_begin_frame(ctx, 0.f);
-
-    /* Should be reset */
-    ASSERT_EQ(ctx->field_tracking.textfield_count, 0);
-    iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, text_buf);
 
     free(buffer);
     PASS();
@@ -340,16 +174,15 @@ static void test_search_bar_registers(void)
     char search_buf[64] = "";
     size_t cursor = 0;
 
+    ctx->focused_edit = search_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor,
                    &(iui_search_bar_options) {.placeholder = "Search..."});
     iui_end_window(ctx);
 
-    /* search_bar should register its buffer */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, search_buf));
-
     iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, search_buf);
 
     free(buffer);
     PASS();
@@ -367,15 +200,14 @@ static void test_textfield_with_selection_registers(void)
     iui_edit_state state = {0};
     state.cursor = 4;
 
+    ctx->focused_edit = text_buf;
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_textfield_with_selection(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
 
-    /* textfield_with_selection should register its buffer */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, text_buf));
-
     iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, text_buf);
 
     free(buffer);
     PASS();
@@ -473,9 +305,6 @@ static void test_search_view_registers(void)
     /* Render search view (simulating full screen) */
     bool open = iui_search_view_begin(ctx, &search, 800, 600, "Search...");
 
-    /* Verify the query buffer inside the state struct is registered */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, search.query));
-
     /* Verify it auto-focused */
     ASSERT_EQ(ctx->focused_edit, search.query);
 
@@ -517,10 +346,8 @@ static void test_focus_switch_between_fields(void)
     iui_end_frame(ctx);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
-    /* Verify Field 1 has focus and both are registered */
+    /* Verify Field 1 has focus */
     ASSERT_EQ(ctx->focused_edit, buf1);
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf1));
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf2));
 
     /* Frame 2: Click on field 2 to transfer focus. Field 2 is after field 1;
      * click past ~96dp at y=119.
@@ -537,10 +364,6 @@ static void test_focus_switch_between_fields(void)
 
     /* Focus should have transferred to buf2 via actual click handling */
     ASSERT_EQ(ctx->focused_edit, buf2);
-
-    /* Both should still be registered as valid fields */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf1));
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf2));
 
     free(buffer);
     PASS();
@@ -580,9 +403,6 @@ static void test_disabled_field_clears_focus(void)
     /* Focus should be NULL because the field became disabled */
     ASSERT_NULL(ctx->focused_edit);
 
-    /* But it should still be registered (tracking works, logic is in component)
-     */
-    ASSERT_TRUE(iui_textfield_is_registered(ctx, buf));
 
     free(buffer);
     PASS();
@@ -718,7 +538,9 @@ static void test_rerender_after_skip_frame(void)
     PASS();
 }
 
-/* Stress test: many text fields to verify hash table handles collisions */
+/* Focus survives however many fields a frame draws. A bounded registration
+ * table used to drop fields past its capacity and then clear their focus.
+ */
 static void test_many_textfields_stress(void)
 {
     TEST(many_textfields_stress);
@@ -726,34 +548,21 @@ static void test_many_textfields_stress(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-#define NUM_FIELDS 32
+    enum { NUM_FIELDS = 40, FOCUSED = 35 };
     char bufs[NUM_FIELDS][16];
     size_t cursors[NUM_FIELDS] = {0};
-
-    /* Initialize buffers with unique content */
-    for (int i = 0; i < NUM_FIELDS; i++) {
+    for (int i = 0; i < NUM_FIELDS; i++)
         snprintf(bufs[i], sizeof(bufs[i]), "Field %d", i);
-    }
 
-    /* Frame: Render all fields */
+    ctx->focused_edit = bufs[FOCUSED];
     iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 800, 600, 0);
-    for (int i = 0; i < NUM_FIELDS; i++) {
+    iui_begin_window(ctx, "Test", 0, 0, 800, 30000, 0);
+    for (int i = 0; i < NUM_FIELDS; i++)
         iui_textfield(ctx, bufs[i], sizeof(bufs[i]), &cursors[i], NULL);
-    }
     iui_end_window(ctx);
-
-    /* All fields should be registered */
-    ASSERT_EQ(ctx->field_tracking.textfield_count, NUM_FIELDS);
-
-    /* Verify each buffer is registered (tests hash collision handling) */
-    for (int i = 0; i < NUM_FIELDS; i++) {
-        ASSERT_TRUE(iui_textfield_is_registered(ctx, bufs[i]));
-    }
-
     iui_end_frame(ctx);
+    ASSERT_EQ(ctx->focused_edit, bufs[FOCUSED]);
 
-#undef NUM_FIELDS
     free(buffer);
     PASS();
 }
@@ -764,16 +573,10 @@ void run_field_tracking_tests(void)
 {
     SECTION_BEGIN("Field Tracking");
     test_textfield_registration();
-    test_slider_registration();
     test_textfield_stale_state_cleared();
     test_slider_stale_state_cleared();
     test_multiple_textfields();
-    test_multiple_sliders();
-    test_frame_counter();
-    test_tracking_reset_between_frames();
-    test_duplicate_registration();
     test_edit_with_selection_registers();
-    test_frame_resets_field_ids();
     test_search_bar_registers();
     test_textfield_with_selection_registers();
     test_search_bar_focus_persists();
