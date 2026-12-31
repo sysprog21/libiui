@@ -276,7 +276,10 @@ static void test_slider_format_overflow(void)
     long_fmt[sizeof(long_fmt) - 1] = '\0';
 
     float value = 50.0f;
-    iui_slider(ctx, "Test", 0.0f, 100.0f, 1.0f, &value, long_fmt);
+    value = iui_slider(
+        ctx, value, 0.0f, 100.0f, 1.0f,
+        &(iui_slider_options) {.start_text = "Test", .value_format = long_fmt});
+    ASSERT_NEAR(value, 50.0f, 0.001f);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);

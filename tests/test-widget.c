@@ -18,8 +18,16 @@ static void test_slider_min_equals_max(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = 50.0f;
-    iui_slider(ctx, "Test", 50.0f, 50.0f, 1.0f, &value, "%.0f");
+    /* An empty range has no track: the value passes through and nothing is
+     * drawn for it.
+     */
+    reset_counters();
+    float value = iui_slider(
+        ctx, 42.0f, 50.0f, 50.0f, 1.0f,
+        &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
+    ASSERT_EQ(value, 42.0f);
+    ASSERT_EQ(g_draw_box_calls, 0);
+    ASSERT_EQ(g_draw_text_calls, 0);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -64,8 +72,17 @@ static void test_slider_min_greater_than_max(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = 50.0f;
-    iui_slider(ctx, "Test", 100.0f, 0.0f, 1.0f, &value, "%.0f");
+    /* An inverted range is rejected: the value is returned unchanged, even
+     * one outside both bounds, instead of being clamped against them.
+     */
+    reset_counters();
+    float value = iui_slider(
+        ctx, 50.0f, 100.0f, 0.0f, 1.0f,
+        &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
+    ASSERT_EQ(value, 50.0f);
+    value = iui_slider(ctx, -7.5f, 100.0f, 0.0f, 1.0f, NULL);
+    ASSERT_EQ(value, -7.5f);
+    ASSERT_EQ(g_draw_box_calls, 0);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -84,14 +101,63 @@ static void test_slider_step_larger_than_range(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = 5.0f;
-    iui_slider(ctx, "Test", 0.0f, 10.0f, 100.0f, &value, "%.0f");
+    /* With no interaction, a step wider than the range snaps the value to
+     * the nearest step multiple (0) and keeps it inside [min, max].
+     */
+    float value = iui_slider(
+        ctx, 5.0f, 0.0f, 10.0f, 100.0f,
+        &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
+    ASSERT_EQ(value, 0.0f);
+    iui_newline(ctx);
+    value = iui_slider(ctx, 60.0f, 0.0f, 10.0f, 100.0f, NULL);
+    ASSERT_EQ(value, 0.0f);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     free(buffer);
     PASS();
+}
+
+/* Without a press, the slider returns its input clamped to [min, max] and
+ * rounded to the step, so a caller that writes the result back sees no drift.
+ */
+static void test_slider_returns_untouched_value(void)
+{
+    BEGIN_TEST_WINDOW(slider_returns_untouched_value);
+    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+
+    /* Continuous values round-trip through the thumb position */
+    ASSERT_NEAR(iui_slider(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f, 1e-3);
+    iui_newline(ctx);
+    ASSERT_EQ(iui_slider(ctx, 30.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    iui_newline(ctx);
+    ASSERT_EQ(iui_slider(ctx, 33.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    iui_newline(ctx);
+    ASSERT_EQ(iui_slider(ctx, 150.f, 0.f, 100.f, 0.f, NULL), 100.f);
+    iui_newline(ctx);
+    ASSERT_EQ(iui_slider(ctx, -5.f, 0.f, 100.f, 0.f, NULL), 0.f);
+    iui_newline(ctx);
+    ASSERT_NEAR(iui_slider(ctx, 0.25f, 0.f, 1.f, 0.f, NULL), 0.25f, 1e-5);
+
+    END_TEST_WINDOW();
+}
+
+/* KNOWN BUG, not registered in run_widget_tests(): iui_slider() rounds to
+ * multiples of @step counted from 0 instead of from @min, so with min = 3 and
+ * step = 2 an untouched value of 3 (the minimum) comes back as 4 and 5 as 6.
+ * Register this test once the quantization is anchored at min.
+ */
+static void test_slider_step_anchored_at_min(void)
+{
+    BEGIN_TEST_WINDOW(slider_step_anchored_at_min);
+    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+
+    ASSERT_EQ(iui_slider(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
+    iui_newline(ctx);
+    ASSERT_EQ(iui_slider(ctx, 5.f, 3.f, 10.f, 2.f, NULL), 5.f);
+
+    END_TEST_WINDOW();
 }
 
 /* Segmented Control Edge Cases */
@@ -239,7 +305,9 @@ static void test_widgets_outside_window(void)
     iui_radio(ctx, "Radio", &r, 0);
 
     static float v = 0.0f;
-    iui_slider(ctx, "Slider", 0.0f, 100.0f, 1.0f, &v, "%.0f");
+    v = iui_slider(
+        ctx, v, 0.0f, 100.0f, 1.0f,
+        &(iui_slider_options) {.start_text = "Slider", .value_format = "%.0f"});
 
     iui_button(ctx, "Button", IUI_ALIGN_CENTER);
 
@@ -273,6 +341,85 @@ static void test_widgets_outside_window(void)
     PASS();
 }
 
+/* Drag a range slider from @from_frac to @to_frac of its row width */
+static void drag_range_slider(iui_context *ctx,
+                              iui_range_slider_state *rs,
+                              float from_frac,
+                              float to_frac)
+{
+    for (int frame = 0; frame < 12; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        float frac = frame <= 1 ? from_frac
+                                : from_frac + (to_frac - from_frac) *
+                                                  (float) (frame - 1) / 9.f;
+        float y = ctx->layout.y + ctx->layout.height * 0.5f;
+        iui_update_mouse_pos(ctx, ctx->layout.x + ctx->layout.width * frac, y);
+        if (frame == 1)
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        if (frame == 11)
+            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+}
+
+/* Thumbs stacked at either end must still be draggable inward */
+static void test_range_slider_stacked_thumbs(void)
+{
+    TEST(range_slider_stacked_thumbs);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Both at min, press just right of them and drag right */
+    iui_range_slider_state rs = {.value_low = 0.f, .value_high = 0.f};
+    drag_range_slider(ctx, &rs, 0.06f, 0.6f);
+    ASSERT_NEAR(rs.value_low, 0.f, 0.001f);
+    ASSERT_TRUE(rs.value_high > 30.f);
+
+    /* Both at max, press just left of them and drag left */
+    rs = (iui_range_slider_state) {.value_low = 100.f, .value_high = 100.f};
+    drag_range_slider(ctx, &rs, 0.94f, 0.4f);
+    ASSERT_NEAR(rs.value_high, 100.f, 0.001f);
+    ASSERT_TRUE(rs.value_low < 70.f);
+
+    free(buffer);
+    PASS();
+}
+
+/* Two buttons with the same label literal must keep separate hover state: the
+ * hovered one shows its hover layer while its twin stays idle.
+ */
+static void test_same_label_buttons_hover_independently(void)
+{
+    TEST(same_label_buttons_hover_independently);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t idle_bg = iui_get_theme(ctx)->surface_container;
+    uint32_t hovered_bg = 0;
+    for (int frame = 0; frame < 3; frame++) {
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_newline(ctx);
+        /* Hover the second button, placed after the first in the frame */
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        hovered_bg = g_last_box_color;
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(hovered_bg != idle_bg);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 void run_widget_tests(void)
 {
@@ -281,11 +428,15 @@ void run_widget_tests(void)
     test_slider_min_equals_max();
     test_slider_min_greater_than_max();
     test_slider_step_larger_than_range();
+    test_slider_returns_untouched_value();
+    (void) test_slider_step_anchored_at_min; /* KNOWN BUG, see above */
     test_segmented_empty_entries();
     test_segmented_selected_out_of_range();
     test_edit_cursor_beyond_length();
     test_edit_empty_buffer();
     test_edit_buffer_size_one();
     test_widgets_outside_window();
+    test_range_slider_stacked_thumbs();
+    test_same_label_buttons_hover_independently();
     SECTION_END();
 }

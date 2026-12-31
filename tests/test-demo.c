@@ -33,7 +33,9 @@ static void demo_basic_widgets(iui_context *ctx)
     iui_segmented(ctx, options, 3, &selected);
 
     static float slider_val = 50.f;
-    iui_slider(ctx, "Volume", 0.f, 100.f, 1.f, &slider_val, "%.0f%%");
+    slider_val = iui_slider(ctx, slider_val, 0.f, 100.f, 1.f,
+                            &(iui_slider_options) {.start_text = "Volume",
+                                                   .value_format = "%.0f%%"});
 
     iui_button(ctx, "Click Me", IUI_ALIGN_CENTER);
 

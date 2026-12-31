@@ -1,16 +1,15 @@
 /*
- * Slider Extended Tests
+ * Slider Tests
  *
- * Tests for advanced slider functionality with options.
+ * Rendering with options, value clamping and quantization, and mouse
+ * interaction (thumb drag, track click).
  */
 
 #include "common.h"
 
-/* Slider Extended Tests */
-
-static void test_slider_ex_basic(void)
+static void test_slider_basic(void)
 {
-    TEST(slider_ex_basic);
+    TEST(slider_basic);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -18,7 +17,7 @@ static void test_slider_ex_basic(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = iui_slider_ex(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+    float value = iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
     ASSERT_NEAR(value, 50.f, 0.001f);
 
     iui_end_window(ctx);
@@ -28,9 +27,9 @@ static void test_slider_ex_basic(void)
     PASS();
 }
 
-static void test_slider_ex_custom_colors(void)
+static void test_slider_custom_colors(void)
 {
-    TEST(slider_ex_custom_colors);
+    TEST(slider_custom_colors);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -43,7 +42,7 @@ static void test_slider_ex_custom_colors(void)
         .inactive_track_color = 0x808080FF,
         .handle_color = 0x00FF00FF,
     };
-    float value = iui_slider_ex(ctx, 25.f, 0.f, 100.f, 1.f, &opts);
+    float value = iui_slider(ctx, 25.f, 0.f, 100.f, 1.f, &opts);
     ASSERT_NEAR(value, 25.f, 0.001f);
 
     iui_end_window(ctx);
@@ -53,9 +52,9 @@ static void test_slider_ex_custom_colors(void)
     PASS();
 }
 
-static void test_slider_ex_labels(void)
+static void test_slider_labels(void)
 {
-    TEST(slider_ex_labels);
+    TEST(slider_labels);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -67,7 +66,7 @@ static void test_slider_ex_labels(void)
         .start_text = "Min",
         .end_text = "Max",
     };
-    float value = iui_slider_ex(ctx, 50.f, 0.f, 100.f, 5.f, &opts);
+    float value = iui_slider(ctx, 50.f, 0.f, 100.f, 5.f, &opts);
     ASSERT_NEAR(value, 50.f, 0.001f);
 
     iui_end_window(ctx);
@@ -77,9 +76,9 @@ static void test_slider_ex_labels(void)
     PASS();
 }
 
-static void test_slider_ex_value_indicator(void)
+static void test_slider_value_indicator(void)
 {
-    TEST(slider_ex_value_indicator);
+    TEST(slider_value_indicator);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -91,7 +90,7 @@ static void test_slider_ex_value_indicator(void)
         .show_value_indicator = true,
         .value_format = "%.1f%%",
     };
-    float value = iui_slider_ex(ctx, 75.f, 0.f, 100.f, 0.1f, &opts);
+    float value = iui_slider(ctx, 75.f, 0.f, 100.f, 0.1f, &opts);
     ASSERT_NEAR(value, 75.f, 0.001f);
 
     iui_end_window(ctx);
@@ -101,9 +100,9 @@ static void test_slider_ex_value_indicator(void)
     PASS();
 }
 
-static void test_slider_ex_disabled(void)
+static void test_slider_disabled(void)
 {
-    TEST(slider_ex_disabled);
+    TEST(slider_disabled);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -114,7 +113,7 @@ static void test_slider_ex_disabled(void)
     iui_slider_options opts = {
         .disabled = true,
     };
-    float value = iui_slider_ex(ctx, 30.f, 0.f, 100.f, 1.f, &opts);
+    float value = iui_slider(ctx, 30.f, 0.f, 100.f, 1.f, &opts);
     ASSERT_NEAR(value, 30.f, 0.001f);
 
     iui_end_window(ctx);
@@ -124,9 +123,9 @@ static void test_slider_ex_disabled(void)
     PASS();
 }
 
-static void test_slider_ex_invalid_bounds(void)
+static void test_slider_invalid_bounds(void)
 {
-    TEST(slider_ex_invalid_bounds);
+    TEST(slider_invalid_bounds);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -134,10 +133,10 @@ static void test_slider_ex_invalid_bounds(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = iui_slider_ex(ctx, 50.f, 100.f, 0.f, 1.f, NULL);
+    float value = iui_slider(ctx, 50.f, 100.f, 0.f, 1.f, NULL);
     ASSERT_NEAR(value, 50.f, 0.001f);
 
-    value = iui_slider_ex(ctx, 50.f, 50.f, 50.f, 1.f, NULL);
+    value = iui_slider(ctx, 50.f, 50.f, 50.f, 1.f, NULL);
     ASSERT_NEAR(value, 50.f, 0.001f);
 
     iui_end_window(ctx);
@@ -147,9 +146,9 @@ static void test_slider_ex_invalid_bounds(void)
     PASS();
 }
 
-static void test_slider_ex_step_quantization(void)
+static void test_slider_step_quantization(void)
 {
-    TEST(slider_ex_step_quantization);
+    TEST(slider_step_quantization);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -157,10 +156,10 @@ static void test_slider_ex_step_quantization(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = iui_slider_ex(ctx, 23.f, 0.f, 100.f, 10.f, NULL);
+    float value = iui_slider(ctx, 23.f, 0.f, 100.f, 10.f, NULL);
     ASSERT_NEAR(value, 20.f, 0.001f);
 
-    value = iui_slider_ex(ctx, 27.f, 0.f, 100.f, 10.f, NULL);
+    value = iui_slider(ctx, 27.f, 0.f, 100.f, 10.f, NULL);
     ASSERT_NEAR(value, 30.f, 0.001f);
 
     iui_end_window(ctx);
@@ -170,9 +169,9 @@ static void test_slider_ex_step_quantization(void)
     PASS();
 }
 
-static void test_slider_ex_clamping(void)
+static void test_slider_clamping(void)
 {
-    TEST(slider_ex_clamping);
+    TEST(slider_clamping);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -180,10 +179,10 @@ static void test_slider_ex_clamping(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = iui_slider_ex(ctx, -50.f, 0.f, 100.f, 1.f, NULL);
+    float value = iui_slider(ctx, -50.f, 0.f, 100.f, 1.f, NULL);
     ASSERT_NEAR(value, 0.f, 0.001f);
 
-    value = iui_slider_ex(ctx, 150.f, 0.f, 100.f, 1.f, NULL);
+    value = iui_slider(ctx, 150.f, 0.f, 100.f, 1.f, NULL);
     ASSERT_NEAR(value, 100.f, 0.001f);
 
     iui_end_window(ctx);
@@ -193,9 +192,9 @@ static void test_slider_ex_clamping(void)
     PASS();
 }
 
-static void test_slider_ex_zero_step(void)
+static void test_slider_zero_step(void)
 {
-    TEST(slider_ex_zero_step);
+    TEST(slider_zero_step);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
@@ -203,7 +202,7 @@ static void test_slider_ex_zero_step(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    float value = iui_slider_ex(ctx, 33.333f, 0.f, 100.f, 0.f, NULL);
+    float value = iui_slider(ctx, 33.333f, 0.f, 100.f, 0.f, NULL);
     ASSERT_NEAR(value, 33.333f, 0.001f);
 
     iui_end_window(ctx);
@@ -215,6 +214,36 @@ static void test_slider_ex_zero_step(void)
 
 /* Slider Interaction Tests */
 
+/* Track geometry of a NULL-options slider laid out in @row, mirroring
+ * slider_track_rect() in basic.c: 5% margin on each side, vertically centered.
+ */
+static float slider_track_x(iui_rect_t row, float fraction)
+{
+    float margin = row.width * 0.05f;
+    return row.x + margin + fraction * (row.width - 2.f * margin);
+}
+
+static float slider_track_y(iui_rect_t row)
+{
+    return row.y + row.height * 0.5f;
+}
+
+/* Render one frame with a single slider; @row receives its layout row */
+static float slider_frame(iui_context *ctx,
+                          float value,
+                          const iui_slider_options *opts,
+                          iui_rect_t *row)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    if (row)
+        *row = iui_get_layout_rect(ctx);
+    value = iui_slider(ctx, value, 0.f, 100.f, 1.f, opts);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return value;
+}
+
 static void test_slider_drag_interaction(void)
 {
     TEST(slider_drag_interaction);
@@ -222,23 +251,49 @@ static void test_slider_drag_interaction(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    /* Frame 1: Render slider to verify rendering works */
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    /* Frame 1: render with the mouse away to learn the layout row */
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
     reset_counters();
-    float value = iui_slider_ex(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+    float value = slider_frame(ctx, 50.f, NULL, &row);
     ASSERT_NEAR(value, 50.f, 0.001f);
-    ASSERT_TRUE(g_draw_box_calls > 0); /* Slider was rendered */
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
+    ASSERT_TRUE(g_draw_box_calls > 0);
+    ASSERT_TRUE(row.width > 0.f);
+    float y = slider_track_y(row);
 
-    /* Frame 2: Verify slider can be re-rendered */
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    value = iui_slider_ex(ctx, value, 0.f, 100.f, 1.f, NULL);
-    ASSERT_NEAR(value, 50.f, 0.001f); /* Value unchanged without drag */
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
+    /* Frame 2: press on the thumb; grabbing it must not move the value */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 50.f, 1.f);
+
+    /* Frame 3: drag right while held; value follows the cursor */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 80.f, 1.f);
+
+    /* Frame 4: dragging far past the track end clamps to max, even with the
+     * cursor outside the slider and its touch target.
+     */
+    iui_update_mouse_pos(ctx, 399, y + 60.f);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 100.f, 0.001f);
+
+    /* Frame 5: drag back left */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), y);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 25.f, 1.f);
+    float dropped = value;
+
+    /* Frame 6: release ends the drag where the thumb was */
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, dropped, 0.001f);
+
+    /* Frame 7: moving without the button no longer changes the value */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.9f), y);
+    value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, dropped, 0.001f);
 
     free(buffer);
     PASS();
@@ -257,7 +312,7 @@ static void test_slider_disabled_no_interaction(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     reset_counters();
-    float value = iui_slider_ex(ctx, 25.f, 0.f, 100.f, 1.f, &opts);
+    float value = iui_slider(ctx, 25.f, 0.f, 100.f, 1.f, &opts);
     ASSERT_NEAR(value, 25.f, 0.001f);
     iui_rect_t slider_bounds = test_get_last_widget_bounds();
     iui_end_window(ctx);
@@ -271,7 +326,7 @@ static void test_slider_disabled_no_interaction(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    value = iui_slider_ex(ctx, value, 0.f, 100.f, 1.f, &opts);
+    value = iui_slider(ctx, value, 0.f, 100.f, 1.f, &opts);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -291,39 +346,105 @@ static void test_slider_click_to_value(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    /* Test that slider renders correctly at different values */
-    const float test_values[] = {0.f, 25.f, 50.f, 75.f, 100.f};
-    for (int i = 0; i < 5; i++) {
-        iui_begin_frame(ctx, 1.0f / 60.0f);
-        iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-        reset_counters();
-        float value = iui_slider_ex(ctx, test_values[i], 0.f, 100.f, 1.f, NULL);
-        ASSERT_NEAR(value, test_values[i], 0.001f);
-        ASSERT_TRUE(g_draw_box_calls > 0); /* Slider track rendered */
-        iui_end_window(ctx);
-        iui_end_frame(ctx);
-    }
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    float value = slider_frame(ctx, 0.f, NULL, &row);
+    ASSERT_NEAR(value, 0.f, 0.001f);
+
+    /* Click the track at 75%, far from the thumb at 0 */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, NULL, NULL);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+
+    /* The thumb animates toward the click instead of jumping there */
+    ASSERT_TRUE(value > 0.f);
+    ASSERT_TRUE(value < 75.f);
+
+    /* Let the animation (IUI_DURATION_SHORT_4) run to completion */
+    for (int i = 0; i < 30; i++)
+        value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 75.f, 1.f);
+
+    /* A click on the track at 25% moves it back down */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, NULL, NULL);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    for (int i = 0; i < 30; i++)
+        value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 25.f, 1.f);
+
+    free(buffer);
+    PASS();
+}
+
+/* With start/end text the labels take the first row and the track moves to the
+ * second; clicks must hit the track there, not on the label row.
+ */
+static void test_slider_labelled_click(void)
+{
+    TEST(slider_labelled_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_slider_options opts = {.start_text = "Min", .end_text = "Max"};
+
+    /* Frame 1: find the label row and, via the MD3 tracker, the thumb */
+    iui_rect_t label_row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    iui_md3_frame_begin(1.f);
+    float value = slider_frame(ctx, 0.f, &opts, &label_row);
+    ASSERT_NEAR(value, 0.f, 0.001f);
+    ASSERT_EQ(g_md3_validation.count, 1);
+    iui_md3_tracked_t thumb = g_md3_validation.components[0];
+    ASSERT_EQ(thumb.type, IUI_MD3_COMP_SLIDER);
+    float track_y = thumb.bounds.y + thumb.bounds.height * 0.5f;
+    ASSERT_TRUE(track_y > label_row.y + label_row.height);
+    /* The thumb at value 0 sits at the start of the track */
+    ASSERT_NEAR(thumb.bounds.x + thumb.bounds.width * 0.5f,
+                slider_track_x(label_row, 0.f), 0.5f);
+
+    /* A click on the label row at 75% does not move the slider */
+    iui_update_mouse_pos(ctx, slider_track_x(label_row, 0.75f),
+                         slider_track_y(label_row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, &opts, NULL);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    for (int i = 0; i < 30; i++)
+        value = slider_frame(ctx, value, &opts, NULL);
+    ASSERT_NEAR(value, 0.f, 0.001f);
+
+    /* A click on the track row at 75% moves it there */
+    iui_update_mouse_pos(ctx, slider_track_x(label_row, 0.75f), track_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    value = slider_frame(ctx, value, &opts, NULL);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    for (int i = 0; i < 30; i++)
+        value = slider_frame(ctx, value, &opts, NULL);
+    ASSERT_NEAR(value, 75.f, 1.f);
 
     free(buffer);
     PASS();
 }
 
 /* Test Suite Runner */
-void run_slider_ex_tests(void)
+void run_slider_tests(void)
 {
-    SECTION_BEGIN("Slider Extended");
-    test_slider_ex_basic();
-    test_slider_ex_custom_colors();
-    test_slider_ex_labels();
-    test_slider_ex_value_indicator();
-    test_slider_ex_disabled();
-    test_slider_ex_invalid_bounds();
-    test_slider_ex_step_quantization();
-    test_slider_ex_clamping();
-    test_slider_ex_zero_step();
+    SECTION_BEGIN("Slider");
+    test_slider_basic();
+    test_slider_custom_colors();
+    test_slider_labels();
+    test_slider_value_indicator();
+    test_slider_disabled();
+    test_slider_invalid_bounds();
+    test_slider_step_quantization();
+    test_slider_clamping();
+    test_slider_zero_step();
     /* Interaction tests */
     test_slider_drag_interaction();
     test_slider_disabled_no_interaction();
     test_slider_click_to_value();
+    test_slider_labelled_click();
     SECTION_END();
 }

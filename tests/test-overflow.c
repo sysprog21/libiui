@@ -264,7 +264,7 @@ static void test_slider_tracking_overflow(void)
     float values[IUI_MAX_TRACKED_SLIDERS + 10];
 
     for (int i = 0; i < IUI_MAX_TRACKED_SLIDERS + 10; i++) {
-        values[i] = iui_slider_ex(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+        values[i] = iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
         iui_newline(ctx);
     }
     (void) values; /* suppress unused warning - test only checks for crashes */

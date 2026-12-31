@@ -144,25 +144,7 @@ void iui_segmented(iui_context *ctx,
 
 /* Sliders */
 
-void iui_slider(iui_context *ctx,
-                const char *label,
-                float min_value,
-                float max_value,
-                float step,
-                float *value,
-                const char *fmt)
-{
-    /* Use extended slider for consistent implementation */
-    iui_slider_options options = {
-        .start_text = label,
-        .value_format = fmt,
-    }; /* Use label as start text */
-
-    /* Draw extended slider (returns float, but also updates pointer) */
-    *value = iui_slider_ex(ctx, *value, min_value, max_value, step, &options);
-}
-
-/* Extended slider with customizable appearance and behavior.
+/* Slider with customizable appearance and behavior.
  *
  * Animation State Encoding:
  *   ctx->slider.active_id uses a bitmask to distinguish drag vs animation:
@@ -174,12 +156,12 @@ void iui_slider(iui_context *ctx,
  * Both drag and animation store masked IDs to prevent hash collisions when
  * slider_id naturally has bit 31 set (~50% of hashes).
  */
-float iui_slider_ex(iui_context *ctx,
-                    float value,
-                    float min,
-                    float max,
-                    float step,
-                    const iui_slider_options *options)
+float iui_slider(iui_context *ctx,
+                 float value,
+                 float min,
+                 float max,
+                 float step,
+                 const iui_slider_options *options)
 {
     if (!ctx->current_window || max <= min)
         return value;
@@ -189,7 +171,7 @@ float iui_slider_ex(iui_context *ctx,
      * and to handle the zero-ID edge case.
      */
     uint32_t slider_id = iui_slider_masked_id(
-        iui_hash("slider_ex", 9) ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
+        iui_hash("slider", 6) ^ iui_hash_pos(ctx->layout.x, ctx->layout.y));
 
     /* Register this slider for per-frame tracking */
     iui_register_slider(ctx, slider_id);
@@ -563,10 +545,16 @@ bool iui_range_slider(iui_context *ctx,
                             !dragging_low && !dragging_high;
 
         if (low_pressed && high_pressed) {
-            /* Both pressed (overlapping targets): pick closer thumb */
+            /* Both pressed (overlapping targets): pick the closer thumb. On a
+             * tie (stacked thumbs) pick by side, so a press right of them
+             * takes the high thumb: the low one could not move right past it.
+             */
             float dist_low = fabsf(ctx->mouse_pos.x - thumb_low_x);
             float dist_high = fabsf(ctx->mouse_pos.x - thumb_high_x);
-            if (dist_high < dist_low)
+            bool pick_high =
+                dist_high < dist_low ||
+                (dist_high == dist_low && ctx->mouse_pos.x >= thumb_high_x);
+            if (pick_high)
                 low_pressed = false;
             else
                 high_pressed = false;
@@ -777,6 +765,13 @@ bool iui_button_styled(iui_context *ctx,
     iui_register_focusable(ctx, widget_id, button_rect, corner);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
+    /* Press-animation and hover identity. Use the widget ID rather than the
+     * label pointer: identical string literals are usually merged, so two
+     * "OK" buttons would otherwise animate together and clear each other's
+     * hover state. Bit 0 is forced so the key is never NULL ("no widget").
+     */
+    void *anim_key = (void *) (uintptr_t) (widget_id | 1u);
+
     /* Center text in button */
     iui_vec2 text_pos = {
         button_rect.x + (button_rect.width - text_width) * .5f,
@@ -793,9 +788,7 @@ bool iui_button_styled(iui_context *ctx,
     if (is_focused && (ctx->key_pressed == IUI_KEY_ENTER)) {
         clicked = true;
         ctx->key_pressed = IUI_KEY_NONE; /* Consume key */
-        ctx->animation = (iui_animation) {
-            .widget = (void *) label,
-        };
+        ctx->animation = (iui_animation) {.widget = anim_key};
     }
 
     /* Determine colors based on button style */
@@ -841,7 +834,7 @@ bool iui_button_styled(iui_context *ctx,
         break;
     }
 
-    if (ctx->animation.widget == label) {
+    if (ctx->animation.widget == anim_key) {
         /* Press animation: flash appropriate color then fade */
         bg_color = lerp_color(
             (style == IUI_BUTTON_FILLED)
@@ -855,23 +848,23 @@ bool iui_button_styled(iui_context *ctx,
         expand_rect(&button_rect, -ease_impulse(ctx->animation.t) * 2.f);
     } else if (state == IUI_STATE_PRESSED) {
         clicked = true;
-        ctx->animation = (iui_animation) {.widget = (void *) label};
+        ctx->animation = (iui_animation) {.widget = anim_key};
     } else if (state == IUI_STATE_HOVERED) {
         /* Apply hover state layer for the button style */
-        if (ctx->hover.widget == label) {
+        if (ctx->hover.widget == anim_key) {
             /* Blend hover state layer */
             if (bg_color != 0)
                 bg_color = iui_blend_color(bg_color, hover_layer);
         } else {
-            ctx->hover = (iui_hover) {.widget = (void *) label};
+            ctx->hover = (iui_hover) {.widget = anim_key};
         }
-    } else if (ctx->hover.widget == label) {
+    } else if (ctx->hover.widget == anim_key) {
         ctx->hover.widget = NULL;
     }
 
     /* Apply focus state layer (12% opacity per MD3) */
     uint32_t focus_layer = 0;
-    if (is_focused && ctx->animation.widget != label) {
+    if (is_focused && ctx->animation.widget != anim_key) {
         focus_layer =
             iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA);
         if (bg_color != 0)

@@ -950,42 +950,29 @@ void iui_segmented(iui_context *ctx,
                    uint32_t num_entries,
                    uint32_t *selected);
 
-/* Displays a horizontal slider with a label
- * @ctx:   current UI context
- * @label: label text for the slider
- * @min:   minimum allowed value
- * @max:   maximum allowed value
- * @step:  increment step (e.g. 0.1)
- * @value: pointer to the controlled float
- * @fmt:   printf-style format for the displayed numeric value
- */
-void iui_slider(iui_context *ctx,
-                const char *label,
-                float min_value,
-                float max_value,
-                float step,
-                float *value,
-                const char *fmt);
-
-/* Extended slider with MD3 enhancements
+/* Horizontal MD3 slider
+ *
  * Supports custom colors, value indicator bubble, and start/end labels
  *
  * Reference: https://m3.material.io/components/sliders/specs
- * @ctx:     current UI context
- * @value:   current slider value (modified by user interaction)
- * @min:     minimum allowed value
- * @max:     maximum allowed value
- * @step:    increment step (0 = continuous)
- * @options: configuration options (NULL = use defaults)
+ * @ctx: current UI context
+ * @value: current slider value
+ * @min: minimum allowed value
+ * @max: maximum allowed value
+ * @step: increment step (0 = continuous)
+ * @options: configuration options (NULL = use defaults); a field label goes
+ *           in options->start_text
  *
- * Returns the updated value (same as *value after modification)
+ * Returns the updated value:
+ *   volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
+ *                       &(iui_slider_options) {.start_text = "Volume"});
  */
-float iui_slider_ex(iui_context *ctx,
-                    float value,
-                    float min,
-                    float max,
-                    float step,
-                    const iui_slider_options *options);
+float iui_slider(iui_context *ctx,
+                 float value,
+                 float min,
+                 float max,
+                 float step,
+                 const iui_slider_options *options);
 
 /* Range slider with two thumbs for selecting a value range
  * @state: range slider state (value_low/value_high updated by widget)

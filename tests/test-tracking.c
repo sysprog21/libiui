@@ -43,7 +43,7 @@ static void test_slider_registration(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_slider_ex(ctx, value, 0.0f, 1.0f, 0.1f, NULL);
+    iui_slider(ctx, value, 0.0f, 1.0f, 0.1f, NULL);
     iui_end_window(ctx);
 
     /* At least one slider should be registered */
@@ -108,7 +108,7 @@ static void test_slider_stale_state_cleared(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    value = iui_slider_ex(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
+    value = iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -116,7 +116,7 @@ static void test_slider_stale_state_cleared(void)
     iui_update_mouse_pos(ctx, 220.0f, 150.0f);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    (void) iui_slider_ex(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
+    (void) iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -178,9 +178,9 @@ static void test_multiple_sliders(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_slider_ex(ctx, 10.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_slider_ex(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
-    iui_slider_ex(ctx, 90.0f, 0.0f, 100.0f, 1.0f, NULL);
+    iui_slider(ctx, 10.0f, 0.0f, 100.0f, 1.0f, NULL);
+    iui_slider(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
+    iui_slider(ctx, 90.0f, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
 
     /* All three should be registered */
@@ -235,7 +235,7 @@ static void test_tracking_reset_between_frames(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
-    iui_slider_ex(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
+    iui_slider(ctx, 50.0f, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -638,7 +638,7 @@ static void test_slider_unrendered_clears_active(void)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    value = iui_slider_ex(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
+    value = iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -646,7 +646,7 @@ static void test_slider_unrendered_clears_active(void)
     iui_update_mouse_pos(ctx, 220.0f, 150.0f);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    (void) iui_slider_ex(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
+    (void) iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 

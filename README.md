@@ -144,7 +144,8 @@ void frame(float dt)
         printf("Toggled: %s\n", enabled ? "on" : "off");
 
     static float volume = 50.f;
-    iui_slider(ctx, "Volume", 0.f, 100.f, 1.f, &volume, "%.0f%%");
+    volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
+                        &(iui_slider_options) {.start_text = "Volume"});
 
     if (iui_button(ctx, "Apply", IUI_ALIGN_LEFT))
         apply_settings();

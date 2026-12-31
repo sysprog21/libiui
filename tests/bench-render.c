@@ -298,7 +298,9 @@ static void scene_form(iui_context *ctx)
         "Exposure bias", "Gamma curve", "Highlights", "Shadows",
     };
     for (int i = 0; i < 8; i++)
-        iui_slider(ctx, slider_labels[i], 0.f, 1.f, 0.01f, &sliders[i], NULL);
+        sliders[i] =
+            iui_slider(ctx, sliders[i], 0.f, 1.f, 0.01f,
+                       &(iui_slider_options) {.start_text = slider_labels[i]});
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Processing Options");
     iui_divider(ctx);

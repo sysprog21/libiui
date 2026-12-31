@@ -1080,7 +1080,10 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
         iui_text_label_small(ui, IUI_ALIGN_LEFT, "SLIDERS");
 
         static float slider_val = 50.f;
-        iui_slider(ui, "Progress", 0, 100, 1, &slider_val, "%.0f%%");
+        slider_val =
+            iui_slider(ui, slider_val, 0, 100, 1,
+                       &(iui_slider_options) {.start_text = "Progress",
+                                              .value_format = "%.0f%%"});
 
         static float slider_ex1 = 70.f;
         iui_slider_options opts1 = {
@@ -1089,7 +1092,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             .show_value_indicator = true,
             .value_format = "%.0f%%",
         };
-        slider_ex1 = iui_slider_ex(ui, slider_ex1, 0.f, 100.f, 5.f, &opts1);
+        slider_ex1 = iui_slider(ui, slider_ex1, 0.f, 100.f, 5.f, &opts1);
 
         static float slider_ex2 = 30.f;
         iui_slider_options opts2 = {
@@ -1099,7 +1102,7 @@ static void draw_iui_components_window(iui_context *ui, float delta_time)
             .show_value_indicator = true,
             .value_format = "%.1f",
         };
-        slider_ex2 = iui_slider_ex(ui, slider_ex2, 0.f, 100.f, 0.5f, &opts2);
+        slider_ex2 = iui_slider(ui, slider_ex2, 0.f, 100.f, 0.5f, &opts2);
 
         iui_divider(ui);
 
@@ -1987,7 +1990,9 @@ static void draw_font_editor_window(iui_context *ui)
     fe_draw_char_grid(ui, &st);
 
     /* Row 3: Zoom slider */
-    iui_slider(ui, "Zoom", 2.0f, 12.0f, 0.5f, &st.zoom, "%.1f");
+    st.zoom = iui_slider(
+        ui, st.zoom, 2.0f, 12.0f, 0.5f,
+        &(iui_slider_options) {.start_text = "Zoom", .value_format = "%.1f"});
 
     /* Row 4: Canvas -- dominant element, fills remaining space */
     float canvas_h = 280.0f;

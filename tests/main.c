@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     run_textfield_icon_tests();
     run_menu_tests();
     run_dialog_tests();
-    run_slider_ex_tests();
+    run_slider_tests();
     run_chip_tests();
     run_spec_tests();
     run_focus_tests();

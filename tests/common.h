@@ -315,7 +315,7 @@ void run_scroll_tests(void);
 void run_textfield_icon_tests(void);
 void run_menu_tests(void);
 void run_dialog_tests(void);
-void run_slider_ex_tests(void);
+void run_slider_tests(void);
 void run_chip_tests(void);
 void run_spec_tests(void);
 void run_focus_tests(void);
