@@ -20,6 +20,10 @@
 
 /* Enable POSIX features (clock_gettime, ftruncate, struct timespec) */
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+/* macOS may hide mkstemp() and other non-base symbols under strict POSIX */
+#define _DARWIN_C_SOURCE
+#endif
 
 #include "headless.h"
 #include <math.h>
@@ -33,6 +37,9 @@
 
 /* Platform-specific includes for shared memory */
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <stdint.h>
 #include <windows.h>
 #else
 #include <errno.h>
@@ -683,8 +690,123 @@ static void write_le16(uint8_t *p, uint16_t v)
     p[1] = (v >> 8) & 0xFF;
 }
 
-/* Save framebuffer as PNG (uncompressed). Returns true on success. */
-bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
+/* A screenshot being written. A confined path is one a peer named: it must not
+ * lead outside the directory it is in, so the image goes to a new file made
+ * under a unique name next to it, then is renamed onto the name. A rename
+ * replaces a symlink, hard link or reparse point planted under that name
+ * instead of writing through it.
+ */
+typedef struct {
+    FILE *fp;
+    char *tmp; /* Temporary file of a confined write, NULL otherwise */
+} screenshot_file;
+
+/* Open @path for writing a screenshot into @out.
+ *
+ * Returns false on failure.
+ */
+static bool open_screenshot(screenshot_file *out,
+                            const char *path,
+                            bool confined)
+{
+    out->fp = NULL;
+    out->tmp = NULL;
+    if (!confined) {
+        out->fp = fopen(path, "wb");
+        return out->fp != NULL;
+    }
+
+    size_t len = strlen(path);
+    char *tmp = (char *) malloc(len + 32);
+    if (!tmp)
+        return false;
+#ifndef _WIN32
+    /* mkstemp() creates the file with O_EXCL and mode 0600, so a link already
+     * under the name makes it pick another one.
+     */
+    snprintf(tmp, len + 32, "%s.XXXXXX", path);
+    int fd = mkstemp(tmp);
+    if (fd < 0) {
+        free(tmp);
+        return false;
+    }
+    out->fp = fdopen(fd, "wb");
+    if (!out->fp) {
+        close(fd);
+        remove(tmp);
+        free(tmp);
+        return false;
+    }
+#else
+    /* CREATE_NEW fails on any name that exists, a reparse point included */
+    static unsigned long counter;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (int tries = 0; tries < 100 && h == INVALID_HANDLE_VALUE; tries++) {
+        snprintf(tmp, len + 32, "%s.%lx.%lx", path,
+                 (unsigned long) GetCurrentProcessId(), ++counter);
+        h = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
+            break;
+    }
+    if (h == INVALID_HANDLE_VALUE) {
+        free(tmp);
+        return false;
+    }
+    int fd = _open_osfhandle((intptr_t) h, _O_WRONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        DeleteFileA(tmp);
+        free(tmp);
+        return false;
+    }
+    out->fp = _fdopen(fd, "wb");
+    if (!out->fp) {
+        _close(fd);
+        DeleteFileA(tmp);
+        free(tmp);
+        return false;
+    }
+#endif
+    out->tmp = tmp;
+    return true;
+}
+
+/* Close a screenshot opened by open_screenshot(). A confined write that
+ * succeeded (@ok) is renamed onto @path; one that failed is removed.
+ *
+ * Returns true if the screenshot is in place.
+ */
+static bool close_screenshot(screenshot_file *out, const char *path, bool ok)
+{
+    ok = !ferror(out->fp) && ok;
+    if (fclose(out->fp) != 0)
+        ok = false;
+    if (out->tmp) {
+#ifndef _WIN32
+        if (ok && rename(out->tmp, path) != 0)
+            ok = false;
+        if (!ok)
+            remove(out->tmp);
+#else
+        if (ok && !MoveFileExA(out->tmp, path, MOVEFILE_REPLACE_EXISTING))
+            ok = false;
+        if (!ok)
+            DeleteFileA(out->tmp);
+#endif
+        free(out->tmp);
+    }
+    out->fp = NULL;
+    out->tmp = NULL;
+    return ok;
+}
+
+/* Save framebuffer as PNG (uncompressed) to @path, opened as open_screenshot()
+ * does.
+ *
+ * Returns true on success.
+ */
+static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
 {
 #if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer || !path)
@@ -705,9 +827,10 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     if (zlib_size > INT32_MAX)
         return false;
 
-    FILE *fp = fopen(path, "wb");
-    if (!fp)
+    screenshot_file out;
+    if (!open_screenshot(&out, path, confined))
         return false;
+    FILE *fp = out.fp;
 
     uint32_t crc_table[256];
     make_crc_table(crc_table);
@@ -738,10 +861,8 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     /* Prepare raw image data (filter byte + RGBA per row) */
     size_t row_bytes = 1 + (size_t) width * 4;
     uint8_t *raw_data = (uint8_t *) malloc(raw_size);
-    if (!raw_data) {
-        fclose(fp);
-        return false;
-    }
+    if (!raw_data)
+        return close_screenshot(&out, path, false);
 
     /* Convert ARGB to RGBA with filter byte */
     for (int y = 0; y < height; y++) {
@@ -772,8 +893,7 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     uint8_t *zlib_data = (uint8_t *) malloc(zlib_size);
     if (!zlib_data) {
         free(raw_data);
-        fclose(fp);
-        return false;
+        return close_screenshot(&out, path, false);
     }
 
     size_t zlib_pos = 0;
@@ -813,8 +933,7 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     uint8_t *idat = (uint8_t *) malloc(4 + idat_chunk_size);
     if (!idat) {
         free(zlib_data);
-        fclose(fp);
-        return false;
+        return close_screenshot(&out, path, false);
     }
 
     write_be32(idat, (uint32_t) zlib_size);
@@ -840,13 +959,18 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
     write_be32(iend + 8, png_crc(crc_table, iend + 4, 4));
     fwrite(iend, 1, 12, fp);
 
-    bool written = !ferror(fp);
-    return fclose(fp) == 0 && written;
+    return close_screenshot(&out, path, true);
 #else
     (void) ctx;
     (void) path;
+    (void) confined;
     return false;
 #endif
+}
+
+bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
+{
+    return save_png(ctx, path, false);
 }
 
 /* Get pixel color at specified position.
@@ -1014,6 +1138,41 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 #endif
 }
 
+#if HEADLESS_ENABLE_FRAMEBUFFER && !defined(_WIN32)
+/* Whether the object under our SHM name is still the one we mapped. Inode
+ * numbers do not tell shared memory objects apart everywhere (macOS reports the
+ * same one for all of them), so write two values into our own header and look
+ * for both through the name.
+ */
+static bool shm_name_is_ours(iui_port_ctx *ctx)
+{
+    if (!ctx->shm.base || ctx->shm.base == MAP_FAILED)
+        return false;
+    int fd = shm_open(ctx->shm.name, O_RDONLY, 0);
+    if (fd < 0)
+        return false;
+    bool ours = false;
+    struct stat st;
+    if (fstat(fd, &st) == 0 &&
+        (uint64_t) st.st_size >= sizeof(iui_shm_header_t)) {
+        void *map =
+            mmap(NULL, sizeof(iui_shm_header_t), PROT_READ, MAP_SHARED, fd, 0);
+        if (map != MAP_FAILED) {
+            const volatile iui_shm_header_t *named = map;
+            volatile iui_shm_header_t *hdr = ctx->shm.base;
+            uint64_t saved = hdr->timestamp_ns;
+            hdr->timestamp_ns = ~saved;
+            ours = named->timestamp_ns == ~saved;
+            hdr->timestamp_ns = saved;
+            ours = ours && named->timestamp_ns == saved;
+            munmap(map, sizeof(iui_shm_header_t));
+        }
+    }
+    close(fd);
+    return ours;
+}
+#endif
+
 /* Disable shared memory mode. */
 void iui_headless_disable_shm(iui_port_ctx *ctx)
 {
@@ -1033,11 +1192,15 @@ void iui_headless_disable_shm(iui_port_ctx *ctx)
     CloseHandle(ctx->shm.mapping);
     ctx->shm.mapping = NULL;
 #else
+    /* Another host enabled later under the name may have replaced this object
+     * as stale: leave its name alone, unlink only our own.
+     */
+    if (ctx->shm.fd >= 0 && shm_name_is_ours(ctx))
+        shm_unlink(ctx->shm.name);
     if (ctx->shm.base && ctx->shm.base != MAP_FAILED)
         munmap(ctx->shm.base, ctx->shm.size);
     if (ctx->shm.fd >= 0)
         close(ctx->shm.fd);
-    shm_unlink(ctx->shm.name);
     ctx->shm.fd = -1;
 #endif
 
@@ -1076,6 +1239,20 @@ iui_shm_header_t *iui_headless_get_shm_header(iui_port_ctx *ctx)
     return (iui_shm_header_t *) ctx->shm.base;
 }
 
+/* Take a pointer coordinate or scroll delta @v from the peer into @out. A value
+ * that is not finite is refused; one more than @extent past the range [0,
+ * @extent] is clamped, so a window dragged by it stays within reach of the
+ * framebuffer.
+ */
+static bool shm_coord(float v, int extent, float *out)
+{
+    if (!isfinite(v))
+        return false;
+    float e = (float) extent;
+    *out = v < -e ? -e : v > 2.f * e ? 2.f * e : v;
+    return true;
+}
+
 /* Process pending events from the shared memory ring buffer. */
 void iui_headless_process_shm_events(iui_port_ctx *ctx)
 {
@@ -1100,6 +1277,15 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         /* A copy, so the peer cannot change an event while it is handled */
         iui_shm_event_t copy = events[read % IUI_SHM_EVENT_RING_SIZE];
         const iui_shm_event_t *ev = &copy;
+
+        /* A pointer or scroll event whose coordinates are not finite is dropped
+         */
+        bool coords = copy.type >= IUI_SHM_EVENT_MOUSE_MOVE &&
+                      copy.type <= IUI_SHM_EVENT_MOUSE_UP;
+        if ((coords || copy.type == IUI_SHM_EVENT_SCROLL) &&
+            (!shm_coord(copy.x, ctx->width, &copy.x) ||
+             !shm_coord(copy.y, ctx->height, &copy.y)))
+            copy.type = IUI_SHM_EVENT_NONE;
 
         switch (ev->type) {
         case IUI_SHM_EVENT_MOUSE_MOVE:
@@ -1178,7 +1364,7 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
         if (ok) {
             snprintf(path, sizeof(path), "%s/%s", ctx->shm.screenshot_dir,
                      name);
-            ok = iui_headless_save_screenshot(ctx, path);
+            ok = save_png(ctx, path, true);
         }
         hdr->response_status = ok ? IUI_SHM_STATUS_OK : IUI_SHM_STATUS_ERROR;
         break;

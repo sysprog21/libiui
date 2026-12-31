@@ -11,6 +11,7 @@
 /* macOS hides mkdtemp() under strict POSIX */
 #define _DARWIN_C_SOURCE
 #endif
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -20,6 +21,7 @@
 #include "common.h"
 #include "headless-shm.h"
 #include "headless.h"
+#include "port-sw.h"
 #include "port.h"
 
 #ifndef _WIN32
@@ -96,6 +98,39 @@ static void test_shm_private_object(void)
     PASS();
 }
 
+/* A second host enabled under the name of a live one takes the name over;
+ * shutting down the first then leaves the second's name in place.
+ */
+static void test_shm_second_host_keeps_name(void)
+{
+    TEST(shm_second_host_keeps_name);
+    char name[64];
+    iui_port_ctx *first = port_shm_open(name, sizeof(name), "two");
+    ASSERT_NOT_NULL(first);
+    iui_port_ctx *second = g_iui_port.init(64, 48, "shm");
+    ASSERT_NOT_NULL(second);
+    bool enabled = iui_headless_enable_shm(second, name);
+    iui_headless_disable_shm(first);
+    g_iui_port.shutdown(first);
+
+    int fd = shm_open(name, O_RDONLY, 0);
+    bool survives = fd >= 0;
+    if (fd >= 0)
+        close(fd);
+    iui_headless_disable_shm(second);
+    g_iui_port.shutdown(second);
+    fd = shm_open(name, O_RDONLY, 0);
+    bool removed = fd < 0;
+    if (fd >= 0)
+        close(fd);
+    shm_unlink(name);
+
+    ASSERT_TRUE(enabled);
+    ASSERT_TRUE(survives);
+    ASSERT_TRUE(removed);
+    PASS();
+}
+
 /* Send screenshot command @file and return the response status */
 static uint32_t port_shm_screenshot(iui_port_ctx *port, const char *file)
 {
@@ -109,36 +144,48 @@ static uint32_t port_shm_screenshot(iui_port_ctx *port, const char *file)
 }
 
 /* The peer names a screenshot file in the directory the host chose; it cannot
- * pick another path.
+ * pick another path. The screenshot directory sits in a fresh one of the test's
+ * own, so a path that escapes it lands where nothing else lives.
  */
 static void test_shm_screenshot_confined(void)
 {
     TEST(shm_screenshot_confined);
-    char name[64], dir[] = "/tmp/libiui_test_shotXXXXXX";
-    ASSERT_NOT_NULL(mkdtemp(dir));
-    char outside[sizeof(dir) + 16], inside[sizeof(dir) + 16];
+    char name[64], top[] = "/tmp/libiui_test_shotXXXXXX";
+    ASSERT_NOT_NULL(mkdtemp(top));
+    char dir[sizeof(top) + 16], outside[sizeof(top) + 32];
+    char inside[sizeof(top) + 32];
+    snprintf(dir, sizeof(dir), "%s/shots", top);
     snprintf(outside, sizeof(outside), "%s/../escape.png", dir);
     snprintf(inside, sizeof(inside), "%s/ok.png", dir);
+    bool made = mkdir(dir, 0700) == 0;
 
-    iui_port_ctx *port = port_shm_open(name, sizeof(name), "shot");
-    ASSERT_NOT_NULL(port);
+    iui_port_ctx *port =
+        made ? port_shm_open(name, sizeof(name), "shot") : NULL;
+    uint32_t no_dir = IUI_SHM_STATUS_OK, absolute = IUI_SHM_STATUS_OK;
+    uint32_t dotdot = IUI_SHM_STATUS_OK, parent = IUI_SHM_STATUS_OK;
+    uint32_t plain = IUI_SHM_STATUS_ERROR;
+    if (port) {
+        /* No directory set: refused */
+        no_dir = port_shm_screenshot(port, "ok.png");
+        iui_headless_set_shm_screenshot_dir(port, dir);
+        absolute = port_shm_screenshot(port, outside);
+        dotdot = port_shm_screenshot(port, "../escape.png");
+        parent = port_shm_screenshot(port, "..");
+        plain = port_shm_screenshot(port, "ok.png");
+        iui_headless_disable_shm(port);
+        g_iui_port.shutdown(port);
+    }
 
-    /* No directory set: refused */
-    uint32_t no_dir = port_shm_screenshot(port, "ok.png");
-    iui_headless_set_shm_screenshot_dir(port, dir);
-    uint32_t absolute = port_shm_screenshot(port, outside);
-    uint32_t dotdot = port_shm_screenshot(port, "../escape.png");
-    uint32_t parent = port_shm_screenshot(port, "..");
-    uint32_t plain = port_shm_screenshot(port, "ok.png");
-    iui_headless_disable_shm(port);
-    g_iui_port.shutdown(port);
-
+    /* Everything under @top was made by this test */
     bool saved = access(inside, F_OK) == 0;
     remove(inside);
     bool escaped = access(outside, F_OK) == 0;
     remove(outside);
     rmdir(dir);
+    rmdir(top);
 
+    ASSERT_TRUE(made);
+    ASSERT_NOT_NULL(port);
     ASSERT_EQ(no_dir, IUI_SHM_STATUS_ERROR);
     ASSERT_EQ(absolute, IUI_SHM_STATUS_ERROR);
     ASSERT_EQ(dotdot, IUI_SHM_STATUS_ERROR);
@@ -146,6 +193,81 @@ static void test_shm_screenshot_confined(void)
     ASSERT_EQ(plain, IUI_SHM_STATUS_OK);
     ASSERT_TRUE(saved);
     ASSERT_FALSE(escaped);
+    PASS();
+}
+
+/* Count the entries of @dir other than . and .., or -1 if it cannot be read */
+static int port_dir_entries(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return -1;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)))
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0)
+            n++;
+    closedir(d);
+    return n;
+}
+
+/* A symlink or hard link planted under the requested name in the screenshot
+ * directory is replaced, not written through: the file it leads to stays
+ * untouched and the name holds a regular file of its own. A write that fails,
+ * here onto a directory, leaves no temporary file behind either.
+ */
+static void test_shm_screenshot_no_links(void)
+{
+    TEST(shm_screenshot_no_links);
+    char name[64], dir[] = "/tmp/libiui_test_linkXXXXXX";
+    ASSERT_NOT_NULL(mkdtemp(dir));
+    char target[sizeof(dir) + 16], sym[sizeof(dir) + 16];
+    char hard[sizeof(dir) + 16], sub[sizeof(dir) + 16];
+    snprintf(target, sizeof(target), "%s.target", dir);
+    snprintf(sub, sizeof(sub), "%s/sub.png", dir);
+    snprintf(sym, sizeof(sym), "%s/sym.png", dir);
+    snprintf(hard, sizeof(hard), "%s/hard.png", dir);
+    FILE *fp = fopen(target, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("keep", fp);
+    fclose(fp);
+    bool planted = symlink(target, sym) == 0 && link(target, hard) == 0 &&
+                   mkdir(sub, 0700) == 0;
+
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "link");
+    uint32_t via_sym = IUI_SHM_STATUS_ERROR, via_hard = IUI_SHM_STATUS_ERROR;
+    uint32_t onto_dir = IUI_SHM_STATUS_OK;
+    if (port) {
+        iui_headless_set_shm_screenshot_dir(port, dir);
+        via_sym = port_shm_screenshot(port, "sym.png");
+        via_hard = port_shm_screenshot(port, "hard.png");
+        onto_dir = port_shm_screenshot(port, "sub.png");
+        iui_headless_disable_shm(port);
+        g_iui_port.shutdown(port);
+    }
+
+    struct stat st = {0}, st_sym = {0}, st_hard = {0};
+    bool kept = stat(target, &st) == 0 && st.st_size == 4 && st.st_nlink == 1;
+    bool sym_own = lstat(sym, &st_sym) == 0 && S_ISREG(st_sym.st_mode) &&
+                   st_sym.st_size > 4;
+    bool hard_own = lstat(hard, &st_hard) == 0 && S_ISREG(st_hard.st_mode) &&
+                    st_hard.st_nlink == 1 && st_hard.st_size > 4;
+    int entries = port_dir_entries(dir);
+    remove(sym);
+    remove(hard);
+    rmdir(sub);
+    remove(target);
+    rmdir(dir);
+
+    ASSERT_TRUE(planted);
+    ASSERT_NOT_NULL(port);
+    ASSERT_EQ(via_sym, IUI_SHM_STATUS_OK);
+    ASSERT_EQ(via_hard, IUI_SHM_STATUS_OK);
+    ASSERT_TRUE(kept);
+    ASSERT_TRUE(sym_own);
+    ASSERT_TRUE(hard_own);
+    ASSERT_EQ(onto_dir, IUI_SHM_STATUS_ERROR);
+    ASSERT_EQ(entries, 3);
     PASS();
 }
 
@@ -241,7 +363,79 @@ static void test_shm_input_queues(void)
     ASSERT_NEAR(scroll, 3.f, 0.001f);
     PASS();
 }
+
+/* Pointer coordinates the peer sends are finite and near the framebuffer: an
+ * infinite or NaN one is dropped, a huge one clamped.
+ */
+static void test_shm_pointer_bounded(void)
+{
+    TEST(shm_pointer_bounded);
+    char name[64];
+    iui_port_ctx *port = port_shm_open(name, sizeof(name), "ptr");
+    ASSERT_NOT_NULL(port);
+    iui_shm_header_t *hdr = iui_headless_get_shm_header(port);
+    iui_shm_event_t *events = iui_shm_get_events(hdr);
+    const iui_shm_event_t batch[] = {
+        {.type = IUI_SHM_EVENT_MOUSE_MOVE, .x = 10.f, .y = 20.f},
+        {.type = IUI_SHM_EVENT_MOUSE_MOVE, .x = INFINITY, .y = 5.f},
+        {.type = IUI_SHM_EVENT_MOUSE_DOWN, .x = NAN, .y = 5.f, .key = 1},
+        {.type = IUI_SHM_EVENT_SCROLL, .y = -INFINITY},
+    };
+    for (unsigned i = 0; i < 4; i++)
+        events[i] = batch[i];
+    hdr->event_write_idx = 4;
+    iui_port_input in = {0};
+    g_iui_port.poll_events(port);
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    float kept_x = in.mouse_x, kept_y = in.mouse_y, scroll = in.scroll_y;
+    uint8_t pressed = in.mouse_pressed;
+
+    events[4] = (iui_shm_event_t) {
+        .type = IUI_SHM_EVENT_MOUSE_MOVE, .x = 1e30f, .y = -1e30f};
+    hdr->event_write_idx = 5;
+    g_iui_port.poll_events(port);
+    g_iui_port.poll_events(port);
+    g_iui_port.get_input(port, &in);
+    iui_headless_disable_shm(port);
+    g_iui_port.shutdown(port);
+
+    ASSERT_NEAR(kept_x, 10.f, 0.001f);
+    ASSERT_NEAR(kept_y, 20.f, 0.001f);
+    ASSERT_NEAR(scroll, 0.f, 0.001f);
+    ASSERT_EQ(pressed, 0);
+    ASSERT_NEAR(in.mouse_x, 128.f, 0.001f);
+    ASSERT_NEAR(in.mouse_y, -48.f, 0.001f);
+    PASS();
+}
 #endif /* !_WIN32 */
+
+/* The rasterizer clips far-off or NaN shapes before converting them to pixels:
+ * a box spanning the framebuffer from far outside still fills it, and a NaN one
+ * draws nothing.
+ */
+static void test_raster_far_coords(void)
+{
+    TEST(raster_far_coords);
+    static uint32_t fb[16 * 16];
+    memset(fb, 0, sizeof(fb));
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+    iui_raster_rounded_rect(&r, NAN, 0.f, 16.f, 16.f, 0.f, 0xFF00FF00);
+    iui_raster_rounded_rect(&r, 0.f, 0.f, 16.f, NAN, 4.f, 0xFF00FF00);
+    iui_raster_circle_fill(&r, 8.f, 8.f, NAN, 0xFF00FF00);
+    iui_raster_circle_stroke(&r, NAN, 8.f, 4.f, 1.f, 0xFF00FF00);
+    uint32_t after_nan = fb[8 * 16 + 8];
+    iui_raster_rounded_rect(&r, -1e30f, -1e30f, 2e30f, 2e30f, 4.f, 0xFF0000FF);
+    uint32_t far_box = fb[8 * 16 + 8];
+    iui_raster_capsule(&r, -1e30f, 4.f, 1e30f, 4.f, INFINITY, 0xFF0000FF);
+    iui_raster_circle_fill(&r, 8.f, 8.f, 1e30f, 0xFF0000FF);
+    iui_raster_arc(&r, 8.f, 8.f, 1e30f, 0.f, 1.f, 2.f, 0xFF0000FF);
+
+    ASSERT_EQ(after_nan, 0u);
+    ASSERT_EQ(far_box, 0xFF0000FFu);
+    PASS();
+}
 
 /* The port key queue keeps order and drops only on overflow */
 static void test_port_key_queue(void)
@@ -275,10 +469,14 @@ void run_port_tests(void)
     SECTION_BEGIN("Ports");
 #ifndef _WIN32
     test_shm_private_object();
+    test_shm_second_host_keeps_name();
     test_shm_screenshot_confined();
+    test_shm_screenshot_no_links();
     test_shm_event_indices_bounded();
     test_shm_input_queues();
+    test_shm_pointer_bounded();
 #endif
+    test_raster_far_coords();
     test_port_key_queue();
     SECTION_END();
 }
