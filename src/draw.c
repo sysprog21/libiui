@@ -950,6 +950,12 @@ bool iui_push_edge_clip(iui_context *ctx, iui_rect_t rect)
     return push_clip_area(ctx, clip_finite(rect));
 }
 
+bool iui_push_screen_clip(iui_context *ctx)
+{
+    return iui_push_clip_unbounded(
+        ctx, (iui_rect_t) {0, 0, (float) UINT16_MAX, (float) UINT16_MAX});
+}
+
 void iui_pop_clip(iui_context *ctx)
 {
     if (!ctx || ctx->clip.depth <= ctx->window_clip_depth)

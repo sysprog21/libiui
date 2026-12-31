@@ -177,9 +177,12 @@ bool iui_overlay_pressed_outside(iui_context *ctx,
                                  iui_rect_t rect,
                                  iui_rect_t also)
 {
-    /* Tested where the press landed, not where the pointer moved on to */
+    /* Tested where the press landed, not where the pointer moved on to, and
+     * against the part of @rect the clip shows
+     */
     iui_vec2 press = ctx->left_press_pos;
-    if (!(ctx->mouse_pressed & IUI_MOUSE_LEFT) || in_rect(&rect, press) ||
+    iui_rect_t visible = iui_clip_visible(ctx, rect);
+    if (!(ctx->mouse_pressed & IUI_MOUSE_LEFT) || in_rect(&visible, press) ||
         in_rect(&also, press))
         return false;
 

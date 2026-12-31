@@ -78,8 +78,8 @@ static void textfield_draw_icons(iui_context *ctx,
         float cx = trailing_rect.x + trailing_rect.width * 0.5f;
         float cy = trailing_rect.y + trailing_rect.height * 0.5f;
 
-        /* Trailing icon hover effect */
-        if (!opts->disabled && in_rect(&trailing_rect, ctx->mouse_pos)) {
+        /* Trailing icon hover effect, unless a surface above takes the input */
+        if (!opts->disabled && iui_pointer_in(ctx, trailing_rect)) {
             uint32_t hover = iui_state_layer(icon_color, IUI_STATE_HOVER_ALPHA);
             iui_emit_box(ctx, trailing_rect, icon_size * 0.5f, hover);
         }
@@ -1038,9 +1038,11 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
             is_open = false;
         }
 
-        /* A press outside the field and the visible menu closes it */
-        if (iui_overlay_pressed_outside(
-                ctx, owner, iui_clip_visible(ctx, menu_rect), field_rect))
+        /* A press outside the visible field and menu closes it. The field is
+         * trimmed here: the second area is tested as given.
+         */
+        if (iui_overlay_pressed_outside(ctx, owner, menu_rect,
+                                        iui_clip_visible(ctx, field_rect)))
             is_open = false;
 
         iui_overlay_modal_end(ctx, owner, is_open);

@@ -351,6 +351,10 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     float animated_x = x - drawer_width * (1.0f - state->anim_progress);
     iui_rect_t drawer_rect = {animated_x, y, drawer_width, height};
 
+    /* The scrim and surface are drawn over the screen, not clipped to a window
+     * the drawer is begun in.
+     */
+    bool screen_clipped = iui_push_screen_clip(ctx);
     if (state->modal) {
         /* The drawer's modal blocks the whole screen, so scrim everything from
          * the top down to the drawer's bottom edge, also above a drawer placed
@@ -359,19 +363,14 @@ bool iui_nav_drawer_begin(iui_context *ctx,
          */
         iui_draw_scrim(ctx, (iui_rect_t) {0, 0, 10000.f, y + height},
                        state->anim_progress);
-
-        /* A left press on the scrim closes the drawer and is consumed so it
-         * does not reach the content behind it.
-         */
-        if (state->open && iui_overlay_pressed_outside(ctx, state, drawer_rect,
-                                                       (iui_rect_t) {0}))
-            state->open = false;
     } else {
         iui_push_layer(ctx, &state->layer_id);
     }
 
     /* Draw drawer background */
     iui_emit_box(ctx, drawer_rect, 0.f, ctx->colors.surface);
+    if (screen_clipped)
+        iui_pop_clip(ctx);
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_NAV_DRAWER, drawer_rect, 0.f);
@@ -381,6 +380,13 @@ bool iui_nav_drawer_begin(iui_context *ctx,
 
     /* Clip drawer content to the drawer, not to a window it is begun in */
     state->clipped = iui_push_edge_clip(ctx, drawer_rect);
+
+    /* A left press on the scrim closes a modal drawer and is consumed so it
+     * does not reach the content behind it.
+     */
+    if (state->modal && state->open &&
+        iui_overlay_pressed_outside(ctx, state, drawer_rect, (iui_rect_t) {0}))
+        state->open = false;
 
     /* Store animated x for items */
     state->x = animated_x;
@@ -610,21 +616,16 @@ bool iui_side_sheet_begin(iui_context *ctx,
     /* Animate from right edge */
     float animated_x = screen_width - (sheet_width * state->anim_progress);
 
+    /* The scrim, border, shadow and surface are drawn over the screen, not
+     * clipped to a window the sheet is begun in.
+     */
+    bool screen_clipped = iui_push_screen_clip(ctx);
+
     /* Draw scrim for modal sheet */
-    if (state->modal && state->anim_progress > 0.01f) {
+    bool scrim = state->modal && state->anim_progress > 0.01f;
+    if (scrim)
         iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
                        state->anim_progress);
-
-        /* A left press on the scrim closes the sheet and is consumed so it does
-         * not reach the content behind it, as for the drawer and bottom sheet.
-         * Only the top owner handles it: a menu open inside the sheet closes
-         * first.
-         */
-        iui_rect_t sheet_rect = {animated_x, 0, sheet_width, sheet_height};
-        if (iui_overlay_pressed_outside(ctx, state, sheet_rect,
-                                        (iui_rect_t) {0}))
-            iui_side_sheet_close(state);
-    }
 
     /* Draw sheet background (surface color, elevated slightly if standard) */
     iui_rect_t sheet_rect = {animated_x, 0, sheet_width, sheet_height};
@@ -639,6 +640,8 @@ bool iui_side_sheet_begin(iui_context *ctx,
 
     iui_draw_elevated_box(ctx, sheet_rect, 0.f, elevation,
                           ctx->colors.surface_container_low);
+    if (screen_clipped)
+        iui_pop_clip(ctx);
 
     /* Register blocking region for both modal and standard sheets */
     iui_register_blocking_region(ctx, sheet_rect);
@@ -664,6 +667,14 @@ bool iui_side_sheet_begin(iui_context *ctx,
 
     /* Clip sheet content to the sheet, not to a window it is begun in */
     state->clipped = iui_push_edge_clip(ctx, sheet_rect);
+
+    /* A left press on the scrim closes the sheet and is consumed so it does not
+     * reach the content behind it, as for the drawer and bottom sheet. Only the
+     * top owner handles it: a menu open inside the sheet closes first.
+     */
+    if (scrim &&
+        iui_overlay_pressed_outside(ctx, state, sheet_rect, (iui_rect_t) {0}))
+        iui_side_sheet_close(state);
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_SIDE_SHEET, sheet_rect, 0.f);

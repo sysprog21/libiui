@@ -742,6 +742,146 @@ static void test_drawer_in_window_not_clipped_to_it(void)
     PASS();
 }
 
+/* A press on a modal drawer begun inside a smaller window, outside that window,
+ * is on the drawer: it does not close it. A press beside it does.
+ */
+static void test_modal_drawer_in_window_press(void)
+{
+    TEST(modal_drawer_in_window_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    float press_x[] = {0.f, 40.f, 600.f};
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame > 0) {
+            iui_update_mouse_pos(ctx, press_x[frame], 500.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
+            iui_nav_drawer_end(ctx, &drawer);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        ASSERT_EQ(drawer.open, frame < 2);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Boxes drawn, each with the clip in effect when it was drawn */
+#define CLIP_BOX_LOG_SIZE 256
+static struct {
+    iui_rect_t rect;
+    uint16_t clip[4];
+} g_clip_box_log[CLIP_BOX_LOG_SIZE];
+static int g_clip_box_count;
+
+static void log_box_with_clip(iui_rect_t rect,
+                              float r,
+                              uint32_t color,
+                              void *user)
+{
+    (void) r, (void) color, (void) user;
+    if (g_clip_box_count < CLIP_BOX_LOG_SIZE) {
+        g_clip_box_log[g_clip_box_count].rect = rect;
+        g_clip_box_log[g_clip_box_count].clip[0] = g_last_clip_min_x;
+        g_clip_box_log[g_clip_box_count].clip[1] = g_last_clip_min_y;
+        g_clip_box_log[g_clip_box_count].clip[2] = g_last_clip_max_x;
+        g_clip_box_log[g_clip_box_count].clip[3] = g_last_clip_max_y;
+        g_clip_box_count++;
+    }
+}
+
+/* True if a box was drawn at @rect with a clip that shows all of its on-screen
+ * part
+ */
+static bool box_drawn_whole(iui_rect_t rect)
+{
+    float minx = fmaxf(rect.x, 0.f), miny = fmaxf(rect.y, 0.f);
+    float maxx = fminf(rect.x + rect.width, (float) UINT16_MAX);
+    float maxy = fminf(rect.y + rect.height, (float) UINT16_MAX);
+    for (int i = 0; i < g_clip_box_count; i++) {
+        iui_rect_t r = g_clip_box_log[i].rect;
+        const uint16_t *c = g_clip_box_log[i].clip;
+        if (r.x == rect.x && r.y == rect.y && r.width == rect.width &&
+            r.height == rect.height)
+            return c[0] <= minx && c[1] <= miny && c[2] >= maxx && c[3] >= maxy;
+    }
+    return false;
+}
+
+/* Begin a 400x300 window on an 800x600 screen for a surface at its edge */
+static void edge_surface_frame_begin(iui_context *ctx)
+{
+    g_clip_box_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+}
+
+static void edge_surface_frame_end(iui_context *ctx)
+{
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* A drawer or sheet begun inside a smaller window draws its scrim, surface and
+ * the side sheet's border over the screen, not clipped to that window
+ */
+static void test_edge_surfaces_drawn_past_window(void)
+{
+    TEST(edge_surfaces_drawn_past_window);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = log_box_with_clip;
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 10000.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {0, 0, IUI_NAV_DRAWER_WIDTH, 600.f}));
+
+    iui_side_sheet_state side = {.open = true, .anim_progress = 1.f};
+    float side_x = 800.f - IUI_SIDE_SHEET_WIDTH;
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
+    iui_side_sheet_end(ctx, &side);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {side_x - 1.f, 0, 1.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {side_x, 0, IUI_SIDE_SHEET_WIDTH, 600.f}));
+
+    side = (iui_side_sheet_state) {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
+    iui_side_sheet_end(ctx, &side);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
+    ASSERT_TRUE(
+        box_drawn_whole((iui_rect_t) {side_x, 0, IUI_SIDE_SHEET_WIDTH, 600.f}));
+
+    iui_bottom_sheet_state bottom = {
+        .modal = true, .open = true, .anim_progress = 1.f, .height = 200.f};
+    edge_surface_frame_begin(ctx);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &bottom, 800.f, 600.f));
+    iui_bottom_sheet_end(ctx, &bottom);
+    edge_surface_frame_end(ctx);
+    ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
+
+    free(buffer);
+    PASS();
+}
+
 void run_navigation_tests(void)
 {
     SECTION_BEGIN("Navigation Components");
@@ -759,6 +899,8 @@ void run_navigation_tests(void)
     test_nav_drawer_divider_between_items();
     test_nav_drawer_closed();
     test_drawer_in_window_not_clipped_to_it();
+    test_modal_drawer_in_window_press();
+    test_edge_surfaces_drawn_past_window();
 
     /* Nav Rail tests */
     test_nav_rail_basic();

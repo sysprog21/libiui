@@ -566,16 +566,12 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     float sheet_y = screen_height - current_height;
 
     if (state->modal) {
+        /* Over the screen, not clipped to a window the sheet is begun in */
+        bool screen_clipped = iui_push_screen_clip(ctx);
         iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
                        state->anim_progress);
-
-        /* A left press on the scrim closes the sheet and is consumed so it does
-         * not reach the content behind it.
-         */
-        iui_rect_t sheet_rect = {0, sheet_y, screen_width, current_height};
-        if (state->open && iui_overlay_pressed_outside(ctx, state, sheet_rect,
-                                                       (iui_rect_t) {0}))
-            state->open = false;
+        if (screen_clipped)
+            iui_pop_clip(ctx);
     } else {
         iui_push_layer(ctx, &state->layer_id);
     }
@@ -657,6 +653,15 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
         iui_overlay_modal_end(ctx, state, true);
         return false; /* clip overflow: abort sheet content */
     }
+
+    /* A left press on the scrim closes a modal sheet and is consumed so it does
+     * not reach the content behind it. The content clip shows the sheet below
+     * the drag handle; the handle strip is the second area.
+     */
+    iui_rect_t handle_strip = {0, sheet_y, screen_width, content_y - sheet_y};
+    if (state->modal && state->open &&
+        iui_overlay_pressed_outside(ctx, state, content_rect, handle_strip))
+        state->open = false;
 
     return true;
 }

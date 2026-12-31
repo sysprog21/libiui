@@ -1287,6 +1287,57 @@ static void test_two_dropdowns_are_independent(void)
     PASS();
 }
 
+/* One frame of a dropdown in a window, with the clip hiding the right half of
+ * its field.
+ *
+ * Returns the whole field rect.
+ */
+static iui_rect_t dropdown_half_clipped_frame(iui_context *ctx, int *selected)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+    iui_rect_t field = iui_get_layout_rect(ctx);
+    field.height = IUI_DROPDOWN_HEIGHT;
+    bool clipped = iui_push_clip(
+        ctx, (iui_rect_t) {field.x, field.y, field.width * 0.5f, 800.f});
+    iui_dropdown_options options = {
+        .options = g_dropdown_items,
+        .option_count = 10,
+        .selected_index = selected,
+    };
+    iui_dropdown(ctx, &options);
+    if (clipped)
+        iui_pop_clip(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return field;
+}
+
+/* A press on the part of the field the clip hides is outside the dropdown: it
+ * closes the menu as a press anywhere else outside it does.
+ */
+static void test_dropdown_hidden_field_closes(void)
+{
+    TEST(dropdown_hidden_field_closes);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    iui_rect_t field = dropdown_half_clipped_frame(ctx, &selected);
+    test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
+    dropdown_half_clipped_frame(ctx, &selected);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    test_simulate_click(ctx, field.x + field.width * 0.75f, field.y + 5.f);
+    dropdown_half_clipped_frame(ctx, &selected);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(selected, 0);
+
+    free(buffer);
+    PASS();
+}
+
 /* A consumed click whose release never arrives (button released outside the
  * window) must not swallow the release of the next click.
  */
@@ -1885,6 +1936,77 @@ static void test_textfield_measures_text_once(void)
 
 /* Test Suite Runner */
 
+/* One frame of a text field with a trailing icon, optionally covered by a
+ * standard surface registered after it.
+ *
+ * Returns the trailing icon rect.
+ */
+static iui_rect_t trailing_icon_frame(iui_context *ctx,
+                                      char *text,
+                                      size_t size,
+                                      iui_edit_state *state,
+                                      bool covered)
+{
+    iui_textfield_options opts = {.trailing_icon = IUI_TEXTFIELD_ICON_CLEAR};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    float icon = ctx->font_height, pad = ctx->padding;
+    iui_rect_t trailing = {
+        ctx->layout.x + ctx->layout.width - icon - pad * 0.5f,
+        ctx->layout.y + (IUI_TEXTFIELD_HEIGHT - icon) * 0.5f, icon, icon};
+    iui_textfield(ctx, text, size, state, &opts);
+    iui_end_window(ctx);
+    int layer = 0;
+    if (covered && iui_push_layer(ctx, &layer)) {
+        iui_register_blocking_region(ctx, (iui_rect_t) {0, 0, 400, 300});
+        iui_remove_layer(ctx, layer);
+    }
+    iui_end_frame(ctx);
+    return trailing;
+}
+
+/* True if a box was logged exactly at @rect */
+static bool box_logged_at(iui_rect_t rect)
+{
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (r.x == rect.x && r.y == rect.y && r.width == rect.width &&
+            r.height == rect.height)
+            return true;
+    }
+    return false;
+}
+
+/* The trailing icon shows its hover layer only when the pointer reaches it: not
+ * under a surface drawn above the field
+ */
+static void test_textfield_trailing_hover_blocked(void)
+{
+    TEST(textfield_trailing_hover_blocked);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    char text[16] = "";
+    iui_edit_state state = {0};
+
+    iui_rect_t trailing =
+        trailing_icon_frame(ctx, text, sizeof(text), &state, false);
+    iui_update_mouse_pos(ctx, trailing.x + trailing.width * 0.5f,
+                         trailing.y + trailing.height * 0.5f);
+    g_box_log_count = 0;
+    trailing_icon_frame(ctx, text, sizeof(text), &state, true);
+    ASSERT_TRUE(box_logged_at(trailing));
+
+    /* Covered since the last frame */
+    g_box_log_count = 0;
+    trailing_icon_frame(ctx, text, sizeof(text), &state, true);
+    ASSERT_FALSE(box_logged_at(trailing));
+
+    free(buffer);
+    PASS();
+}
+
 /* A focused search bar loses its focus on a press outside it, also when the
  * pointer moved onto the bar before the frame ran
  */
@@ -1934,6 +2056,7 @@ void run_input_tests(void)
     test_dropdown_draws_arrow();
     test_dropdown_menu_draws_on_open();
     test_two_dropdowns_are_independent();
+    test_dropdown_hidden_field_closes();
     test_consumed_click_lost_release();
     test_release_then_press_in_one_frame();
     test_port_batched_release_then_press();
@@ -1957,6 +2080,7 @@ void run_input_tests(void)
     test_textfield_advances_full_height();
     test_textfield_clips_text();
     test_search_bar_scrolls_long_query();
+    test_textfield_trailing_hover_blocked();
     test_search_bar_focus_at_press_point();
     test_textfield_measures_text_once();
     SECTION_END();

@@ -247,8 +247,7 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
          * close it.
          */
         iui_rect_t menu_rect = {menu->x, menu->y, menu->width, menu->height};
-        if (iui_overlay_pressed_outside(
-                ctx, menu, iui_clip_visible(ctx, menu_rect), (iui_rect_t) {0}))
+        if (iui_overlay_pressed_outside(ctx, menu, menu_rect, (iui_rect_t) {0}))
             iui_menu_close(menu);
     }
 

@@ -2069,18 +2069,6 @@ static void test_fullscreen_dialog_content_layout(void)
     PASS();
 }
 
-static float g_action_x, g_action_y;
-static void capture_action_text(float x,
-                                float y,
-                                const char *text,
-                                uint32_t color,
-                                void *user)
-{
-    (void) color, (void) user;
-    if (!strcmp(text, "Undo"))
-        g_action_x = x, g_action_y = y;
-}
-
 /* Draw a button row and a rich tooltip anchored to it */
 static bool rich_tooltip_frame(iui_context *ctx)
 {
@@ -2102,7 +2090,7 @@ static void test_rich_tooltip_action_reachable(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    ctx->renderer.draw_text = capture_action_text;
+    ctx->renderer.draw_text = test_log_draw_text;
 
     /* Hover the anchor row to show the tooltip */
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -2111,14 +2099,17 @@ static void test_rich_tooltip_action_reachable(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
     iui_update_mouse_pos(ctx, row.x + 10.f, row.y + 5.f);
-    g_action_x = g_action_y = -1.f;
+    g_text_log_count = 0;
     ASSERT_FALSE(rich_tooltip_frame(ctx));
-    ASSERT_TRUE(g_action_y > row.y + row.height);
+    const test_text_entry *action = test_find_logged_text("Undo");
+    ASSERT_NOT_NULL(action);
+    float action_x = action->x, action_y = action->y;
+    ASSERT_TRUE(action_y > row.y + row.height);
 
     /* Move through the gap onto the action, then press and release */
-    iui_update_mouse_pos(ctx, g_action_x + 4.f, row.y + row.height + 2.f);
+    iui_update_mouse_pos(ctx, action_x + 4.f, row.y + row.height + 2.f);
     ASSERT_FALSE(rich_tooltip_frame(ctx));
-    iui_update_mouse_pos(ctx, g_action_x + 4.f, g_action_y + 4.f);
+    iui_update_mouse_pos(ctx, action_x + 4.f, action_y + 4.f);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     ASSERT_FALSE(rich_tooltip_frame(ctx));
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
@@ -2126,9 +2117,9 @@ static void test_rich_tooltip_action_reachable(void)
 
     /* Leaving both anchor and tooltip closes it */
     iui_update_mouse_pos(ctx, 390.f, 390.f);
-    g_action_y = -1.f;
+    g_text_log_count = 0;
     rich_tooltip_frame(ctx);
-    ASSERT_TRUE(g_action_y < 0.f);
+    ASSERT_NULL(test_find_logged_text("Undo"));
 
     free(buffer);
     PASS();
@@ -2213,23 +2204,9 @@ static void test_time_picker_24h_inner_ring(void)
 #define OVERLAY_SW 800.f
 #define OVERLAY_SH 600.f
 
-/* Text locator: records where @g_find_label is drawn */
-static const char *g_find_label;
+/* Where overlay_settle() last saw its label drawn */
 static float g_find_x, g_find_y;
 static bool g_found;
-
-static void find_label_text(float x,
-                            float y,
-                            const char *text,
-                            uint32_t color,
-                            void *user)
-{
-    (void) color, (void) user;
-    if (g_find_label && text && !strcmp(text, g_find_label)) {
-        g_find_x = x, g_find_y = y;
-        g_found = true;
-    }
-}
 
 /* Draw a pinned window placed so its first button covers (x, y), and report
  * whether that button was clicked. Each @name keeps its first placement.
@@ -2336,17 +2313,21 @@ static void overlay_settle(iui_context *ctx,
 {
     void (*saved)(float, float, const char *, uint32_t, void *) =
         ctx->renderer.draw_text;
-    ctx->renderer.draw_text = find_label_text;
-    g_find_label = label;
+    ctx->renderer.draw_text = test_log_draw_text;
     g_found = false;
     iui_update_mouse_pos(ctx, -100.f, -100.f);
     for (int i = 0; i < 2; i++) {
+        g_text_log_count = 0;
         iui_begin_frame(ctx, 1.f / 60.f);
         draw(ctx, state);
         iui_end_frame(ctx);
+        const test_text_entry *e = test_find_logged_text(label);
+        if (e) {
+            g_find_x = e->x, g_find_y = e->y;
+            g_found = true;
+        }
     }
     ctx->renderer.draw_text = saved;
-    g_find_label = NULL;
 }
 
 static int draw_dialog(iui_context *ctx, void *state)

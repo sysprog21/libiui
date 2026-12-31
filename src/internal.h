@@ -1211,6 +1211,12 @@ bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect);
  */
 bool iui_push_edge_clip(iui_context *ctx, iui_rect_t rect);
 
+/* Clip to the whole screen, not intersected with the current clip, for the
+ * scrim, shadow and surface of a surface at the screen edge begun inside a
+ * window. Pair with iui_pop_clip(); returns false if the clip stack is full.
+ */
+bool iui_push_screen_clip(iui_context *ctx);
+
 /* Apply the top of the clip stack (or no clip when empty) to the renderer and
  * the ink bounds
  */
@@ -1764,10 +1770,13 @@ bool iui_overlay_modal_enter(iui_context *ctx, const void *owner, bool open);
  */
 void iui_overlay_modal_end(iui_context *ctx, const void *owner, bool open);
 
-/* A new left press landed outside @rect and @also (pass an empty rect if there
- * is no second area) while @owner is the top owner, and came after it opened:
- * the press is consumed and the caller closes the overlay. Clicks outside an
- * overlay below the top one belong to the overlay above it.
+/* A new left press landed outside the part of @rect the current clip shows and
+ * outside @also, taken as is (pass an empty rect if there is no second area),
+ * while @owner is the top owner, and came after it opened: the press is
+ * consumed and the caller closes the overlay. Clicks outside an overlay below
+ * the top one belong to the overlay above it. A surface at the screen edge
+ * tests this under its own iui_push_edge_clip(), not the clip of a window it is
+ * begun in.
  */
 bool iui_overlay_pressed_outside(iui_context *ctx,
                                  const void *owner,
