@@ -596,6 +596,9 @@ bool iui_range_slider(iui_context *ctx,
     slider_draw_thumb(ctx, high_x, center_y,
                       dragging_high ? pressed_half : half, colors.handle);
 
+    /* MD3 validation uses the final low thumb's touch target */
+    touch_low =
+        slider_thumb_touch(low_x, center_y, dragging_low ? pressed_half : half);
     iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_low, touch_low.height * 0.5f);
     iui_newline(ctx);
 

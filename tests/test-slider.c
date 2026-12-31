@@ -549,7 +549,62 @@ static void test_slider_stacked_windows(void)
     PASS();
 }
 
-/* Test Suite Runner */
+/* Test Suite Runner One frame of a 0..100 range slider with steps of 10 in the
+ * window slider_frame() uses.
+ *
+ * Returns the center x of the thumb the MD3 tracker recorded.
+ */
+static float range_slider_tracked_frame(iui_context *ctx,
+                                        iui_range_slider_state *rs,
+                                        iui_rect_t *row)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    if (row)
+        *row = iui_get_layout_rect(ctx);
+    iui_range_slider(ctx, rs, 0.f, 100.f, 10.f, NULL);
+    float x = -1.f;
+    for (int i = 0; i < ctx->md3.count; i++) {
+        iui_rect_t b = ctx->md3.components[i].bounds;
+        if (ctx->md3.components[i].type == IUI_MD3_COMP_SLIDER)
+            x = b.x + b.width * 0.5f;
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return x;
+}
+
+/* The range slider's MD3 touch target follows its low thumb where it is drawn,
+ * after the drag moved it and the step snapped it
+ */
+static void test_range_slider_tracks_final_thumb(void)
+{
+    TEST(range_slider_tracks_final_thumb);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_range_slider_state rs = {.value_low = 20.f, .value_high = 80.f};
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    float x = range_slider_tracked_frame(ctx, &rs, &row);
+    ASSERT_NEAR(x, slider_track_x(row, 0.2f), 0.5f);
+
+    /* Press the low thumb, then drag it to 47%: it snaps to 50 */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.2f), slider_track_y(row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    range_slider_tracked_frame(ctx, &rs, NULL);
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.47f), slider_track_y(row));
+    x = range_slider_tracked_frame(ctx, &rs, NULL);
+    ASSERT_NEAR(rs.value_low, 50.f, 0.001f);
+    ASSERT_NEAR(x, slider_track_x(row, 0.5f), 0.5f);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    range_slider_tracked_frame(ctx, &rs, NULL);
+
+    free(buffer);
+    PASS();
+}
+
 void run_slider_tests(void)
 {
     SECTION_BEGIN("Slider");
@@ -570,5 +625,6 @@ void run_slider_tests(void)
     test_slider_click_at_press_point();
     test_slider_labelled_click();
     test_slider_stacked_windows();
+    test_range_slider_tracks_final_thumb();
     SECTION_END();
 }
