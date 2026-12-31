@@ -10,7 +10,7 @@
  *
  * JavaScript Integration:
  * - IuiCanvas.init(width, height) - Initialize canvas
- * - IuiCanvas.updateCanvas() - Render framebuffer to canvas
+ * - IuiCanvas.getContext() - Canvas 2D context targeted by each draw call
  * - iui_wasm_mouse_*() - Inject mouse events from JS
  * - iui_wasm_key() - Inject keyboard events from JS
  */
@@ -39,6 +39,7 @@ struct iui_port_ctx {
 
     /* Queued input (from JavaScript event handlers) */
     iui_port_input queued_input;
+    uint8_t buttons_down; /* iui_mouse_button_t pressed on the canvas */
 
     /* DPI scale (for reporting only - rendering uses logical coordinates) */
     float scale;
@@ -353,6 +354,17 @@ static void wasm_end_frame(iui_port_ctx *ctx)
 {
     if (!ctx)
         return;
+
+    /* clang-format off */
+    /* Pop the state begin_frame saved (set_clip_rect swaps it in place), so the
+     * canvas state stack does not grow by one entry per frame
+     */
+    EM_ASM({
+            const context = IuiCanvas.getContext();
+            if (context)
+                context.restore();
+    });
+    /* clang-format on */
 }
 
 static iui_renderer_t wasm_get_renderer_callbacks(iui_port_ctx *ctx)
@@ -443,8 +455,17 @@ void iui_wasm_mouse_motion(int x, int y, int buttons)
     g_wasm_ctx->queued_input.mouse_x = (float) x;
     g_wasm_ctx->queued_input.mouse_y = (float) y;
 
-    /* Convert browser button state to iui format */
-    (void) buttons; /* Track for drag operations if needed */
+    /* MouseEvent.buttons uses the iui_mouse_button_t bits (1 left, 2 right, 4
+     * middle). A button pressed on the canvas but no longer down was released
+     * where no mouseup reached the page (outside the browser window): release
+     * it here so a drag does not stick.
+     */
+    uint8_t up = (uint8_t) (g_wasm_ctx->buttons_down & ~buttons);
+    if (up) {
+        g_wasm_ctx->buttons_down &= (uint8_t) ~up;
+        iui_port_queue_button(&g_wasm_ctx->queued_input, up, false, (float) x,
+                              (float) y);
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -452,9 +473,6 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
 {
     if (!g_wasm_ctx)
         return;
-
-    g_wasm_ctx->queued_input.mouse_x = (float) x;
-    g_wasm_ctx->queued_input.mouse_y = (float) y;
 
     /* Map browser button to iui_mouse_button enum:
      * Browser: 0=left, 1=middle, 2=right
@@ -473,6 +491,20 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
         break;
     }
 
+    /* Releases arrive from the whole page: only those of a button pressed on
+     * the canvas count
+     */
+    if (down) {
+        g_wasm_ctx->buttons_down |= iui_button;
+    } else {
+        iui_button &= g_wasm_ctx->buttons_down;
+        if (!iui_button)
+            return;
+        g_wasm_ctx->buttons_down &= (uint8_t) ~iui_button;
+    }
+
+    g_wasm_ctx->queued_input.mouse_x = (float) x;
+    g_wasm_ctx->queued_input.mouse_y = (float) y;
     if (down)
         g_wasm_ctx->queued_input.mouse_pressed |= iui_button;
     else

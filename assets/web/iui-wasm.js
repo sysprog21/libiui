@@ -52,9 +52,6 @@ const IuiCanvas = {
         this.ctx = this.canvas.getContext("2d");
         this.ctx.scale(this.dpr, this.dpr);
 
-        /* Create ImageData for framebuffer transfer (logical size) */
-
-
         /* Setup event listeners */
         this.setupEvents();
 
@@ -85,9 +82,11 @@ const IuiCanvas = {
             Module._iui_wasm_mouse_button(x, y, e.button, 1);
         });
 
-        /* Mouse button up */
-        canvas.addEventListener("mouseup", function (e) {
-            e.preventDefault();
+        /* Mouse button up, also outside the canvas, so a drag begun on the
+         * canvas ends where the button is released. The port ignores the
+         * release of a button not pressed on the canvas.
+         */
+        window.addEventListener("mouseup", function (e) {
             var rect = canvas.getBoundingClientRect();
             var x = Math.floor(e.clientX - rect.left);
             var y = Math.floor(e.clientY - rect.top);
@@ -157,7 +156,6 @@ const IuiCanvas = {
     destroy: function () {
         this.canvas = null;
         this.ctx = null;
-        this.imageData = null;
     }
 };
 
