@@ -18,7 +18,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include "internal.h"
+#include "iui.h"
 #include "port-sw.h"
 #include "port.h"
 
@@ -78,6 +78,9 @@ static void draw_rounded_rect_scaled(SDL_Renderer *r,
     int iw = (int) ceilf(x + w) - ix;
     int ih = (int) ceilf(y + h) - iy;
 
+    if (iw <= 0 || ih <= 0)
+        return;
+
     if (radius <= 0.5f) {
         SDL_Rect rect = {ix, iy, iw, ih};
         SDL_RenderFillRect(r, &rect);
@@ -94,35 +97,31 @@ static void draw_rounded_rect_scaled(SDL_Renderer *r,
 
     float r2 = (float) iradius * (float) iradius;
 
-    for (int row = 0; row < ih; row++) {
-        int line_y = iy + row;
-        int x_start = ix;
-        int x_end = ix + iw;
+    /* Rows between the corners span the full width: one fill */
+    if (ih > 2 * iradius) {
+        SDL_Rect band = {ix, iy + iradius, iw, ih - 2 * iradius};
+        SDL_RenderFillRect(r, &band);
+    }
 
-        if (row < iradius) {
-            float dy = (float) (iradius - row) - 0.5f;
-            if (dy > 0 && dy * dy < r2) {
-                float dx = sqrtf(r2 - dy * dy);
-                int inset = iradius - (int) floorf(dx);
-                if (inset > 0) {
-                    x_start = ix + inset;
-                    x_end = ix + iw - inset;
-                }
-            }
-        } else if (row >= ih - iradius) {
-            float dy = (float) (row - (ih - iradius - 1)) - 0.5f;
-            if (dy > 0 && dy * dy < r2) {
-                float dx = sqrtf(r2 - dy * dy);
-                int inset = iradius - (int) floorf(dx);
-                if (inset > 0) {
-                    x_start = ix + inset;
-                    x_end = ix + iw - inset;
-                }
-            }
-        }
+    /* Corner rows, inset by the circle: the top ones and their mirror */
+    for (int row = 0; row < iradius; row++) {
+        int inset = 0;
+        float dy = (float) (iradius - row) - 0.5f;
+        if (dy * dy < r2)
+            inset = iradius - (int) floorf(sqrtf(r2 - dy * dy));
+        if (inset < 0)
+            inset = 0;
+        int x_start = ix + inset, x_end = ix + iw - inset;
+        if (x_end <= x_start)
+            continue;
 
-        if (x_end > x_start)
-            SDL_RenderDrawLine(r, x_start, line_y, x_end - 1, line_y);
+        /* A box one pixel high has a single row: its mirror is itself, and
+         * drawing it twice would darken a translucent color
+         */
+        int top = iy + row, bottom = iy + ih - 1 - row;
+        SDL_RenderDrawLine(r, x_start, top, x_end - 1, top);
+        if (bottom != top)
+            SDL_RenderDrawLine(r, x_start, bottom, x_end - 1, bottom);
     }
 }
 
@@ -210,10 +209,15 @@ static void sdl2_draw_circle(float cx,
 
     if (fill_color != 0) {
         set_color(ctx->renderer, fill_color);
+
+        /* Rounding the radius can put the outer rows past it (sr = 2.6): clamp,
+         * so the square root is never of a negative number and the NaN never
+         * converted to int
+         */
         int ir = (int) (sr + 0.5f);
         for (int y = -ir; y <= ir; y++) {
             float fy = (float) y;
-            float half_width = sqrtf(sr * sr - fy * fy);
+            float half_width = sqrtf(fmaxf(0.f, sr * sr - fy * fy));
             int x_start = (int) (scx - half_width);
             int x_end = (int) (scx + half_width);
             SDL_RenderDrawLine(ctx->renderer, x_start, (int) scy + y, x_end,
@@ -611,18 +615,27 @@ static void sdl2_shutdown(iui_port_ctx *ctx)
     free(ctx);
 }
 
-static void sdl2_configure(iui_port_ctx *ctx)
+/* HiDPI scale factor: physical over logical width, 1:1 if the sizes are
+ * unavailable. It changes when the window moves to a display with another pixel
+ * ratio.
+ */
+static void sdl2_update_scale(iui_port_ctx *ctx)
 {
-    if (!ctx)
-        return;
-
-    /* Calculate HiDPI scale factor */
+    ctx->scale = 1.f;
     int window_w, render_w;
     SDL_GetWindowSize(ctx->window, &window_w, NULL);
     if (window_w > 0 &&
         SDL_GetRendererOutputSize(ctx->renderer, &render_w, NULL) == 0 &&
         render_w > 0)
         ctx->scale = (float) render_w / (float) window_w;
+}
+
+static void sdl2_configure(iui_port_ctx *ctx)
+{
+    if (!ctx)
+        return;
+
+    sdl2_update_scale(ctx);
 
     /* Initialize renderer callbacks with port context as user data */
     ctx->render_ops.draw_box = sdl2_draw_box;
@@ -653,6 +666,20 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
         case SDL_QUIT:
             ctx->running = false;
             ctx->exit_requested = true;
+            break;
+
+        case SDL_WINDOWEVENT:
+            /* Another display can have another pixel ratio */
+            switch (event.window.event) {
+            case SDL_WINDOWEVENT_SIZE_CHANGED:
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+            case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+#endif
+                sdl2_update_scale(ctx);
+                break;
+            default:
+                break;
+            }
             break;
 
         case SDL_MOUSEMOTION:
@@ -731,9 +758,18 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
 
         case SDL_TEXTINPUT:
             /* First text event per frame only */
-            if (ctx->queued_input.text == 0 && event.text.text[0] != '\0')
-                ctx->queued_input.text = iui_utf8_decode(
-                    event.text.text, 0, strlen(event.text.text));
+            if (ctx->queued_input.text == 0 && event.text.text[0] != '\0') {
+                /* Decode the first code point with SDL's converter. "UCS-4" is
+                 * big-endian by definition, so swap it to host order.
+                 */
+                const char *text = event.text.text;
+                Uint32 *ucs4 = (Uint32 *) SDL_iconv_string(
+                    "UCS-4", "UTF-8", text, SDL_strlen(text) + 1);
+                if (ucs4) {
+                    ctx->queued_input.text = SDL_SwapBE32(ucs4[0]);
+                    SDL_free(ucs4);
+                }
+            }
             break;
 
         case SDL_MOUSEWHEEL:
