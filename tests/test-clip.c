@@ -531,6 +531,51 @@ static void test_clip_limits_ink_bounds(void)
     PASS();
 }
 
+/* A back window with a button, then a front window over it drawn under a narrow
+ * clip.
+ *
+ * Returns whether the button was clicked; @button receives it.
+ */
+static bool clipped_front_frame(iui_context *ctx, iui_rect_t *button)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Back", 0, 0, 400, 300, 0);
+    *button = iui_get_layout_rect(ctx);
+    bool clicked = iui_button(ctx, "Back button", IUI_ALIGN_LEFT);
+    iui_end_window(ctx);
+    iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
+    iui_begin_window(ctx, "Front", 0, 0, 400, 300, 0);
+    iui_end_window(ctx);
+    iui_pop_clip(ctx);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* A window clipped away by an enclosing clip covers nothing where it is not
+ * shown: a click on a visible window behind it still lands.
+ */
+static void test_clipped_window_blocks_only_visible_part(void)
+{
+    TEST(clipped_window_blocks_only_visible_part);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t b;
+    clipped_front_frame(ctx, &b);
+    clipped_front_frame(ctx, &b);
+    iui_update_mouse_pos(ctx, b.x + 30.f, b.y + b.height * 0.5f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    bool clicked = clipped_front_frame(ctx, &b);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    clicked |= clipped_front_frame(ctx, &b);
+    free(buffer);
+
+    ASSERT_TRUE(b.x + 30.f > 10.f || b.y > 10.f);
+    ASSERT_TRUE(clicked);
+    PASS();
+}
+
 void run_clip_tests(void)
 {
     SECTION_BEGIN("Clip Stack");
@@ -547,6 +592,7 @@ void run_clip_tests(void)
     test_clip_pop_without_push();
     test_clip_outside_window();
     test_clip_limits_ink_bounds();
+    test_clipped_window_blocks_only_visible_part();
     SECTION_END();
 }
 

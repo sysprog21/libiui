@@ -1906,6 +1906,36 @@ static void test_textfield_measures_text_once(void)
 
 /* Test Suite Runner */
 
+/* A focused search bar loses its focus on a press outside it, also when the
+ * pointer moved onto the bar before the frame ran
+ */
+static void test_search_bar_focus_at_press_point(void)
+{
+    TEST(search_bar_focus_at_press_point);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    char text[16] = "abc";
+    size_t cursor = 3;
+    ctx->focused_edit = text;
+
+    iui_update_mouse_pos(ctx, 100.f, 250.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, 100.f, 60.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_rect_t bar = iui_get_layout_rect(ctx);
+    bar.height = IUI_SEARCH_BAR_HEIGHT;
+    iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(in_rect(&bar, ctx->mouse_pos));
+    ASSERT_FALSE(ctx->focused_edit == text);
+
+    free(buffer);
+    PASS();
+}
+
 void run_input_tests(void)
 {
     SECTION_BEGIN("Input Handling");
@@ -1948,6 +1978,7 @@ void run_input_tests(void)
     test_textfield_advances_full_height();
     test_textfield_clips_text();
     test_search_bar_scrolls_long_query();
+    test_search_bar_focus_at_press_point();
     test_textfield_measures_text_once();
     SECTION_END();
 

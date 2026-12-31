@@ -509,8 +509,8 @@ static int time_picker_dial(iui_context *ctx,
 
             /* Inner targets overlap their neighbors: take the nearest */
             if (iui_overlay_pressed(ctx, state)) {
-                float dx = ctx->mouse_pos.x - p.x;
-                float dy = ctx->mouse_pos.y - p.y;
+                iui_vec2 hit = iui_hit_pos(ctx);
+                float dx = hit.x - p.x, dy = hit.y - p.y;
                 float dist = dx * dx + dy * dy;
                 if (clicked < 0 || dist < clicked_dist) {
                     clicked = value;

@@ -662,8 +662,10 @@ bool iui_side_sheet_begin(iui_context *ctx,
     ctx->layout.width = sheet_width - IUI_SIDE_SHEET_PADDING * 2;
     ctx->layout.height = sheet_height - IUI_SIDE_SHEET_PADDING * 2;
 
-    /* Push clip for sheet content */
-    state->clipped = iui_push_clip(ctx, sheet_rect);
+    /* Clip sheet content to the sheet, which sits at the screen edge rather
+     * than inside the window it is begun in
+     */
+    state->clipped = iui_push_clip_unbounded(ctx, sheet_rect);
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_SIDE_SHEET, sheet_rect, 0.f);

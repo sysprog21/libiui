@@ -52,6 +52,7 @@ TEST_SRCS := \
     tests/test-tracking.c \
     tests/test-overflow.c \
     tests/test-vector.c \
+    tests/test-core.c \
     tests/test-port.c \
     tests/main.c
 

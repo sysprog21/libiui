@@ -344,8 +344,7 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     state->scroll_y = clamp_float(0.f, max_scroll_y, state->scroll_y);
 
     /* Apply scroll wheel input if mouse is within viewport */
-    if ((ctx->scroll_wheel_dx != 0.f || ctx->scroll_wheel_dy != 0.f) &&
-        iui_pointer_in(ctx, viewport)) {
+    if (iui_wheel_in(ctx, viewport)) {
         state->scroll_x -= ctx->scroll_wheel_dx;
         state->scroll_y -= ctx->scroll_wheel_dy;
         state->scroll_x = clamp_float(0.f, max_scroll_x, state->scroll_x);

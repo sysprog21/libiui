@@ -47,6 +47,7 @@ void iui_update_mouse_buttons(iui_context *ctx,
     if (released & IUI_MOUSE_LEFT) {
         ctx->left_release_first = false;
         ctx->left_release_press_pos = ctx->left_press_pos;
+        ctx->left_release_pos = ctx->mouse_pos;
         ctx->left_release_frame = ctx->left_press_frame;
     }
     ctx->mouse_pressed |= pressed;

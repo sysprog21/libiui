@@ -236,14 +236,16 @@ typedef struct {
  * that opened an overlay, and the release of that press, never act on it.
  */
 typedef struct {
-    const void *owner;    /* built-in overlay instance, NULL for user modal */
-    uint32_t id;          /* hash of a user modal's name, 0 for built-ins */
-    uint32_t open_frame;  /* input_frame when it opened */
-    int parent;           /* 1-based slot it was opened inside, 0 = none */
-    int prev_rendering;   /* modal.rendering to restore when it ends */
-    bool clicked_inside;  /* current left click was pressed inside it */
-    bool released_inside; /* left button was released inside it this frame */
-    bool renewed;         /* began this frame */
+    const void *owner;   /* built-in overlay instance, NULL for user modal */
+    uint32_t id;         /* hash of a user modal's name, 0 for built-ins */
+    uint32_t open_frame; /* input_frame when it opened */
+    int parent;          /* 1-based slot it was opened inside, 0 = none */
+    int prev_rendering;  /* modal.rendering to restore when it ends */
+    /* The left click released this frame was pressed, or released, on its
+     * content
+     */
+    bool pressed_inside, released_inside;
+    bool renewed; /* began this frame */
 } iui_modal_entry;
 
 /* Modal owner stack, ordered by opening time. An owner opened while another
@@ -417,6 +419,7 @@ struct iui_context {
      * left_press_pos when a release and the next press share a frame.
      */
     iui_vec2 left_release_press_pos;
+    iui_vec2 left_release_pos; /* pointer position at the latest left release */
 
     /* Frames ended so far, and the value it had when the latest left press
      * arrived and when the press released this frame arrived. Input delivered
@@ -1244,28 +1247,32 @@ bool iui_push_layer(iui_context *ctx, int *layer_id);
  */
 void iui_remove_layer(iui_context *ctx, int layer_id);
 
-/* Register the frame of the window being begun, pushed as a layer, so windows
- * drawn before it this frame take no pointer input it covers.
- */
-void iui_register_window_region(iui_context *ctx, iui_rect_t bounds);
-
 /* Register @bounds as covered by the surface drawing now. While a modal owner
  * is drawing, a left press or release inside it counts as inside that modal, so
  * empty modal background does not dismiss it; the region is stored only for a
- * layer pushed inside that modal (modals block through the owner stack).
+ * layer pushed inside that modal (modals block through the owner stack). A
+ * @window region, the frame of the window being begun (pushed as a layer),
+ * blocks only windows drawn before it.
+ *
  * Returns false if IUI_MAX_BLOCKING_REGIONS is reached.
  */
-bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds);
+bool iui_register_region(iui_context *ctx, iui_rect_t bounds, bool window);
 
-/* True if the pointer, when inside @bounds, may interact with the content being
- * drawn now: no modal blocks it and no surface registered last frame covers the
- * pointer unless that surface is the one drawing now.
+/* iui_register_region() for a surface other than a window */
+static inline bool iui_register_blocking_region(iui_context *ctx,
+                                                iui_rect_t bounds)
+{
+    return iui_register_region(ctx, bounds, false);
+}
+
+/* True if a surface drawn last frame above the content drawing now (a standard
+ * sheet, drawer or later window) covers @pos.
  */
-bool iui_should_process_input(const iui_context *ctx, iui_rect_t bounds);
+bool iui_layer_blocks_point(const iui_context *ctx, iui_vec2 pos);
 
 /* The part of @rect the renderer shows under the current clip (zero size if it
- * is clipped away). Overlays drawn inside a window or scroll region hit-test
- * this part only, so what is cut off cannot be clicked.
+ * is clipped away). Widgets hit-test this part only (iui_pointer_in(),
+ * iui_get_component_state()), so what is cut off cannot be clicked.
  */
 static inline iui_rect_t iui_clip_visible(const iui_context *ctx,
                                           iui_rect_t rect)
@@ -1279,25 +1286,67 @@ static inline iui_rect_t iui_clip_visible(const iui_context *ctx,
     return (iui_rect_t) {x0, y0, fmaxf(0.f, x1 - x0), fmaxf(0.f, y1 - y0)};
 }
 
-/* Pointer is over @rect and no modal or surface above it takes the input */
+/* @pos is on @visible, the part of a widget the clip shows, and no surface
+ * above it takes the input. The caller has checked that no modal blocks it.
+ */
+static inline bool iui_visible_reaches(const iui_context *ctx,
+                                       const iui_rect_t *visible,
+                                       iui_vec2 pos)
+{
+    return in_rect(visible, pos) && !iui_layer_blocks_point(ctx, pos);
+}
+
+/* Where this frame's pointer input acts: on a frame with a left press, the
+ * position it was pressed at (the pointer may have moved on before the frame
+ * ran), else the pointer.
+ */
+static inline iui_vec2 iui_hit_pos(const iui_context *ctx)
+{
+    return (ctx->mouse_pressed & IUI_MOUSE_LEFT) ? ctx->left_press_pos
+                                                 : ctx->mouse_pos;
+}
+
+/* Pointer input this frame (a press at its own position) is over the part of
+ * @rect the clip shows and no modal or surface above it takes the input. What
+ * the clip hides takes no input, so a widget scrolled out of its region cannot
+ * be clicked.
+ */
 static inline bool iui_pointer_in(const iui_context *ctx, iui_rect_t rect)
 {
-    return in_rect(&rect, ctx->mouse_pos) &&
-           iui_should_process_input(ctx, rect);
+    if (iui_modal_blocks_input(ctx))
+        return false;
+    iui_rect_t visible = iui_clip_visible(ctx, rect);
+    return iui_visible_reaches(ctx, &visible, iui_hit_pos(ctx));
+}
+
+/* Wheel input this frame lands on the part of @rect the clip shows, with no
+ * modal or surface above it. The wheel acts where the pointer is now, not at a
+ * press delivered in the same frame.
+ */
+static inline bool iui_wheel_in(const iui_context *ctx, iui_rect_t rect)
+{
+    if ((ctx->scroll_wheel_dx == 0.f && ctx->scroll_wheel_dy == 0.f) ||
+        iui_modal_blocks_input(ctx))
+        return false;
+    iui_rect_t visible = iui_clip_visible(ctx, rect);
+    return iui_visible_reaches(ctx, &visible, ctx->mouse_pos);
 }
 
 /* Modal owner stack (modal.c) */
 
-/* The pointer is over content of the owner drawing now (the top one): note a
- * left press or release there as inside it, for iui_modal_should_close().
+/* Content of the owner drawing now (the top one) lies under the press
+ * (@press_in) or the release (@release_in) of the left click released this
+ * frame: note it as inside that owner, for iui_modal_should_close().
  */
-static inline void iui_modal_note_inside(iui_context *ctx)
+static inline void iui_modal_note_inside(iui_context *ctx,
+                                         bool press_in,
+                                         bool release_in)
 {
     iui_modal_entry *e = &ctx->modal.stack[ctx->modal.rendering - 1];
-    if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
-        e->clicked_inside = true;
-    if (ctx->mouse_released & IUI_MOUSE_LEFT)
-        e->released_inside = true;
+    if (!(ctx->mouse_released & IUI_MOUSE_LEFT))
+        return;
+    e->pressed_inside |= press_in;
+    e->released_inside |= release_in;
 }
 
 /* Frame hooks: age owners at frame start; at frame end release every owner that
@@ -1680,13 +1729,6 @@ bool iui_overlay_modal_begin(iui_context *ctx, const void *owner);
 /* Like begin, but only if @owner is already open; returns whether it is. */
 bool iui_overlay_modal_resume(iui_context *ctx, const void *owner);
 
-/* Open @owner without drawing its content this frame (a dropdown opened by a
- * press on its field).
- *
- * Returns false only if the modal stack is full.
- */
-bool iui_overlay_modal_open(iui_context *ctx, const void *owner);
-
 /* Begin @owner if @open, otherwise release it at once (an overlay closed since
  * the last frame must stop blocking the widgets drawn after it).
  *
@@ -1751,22 +1793,26 @@ static inline bool iui_overlay_clicked(iui_context *ctx, iui_state_t state)
     return true;
 }
 
-/* The left click released this frame both started and ended on @rect, whose
- * component state is @state (not blocked while it is not the default).
+/* The left click released this frame both started and ended on the part of
+ * @rect the clip shows, with no modal or surface above it taking either point.
+ * The pointer may have moved on before the frame ran, so hover says nothing
+ * about where the click ended.
  */
-static inline bool iui_released_on(const iui_context *ctx,
-                                   iui_rect_t rect,
-                                   iui_state_t state)
+static inline bool iui_released_on(const iui_context *ctx, iui_rect_t rect)
 {
-    return state != IUI_STATE_DEFAULT &&
-           (ctx->mouse_released & IUI_MOUSE_LEFT) &&
-           in_rect(&rect, ctx->left_release_press_pos);
+    if (!(ctx->mouse_released & IUI_MOUSE_LEFT) || iui_modal_blocks_input(ctx))
+        return false;
+    iui_rect_t visible = iui_clip_visible(ctx, rect);
+    return iui_visible_reaches(ctx, &visible, ctx->left_release_press_pos) &&
+           iui_visible_reaches(ctx, &visible, ctx->left_release_pos);
 }
 
 /* Hit-test a text action (snackbar, banner, rich tooltip) that acts on the left
  * release of a press that also started on it, so dragging onto the action does
- * not click it. The state comes from iui_get_component_state(), so an open
- * modal or a covering surface blocks the action like any other widget.
+ * not click it. @state, for drawing, comes from iui_get_component_state(); the
+ * click is judged by iui_released_on(), so an open modal or a covering surface
+ * blocks the action like any other widget.
+ *
  * Returns true when the action is clicked.
  */
 static inline bool iui_release_action(iui_context *ctx,
@@ -1774,7 +1820,7 @@ static inline bool iui_release_action(iui_context *ctx,
                                       iui_state_t *state)
 {
     *state = iui_get_component_state(ctx, rect, false);
-    return iui_released_on(ctx, rect, *state);
+    return iui_released_on(ctx, rect);
 }
 
 /* Scrim behind a modal sheet or drawer, faded in with its @progress (0-1) */

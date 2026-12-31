@@ -587,6 +587,21 @@ bool iui_draw_arc(iui_context *ctx,
 }
 
 /* Component state helper implementations */
+
+/* iui_visible_reaches() at @pos, reusing @hovered, its result at the pointer,
+ * when @pos is the pointer position: press and release points almost always
+ * are, and the surface layer walk is then made once.
+ */
+static bool reaches_or_hover(const iui_context *ctx,
+                             const iui_rect_t *visible,
+                             iui_vec2 pos,
+                             bool hovered)
+{
+    if (pos.x == ctx->mouse_pos.x && pos.y == ctx->mouse_pos.y)
+        return hovered;
+    return iui_visible_reaches(ctx, visible, pos);
+}
+
 iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
                                     bool disabled)
@@ -595,26 +610,34 @@ iui_state_t iui_get_component_state(iui_context *ctx,
         return IUI_STATE_DISABLED;
 
     /* Blocked when a modal is open and this widget is not part of the top modal
-     * owner's content, or when a surface drawn above this widget last frame
-     * (standard sheet, drawer) covers the pointer.
+     * owner's content, when a surface drawn above this widget last frame
+     * (standard sheet, drawer) covers the point, or when the clip hides it. A
+     * press is tested where it was pressed, since the pointer may have moved on
+     * before the frame ran; hover follows the pointer. The modal and clip
+     * checks are shared by every point, so they are made once.
      */
-    if (!iui_should_process_input(ctx, bounds))
+    if (iui_modal_blocks_input(ctx))
         return IUI_STATE_DEFAULT;
+    iui_rect_t visible = iui_clip_visible(ctx, bounds);
+    bool hovered = iui_visible_reaches(ctx, &visible, ctx->mouse_pos);
+    bool pressed =
+        (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+        reaches_or_hover(ctx, &visible, ctx->left_press_pos, hovered);
 
-    bool hovered = in_rect(&bounds, ctx->mouse_pos);
+    /* Not blocked, so a drawing owner is the top one. The click released this
+     * frame is judged by where it was pressed and released, not by later input
+     * in the same frame.
+     */
+    if (ctx->modal.rendering > 0 && (ctx->mouse_released & IUI_MOUSE_LEFT))
+        iui_modal_note_inside(
+            ctx,
+            reaches_or_hover(ctx, &visible, ctx->left_release_press_pos,
+                             hovered),
+            reaches_or_hover(ctx, &visible, ctx->left_release_pos, hovered));
 
-    if (hovered) {
-        /* Not blocked, so a drawing owner is the top one */
-        if (ctx->modal.rendering > 0)
-            iui_modal_note_inside(ctx);
-
-        if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
-            return IUI_STATE_PRESSED;
-
-        return IUI_STATE_HOVERED;
-    }
-
-    return IUI_STATE_DEFAULT;
+    if (pressed)
+        return IUI_STATE_PRESSED;
+    return hovered ? IUI_STATE_HOVERED : IUI_STATE_DEFAULT;
 }
 
 /* MD3 State Layers and Shadows */

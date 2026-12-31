@@ -424,6 +424,34 @@ static void test_slider_click_to_value(void)
     PASS();
 }
 
+/* A track press acts where it was pressed, also when the pointer moved on
+ * before the frame ran
+ */
+static void test_slider_click_at_press_point(void)
+{
+    TEST(slider_click_at_press_point);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t row;
+    iui_update_mouse_pos(ctx, 0, 299);
+    float value = slider_frame(ctx, 0.f, NULL, &row);
+
+    /* Pressed at 75%, then moved to 25% within the same frame */
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
+    value = slider_frame(ctx, value, NULL, NULL);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    for (int i = 0; i < 30; i++)
+        value = slider_frame(ctx, value, NULL, NULL);
+    ASSERT_NEAR(value, 75.f, 1.f);
+
+    free(buffer);
+    PASS();
+}
+
 /* With start/end text the labels take the first row and the track moves to the
  * second; clicks must hit the track there, not on the label row.
  */
@@ -539,6 +567,7 @@ void run_slider_tests(void)
     test_slider_track_follows_thumb();
     test_slider_disabled_no_interaction();
     test_slider_click_to_value();
+    test_slider_click_at_press_point();
     test_slider_labelled_click();
     test_slider_stacked_windows();
     SECTION_END();

@@ -149,11 +149,6 @@ bool iui_overlay_modal_resume(iui_context *ctx, const void *owner)
     return modal_draw(ctx, modal_renew(ctx, owner, 0, false));
 }
 
-bool iui_overlay_modal_open(iui_context *ctx, const void *owner)
-{
-    return modal_renew(ctx, owner, 0, true) >= 0;
-}
-
 bool iui_overlay_modal_enter(iui_context *ctx, const void *owner, bool open)
 {
     if (!open) {
@@ -182,8 +177,10 @@ bool iui_overlay_pressed_outside(iui_context *ctx,
                                  iui_rect_t rect,
                                  iui_rect_t also)
 {
-    if (!(ctx->mouse_pressed & IUI_MOUSE_LEFT) ||
-        in_rect(&rect, ctx->mouse_pos) || in_rect(&also, ctx->mouse_pos))
+    /* Tested where the press landed, not where the pointer moved on to */
+    iui_vec2 press = ctx->left_press_pos;
+    if (!(ctx->mouse_pressed & IUI_MOUSE_LEFT) || in_rect(&rect, press) ||
+        in_rect(&also, press))
         return false;
 
     const iui_modal_state *m = &ctx->modal;
@@ -256,7 +253,7 @@ bool iui_modal_should_close(const iui_context *ctx)
     if ((int32_t) (ctx->left_release_frame - e->open_frame) <= 0)
         return false;
 
-    return m->rendering != slot + 1 && !e->clicked_inside &&
+    return m->rendering != slot + 1 && !e->pressed_inside &&
            !e->released_inside && (ctx->mouse_released & IUI_MOUSE_LEFT);
 }
 
@@ -265,15 +262,13 @@ void iui_modal_frame_begin(iui_context *ctx)
     iui_modal_state *m = &ctx->modal;
     m->rendering = 0;
 
-    bool new_press = (ctx->mouse_pressed & IUI_MOUSE_LEFT) != 0;
-    /* Keep the press location through the frame containing its release. */
-    bool click_over =
-        !((ctx->mouse_held | ctx->mouse_released) & IUI_MOUSE_LEFT);
+    /* Content drawn this frame decides where the click released in it was
+     * pressed and released.
+     */
     for (int i = 0; i < m->depth; i++) {
         iui_modal_entry *e = &m->stack[i];
         e->renewed = false;
-        if (new_press || click_over)
-            e->clicked_inside = false;
+        e->pressed_inside = false;
         e->released_inside = false;
     }
 }

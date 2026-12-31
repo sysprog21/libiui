@@ -347,6 +347,57 @@ static void test_scroll_horizontal(void)
 
 /* Test Suite Runner */
 
+/* Two scroll regions of 10 rows above each other; @a and @b receive their
+ * viewports.
+ */
+static void two_regions_frame(iui_context *ctx,
+                              iui_scroll_state *sa,
+                              iui_scroll_state *sb,
+                              iui_rect_t *a,
+                              iui_rect_t *b)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "test", 10, 10, 400, 400, 0);
+    iui_scroll_state *states[] = {sa, sb};
+    iui_rect_t *views[] = {a, b};
+    for (int r = 0; r < 2; r++) {
+        *views[r] = iui_scroll_begin(ctx, states[r], 200.f, 80.f);
+        for (int i = 0; i < 10; i++)
+            iui_newline(ctx);
+        iui_scroll_end(ctx, states[r]);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* The wheel scrolls the region under the pointer, even when a press elsewhere
+ * arrives in the same frame.
+ */
+static void test_scroll_wheel_at_pointer_not_press(void)
+{
+    TEST(scroll_wheel_at_pointer_not_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state sa = {0}, sb = {0};
+    iui_rect_t a, b;
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+
+    /* Pressed in A, moved into B, then the wheel */
+    iui_update_mouse_pos(ctx, a.x + 20.f, a.y + 20.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_pos(ctx, b.x + 20.f, b.y + 20.f);
+    iui_update_scroll(ctx, 0.f, -30.f);
+    two_regions_frame(ctx, &sa, &sb, &a, &b);
+    free(buffer);
+
+    ASSERT_NEAR(sa.scroll_y, 0.f, 0.01f);
+    ASSERT_TRUE(sb.scroll_y > 0.f);
+    PASS();
+}
+
 void run_scroll_tests(void)
 {
     SECTION_BEGIN("Scrollable Container");
@@ -363,5 +414,6 @@ void run_scroll_tests(void)
     test_scroll_wheel_interaction();
     test_scroll_negative_clamping();
     test_scroll_horizontal();
+    test_scroll_wheel_at_pointer_not_press();
     SECTION_END();
 }

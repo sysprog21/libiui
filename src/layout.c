@@ -532,10 +532,14 @@ bool iui_begin_window(iui_context *ctx,
 
     /* Windows drawn before this one take no input where it covers them. A
      * window drawn as modal content is also part of that modal: a press on its
-     * empty background is a click inside, not a dismissal.
+     * empty background is a click inside, not a dismissal. Only the part an
+     * enclosing clip shows counts: what is clipped away covers nothing.
      */
-    iui_register_window_region(
-        ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height});
+    iui_register_region(
+        ctx,
+        iui_clip_visible(
+            ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height}),
+        true);
 
     /* MD3 Card/Dialog: unified surface_container_high background with outline
      */

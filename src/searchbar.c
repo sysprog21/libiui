@@ -160,7 +160,8 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
         has_focus = true;
         ctx->cursor_blink = 0.f;
     } else if (has_focus && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-               !in_rect(&bar_rect, ctx->mouse_pos)) {
+               state != IUI_STATE_PRESSED) {
+        /* Pressed elsewhere, or on a surface above the bar */
         ctx->focused_edit = NULL;
         has_focus = false;
     }
@@ -263,6 +264,15 @@ bool iui_search_view_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, search, search->open))
         return false;
 
+    /* The view covers the screen, not just a window it is begun in: clip to the
+     * screen so it shows, and takes input, everywhere.
+     */
+    if (!iui_push_clip_unbounded(
+            ctx, (iui_rect_t) {0, 0, screen_width, screen_height})) {
+        iui_overlay_modal_release(ctx, search);
+        return false;
+    }
+
     /* Header dimensions */
     float header_h = IUI_SEARCH_VIEW_HEADER_HEIGHT;
     float padding = IUI_SEARCH_VIEW_PADDING;
@@ -272,6 +282,7 @@ bool iui_search_view_begin(iui_context *ctx,
     /* Surface with the back arrow button on the left */
     if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
                                padding, "arrow_back", icon_size)) {
+        iui_pop_clip(ctx);
         iui_search_view_close(search);
         iui_overlay_modal_end(ctx, search, false);
         return false;
@@ -390,8 +401,9 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
     if (!ctx || !search)
         return;
 
-    /* End modal content, releasing it if a suggestion handler closed the view
-     * during this frame
+    /* Drop the screen clip, then end modal content, releasing it if a
+     * suggestion handler closed the view during this frame
      */
+    iui_pop_clip(ctx);
     iui_overlay_modal_end(ctx, search, search->open);
 }

@@ -130,9 +130,8 @@ bool iui_menu_add_item(iui_context *ctx,
         .height = item_h,
     };
 
-    /* Check interaction state on the part not clipped away */
-    iui_state_t state = iui_get_component_state(
-        ctx, iui_clip_visible(ctx, item_rect), item->disabled);
+    /* Hit-tested on the part not clipped away */
+    iui_state_t state = iui_get_component_state(ctx, item_rect, item->disabled);
 
     /* Hover/press layer only: disabled items dim their content instead */
     iui_draw_hover_layer(ctx, item_rect, 0.f, ctx->colors.on_surface, state);

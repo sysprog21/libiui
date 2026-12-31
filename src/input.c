@@ -922,8 +922,7 @@ static int dropdown_menu(iui_context *ctx,
      * remaining options into view.
      */
     float max_scroll = options->option_count * item_h - menu.height;
-    if ((ctx->scroll_wheel_dx != 0.f || ctx->scroll_wheel_dy != 0.f) &&
-        iui_pointer_in(ctx, iui_clip_visible(ctx, menu))) {
+    if (iui_wheel_in(ctx, menu)) {
         ctx->dropdown_scroll -= ctx->scroll_wheel_dy;
         ctx->scroll_wheel_dx = 0;
         ctx->scroll_wheel_dy = 0;
@@ -947,13 +946,11 @@ static int dropdown_menu(iui_context *ctx,
         if (item_y + item_h <= menu.y)
             continue;
 
-        /* Hit-test only the visible part of the item: the menu clip pushed
-         * above holds the clip of the window or region the dropdown is drawn in
-         * as well
+        /* Hit-tested on the visible part only: the menu clip pushed above holds
+         * the clip of the window or region the dropdown is drawn in as well
          */
         iui_rect_t item = {menu.x, item_y, menu.width, item_h};
-        iui_state_t state =
-            iui_get_component_state(ctx, iui_clip_visible(ctx, item), false);
+        iui_state_t state = iui_get_component_state(ctx, item, false);
 
         /* Selected item has a subtle background; others a state layer */
         if (i == selected)

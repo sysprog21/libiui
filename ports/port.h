@@ -73,13 +73,16 @@ typedef struct {
     bool has_press_pos;     /* press_x/press_y hold the first press */
     float press_x, press_y;
     float again_x, again_y; /* position of the pressed_again press */
+    /* Positions of the mouse_released and released_first releases */
+    bool has_release_pos, has_first_release_pos;
+    float release_x, release_y, first_release_x, first_release_y;
 } iui_port_input;
 
 /* Queue a mouse button edge at (@x, @y) in event order. A release followed by a
  * new press of the same button in one batch belongs to an earlier click; it is
  * kept in released_first so iui_port_apply_input() reports the edges in their
- * real order. The press position is kept even if the pointer moves on before
- * the frame. The caller updates mouse_x/mouse_y.
+ * real order. Press and release positions are kept even if the pointer moves on
+ * before the frame. The caller updates mouse_x/mouse_y.
  */
 static inline void iui_port_queue_button(iui_port_input *input,
                                          uint8_t buttons,
@@ -92,6 +95,9 @@ static inline void iui_port_queue_button(iui_port_input *input,
     if (!down) {
         input->mouse_released |= buttons;
         input->pressed_again &= ~buttons;
+        input->has_release_pos = true;
+        input->release_x = x;
+        input->release_y = y;
         return;
     }
 
@@ -109,8 +115,13 @@ static inline void iui_port_queue_button(iui_port_input *input,
             return;
     }
     uint8_t earlier = buttons & input->mouse_released & ~input->mouse_pressed;
-    input->released_first |= earlier;
-    input->mouse_released &= ~earlier;
+    if (earlier) {
+        input->has_first_release_pos = input->has_release_pos;
+        input->first_release_x = input->release_x;
+        input->first_release_y = input->release_y;
+        input->released_first |= earlier;
+        input->mouse_released &= ~earlier;
+    }
     input->mouse_pressed |= buttons;
     input->has_press_pos = true;
     input->press_x = x;
@@ -287,8 +298,12 @@ static inline void iui_port_apply_input(iui_context *ui,
     /* Edges in event order: an earlier click's release, the press at its own
      * position, then the release that followed it.
      */
-    if (input->released_first)
+    if (input->released_first) {
+        if (input->has_first_release_pos)
+            iui_update_mouse_pos(ui, input->first_release_x,
+                                 input->first_release_y);
         iui_update_mouse_buttons(ui, 0, input->released_first);
+    }
     if (input->mouse_pressed) {
         /* A press filled in by hand, not queued, is at the pointer */
         iui_update_mouse_pos(
@@ -296,8 +311,11 @@ static inline void iui_port_apply_input(iui_context *ui,
             input->has_press_pos ? input->press_y : input->mouse_y);
     }
     iui_update_mouse_buttons(ui, input->mouse_pressed, 0);
-    iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
+    /* The release lands where it happened, then the pointer moves on */
+    if (input->mouse_released && input->has_release_pos)
+        iui_update_mouse_pos(ui, input->release_x, input->release_y);
     iui_update_mouse_buttons(ui, 0, input->mouse_released);
+    iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
     /* A new press after that release keeps the button down */
     if (input->pressed_again) {
         iui_update_mouse_pos(ui, input->again_x, input->again_y);

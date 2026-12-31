@@ -141,6 +141,7 @@ static void test_modal_close_preserves_other_layers(void)
     iui_end_modal(ctx);
     iui_end_frame(ctx);
 
+    iui_update_mouse_pos(ctx, 50.f, 50.f);
     iui_begin_frame(ctx, 0.016f);
     iui_begin_modal(ctx, "modal");
     iui_end_modal(ctx);
@@ -149,7 +150,7 @@ static void test_modal_close_preserves_other_layers(void)
     iui_close_modal(ctx);
     ASSERT_EQ(ctx->input_layer.layer_depth, 1);
     ASSERT_EQ(ctx->input_layer.layer_stack[0].id, other_layer);
-    ASSERT_TRUE(iui_should_process_input(ctx, bounds));
+    ASSERT_TRUE(iui_pointer_in(ctx, bounds));
     iui_remove_layer(ctx, other_layer);
     iui_end_frame(ctx);
 
@@ -764,14 +765,14 @@ static void test_menu_replacement_owns_modal(void)
 
     iui_menu_close(&old);
     iui_menu_open(&replacement, 20.f, 30.f);
+    iui_update_mouse_pos(ctx, 260.f, 260.f);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_TRUE(iui_menu_begin(ctx, &replacement, NULL));
     iui_menu_end(ctx, &replacement);
     ASSERT_FALSE(iui_menu_begin(ctx, &old, NULL));
     ASSERT_TRUE(iui_is_modal_active(ctx));
     ASSERT_EQ(ctx->modal.depth, 1);
-    ASSERT_FALSE(
-        iui_should_process_input(ctx, (iui_rect_t) {250, 250, 40, 40}));
+    ASSERT_FALSE(iui_pointer_in(ctx, (iui_rect_t) {250, 250, 40, 40}));
 
     iui_menu_close(&replacement);
     ASSERT_FALSE(iui_menu_begin(ctx, &replacement, NULL));
@@ -1165,7 +1166,6 @@ static void test_input_layer_blocks_underneath(void)
     int sheet = 0;
     iui_rect_t region = {100, 100, 200, 150};
     iui_rect_t widget = {150, 125, 50, 30};
-    iui_rect_t outside = {10, 10, 50, 30};
 
     for (int frame = 0; frame < 3; frame++) {
         iui_update_mouse_pos(ctx, 160.f, 130.f);
@@ -1174,15 +1174,15 @@ static void test_input_layer_blocks_underneath(void)
         /* Base content drawn before the sheet: blocked once the sheet has
          * registered its region in an earlier frame.
          */
-        ASSERT_EQ(iui_should_process_input(ctx, widget), frame == 0);
+        ASSERT_EQ(iui_pointer_in(ctx, widget), frame == 0);
         ASSERT_EQ(iui_get_component_state(ctx, widget, false),
                   frame == 0 ? IUI_STATE_HOVERED : IUI_STATE_DEFAULT);
-        ASSERT_TRUE(iui_should_process_input(ctx, outside));
+        ASSERT_FALSE(iui_layer_blocks_point(ctx, (iui_vec2) {20.f, 20.f}));
 
         ASSERT_TRUE(iui_push_layer(ctx, &sheet));
         ASSERT_TRUE(iui_register_blocking_region(ctx, region));
         /* The sheet's own content is never blocked by its region */
-        ASSERT_TRUE(iui_should_process_input(ctx, widget));
+        ASSERT_TRUE(iui_pointer_in(ctx, widget));
         ASSERT_EQ(iui_get_component_state(ctx, widget, false),
                   IUI_STATE_HOVERED);
         iui_remove_layer(ctx, sheet);
@@ -1193,7 +1193,7 @@ static void test_input_layer_blocks_underneath(void)
     iui_begin_frame(ctx, 0.016f);
     iui_end_frame(ctx);
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_should_process_input(ctx, widget));
+    ASSERT_TRUE(iui_pointer_in(ctx, widget));
     iui_end_frame(ctx);
 
     free(buffer);
@@ -1232,6 +1232,7 @@ static void test_input_layer_with_modal_compat(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_TRUE(ctx != NULL);
+    iui_update_mouse_pos(ctx, 60.f, 60.f);
 
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
@@ -1242,10 +1243,10 @@ static void test_input_layer_with_modal_compat(void)
 
     /* Widget outside modal should be blocked */
     iui_rect_t widget_bounds = {50, 50, 100, 30};
-    ASSERT_FALSE(iui_should_process_input(ctx, widget_bounds));
+    ASSERT_FALSE(iui_pointer_in(ctx, widget_bounds));
 
     iui_close_modal(ctx);
-    ASSERT_TRUE(iui_should_process_input(ctx, widget_bounds));
+    ASSERT_TRUE(iui_pointer_in(ctx, widget_bounds));
 
     iui_end_frame(ctx);
     free(buffer);
@@ -1263,12 +1264,11 @@ static void test_input_layer_modal_region(void)
     ASSERT_TRUE(ctx != NULL);
 
     iui_rect_t region = {100, 100, 200, 150};
-    iui_update_mouse_pos(ctx, 150.f, 150.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_simulate_click(ctx, 150.f, 150.f);
     iui_begin_frame(ctx, 0.016f);
     iui_begin_modal(ctx, "m");
     ASSERT_TRUE(iui_register_blocking_region(ctx, region));
-    ASSERT_TRUE(ctx->modal.stack[0].clicked_inside);
+    ASSERT_TRUE(ctx->modal.stack[0].pressed_inside);
     iui_end_modal(ctx);
     ASSERT_EQ(ctx->input_layer.region_count[ctx->input_layer.current_buffer],
               0);
@@ -1951,6 +1951,40 @@ static void test_modal_blocks_overlay_actions(void)
         iui_begin_frame(ctx, 0.016f);
         ASSERT_TRUE(iui_snackbar(ctx, &bar, 800.f, 600.f));
         iui_end_frame(ctx);
+    }
+
+    /* The click is judged by where it was released, not by where the pointer
+     * moved on to before the frame ran.
+     */
+    {
+        float action_y = 600.f - 16.f - 24.f;
+        iui_snackbar_state bar = {0};
+        iui_snackbar_show(&bar, "Saved", 10.f, "Undo");
+        iui_update_mouse_pos(ctx, snackbar_x, action_y);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 0.016f);
+        iui_snackbar(ctx, &bar, 800.f, 600.f);
+        iui_end_frame(ctx);
+        /* Released outside, then back over the action */
+        iui_update_mouse_pos(ctx, 5.f, 5.f);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_update_mouse_pos(ctx, snackbar_x, action_y);
+        iui_begin_frame(ctx, 0.016f);
+        bool outside = iui_snackbar(ctx, &bar, 800.f, 600.f);
+        iui_end_frame(ctx);
+
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 0.016f);
+        iui_snackbar(ctx, &bar, 800.f, 600.f);
+        iui_end_frame(ctx);
+        /* Released on the action, then away from it */
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_update_mouse_pos(ctx, 5.f, 5.f);
+        iui_begin_frame(ctx, 0.016f);
+        bool inside = iui_snackbar(ctx, &bar, 800.f, 600.f);
+        iui_end_frame(ctx);
+        ASSERT_FALSE(outside);
+        ASSERT_TRUE(inside);
     }
 
     float banner_x = -1.f;
@@ -3270,7 +3304,7 @@ static void test_stale_overlay_keeps_other_owner(void)
                         overlay_draw(ctx, &s, k);
                 }
                 /* Still blocking a widget drawn outside it */
-                bool blocked = !iui_should_process_input(
+                bool blocked = !iui_pointer_in(
                     ctx, (iui_rect_t) {780.f, 580.f, 20.f, 20.f});
                 iui_end_frame(ctx);
 
@@ -3453,7 +3487,7 @@ static void test_failed_fullscreen_dialog_releases_modal(void)
         pushed++;
     ASSERT_FALSE(iui_fullscreen_dialog_begin(ctx, &b, 800.f, 600.f));
     ASSERT_FALSE(iui_overlay_modal_owns(ctx, &b));
-    ASSERT_TRUE(iui_should_process_input(ctx, probe));
+    ASSERT_TRUE(iui_pointer_in(ctx, probe));
     while (pushed--)
         iui_pop_clip(ctx);
     iui_end_frame(ctx);

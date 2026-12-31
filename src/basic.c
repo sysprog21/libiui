@@ -396,13 +396,13 @@ float iui_slider(iui_context *ctx,
         if (thumb_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Start dragging: store ID without animation flag */
             ctx->slider.active_id = slider_id;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - thumb_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - thumb_x;
             is_dragging = true;
         } else if (track_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Click on track: animate thumb to click position */
             ctx->slider.anim_start_x = thumb_x;
             ctx->slider.anim_target_x =
-                clamp_float(track_rect.x, track_end, ctx->mouse_pos.x);
+                clamp_float(track_rect.x, track_end, iui_hit_pos(ctx).x);
             ctx->slider.anim_t = 0.f;
             ctx->slider.active_id = slider_id | IUI_SLIDER_ANIM_FLAG;
         }
@@ -531,7 +531,7 @@ bool iui_range_slider(iui_context *ctx,
         bool low_pressed = idle && state_low == IUI_STATE_PRESSED;
         bool high_pressed = idle && state_high == IUI_STATE_PRESSED;
         if (low_pressed && high_pressed) {
-            if (range_slider_pick_high(ctx->mouse_pos.x, low_x, high_x,
+            if (range_slider_pick_high(iui_hit_pos(ctx).x, low_x, high_x,
                                        track_rect))
                 low_pressed = false;
             else
@@ -540,11 +540,11 @@ bool iui_range_slider(iui_context *ctx,
 
         if (low_pressed) {
             ctx->slider.active_id = id_low;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - low_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - low_x;
             dragging_low = true;
         } else if (high_pressed) {
             ctx->slider.active_id = id_high;
-            ctx->slider.drag_offset = ctx->mouse_pos.x - high_x;
+            ctx->slider.drag_offset = iui_hit_pos(ctx).x - high_x;
             dragging_high = true;
         }
 

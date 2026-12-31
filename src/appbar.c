@@ -11,9 +11,8 @@ static bool appbar_icon_button(iui_context *ctx,
                                const char *icon,
                                uint32_t color)
 {
-    return iui_released_on(
-        ctx, rect,
-        iui_icon_action(ctx, rect, icon, IUI_APPBAR_ICON_SIZE, color, color));
+    iui_icon_action(ctx, rect, icon, IUI_APPBAR_ICON_SIZE, color, color);
+    return iui_released_on(ctx, rect);
 }
 
 /* Top App Bar

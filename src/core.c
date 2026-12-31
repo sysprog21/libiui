@@ -961,7 +961,7 @@ static int current_layer_id(const iui_layer_state_t *in)
     return in->layer_depth > 0 ? in->layer_stack[in->layer_depth - 1].id : 0;
 }
 
-static bool register_region(iui_context *ctx, iui_rect_t bounds, bool window)
+bool iui_register_region(iui_context *ctx, iui_rect_t bounds, bool window)
 {
     iui_layer_state_t *in = &ctx->input_layer;
     int modal = ctx->modal.rendering;
@@ -971,8 +971,10 @@ static bool register_region(iui_context *ctx, iui_rect_t bounds, bool window)
      * to block the rest of that content.
      */
     if (modal > 0) {
-        if (modal == ctx->modal.depth && in_rect(&bounds, ctx->mouse_pos))
-            iui_modal_note_inside(ctx);
+        if (modal == ctx->modal.depth && (ctx->mouse_released & IUI_MOUSE_LEFT))
+            iui_modal_note_inside(ctx,
+                                  in_rect(&bounds, ctx->left_release_press_pos),
+                                  in_rect(&bounds, ctx->left_release_pos));
         if (in->layer_depth == 0 ||
             in->layer_stack[in->layer_depth - 1].modal != modal)
             return true;
@@ -991,23 +993,13 @@ static bool register_region(iui_context *ctx, iui_rect_t bounds, bool window)
     return true;
 }
 
-bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
-{
-    return register_region(ctx, bounds, false);
-}
-
-void iui_register_window_region(iui_context *ctx, iui_rect_t bounds)
-{
-    register_region(ctx, bounds, true);
-}
-
 /* True if a surface drawn last frame covers @pos and is not the surface drawing
  * now. Only surfaces drawn in the same modal's content (or outside any modal)
  * count: content of a modal owner is drawn above every surface outside it.
  * Windows count only for the content of another window: what is drawn outside
  * windows is not ordered against them.
  */
-static bool layer_blocks_point(const iui_context *ctx, iui_vec2 pos)
+bool iui_layer_blocks_point(const iui_context *ctx, iui_vec2 pos)
 {
     const iui_layer_state_t *in = &ctx->input_layer;
     int read_buf = 1 - in->current_buffer;
@@ -1021,14 +1013,6 @@ static bool layer_blocks_point(const iui_context *ctx, iui_vec2 pos)
             return reg->layer_id != current_layer_id(in);
     }
     return false;
-}
-
-bool iui_should_process_input(const iui_context *ctx, iui_rect_t bounds)
-{
-    if (iui_modal_blocks_input(ctx))
-        return false;
-    return !in_rect(&bounds, ctx->mouse_pos) ||
-           !layer_blocks_point(ctx, ctx->mouse_pos);
 }
 
 /* Per-Frame Field Tracking
