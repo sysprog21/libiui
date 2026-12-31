@@ -21,13 +21,15 @@ int iui_tabs(iui_context *ctx,
     /* Calculate tab dimensions */
     float tab_height = IUI_TAB_HEIGHT;
     float container_width = ctx->layout.width;
+
+    /* Tabs share the container width. Below the minimum tab width they are
+     * squeezed to fit, not pushed past the container, and each tab clips its
+     * content so labels do not run into their neighbors.
+     */
     float tab_width = container_width / (float) count;
+    bool squeezed = tab_width < IUI_TAB_MIN_WIDTH;
 
-    /* Enforce minimum tab width */
-    if (tab_width < IUI_TAB_MIN_WIDTH)
-        tab_width = IUI_TAB_MIN_WIDTH;
-
-    /* Report required width for auto-sizing windows */
+    /* Ask auto-sizing windows for the minimum width */
     float required_width = (float) count * IUI_TAB_MIN_WIDTH;
     iui_require_content_width(ctx, required_width);
 
@@ -85,6 +87,8 @@ int iui_tabs(iui_context *ctx,
             iui_draw_hover_layer(ctx, tab_rect, 0.f, ctx->colors.on_surface,
                                  state);
 
+        bool clipped = squeezed && iui_push_clip(ctx, tab_rect);
+
         /* Determine text/icon colors based on selection state */
         uint32_t content_color =
             is_selected ? ctx->colors.primary : ctx->colors.on_surface_variant;
@@ -111,6 +115,8 @@ int iui_tabs(iui_context *ctx,
             /* Label only (centered in the tab) */
             iui_draw_text_centered(ctx, tab_rect, labels[i], content_color);
         }
+        if (clipped)
+            iui_pop_clip(ctx);
 
         /* Handle click to change selection */
         if (state == IUI_STATE_PRESSED && !is_selected) {
@@ -127,33 +133,39 @@ int iui_tabs(iui_context *ctx,
         tab_x += tab_width;
     }
 
-    /* Draw active indicator (3dp height, primary color) */
-    float indicator_width = tab_width;
-    float indicator_height = IUI_TAB_INDICATOR_HEIGHT;
-    float indicator_y = tabs_y + tab_height - indicator_height;
-
-    if (style == IUI_TAB_PRIMARY) {
-        /* Primary tabs: full-width indicator with rounded corners */
-        iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
-                                     indicator_height};
-        iui_emit_box(ctx, indicator_rect, indicator_height * 0.5f,
-                     ctx->colors.primary);
-    } else {
-        /* Secondary tabs: shorter indicator centered under tab */
-        float short_indicator_width = indicator_width * 0.6f;
-        float short_indicator_x =
-            indicator_x + (indicator_width - short_indicator_width) * 0.5f;
-        iui_rect_t short_indicator_rect = {short_indicator_x, indicator_y,
-                                           short_indicator_width,
-                                           indicator_height};
-        iui_emit_box(ctx, short_indicator_rect, indicator_height * 0.5f,
-                     ctx->colors.primary);
-    }
-
-    /* Draw bottom divider line (outline_variant color) */
+    /* Bottom divider (outline_variant) first, so the indicator lies on it */
     iui_rect_t divider_rect = {tabs_x, tabs_y + tab_height - 1.f,
                                container_width, 1.f};
     iui_emit_box(ctx, divider_rect, 0.f, ctx->colors.outline_variant);
+
+    /* MD3 active indicator, in primary. Primary tabs: as wide as the selected
+     * tab's content (at least IUI_TAB_INDICATOR_MIN_WIDTH), 3dp, rounded top
+     * corners. Secondary tabs: the full tab width, 2dp, square.
+     */
+    float indicator_width = tab_width;
+    float indicator_height = IUI_TAB_SECONDARY_INDICATOR_HEIGHT;
+    if (style == IUI_TAB_PRIMARY) {
+        float content_w =
+            labels[selected] ? iui_get_text_width(ctx, labels[selected]) : 0.f;
+        if (icons && icons[selected])
+            content_w = fmaxf(content_w, IUI_TAB_ICON_SIZE);
+        indicator_width =
+            fminf(tab_width, fmaxf(content_w, IUI_TAB_INDICATOR_MIN_WIDTH));
+        indicator_x += (tab_width - indicator_width) * 0.5f;
+        indicator_height = IUI_TAB_INDICATOR_HEIGHT;
+    }
+    float indicator_y = tabs_y + tab_height - indicator_height;
+    iui_rect_t indicator_rect = {indicator_x, indicator_y, indicator_width,
+                                 indicator_height};
+    if (style == IUI_TAB_PRIMARY && iui_push_clip(ctx, indicator_rect)) {
+        /* Round only the top: draw twice as tall and cut off the bottom */
+        iui_rect_t rounded = indicator_rect;
+        rounded.height *= 2.f;
+        iui_emit_box(ctx, rounded, indicator_height, ctx->colors.primary);
+        iui_pop_clip(ctx);
+    } else {
+        iui_emit_box(ctx, indicator_rect, 0.f, ctx->colors.primary);
+    }
 
     /* Advance layout cursor */
     ctx->layout.y += tab_height + ctx->padding;

@@ -157,7 +157,13 @@
 #define IUI_TAB_MIN_WIDTH 90.f
 #endif
 #ifndef IUI_TAB_INDICATOR_HEIGHT
-#define IUI_TAB_INDICATOR_HEIGHT 3.f
+#define IUI_TAB_INDICATOR_HEIGHT 3.f /* primary tabs */
+#endif
+#ifndef IUI_TAB_SECONDARY_INDICATOR_HEIGHT
+#define IUI_TAB_SECONDARY_INDICATOR_HEIGHT 2.f
+#endif
+#ifndef IUI_TAB_INDICATOR_MIN_WIDTH
+#define IUI_TAB_INDICATOR_MIN_WIDTH 24.f /* primary indicator, content wide */
 #endif
 #ifndef IUI_TAB_ICON_SIZE
 #define IUI_TAB_ICON_SIZE 24.f

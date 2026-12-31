@@ -163,6 +163,48 @@ static void test_nav_bar_click_detection(void)
     PASS();
 }
 
+/* Press at (@x, 230) on a 200px bar of five items; returns the item clicked, or
+ * -1
+ */
+static int narrow_nav_bar_press(iui_context *ctx, float x)
+{
+    iui_nav_bar_state bar = {.selected = -1};
+    static const char *icons[] = {"home", "search", "settings", "add", "edit"};
+    int clicked = -1;
+    iui_update_mouse_pos(ctx, x, 230.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_nav_bar_begin(ctx, &bar, 0, 220, 200, 5);
+    for (int i = 0; i < 5; i++)
+        if (iui_nav_bar_item(ctx, &bar, icons[i], NULL, i))
+            clicked = i;
+    iui_nav_bar_end(ctx, &bar);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Items of a bar too narrow for them share its width instead of spilling past
+ * its end: the last item is inside the bar and nothing right of it clicks
+ */
+static void test_nav_bar_items_stay_in_bar(void)
+{
+    TEST(nav_bar_items_stay_in_bar);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    ASSERT_EQ(narrow_nav_bar_press(ctx, 190.f), 4);
+    ASSERT_EQ(narrow_nav_bar_press(ctx, 280.f), -1);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_nav_bar_null_safety(void)
 {
     TEST(nav_bar_null_safety);
@@ -659,7 +701,41 @@ static void test_drawer_and_side_sheet_close(void)
     PASS();
 }
 
-/* Runner function */
+/* Runner function Height of the box at the origin wider than the screen: the
+ * drawer scrim
+ */
+static float g_scrim_h;
+static void scrim_box(iui_rect_t rect, float r, uint32_t color, void *user)
+{
+    (void) r, (void) color, (void) user;
+    if (rect.x == 0.f && rect.y == 0.f && rect.width > 800.f)
+        g_scrim_h = rect.height;
+}
+
+/* A modal drawer placed below the top of the screen (under an app bar) still
+ * scrims down to its bottom edge, not just its height from y = 0
+ */
+static void test_modal_drawer_scrim_covers_offset_drawer(void)
+{
+    TEST(modal_drawer_scrim_covers_offset_drawer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = scrim_box;
+
+    iui_nav_drawer_state drawer = {
+        .modal = true, .open = true, .anim_progress = 1.f};
+    g_scrim_h = 0.f;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 100.f, 500.f))
+        iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+    ASSERT_NEAR(g_scrim_h, 600.f, 0.01f);
+
+    free(buffer);
+    PASS();
+}
+
 void run_navigation_tests(void)
 {
     SECTION_BEGIN("Navigation Components");
@@ -669,6 +745,7 @@ void run_navigation_tests(void)
     test_nav_bar_selection();
     test_nav_bar_item_width_calculation();
     test_nav_bar_click_detection();
+    test_nav_bar_items_stay_in_bar();
     test_nav_bar_null_safety();
 
     /* Nav Drawer tests */
@@ -687,6 +764,7 @@ void run_navigation_tests(void)
     /* Overlay blocking */
     test_nav_surfaces_dialog_inside_keep_layers_balanced();
     test_modal_drawer_blocks_and_consumes_scrim_click();
+    test_modal_drawer_scrim_covers_offset_drawer();
     test_modal_side_sheet_consumes_scrim_press();
     test_drawer_and_side_sheet_close();
 

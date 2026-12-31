@@ -913,6 +913,46 @@ static void test_icon_button_styles_and_toggle(void)
     PASS();
 }
 
+/* One frame of five primary tabs in a 400px window, too narrow for five 90dp
+ * tabs; @rect receives the tab row
+ */
+static int narrow_tabs_frame(iui_context *ctx, int selected, iui_rect_t *rect)
+{
+    static const char *labels[] = {"One", "Two", "Three", "Four", "Five"};
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    if (rect)
+        *rect = iui_get_layout_rect(ctx);
+    selected = iui_tabs(ctx, selected, 5, labels, NULL, IUI_TAB_PRIMARY);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return selected;
+}
+
+/* Tabs that do not fit at their minimum width share the container instead of
+ * running past it: 70% across the row is the fourth tab
+ */
+static void test_tabs_squeeze_into_container(void)
+{
+    TEST(tabs_squeeze_into_container);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t row;
+    narrow_tabs_frame(ctx, 0, &row);
+    ASSERT_TRUE(row.width < 5.f * IUI_TAB_MIN_WIDTH);
+    press_at(ctx, row.x + row.width * 0.7f, row.y + IUI_TAB_HEIGHT * 0.5f);
+    ASSERT_EQ(narrow_tabs_frame(ctx, 0, NULL), 3);
+    release_away(ctx);
+    press_at(ctx, row.x + row.width - 2.f, row.y + IUI_TAB_HEIGHT * 0.5f);
+    ASSERT_EQ(narrow_tabs_frame(ctx, 0, NULL), 4);
+    release_away(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Clicking an icon tab selects it */
 static void test_tabs_with_icons_click(void)
 {
@@ -1162,6 +1202,63 @@ static void test_top_app_bar_shadow_under_bar(void)
     }
     ASSERT_TRUE(bar >= 0);
     ASSERT_TRUE(shadows > 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* Indicator of three tabs ("A", "Three", "C") with "Three" selected: the last
+ * primary-colored box, which must come after the divider
+ */
+static box_log_entry tab_indicator(iui_context *ctx,
+                                   iui_tab_style_t style,
+                                   float *tab_w)
+{
+    static const char *labels[] = {"A", "Three", "C"};
+    box_log_entry found = {{0}, 0};
+    int divider = -1, at = -1;
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    *tab_w = ctx->layout.width / 3.f;
+    iui_tabs(ctx, 1, 3, labels, NULL, style);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    for (int i = 0; i < g_box_log_count; i++) {
+        if (g_box_log[i].color == ctx->colors.outline_variant)
+            divider = i;
+        if (g_box_log[i].color == ctx->colors.primary) {
+            found = g_box_log[i];
+            at = i;
+        }
+    }
+    if (at < divider)
+        found.color = 0; /* divider drawn over the indicator */
+    return found;
+}
+
+/* MD3 tab indicators: primary tabs get a 3dp indicator as wide as the label,
+ * secondary tabs a 2dp one across the whole tab, both above the divider
+ */
+static void test_tab_indicator_styles(void)
+{
+    TEST(tab_indicator_styles);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = log_box;
+
+    float tab_w = 0.f;
+    box_log_entry ind = tab_indicator(ctx, IUI_TAB_PRIMARY, &tab_w);
+    ASSERT_EQ(ind.color, ctx->colors.primary);
+    ASSERT_NEAR(ind.rect.width, mock_text_width("Three", NULL), 0.01f);
+    /* Drawn twice as tall under a clip, to round only its top corners */
+    ASSERT_NEAR(ind.rect.height, IUI_TAB_INDICATOR_HEIGHT * 2.f, 0.01f);
+
+    ind = tab_indicator(ctx, IUI_TAB_SECONDARY, &tab_w);
+    ASSERT_EQ(ind.color, ctx->colors.primary);
+    ASSERT_NEAR(ind.rect.width, tab_w, 0.01f);
+    ASSERT_NEAR(ind.rect.height, IUI_TAB_SECONDARY_INDICATOR_HEIGHT, 0.01f);
 
     free(buffer);
     PASS();
@@ -1601,6 +1698,8 @@ void run_new_component_tests(void)
     test_icon_button_plain_container_colors();
     test_icon_button_styles_and_toggle();
     test_tabs_with_icons_click();
+    test_tabs_squeeze_into_container();
+    test_tab_indicator_styles();
     test_search_bar_type_submit_clear();
     test_list_item_heights_clicks_controls();
     test_top_app_bar_layout_and_clicks();

@@ -1527,15 +1527,18 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon);
  * - Secondary tabs: Sub-navigation within content (text only)
  *
  * Features:
- * - Animated active indicator (3dp height, primary color)
+ * - Animated active indicator in primary: content-width, 3dp, rounded top
+ *   corners for primary tabs; full tab width, 2dp for secondary tabs
  * - Indicator slides between tabs on selection change
  * - Equal-width distribution across container
  * - State layers for hover/press feedback
  *
  * Dimensions (MD3):
  * - Height: 48dp
- * - Minimum tab width: 90dp
- * - Indicator height: 3dp
+ * - Minimum tab width: 90dp, requested from auto-sizing windows; tabs in a
+ *   narrower container shrink to share its width and clip their content
+ * - Indicator height: 3dp primary, 2dp secondary
+ * - Primary indicator width: the tab content, at least 24dp
  * - Icon size: 24dp
  *
  * Colors (MD3):
@@ -1557,8 +1560,8 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon);
  */
 
 typedef enum iui_tab_style {
-    IUI_TAB_PRIMARY,   /* full-width indicator, for top-level destinations */
-    IUI_TAB_SECONDARY, /* shorter indicator, for content within a page */
+    IUI_TAB_PRIMARY,   /* content-width indicator, top-level destinations */
+    IUI_TAB_SECONDARY, /* full-width indicator, content within a page */
 } iui_tab_style_t;
 
 /* Tabs
@@ -2052,7 +2055,8 @@ void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state);
  */
 
 /* Begin navigation bar at specified position
- * @total_items: expected number of items for width calculation (3-5 typical)
+ * @total_items: expected number of items (3-5 typical); each item is
+ *               @width / @total_items wide
  */
 void iui_nav_bar_begin(iui_context *ctx,
                        iui_nav_bar_state *state,

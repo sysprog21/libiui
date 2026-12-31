@@ -229,11 +229,12 @@ bool iui_nav_bar_item(iui_context *ctx,
     if (!ctx || !state || !icon)
         return false;
 
-    /* Calculate item width (evenly distributed across total items) */
+    /* Items share the bar width evenly. A bar too narrow for the expected items
+     * squeezes them rather than pushing the last ones past its end, where they
+     * would be cut off.
+     */
     int n = (state->total_items > 0) ? state->total_items : 5;
     float item_width = state->width / (float) n;
-    if (item_width < 64.f)
-        item_width = 64.f;
 
     float item_x = state->x + state->item_count * item_width;
     float item_y = state->y;
@@ -351,7 +352,12 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     iui_rect_t drawer_rect = {animated_x, y, drawer_width, height};
 
     if (state->modal) {
-        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, 10000.f, height},
+        /* The drawer's modal blocks the whole screen, so scrim everything from
+         * the top down to the drawer's bottom edge, also above a drawer placed
+         * below y = 0. The screen width is not known here: reach past the right
+         * edge of any screen.
+         */
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, 10000.f, y + height},
                        state->anim_progress);
 
         /* A left press on the scrim closes the drawer and is consumed so it
