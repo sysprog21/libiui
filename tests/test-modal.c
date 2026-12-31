@@ -1747,6 +1747,39 @@ static void test_modal_reentry_cycle_closes(void)
     PASS();
 }
 
+/* A full-screen dialog begun inside a scroll region lays its rows out from its
+ * own left edge, and the scroll region resumes after the dialog ends.
+ */
+static void test_fullscreen_dialog_inside_scroll(void)
+{
+    TEST(fullscreen_dialog_inside_scroll);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_scroll_state scroll = {.scroll_x = 30.f};
+
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Test", 100, 100, 400, 300, 0);
+        iui_scroll_begin(ctx, &scroll, 0.f, 100.f);
+        ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+        float row_x = ctx->layout.x;
+        iui_newline(ctx);
+        ASSERT_NEAR(ctx->layout.x, row_x, 0.01f);
+        iui_fullscreen_dialog_end(ctx, &dialog);
+        ASSERT_TRUE(ctx->active_scroll == &scroll);
+        iui_scroll_end(ctx, &scroll);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+
+    free(buffer);
+    PASS();
+}
+
 /* Overlay Action Blocking Tests */
 
 /* Click a snackbar action at x on the bar's centre line, optionally with a user
@@ -1895,6 +1928,65 @@ static void test_modal_blocks_overlay_actions(void)
     PASS();
 }
 
+/* Full-screen dialog content lays out like a window: widgets render and take
+ * clicks outside any window, and a dialog begun inside a window hands the
+ * window and its layout back unchanged.
+ */
+static void test_fullscreen_dialog_content_layout(void)
+{
+    TEST(fullscreen_dialog_content_layout);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+    bool clicked = false;
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 2) {
+            /* First content row, left aligned below the 56dp header */
+            iui_update_mouse_pos(ctx, IUI_FULLSCREEN_DIALOG_PADDING + 10.f,
+                                 IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT +
+                                     IUI_FULLSCREEN_DIALOG_PADDING + 12.f);
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        if (iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f)) {
+            int texts = g_draw_text_calls;
+            clicked = iui_button(ctx, "Content", IUI_ALIGN_LEFT);
+            ASSERT_TRUE(g_draw_text_calls > texts);
+            iui_fullscreen_dialog_end(ctx, &dialog);
+        }
+        ASSERT_NULL(ctx->current_window);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(clicked);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_rect_t before = iui_get_layout_rect(ctx);
+    iui_rect_t window = iui_get_window_rect(ctx);
+    int clip_depth = ctx->clip.depth;
+    if (iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f)) {
+        iui_text(ctx, IUI_ALIGN_LEFT, "row");
+        iui_newline(ctx);
+        iui_fullscreen_dialog_end(ctx, &dialog);
+    }
+    iui_rect_t after = iui_get_layout_rect(ctx);
+    iui_rect_t window_after = iui_get_window_rect(ctx);
+    ASSERT_NEAR(after.x, before.x, 0.001f);
+    ASSERT_NEAR(after.y, before.y, 0.001f);
+    ASSERT_NEAR(after.width, before.width, 0.001f);
+    ASSERT_NEAR(window_after.width, window.width, 0.001f);
+    ASSERT_EQ(ctx->clip.depth, clip_depth);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 static float g_dial_cx, g_dial_cy;
 static void capture_hand(float x0,
                          float y0,
@@ -1997,6 +2089,8 @@ void run_modal_tests(void)
     test_user_modal_release_inside_keeps_open();
     test_modal_stack_overflow_reported();
     test_modal_reentry_cycle_closes();
+    test_fullscreen_dialog_inside_scroll();
+    test_fullscreen_dialog_content_layout();
     test_time_picker_24h_inner_ring();
     SECTION_END();
 }

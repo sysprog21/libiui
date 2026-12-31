@@ -431,6 +431,17 @@ struct iui_context {
 
     /* COLD PATH - Window Management */
     iui_window windows[IUI_MAX_WINDOWS];
+    struct {
+        iui_window window; /* content area acting as the current window */
+        iui_window *saved_window;
+        iui_rect_t saved_layout;
+        int saved_clip_depth; /* window_clip_depth before begin */
+        /* Scroll region the surface was begun in, suspended while it draws */
+        iui_scroll_state *saved_scroll;
+        iui_rect_t saved_scroll_viewport;
+        float saved_scroll_start[3]; /* scroll_content_start_x/y/width */
+        bool active;
+    } surface; /* full-screen surface content (see dialog.c) */
     iui_window *resizing_window;
     uint32_t num_windows;
     float window_title_min_width;

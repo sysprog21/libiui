@@ -2343,7 +2343,10 @@ int iui_dialog(iui_context *ctx,
  * - Full screen coverage with surface background
  * - Top app bar header with close (X) icon and title
  * - Optional action buttons in header (max 2)
- * - Content area for custom widgets
+ * - Content area for custom widgets: between begin and end, widgets lay out
+ *   below the header as in a window of their own, whether or not the dialog
+ *   is begun inside a window; end restores the caller's window and layout.
+ *   Only one full-screen dialog can render content at a time.
  *
  * Dimensions (MD3):
  * - Header height: 56dp

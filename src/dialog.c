@@ -225,6 +225,66 @@ void iui_fullscreen_dialog_close(iui_fullscreen_dialog_state *dialog)
     dialog->action_count = 0;
 }
 
+/* Full-screen surface content
+ *
+ * Widgets lay out inside the current window, so content drawn on a full-screen
+ * surface (begun outside any window, or over one) gets a window of its own
+ * covering @content, clipped to @bounds (the whole surface, so header actions
+ * drawn after begin stay visible). The caller's window and layout are saved
+ * and restored by surface_content_end(). One surface can be active at a time.
+ */
+static bool surface_content_begin(iui_context *ctx,
+                                  iui_rect_t content,
+                                  iui_rect_t bounds)
+{
+    if (ctx->surface.active || !iui_push_clip(ctx, bounds))
+        return false;
+
+    ctx->surface.saved_window = ctx->current_window;
+    ctx->surface.saved_layout = ctx->layout;
+    ctx->surface.saved_clip_depth = ctx->window_clip_depth;
+    ctx->surface.saved_scroll = ctx->active_scroll;
+    ctx->surface.saved_scroll_viewport = ctx->scroll_viewport;
+    ctx->surface.saved_scroll_start[0] = ctx->scroll_content_start_x;
+    ctx->surface.saved_scroll_start[1] = ctx->scroll_content_start_y;
+    ctx->surface.saved_scroll_start[2] = ctx->scroll_content_start_width;
+    ctx->active_scroll = NULL;
+    ctx->surface.active = true;
+
+    /* iui_newline() indents rows by two paddings from the window edge */
+    float inset = ctx->padding * 2.f;
+    ctx->surface.window = (iui_window) {
+        .id = iui_hash_str("fullscreen_surface"),
+        .pos = {content.x - inset, content.y},
+        .width = content.width + inset * 2.f,
+        .height = content.height,
+    };
+    ctx->current_window = &ctx->surface.window;
+    ctx->window_clip_depth = ctx->clip.depth;
+    ctx->layout =
+        (iui_rect_t) {content.x, content.y, content.width, ctx->row_height};
+    return true;
+}
+
+static void surface_content_end(iui_context *ctx)
+{
+    if (!ctx->surface.active)
+        return;
+
+    ctx->current_window = ctx->surface.saved_window;
+    ctx->layout = ctx->surface.saved_layout;
+    ctx->active_scroll = ctx->surface.saved_scroll;
+    ctx->scroll_viewport = ctx->surface.saved_scroll_viewport;
+    ctx->scroll_content_start_x = ctx->surface.saved_scroll_start[0];
+    ctx->scroll_content_start_y = ctx->surface.saved_scroll_start[1];
+    ctx->scroll_content_start_width = ctx->surface.saved_scroll_start[2];
+    /* Drop clips the content left open, then this surface's own */
+    ctx->clip.depth = ctx->window_clip_depth;
+    ctx->window_clip_depth = ctx->surface.saved_clip_depth;
+    iui_pop_clip(ctx);
+    ctx->surface.active = false;
+}
+
 bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                  iui_fullscreen_dialog_state *dialog,
                                  float screen_width,
@@ -287,14 +347,14 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
     /* Store action x position for iui_fullscreen_dialog_action */
     dialog->action_x = screen_width - padding;
 
-    /* Store content area start y */
-
-    /* Set up layout for content area */
-    ctx->layout.x = padding;
-    ctx->layout.y = header_h + padding;
-    ctx->layout.width = screen_width - padding * 2.f;
-    ctx->layout.height = screen_height - header_h - padding * 2.f;
-
+    /* Content area below the header, laid out like a window */
+    iui_rect_t content = {padding, header_h + padding,
+                          screen_width - padding * 2.f,
+                          screen_height - header_h - padding * 2.f};
+    if (!surface_content_begin(ctx, content, screen_bounds)) {
+        iui_overlay_modal_end(ctx, dialog);
+        return false;
+    }
     return true;
 }
 
@@ -343,6 +403,8 @@ void iui_fullscreen_dialog_end(iui_context *ctx,
 {
     if (!ctx || !dialog)
         return;
+
+    surface_content_end(ctx);
 
     /* An action handler closed the dialog during this frame */
     if (!dialog->open) {
