@@ -2,8 +2,9 @@
 
 #include "internal.h"
 
-/* App bar icon button (navigation or action). It reports a click on release,
- * so a drag off the icon cancels.
+/* App bar icon button (navigation or action). It reports a click on the release
+ * of a press that started on the icon, so dragging off or onto the icon does
+ * not click it.
  */
 static bool appbar_icon_button(iui_context *ctx,
                                iui_rect_t rect,
@@ -12,7 +13,9 @@ static bool appbar_icon_button(iui_context *ctx,
 {
     iui_state_t state =
         iui_icon_action(ctx, rect, icon, IUI_APPBAR_ICON_SIZE, color, color);
-    return state != IUI_STATE_DEFAULT && (ctx->mouse_released & IUI_MOUSE_LEFT);
+    return state != IUI_STATE_DEFAULT &&
+           (ctx->mouse_released & IUI_MOUSE_LEFT) &&
+           in_rect(&rect, ctx->left_press_pos);
 }
 
 /* Top App Bar

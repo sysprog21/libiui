@@ -83,10 +83,11 @@ typedef struct {
 /* Clear event data while preserving the last mouse position. */
 static inline void iui_port_reset_input(iui_port_input *input)
 {
-    *input = (iui_port_input) {
+    const iui_port_input reset = {
         .mouse_x = input->mouse_x,
         .mouse_y = input->mouse_y,
     };
+    *input = reset;
 }
 
 static inline void iui_port_consume_input(iui_port_input *dst,

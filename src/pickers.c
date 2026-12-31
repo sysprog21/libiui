@@ -154,7 +154,6 @@ void iui_date_picker_show(iui_date_picker_state *picker,
     picker->view_year = year;
     picker->view_month = month;
     picker->open = true;
-    picker->frames_since_open = 0;
     picker->confirmed = false;
 }
 
@@ -164,7 +163,6 @@ void iui_date_picker_close(iui_date_picker_state *picker)
         return;
 
     picker->open = false;
-    picker->frames_since_open = 0;
     picker->confirmed = false;
 }
 
@@ -178,16 +176,14 @@ bool iui_date_picker(iui_context *ctx,
 
     /* Closed via iui_date_picker_close(): release the modal it still holds */
     if (!picker->open) {
-        iui_overlay_modal_release(ctx, "date_picker_modal",
-                                  &picker->modal_held);
+        iui_overlay_modal_release(ctx, picker);
         return false;
     }
 
-    /* Capture frame count BEFORE incrementing for click protection.
-     * This ensures the first frame after opening (frames_active == 0) blocks
-     * clicks, preventing click-through from the button that opened this picker.
+    /* Clicks act only after the opening frame, so the click that opened
+     * the picker cannot also act on it.
      */
-    int frames_active = picker->frames_since_open++;
+    bool armed = iui_overlay_modal_armed(ctx, picker);
 
     /* Keep the view inside the supported range. This also bounds the
      * month-name lookup below if the caller edited the state directly.
@@ -226,9 +222,8 @@ bool iui_date_picker(iui_context *ctx,
     float dialog_x = (screen_width - dialog_w) * 0.5f;
     float dialog_y = (screen_height - dialog_h) * 0.5f;
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
-    iui_modal_surface(ctx, "date_picker_modal", &picker->modal_held,
-                      dialog_rect, IUI_DIALOG_CORNER_RADIUS, screen_width,
-                      screen_height);
+    iui_modal_surface(ctx, "date_picker_modal", picker, dialog_rect,
+                      IUI_DIALOG_CORNER_RADIUS, screen_width, screen_height);
 
     /* Navigation: Month Year with arrows (MD3 uses nav_h for this row) */
     float nav_y = dialog_y + padding;
@@ -262,7 +257,7 @@ bool iui_date_picker(iui_context *ctx,
         picker->view_year == DATE_PICKER_MIN_YEAR && picker->view_month == 1;
     bool at_last_month =
         picker->view_year == DATE_PICKER_MAX_YEAR && picker->view_month == 12;
-    if (frames_active >= 1) {
+    if (armed) {
         if (prev_state == IUI_STATE_PRESSED && !at_first_month) {
             picker->view_month--;
             if (picker->view_month < 1) {
@@ -344,7 +339,7 @@ bool iui_date_picker(iui_context *ctx,
             iui_internal_draw_text(ctx, text_x, text_y, day_str, day_color);
 
             /* Handle click */
-            if (frames_active >= 1 && cell_state == IUI_STATE_PRESSED) {
+            if (armed && cell_state == IUI_STATE_PRESSED) {
                 clicked_day = day_num;
             }
         }
@@ -360,15 +355,15 @@ bool iui_date_picker(iui_context *ctx,
     /* Confirmation buttons (Cancel / OK), with click-through protection */
     picker_action action = picker_confirm_buttons(
         ctx, dialog_x + dialog_w - padding, grid_y + grid_h + padding);
-    if (frames_active >= 1 && action != PICKER_ACTION_NONE) {
+    if (armed && action != PICKER_ACTION_NONE) {
+        iui_consume_left_click(ctx);
         picker->confirmed = (action == PICKER_ACTION_OK);
         picker->open = false;
-        iui_overlay_modal_release(ctx, "date_picker_modal",
-                                  &picker->modal_held);
+        iui_overlay_modal_release(ctx, picker);
         return picker->confirmed;
     }
 
-    iui_end_modal(ctx);
+    iui_overlay_modal_end(ctx, picker);
     return false;
 }
 
@@ -407,7 +402,6 @@ void iui_time_picker_show(iui_time_picker_state *picker,
 
     picker->minute = minute;
     picker->open = true;
-    picker->frames_since_open = 0;
     picker->confirmed = false;
     picker->selecting_minute = false; /* Start with hour selection */
 }
@@ -418,7 +412,6 @@ void iui_time_picker_close(iui_time_picker_state *picker)
         return;
 
     picker->open = false;
-    picker->frames_since_open = 0;
     picker->confirmed = false;
 }
 
@@ -444,16 +437,14 @@ bool iui_time_picker(iui_context *ctx,
 
     /* Closed via iui_time_picker_close(): release the modal it still holds */
     if (!picker->open) {
-        iui_overlay_modal_release(ctx, "time_picker_modal",
-                                  &picker->modal_held);
+        iui_overlay_modal_release(ctx, picker);
         return false;
     }
 
-    /* Capture frame count BEFORE incrementing for click protection.
-     * This ensures the first frame after opening (frames_active == 0) blocks
-     * clicks, preventing click-through from the button that opened this picker.
+    /* Clicks act only after the opening frame, so the click that opened
+     * the picker cannot also act on it.
      */
-    int frames_active = picker->frames_since_open++;
+    bool armed = iui_overlay_modal_armed(ctx, picker);
 
     /* Calculate dialog dimensions */
     float dial_size = IUI_TIME_PICKER_DIAL_SIZE;
@@ -478,9 +469,8 @@ bool iui_time_picker(iui_context *ctx,
     float dialog_x = (screen_width - dialog_w) * 0.5f;
     float dialog_y = (screen_height - dialog_h) * 0.5f;
     iui_rect_t dialog_rect = {dialog_x, dialog_y, dialog_w, dialog_h};
-    iui_modal_surface(ctx, "time_picker_modal", &picker->modal_held,
-                      dialog_rect, IUI_SHAPE_EXTRA_LARGE, screen_width,
-                      screen_height);
+    iui_modal_surface(ctx, "time_picker_modal", picker, dialog_rect,
+                      IUI_SHAPE_EXTRA_LARGE, screen_width, screen_height);
 
     /* Header: Time display (HH:MM) */
     float header_y = dialog_y + padding;
@@ -530,7 +520,7 @@ bool iui_time_picker(iui_context *ctx,
                       : ctx->colors.on_surface);
 
     /* Handle hour/minute selection toggle */
-    if (frames_active >= 1) {
+    if (armed) {
         if (hour_state == IUI_STATE_PRESSED)
             picker->selecting_minute = false;
         if (minute_state == IUI_STATE_PRESSED)
@@ -565,7 +555,7 @@ bool iui_time_picker(iui_context *ctx,
                           : ctx->colors.on_surface_variant);
 
         /* Handle AM/PM toggle */
-        if (frames_active >= 1) {
+        if (armed) {
             if (am_state == IUI_STATE_PRESSED)
                 picker->is_pm = false;
             if (pm_state == IUI_STATE_PRESSED)
@@ -658,7 +648,7 @@ bool iui_time_picker(iui_context *ctx,
             iui_draw_text_centered(ctx, num_rect, num_str, num_color);
 
             /* Inner targets overlap their neighbors: take the nearest */
-            if (frames_active >= 1 && num_state == IUI_STATE_PRESSED) {
+            if (armed && num_state == IUI_STATE_PRESSED) {
                 float dx = ctx->mouse_pos.x - num_x;
                 float dy = ctx->mouse_pos.y - num_y;
                 float dist = dx * dx + dy * dy;
@@ -699,7 +689,8 @@ bool iui_time_picker(iui_context *ctx,
     /* Confirmation buttons, with click-through protection */
     picker_action action = picker_confirm_buttons(
         ctx, dialog_x + dialog_w - padding, dial_y + dial_size + padding);
-    if (frames_active >= 1 && action != PICKER_ACTION_NONE) {
+    if (armed && action != PICKER_ACTION_NONE) {
+        iui_consume_left_click(ctx);
         picker->confirmed = (action == PICKER_ACTION_OK);
         /* Report the confirmed time in 24H form */
         if (picker->confirmed && !picker->use_24h) {
@@ -709,11 +700,10 @@ bool iui_time_picker(iui_context *ctx,
                 picker->hour += 12;
         }
         picker->open = false;
-        iui_overlay_modal_release(ctx, "time_picker_modal",
-                                  &picker->modal_held);
+        iui_overlay_modal_release(ctx, picker);
         return picker->confirmed;
     }
 
-    iui_end_modal(ctx);
+    iui_overlay_modal_end(ctx, picker);
     return false;
 }

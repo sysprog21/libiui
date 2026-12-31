@@ -201,8 +201,11 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     /* Text area start position (between icons) */
     float text_x_start = edit_rect.x + ctx->padding + leading_icon_width;
 
+    bool input_allowed = !iui_modal_blocks_input(ctx);
+    bool mouse_pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
+
     /* Check icon clicks first (only if not disabled) */
-    if (!opts.disabled && (ctx->mouse_pressed & IUI_MOUSE_LEFT)) {
+    if (!opts.disabled && mouse_pressed) {
         if (opts.leading_icon != IUI_TEXTFIELD_ICON_NONE &&
             in_rect(&leading_icon_rect, ctx->mouse_pos)) {
             result.leading_icon_clicked = true;
@@ -214,16 +217,15 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     }
 
     /* Focus handling (skip if disabled or read-only) */
-    bool has_focus = (ctx->focused_edit == buffer);
+    bool has_focus = input_allowed && ctx->focused_edit == buffer;
     if (!opts.disabled && !opts.read_only) {
-        if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-            in_rect(&edit_rect, ctx->mouse_pos) &&
+        if (mouse_pressed && in_rect(&edit_rect, ctx->mouse_pos) &&
             !result.leading_icon_clicked && !result.trailing_icon_clicked) {
             ctx->focused_edit = buffer;
             has_focus = true;
             ctx->cursor_blink = 0.f;
-        } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
-                   !in_rect(&edit_rect, ctx->mouse_pos) && has_focus) {
+        } else if (mouse_pressed && !in_rect(&edit_rect, ctx->mouse_pos) &&
+                   has_focus) {
             ctx->focused_edit = NULL;
             has_focus = false;
         }
@@ -249,7 +251,7 @@ iui_textfield_result iui_textfield(iui_context *ctx,
             ctx->cursor_blink = 0.f;
     }
 
-    bool hovered = in_rect(&edit_rect, ctx->mouse_pos);
+    bool hovered = input_allowed && in_rect(&edit_rect, ctx->mouse_pos);
 
     /* Calculate colors and draw background */
     textfield_colors_t colors =
@@ -685,11 +687,11 @@ static void textfield_update_drag(iui_context *ctx,
                                   bool focused,
                                   bool masked)
 {
-    if (!focused || (ctx->mouse_released & IUI_MOUSE_LEFT)) {
+    if (!focused || !(ctx->mouse_held & IUI_MOUSE_LEFT)) {
         state->is_dragging = false;
         return;
     }
-    if (!state->is_dragging || !(ctx->mouse_held & IUI_MOUSE_LEFT))
+    if (!state->is_dragging)
         return;
 
     size_t anchor = state->last_click_pos;
@@ -731,9 +733,12 @@ bool iui_edit_with_selection(iui_context *ctx,
         .height = ctx->row_height,
     };
 
+    bool input_allowed = !iui_modal_blocks_input(ctx);
+    bool mouse_pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
+
     /* Check for focus */
-    bool has_focus = (ctx->focused_edit == buffer);
-    bool hovered = in_rect(&edit_rect, ctx->mouse_pos);
+    bool has_focus = input_allowed && ctx->focused_edit == buffer;
+    bool hovered = input_allowed && in_rect(&edit_rect, ctx->mouse_pos);
 
     /* Calculate text area */
     float text_x = edit_rect.x + ctx->padding,
@@ -751,7 +756,7 @@ bool iui_edit_with_selection(iui_context *ctx,
         state->scroll_offset = 0.f;
 
     /* Handle mouse input for focus and selection */
-    if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && hovered) {
+    if (mouse_pressed && hovered) {
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
@@ -762,7 +767,7 @@ bool iui_edit_with_selection(iui_context *ctx,
             iui_find_cursor_from_x(ctx, buffer, text_x, click_x, false);
 
         textfield_select_click(buffer, len, state, click_pos);
-    } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && !hovered && has_focus) {
+    } else if (mouse_pressed && !hovered && has_focus) {
         /* Click outside: lose focus */
         ctx->focused_edit = NULL;
         has_focus = false;
@@ -937,8 +942,11 @@ iui_textfield_result iui_textfield_with_selection(
     if (state->scroll_offset < 0.f)
         state->scroll_offset = 0.f;
 
+    bool input_allowed = !iui_modal_blocks_input(ctx);
+    bool mouse_pressed = input_allowed && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
+
     /* Check icon clicks first (only if not disabled) */
-    if (!opts.disabled && (ctx->mouse_pressed & IUI_MOUSE_LEFT)) {
+    if (!opts.disabled && mouse_pressed) {
         if (opts.leading_icon != IUI_TEXTFIELD_ICON_NONE &&
             in_rect(&leading_icon_rect, ctx->mouse_pos)) {
             result.leading_icon_clicked = true;
@@ -950,12 +958,12 @@ iui_textfield_result iui_textfield_with_selection(
     }
 
     /* Focus handling (skip if disabled or read-only for editing) */
-    bool has_focus = (ctx->focused_edit == buffer);
-    bool hovered = in_rect(&edit_rect, ctx->mouse_pos);
+    bool has_focus = input_allowed && ctx->focused_edit == buffer;
+    bool hovered = input_allowed && in_rect(&edit_rect, ctx->mouse_pos);
 
     if (!opts.disabled) {
-        if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && hovered &&
-            !result.leading_icon_clicked && !result.trailing_icon_clicked) {
+        if (mouse_pressed && hovered && !result.leading_icon_clicked &&
+            !result.trailing_icon_clicked) {
             ctx->focused_edit = buffer;
             has_focus = true;
             ctx->cursor_blink = 0.f;
@@ -966,8 +974,7 @@ iui_textfield_result iui_textfield_with_selection(
                 ctx, buffer, text_x_start, click_x, opts.password_mode);
 
             textfield_select_click(buffer, len, state, click_pos);
-        } else if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) && !hovered &&
-                   has_focus) {
+        } else if (mouse_pressed && !hovered && has_focus) {
             ctx->focused_edit = NULL;
             has_focus = false;
             state->is_dragging = false;
@@ -1468,13 +1475,31 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         .height = field_h,
     };
 
-    /* Check if this dropdown's menu is open */
-    bool is_open = ctx->dropdown.open &&
-                   (ctx->dropdown.selected == options->selected_index);
+    /* The selection pointer identifies this dropdown, so two dropdowns on
+     * screen never draw or close each other's menu.
+     */
+    const void *owner = options->selected_index;
 
-    /* Get field interaction state */
+    bool is_open = iui_overlay_modal_owns(ctx, owner);
+    if (is_open)
+        iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner);
+
     iui_state_t state =
         iui_get_component_state(ctx, field_rect, options->disabled);
+    bool draw_menu = is_open;
+    if (is_open && (options->disabled || state == IUI_STATE_PRESSED)) {
+        if (state == IUI_STATE_PRESSED)
+            iui_consume_left_click(ctx);
+        iui_overlay_modal_release(ctx, owner);
+        is_open = false;
+        draw_menu = false;
+    } else if (!is_open && state == IUI_STATE_PRESSED) {
+        iui_consume_left_click(ctx);
+        if (iui_overlay_modal_begin(ctx, "dropdown_menu_modal", owner)) {
+            iui_overlay_modal_end(ctx, owner);
+            is_open = true;
+        }
+    }
 
     /* Draw field background */
     uint32_t bg_color =
@@ -1541,39 +1566,15 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
                               : ctx->colors.on_surface_variant;
     iui_draw_icon(ctx, arrow_x, arrow_cy, icon_size, arrow_icon, icon_color);
 
-    /* Handle field click to toggle menu */
-    if (!options->disabled && state == IUI_STATE_PRESSED) {
-        if (is_open) {
-            /* Close menu */
-            ctx->dropdown.open = false;
-        } else {
-            /* Open menu */
-            ctx->dropdown.open = true;
-            ctx->dropdown.x = field_rect.x;
-            ctx->dropdown.y = field_rect.y + field_h;
-            ctx->dropdown.width = field_rect.width;
-            ctx->dropdown.click_ready = false;
-            ctx->dropdown.selected = options->selected_index;
-        }
-    }
-
-    /* Draw menu if open */
-    if (is_open) {
-        /* Ignore clicks during the first frame that draws the menu. */
-        bool click_ready = ctx->dropdown.click_ready;
-        ctx->dropdown.click_ready = true;
-
+    if (draw_menu) {
         /* Calculate menu height (capped at max) */
         float item_h = IUI_DROPDOWN_ITEM_HEIGHT;
         float menu_h = options->option_count * item_h;
         if (menu_h > IUI_DROPDOWN_MENU_MAX_HEIGHT)
             menu_h = IUI_DROPDOWN_MENU_MAX_HEIGHT;
 
-        iui_rect_t menu_rect = {ctx->dropdown.x, ctx->dropdown.y,
-                                ctx->dropdown.width, menu_h};
-
-        /* Begin modal for menu */
-        iui_begin_modal(ctx, "dropdown_menu_modal");
+        iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_h,
+                                field_rect.width, menu_h};
         iui_register_blocking_region(ctx, menu_rect);
 
         /* Draw menu shadow and background */
@@ -1609,27 +1610,25 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
                                    options->options[i], item_text_color);
 
             /* Handle item click */
-            if (click_ready && item_state == IUI_STATE_PRESSED) {
+            if (item_state == IUI_STATE_PRESSED &&
+                in_rect(&menu_rect, ctx->mouse_pos)) {
                 *options->selected_index = i;
                 selection_changed = (i != selected);
-                ctx->dropdown.open = false;
-                iui_close_modal(ctx);
+                iui_consume_left_click(ctx);
+                iui_overlay_modal_release(ctx, owner);
             }
         }
 
-        /* Check for click outside menu to close */
-        if (click_ready) {
-            bool mouse_in_menu = in_rect(&menu_rect, ctx->mouse_pos);
-            bool mouse_in_field = in_rect(&field_rect, ctx->mouse_pos);
-            bool mouse_pressed = (ctx->mouse_pressed & IUI_MOUSE_LEFT);
-
-            if (!mouse_in_menu && !mouse_in_field && mouse_pressed) {
-                ctx->dropdown.open = false;
-                iui_close_modal(ctx);
-            }
+        /* Only the top owner handles clicks outside its menu */
+        if ((ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+            iui_overlay_modal_is_top(ctx, owner) &&
+            !in_rect(&menu_rect, ctx->mouse_pos) &&
+            !in_rect(&field_rect, ctx->mouse_pos)) {
+            iui_consume_left_click(ctx);
+            iui_overlay_modal_release(ctx, owner);
         }
 
-        iui_end_modal(ctx);
+        iui_overlay_modal_end(ctx, owner);
     }
 
     /* Draw helper text if provided */

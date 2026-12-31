@@ -1184,10 +1184,8 @@ static void test_top_app_bar_layout_and_clicks(void)
     PASS();
 }
 
-/* KNOWN BUG, not registered in run_new_component_tests(): top app bar icons
- * fire on any left release while hovered, so a press that starts elsewhere
- * and is dragged onto the navigation icon (or an action) and released there
- * counts as a click on it. A click should need the press on the icon too.
+/* A top app bar icon clicks only when the press also started on it: a press
+ * elsewhere dragged onto the navigation icon (or an action) does not count.
  */
 static void test_top_app_bar_ignores_drag_onto_icon(void)
 {
@@ -1522,7 +1520,7 @@ void run_new_component_tests(void)
     test_list_item_heights_clicks_controls();
     test_top_app_bar_layout_and_clicks();
     test_top_app_bar_shadow_under_bar();
-    (void) test_top_app_bar_ignores_drag_onto_icon; /* KNOWN BUG */
+    test_top_app_bar_ignores_drag_onto_icon();
     test_bottom_app_bar_actions_and_fab();
     test_badges();
     test_plain_tooltip();

@@ -681,13 +681,6 @@ bool iui_button_styled(iui_context *ctx,
     iui_register_focusable(ctx, widget_id);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
-    /* Press-animation and hover identity. Use the widget ID rather than the
-     * label pointer: identical string literals are usually merged, so two
-     * "OK" buttons would otherwise animate together and clear each other's
-     * hover state. Bit 0 is forced so the key is never NULL ("no widget").
-     */
-    void *anim_key = (void *) (uintptr_t) (widget_id | 1u);
-
     /* Center text in button */
     iui_vec2 text_pos = {
         button_rect.x + (button_rect.width - text_width) * .5f,
@@ -700,11 +693,13 @@ bool iui_button_styled(iui_context *ctx,
 
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
-    /* Handle Enter key when focused to activate button */
-    if (is_focused && (ctx->key_pressed == IUI_KEY_ENTER)) {
+    /* A new press can restart an animation already in progress. */
+    if (state == IUI_STATE_PRESSED ||
+        (is_focused && ctx->key_pressed == IUI_KEY_ENTER)) {
         clicked = true;
-        ctx->key_pressed = IUI_KEY_NONE; /* Consume key */
-        ctx->animation = (iui_animation) {.widget = anim_key};
+        ctx->animation = (iui_animation) {.button_id = widget_id};
+        if (is_focused && ctx->key_pressed == IUI_KEY_ENTER)
+            ctx->key_pressed = IUI_KEY_NONE;
     }
 
     /* Determine colors based on button style */
@@ -750,7 +745,7 @@ bool iui_button_styled(iui_context *ctx,
         break;
     }
 
-    if (ctx->animation.widget == anim_key) {
+    if (ctx->animation.button_id == widget_id) {
         /* Press animation: flash appropriate color then fade */
         bg_color = lerp_color(
             (style == IUI_BUTTON_FILLED)
@@ -762,25 +757,22 @@ bool iui_button_styled(iui_context *ctx,
                               : ctx->colors.surface_container)),
             bg_color, ease_in_expo(ctx->animation.t));
         expand_rect(&button_rect, -ease_impulse(ctx->animation.t) * 2.f);
-    } else if (state == IUI_STATE_PRESSED) {
-        clicked = true;
-        ctx->animation = (iui_animation) {.widget = anim_key};
     } else if (state == IUI_STATE_HOVERED) {
         /* Apply hover state layer for the button style */
-        if (ctx->hover.widget == anim_key) {
+        if (ctx->hover.button_id == widget_id) {
             /* Blend hover state layer */
             if (bg_color != 0)
                 bg_color = iui_blend_color(bg_color, hover_layer);
         } else {
-            ctx->hover = (iui_hover) {.widget = anim_key};
+            ctx->hover = (iui_hover) {.button_id = widget_id};
         }
-    } else if (ctx->hover.widget == anim_key) {
-        ctx->hover.widget = NULL;
+    } else if (ctx->hover.button_id == widget_id) {
+        ctx->hover.button_id = 0;
     }
 
     /* Apply focus state layer (12% opacity per MD3) */
     uint32_t focus_layer = 0;
-    if (is_focused && ctx->animation.widget != anim_key) {
+    if (is_focused && ctx->animation.button_id != widget_id) {
         focus_layer =
             iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA);
         if (bg_color != 0)

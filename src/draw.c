@@ -562,20 +562,19 @@ iui_state_t iui_get_component_state(iui_context *ctx,
     if (disabled)
         return IUI_STATE_DISABLED;
 
-    /* Modal blocking: when a modal is active but NOT inside the modal
-     * (rendering=false), block all input. Widgets inside the modal have
-     * rendering=true and can interact normally.
-     * Pattern from raym3: DialogComponent::IsActive() &&
-     * !DialogComponent::IsRendering()
+    /* Blocked when a modal is open and this widget is not part of the top modal
+     * owner's content, or when a surface drawn above this widget last frame
+     * (standard sheet, drawer) covers the pointer.
      */
-    if (ctx->modal.active && !ctx->modal.rendering)
-        return IUI_STATE_DEFAULT; /* No hover, no press - input blocked */
+    if (!iui_should_process_input(ctx, bounds))
+        return IUI_STATE_DEFAULT;
 
     bool hovered = in_rect(&bounds, ctx->mouse_pos);
 
     if (hovered) {
-        if (ctx->modal.rendering && (ctx->mouse_pressed & IUI_MOUSE_LEFT))
-            ctx->modal.clicked_inside = true;
+        /* Not blocked, so a drawing owner is the top one */
+        if (ctx->modal.rendering > 0)
+            iui_modal_note_inside(ctx);
 
         if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
             return IUI_STATE_PRESSED;

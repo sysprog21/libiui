@@ -409,7 +409,7 @@ void iui_pop_id(iui_context *ctx)
 void iui_register_focusable(iui_context *ctx, uint32_t id)
 {
     if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
-        (ctx->modal.active && !ctx->modal.rendering))
+        iui_modal_blocks_input(ctx))
         return;
 
     if (id == ctx->focused_widget_id)
@@ -443,7 +443,8 @@ bool iui_has_focus(const iui_context *ctx, const char *id)
 /* Internal: Check if widget with given ID is focused */
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id)
 {
-    return ctx->focused_widget_id == id && id != 0;
+    return id != 0 && ctx->focused_widget_id == id &&
+           !iui_modal_blocks_input(ctx);
 }
 
 /* Clear all keyboard focus */
@@ -833,105 +834,94 @@ void iui_input_layer_frame_begin(iui_context *ctx)
     ctx->input_layer.region_count[ctx->input_layer.current_buffer] = 0;
 }
 
-int iui_push_layer(iui_context *ctx, int z_order)
+bool iui_push_layer(iui_context *ctx, int *layer_id)
 {
-    if (ctx->input_layer.layer_depth >= IUI_MAX_INPUT_LAYERS)
-        return 0; /* Stack overflow */
+    iui_layer_state_t *in = &ctx->input_layer;
+    if (in->layer_depth >= IUI_MAX_INPUT_LAYERS)
+        return false;
 
-    /* Generate unique layer ID */
-    if (ctx->input_layer.next_layer_id == INT_MAX)
-        ctx->input_layer.next_layer_id = 0;
-    ctx->input_layer.next_layer_id++;
-    int layer_id = ctx->input_layer.next_layer_id;
+    /* Hand out an ID once; the surface keeps it so regions it registers in one
+     * frame match the layer it pushes in the next.
+     */
+    if (*layer_id <= 0) {
+        if (in->next_layer_id == INT_MAX)
+            in->next_layer_id = 0;
+        *layer_id = ++in->next_layer_id;
+    }
 
-    /* Push onto stack with both ID and z_order for proper restoration */
-    iui_layer_entry_t *entry =
-        &ctx->input_layer.layer_stack[ctx->input_layer.layer_depth];
-    entry->layer_id = layer_id;
-    entry->z_order = z_order;
-
-    ctx->input_layer.layer_depth++;
-    ctx->input_layer.current_layer_id = layer_id;
-    ctx->input_layer.current_z_order = z_order;
-
-    return layer_id;
+    in->layer_stack[in->layer_depth++] = *layer_id;
+    return true;
 }
 
-void iui_pop_layer(iui_context *ctx)
+void iui_remove_layer(iui_context *ctx, int layer_id)
 {
-    if (ctx->input_layer.layer_depth <= 0)
+    iui_layer_state_t *in = &ctx->input_layer;
+    if (layer_id <= 0)
         return;
 
-    ctx->input_layer.layer_depth--;
-
-    /* Restore previous layer's ID and z_order from stack */
-    if (ctx->input_layer.layer_depth == 0) {
-        ctx->input_layer.current_layer_id = 0;
-        ctx->input_layer.current_z_order = 0;
-    } else {
-        /* Restore to previous stack entry */
-        const iui_layer_entry_t *prev =
-            &ctx->input_layer.layer_stack[ctx->input_layer.layer_depth - 1];
-        ctx->input_layer.current_layer_id = prev->layer_id;
-        ctx->input_layer.current_z_order = prev->z_order;
+    for (int i = in->layer_depth - 1; i >= 0; i--) {
+        if (in->layer_stack[i] != layer_id)
+            continue;
+        in->layer_depth--;
+        memmove(&in->layer_stack[i], &in->layer_stack[i + 1],
+                (size_t) (in->layer_depth - i) * sizeof(in->layer_stack[0]));
+        return;
     }
+}
+
+static int current_layer_id(const iui_layer_state_t *in)
+{
+    return in->layer_depth > 0 ? in->layer_stack[in->layer_depth - 1] : 0;
 }
 
 bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds)
 {
-    int buf = ctx->input_layer.current_buffer;
-    if (ctx->input_layer.region_count[buf] >= IUI_MAX_BLOCKING_REGIONS)
+    /* Inside a modal: a press or release here is inside the top owner. */
+    if (ctx->modal.rendering > 0) {
+        if (ctx->modal.rendering == ctx->modal.depth &&
+            in_rect(&bounds, ctx->mouse_pos))
+            iui_modal_note_inside(ctx);
+        return true;
+    }
+
+    iui_layer_state_t *in = &ctx->input_layer;
+    int buf = in->current_buffer;
+    if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS)
         return false; /* Region limit reached */
 
-    iui_block_region_t *reg =
-        &ctx->input_layer.regions[buf][ctx->input_layer.region_count[buf]];
-    reg->bounds = bounds;
-    reg->layer_id = ctx->input_layer.current_layer_id;
-    reg->z_order = ctx->input_layer.current_z_order;
-
-    ctx->input_layer.region_count[buf]++;
+    in->regions[buf][in->region_count[buf]++] = (iui_block_region_t) {
+        .bounds = bounds,
+        .layer_id = current_layer_id(in),
+    };
     return true;
 }
 
-bool iui_should_process_input(iui_context *ctx, iui_rect_t bounds)
+/* True if a surface drawn last frame covers @pos and is not the surface drawing
+ * now. Content of the top modal owner is drawn above every surface.
+ */
+static bool layer_blocks_point(const iui_context *ctx, iui_vec2 pos)
 {
-    if (ctx->modal.active && !ctx->modal.rendering) {
+    if (ctx->modal.rendering > 0)
         return false;
+
+    const iui_layer_state_t *in = &ctx->input_layer;
+    int read_buf = 1 - in->current_buffer;
+
+    /* Surfaces drawn later are on top, so the last match wins. */
+    for (int i = in->region_count[read_buf] - 1; i >= 0; i--) {
+        const iui_block_region_t *reg = &in->regions[read_buf][i];
+        if (in_rect(&reg->bounds, pos))
+            return reg->layer_id != current_layer_id(in);
     }
-
-    /* No layers active = process all input */
-    if (ctx->input_layer.layer_depth == 0) {
-        return true;
-    }
-
-    /* Read from previous frame's buffer (double-buffering) */
-    int read_buf = 1 - ctx->input_layer.current_buffer;
-    int region_count = ctx->input_layer.region_count[read_buf];
-
-    if (region_count == 0) {
-        return true;
-    }
-
-    /* Later registrations win ties between overlapping regions. */
-    const iui_block_region_t *top = NULL;
-    for (int i = 0; i < region_count; i++) {
-        const iui_block_region_t *reg = &ctx->input_layer.regions[read_buf][i];
-        if (iui_rect_intersects(bounds, reg->bounds) &&
-            (!top || reg->z_order >= top->z_order))
-            top = reg;
-    }
-
-    return !top || ctx->input_layer.current_layer_id == top->layer_id;
+    return false;
 }
 
-int iui_get_current_layer(const iui_context *ctx)
+bool iui_should_process_input(const iui_context *ctx, iui_rect_t bounds)
 {
-    return ctx->input_layer.current_layer_id;
-}
-
-int iui_get_layer_depth(const iui_context *ctx)
-{
-    return ctx->input_layer.layer_depth;
+    if (iui_modal_blocks_input(ctx))
+        return false;
+    return !in_rect(&bounds, ctx->mouse_pos) ||
+           !layer_blocks_point(ctx, ctx->mouse_pos);
 }
 
 /* Per-Frame Field ID Tracking

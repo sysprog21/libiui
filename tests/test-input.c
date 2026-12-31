@@ -953,6 +953,193 @@ static void test_input_update_functions(void)
     PASS();
 }
 
+static void test_dropdown_consumes_field_and_outside_clicks(void)
+{
+    TEST(dropdown_consumes_field_and_outside_clicks);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    const char *items[] = {"First", "Second"};
+    iui_dropdown_options options = {
+        .options = items,
+        .option_count = 2,
+        .selected_index = &selected,
+    };
+
+    /* Open and close via the field, then open and dismiss from outside. */
+    for (int frame = 0; frame < 4; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Dropdown", 0, 0, 400, 300, 0);
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 5.f,
+                             frame == 3 ? 280.f : row.y + 5.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_FALSE(iui_dropdown(ctx, &options));
+        ASSERT_EQ(iui_is_modal_active(ctx), frame % 2 == 0);
+        ASSERT_EQ(ctx->mouse_pressed, 0);
+        ASSERT_EQ(ctx->mouse_released, 0);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+
+    ASSERT_EQ(selected, 0);
+    free(buffer);
+    PASS();
+}
+
+static void test_modal_blocks_background_textfield(void)
+{
+    TEST(modal_blocks_background_textfield);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char value[16] = "";
+    size_t cursor = 0;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    iui_update_mouse_pos(ctx, row.x + 5.f, row.y + 5.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    (void) iui_textfield(ctx, value, sizeof(value), &cursor, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
+    iui_begin_modal(ctx, "modal");
+    iui_end_modal(ctx);
+
+    iui_update_char(ctx, 'x');
+    ASSERT_FALSE(
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+    ASSERT_EQ(value[0], '\0');
+
+    iui_close_modal(ctx);
+    ASSERT_TRUE(
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+    ASSERT_EQ(value[0], 'x');
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Overlay Input Regression Tests */
+
+static const char *g_dropdown_items[] = {"0", "1", "2", "3", "4",
+                                         "5", "6", "7", "8", "9"};
+
+/* One frame with one or two dropdowns stacked in a window.
+ *
+ * Returns the layout rect of the first field.
+ */
+static iui_rect_t dropdown_frame(iui_context *ctx, int *first, int *second)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+    iui_rect_t field = iui_get_layout_rect(ctx);
+    iui_dropdown_options a = {
+        .options = g_dropdown_items,
+        .option_count = 10,
+        .selected_index = first,
+    };
+    iui_dropdown(ctx, &a);
+    if (second) {
+        iui_dropdown_options b = a;
+        b.selected_index = second;
+        iui_dropdown(ctx, &b);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return field;
+}
+
+
+/* Each dropdown is identified by its selection pointer: opening the first must
+ * not open, close or redirect the second, and vice versa.
+ */
+static void test_two_dropdowns_are_independent(void)
+{
+    TEST(two_dropdowns_are_independent);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int first = 0, second = 0;
+    iui_rect_t field = dropdown_frame(ctx, &first, &second);
+    float second_y = field.y + IUI_DROPDOWN_HEIGHT + ctx->padding;
+
+    /* Open the second dropdown and pick option 1 from its own menu */
+    test_simulate_click(ctx, field.x + 5.f, second_y + 5.f);
+    dropdown_frame(ctx, &first, &second);
+    dropdown_frame(ctx, &first, &second);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    test_simulate_click(
+        ctx, field.x + 5.f,
+        second_y + IUI_DROPDOWN_HEIGHT + 1.5f * IUI_DROPDOWN_ITEM_HEIGHT);
+    dropdown_frame(ctx, &first, &second);
+    ASSERT_EQ(second, 1);
+    ASSERT_EQ(first, 0);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* A consumed click whose release never arrives (button released outside the
+ * window) must not swallow the release of the next click.
+ */
+static void test_consumed_click_lost_release(void)
+{
+    TEST(consumed_click_lost_release);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+
+    /* The release was lost; a new click arrives */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* A release batched with a new press belongs to the new click */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The release of the consumed click itself is still hidden */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_consume_left_click(ctx);
+    iui_end_frame(ctx);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Password masking draws one '*' per code point, places the caret and maps
  * clicks against the asterisks, and has no length limit. The mock renderer
  * measures 8px per byte, so a 2-byte 'é' is twice as wide as '*'.
@@ -1153,6 +1340,10 @@ void run_input_tests(void)
     test_selection_right_arrow();
     test_button_state_sequence();
     test_input_update_functions();
+    test_dropdown_consumes_field_and_outside_clicks();
+    test_modal_blocks_background_textfield();
+    test_two_dropdowns_are_independent();
+    test_consumed_click_lost_release();
     SECTION_END();
 
     SECTION_BEGIN("Text Selection");

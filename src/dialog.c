@@ -57,7 +57,6 @@ void iui_dialog_show(iui_dialog_state *dialog,
     dialog->buttons = buttons;
     dialog->selected_button = -1;
     dialog->open = true;
-    dialog->frames_since_open = 0;
     dialog->button_count = dialog_count_buttons(buttons);
 }
 
@@ -71,7 +70,6 @@ void iui_dialog_close(iui_dialog_state *dialog)
     dialog->message = NULL;
     dialog->buttons = NULL;
     dialog->selected_button = -1;
-    dialog->frames_since_open = 0;
     dialog->button_count = 0;
 }
 
@@ -85,15 +83,14 @@ int iui_dialog(iui_context *ctx,
 
     /* Closed via iui_dialog_close(): release the modal it still holds */
     if (!dialog->open) {
-        iui_overlay_modal_release(ctx, "dialog_modal", &dialog->modal_held);
+        iui_overlay_modal_release(ctx, dialog);
         return -1;
     }
 
-    /* Capture frame count BEFORE incrementing for click protection.
-     * This ensures the first frame after opening (frames_active == 0) blocks
-     * clicks, preventing click-through from the button that opened this dialog.
+    /* Clicks act only after the opening frame, so the click that opened
+     * the dialog cannot also act on it.
      */
-    int frames_active = dialog->frames_since_open++;
+    bool armed = iui_overlay_modal_armed(ctx, dialog);
 
     /* Calculate dialog dimensions based on content */
     float title_width = 0.f, message_width = 0.f, buttons_width = 0.f;
@@ -140,8 +137,8 @@ int iui_dialog(iui_context *ctx,
     float dialog_y = (screen_height - dialog_h) * 0.5f;
     iui_rect_t dialog_bounds = {dialog_x, dialog_y, dialog_w, dialog_h};
     float corner = IUI_DIALOG_CORNER_RADIUS;
-    iui_modal_surface(ctx, "dialog_modal", &dialog->modal_held, dialog_bounds,
-                      corner, screen_width, screen_height);
+    iui_modal_surface(ctx, "dialog_modal", dialog, dialog_bounds, corner,
+                      screen_width, screen_height);
 
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_DIALOG(dialog_bounds, corner);
@@ -184,18 +181,19 @@ int iui_dialog(iui_context *ctx,
                                               btn_text, i == btn_count - 1);
 
         /* Handle click (only after frame protection), auto-closing */
-        if (frames_active >= 1 && state == IUI_STATE_PRESSED) {
+        if (armed && state == IUI_STATE_PRESSED) {
+            iui_consume_left_click(ctx);
             dialog->selected_button = i;
             dialog->open = false;
-            iui_overlay_modal_release(ctx, "dialog_modal", &dialog->modal_held);
+            iui_overlay_modal_release(ctx, dialog);
             return i;
         }
 
         btn_x += btn_w + IUI_DIALOG_BUTTON_SPACING;
     }
 
-    /* End modal blocking (but keep modal active for next frame) */
-    iui_end_modal(ctx);
+    /* End modal content (but keep modal active for next frame) */
+    iui_overlay_modal_end(ctx, dialog);
 
     return -1;
 }
@@ -213,7 +211,6 @@ void iui_fullscreen_dialog_open(iui_fullscreen_dialog_state *dialog,
 
     dialog->title = title;
     dialog->open = true;
-    dialog->frames_since_open = 0;
     dialog->action_count = 0;
     dialog->action_x = 0.f;
 }
@@ -225,7 +222,6 @@ void iui_fullscreen_dialog_close(iui_fullscreen_dialog_state *dialog)
 
     dialog->open = false;
     dialog->title = NULL;
-    dialog->frames_since_open = 0;
     dialog->action_count = 0;
 }
 
@@ -241,22 +237,16 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
      * prevent blocking other modals.
      */
     if (!dialog->open) {
-        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
-                                  &dialog->modal_held);
+        iui_overlay_modal_release(ctx, dialog);
         return false;
     }
 
-    /* Note: frame counter is incremented in iui_fullscreen_dialog_end() AFTER
-     * all click protection checks, ensuring the first frame after opening
-     * (frames_since_open == 0) blocks clicks.
-     */
 
     /* Reset action count for this frame */
     dialog->action_count = 0;
 
     /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "fullscreen_dialog_modal",
-                            &dialog->modal_held);
+    iui_overlay_modal_begin(ctx, "fullscreen_dialog_modal", dialog);
 
     /* Full screen bounds */
     iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
@@ -278,10 +268,11 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                               ctx->colors.on_surface_variant);
 
     /* Handle close click */
-    if (dialog->frames_since_open >= 1 && close_state == IUI_STATE_PRESSED) {
+    if (iui_overlay_modal_armed(ctx, dialog) &&
+        close_state == IUI_STATE_PRESSED) {
+        iui_consume_left_click(ctx);
         iui_fullscreen_dialog_close(dialog);
-        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
-                                  &dialog->modal_held);
+        iui_overlay_modal_release(ctx, dialog);
         return false;
     }
 
@@ -311,7 +302,8 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
                                   iui_fullscreen_dialog_state *dialog,
                                   const char *label)
 {
-    if (!ctx || !dialog || !dialog->open || !label)
+    if (!ctx || !dialog || !dialog->open || !label ||
+        !iui_overlay_modal_owns(ctx, dialog))
         return false;
 
     /* Max 2 actions */
@@ -339,7 +331,11 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
                                           dialog->action_count == 0);
     dialog->action_count++;
 
-    return dialog->frames_since_open >= 1 && state == IUI_STATE_PRESSED;
+    bool clicked =
+        iui_overlay_modal_armed(ctx, dialog) && state == IUI_STATE_PRESSED;
+    if (clicked)
+        iui_consume_left_click(ctx);
+    return clicked;
 }
 
 void iui_fullscreen_dialog_end(iui_context *ctx,
@@ -350,14 +346,10 @@ void iui_fullscreen_dialog_end(iui_context *ctx,
 
     /* An action handler closed the dialog during this frame */
     if (!dialog->open) {
-        iui_overlay_modal_release(ctx, "fullscreen_dialog_modal",
-                                  &dialog->modal_held);
+        iui_overlay_modal_release(ctx, dialog);
         return;
     }
 
-    /* End modal blocking */
-    iui_end_modal(ctx);
-
-    /* Increment frame counter AFTER all protection checks */
-    dialog->frames_since_open++;
+    /* End modal content */
+    iui_overlay_modal_end(ctx, dialog);
 }

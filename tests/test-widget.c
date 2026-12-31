@@ -515,6 +515,39 @@ static void test_same_label_buttons_hover_independently(void)
     PASS();
 }
 
+static void test_button_animation_preserves_widget_id(void)
+{
+    TEST(button_animation_preserves_widget_id);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* These label pairs differ only in bit 0 under the given scope. The scope
+     * hashes a native uint32_t, so byte order selects the pair.
+     */
+    const uint32_t endian = 1;
+    bool little_endian = *(const unsigned char *) &endian == 1;
+    const char *first = little_endian ? "SnQInJFt" : "wbNOWJtS";
+    const char *second = little_endian ? "seZgEodE" : "jiKmqqEk";
+    const char *labels[] = {first, second, second};
+    for (int i = 0; i < 3; i++) {
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Buttons", 0, 0, 300, 200, 0);
+        ASSERT_TRUE(iui_push_id(ctx, "buttons", sizeof("buttons")));
+        ASSERT_EQ(iui_label_id(ctx, first) ^ iui_label_id(ctx, second), 1u);
+
+        iui_rect_t row = iui_get_layout_rect(ctx);
+        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_TRUE(iui_button(ctx, labels[i], IUI_ALIGN_LEFT));
+        iui_pop_id(ctx);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner Toggles given no state pointer draw nothing and report no
  * toggle, even when pressed, rather than dereferencing NULL
  */
@@ -566,5 +599,6 @@ void run_widget_tests(void)
     test_range_slider_stacked_exact_center();
     test_list_item_type_in_options();
     test_same_label_buttons_hover_independently();
+    test_button_animation_preserves_widget_id();
     SECTION_END();
 }

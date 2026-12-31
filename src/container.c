@@ -275,14 +275,14 @@ bool iui_snackbar(iui_context *ctx,
         };
 
         /* Check for hover/press on action button */
-        bool hovered = in_rect(&action_rect, ctx->mouse_pos);
-        bool pressed = hovered && (ctx->mouse_pressed & IUI_MOUSE_LEFT);
-        bool released = hovered && (ctx->mouse_released & IUI_MOUSE_LEFT);
+        iui_state_t action_state;
+        bool released = iui_release_action(ctx, action_rect, &action_state);
 
         /* Draw hover state layer */
-        if (hovered) {
-            uint8_t alpha =
-                pressed ? IUI_STATE_PRESS_ALPHA : IUI_STATE_HOVER_ALPHA;
+        if (action_state != IUI_STATE_DEFAULT) {
+            uint8_t alpha = action_state == IUI_STATE_PRESSED
+                                ? IUI_STATE_PRESS_ALPHA
+                                : IUI_STATE_HOVER_ALPHA;
             uint32_t layer_color =
                 iui_state_layer(ctx->colors.inverse_primary, alpha);
             iui_emit_box(ctx, action_rect, corner_radius, layer_color);
@@ -545,29 +545,42 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     iui_anim_step(&state->anim_progress, state->open, ctx->delta_time);
 
     /* Don't render if fully closed */
-    if (state->anim_progress <= 0.0f && !state->open)
+    if (state->anim_progress <= 0.0f && !state->open) {
+        iui_overlay_modal_release(ctx, state);
         return false;
+    }
 
     /* Interpolate height during animation */
     float current_height = state->height * state->anim_progress;
     float sheet_y = screen_height - current_height;
 
-    /* Draw scrim for modal sheets */
-    if (state->modal && state->anim_progress > 0.0f) {
+    /* A modal sheet owns a modal (blocking everything behind its scrim,
+     * including during the closing animation); a standard sheet pushes an input
+     * layer so only widgets underneath its surface are blocked.
+     */
+    if (state->modal) {
+        iui_overlay_modal_begin(ctx, "bottom_sheet_modal", state);
+
         iui_rect_t scrim_rect = {0, 0, screen_width, screen_height};
         uint8_t scrim_alpha =
             (uint8_t) (IUI_SCRIM_ALPHA * state->anim_progress);
         iui_emit_box(ctx, scrim_rect, 0.f,
                      iui_state_layer(ctx->colors.scrim, scrim_alpha));
 
-        /* Push modal layer (0 on stack overflow; end pops only if pushed) */
-        state->layer_id = iui_push_layer(ctx, 100);
-
-        /* Click outside to close */
+        /* A left press on the scrim closes the sheet and is consumed so it does
+         * not reach the content behind it.
+         */
         iui_rect_t sheet_rect = {0, sheet_y, screen_width, current_height};
-        if (ctx->mouse_pressed && !in_rect(&sheet_rect, ctx->mouse_pos)) {
+        if (state->open && iui_overlay_modal_is_top(ctx, state) &&
+            iui_overlay_modal_armed(ctx, state) &&
+            (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+            !in_rect(&sheet_rect, ctx->mouse_pos)) {
+            iui_consume_left_click(ctx);
             state->open = false;
         }
+    } else {
+        iui_overlay_modal_release(ctx, state);
+        iui_push_layer(ctx, &state->layer_id);
     }
 
     /* Draw sheet background with rounded top corners */
@@ -592,8 +605,8 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
 
     /* Handle drag interaction */
     iui_rect_t drag_area = {0, sheet_y, screen_width, 48.f};
-    if (in_rect(&drag_area, ctx->mouse_pos) && ctx->mouse_pressed &&
-        !state->dragging) {
+    if (!state->dragging &&
+        iui_get_component_state(ctx, drag_area, false) == IUI_STATE_PRESSED) {
         state->dragging = true;
         state->drag_start_y = ctx->mouse_pos.y;
         state->drag_start_height = state->height;
@@ -623,10 +636,9 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     iui_rect_t content_rect = {0, content_y, screen_width,
                                current_height - (content_y - sheet_y)};
     if (!iui_push_clip(ctx, content_rect)) {
-        /* Rollback modal layer pushed above to keep the layer stack balanced */
-        if (state->layer_id > 0)
-            iui_pop_layer(ctx);
-        state->layer_id = 0;
+        /* Roll back what begin entered; end will not be called */
+        iui_remove_layer(ctx, state->layer_id);
+        iui_overlay_modal_end(ctx, state);
         return false; /* clip overflow: abort sheet content */
     }
 
@@ -640,10 +652,9 @@ void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
 
     iui_pop_clip(ctx);
 
-    /* Pop modal layer only if begin actually pushed one */
-    if (state->layer_id > 0)
-        iui_pop_layer(ctx);
-    state->layer_id = 0;
+    /* Remove this sheet's own layer (no-op for a modal sheet) */
+    iui_remove_layer(ctx, state->layer_id);
+    iui_overlay_modal_end(ctx, state);
 }
 
 /* Tooltip
@@ -772,12 +783,11 @@ bool iui_tooltip_rich(iui_context *ctx,
                                   action_width + 8.f, ctx->font_height + 4.f};
 
         /* Check for action click */
-        bool hovered = in_rect(&action_rect, ctx->mouse_pos);
-        if (hovered && (ctx->mouse_released & IUI_MOUSE_LEFT))
-            action_clicked = true;
+        iui_state_t action_state;
+        action_clicked = iui_release_action(ctx, action_rect, &action_state);
 
         /* Draw action with hover state */
-        if (hovered) {
+        if (action_state != IUI_STATE_DEFAULT) {
             uint32_t hover_color = iui_state_layer(ctx->colors.inverse_primary,
                                                    IUI_STATE_HOVER_ALPHA);
             iui_emit_box(ctx, action_rect, 4.f, hover_color);
@@ -874,14 +884,12 @@ static bool draw_banner_action(iui_context *ctx,
         *x, banner_y + (banner_height - ctx->font_height - 8.f) * 0.5f,
         btn_width, ctx->font_height + 8.f};
 
-    bool clicked = false;
-    bool hovered = in_rect(&btn_rect, ctx->mouse_pos);
-    if (hovered) {
+    iui_state_t state;
+    bool clicked = iui_release_action(ctx, btn_rect, &state);
+    if (state != IUI_STATE_DEFAULT) {
         uint32_t hover =
             iui_state_layer(ctx->colors.primary, IUI_STATE_HOVER_ALPHA);
         iui_emit_box(ctx, btn_rect, 4.f, hover);
-        if (ctx->mouse_released & IUI_MOUSE_LEFT)
-            clicked = true;
     }
 
     float text_x = *x + (btn_width - iui_get_text_width(ctx, label)) * 0.5f;

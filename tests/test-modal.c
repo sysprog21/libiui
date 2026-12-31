@@ -116,8 +116,69 @@ static void test_modal_clicked_inside_tracking(void)
     iui_end_modal(ctx);
 
     ASSERT_FALSE(iui_modal_should_close(ctx));
+    iui_end_frame(ctx);
+
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_FALSE(iui_modal_should_close(ctx));
+    iui_close_modal(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_modal_close_preserves_other_layers(void)
+{
+    TEST(modal_close_preserves_other_layers);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_rect_t bounds = {0, 0, 100, 100};
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_modal(ctx, "modal");
+    ASSERT_TRUE(iui_register_blocking_region(ctx, bounds));
+    iui_end_modal(ctx);
+    iui_end_frame(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_modal(ctx, "modal");
+    iui_end_modal(ctx);
+    int other_layer = 0;
+    ASSERT_TRUE(iui_push_layer(ctx, &other_layer));
+    iui_close_modal(ctx);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 1);
+    ASSERT_EQ(ctx->input_layer.layer_stack[0], other_layer);
+    ASSERT_TRUE(iui_should_process_input(ctx, bounds));
+    iui_remove_layer(ctx, other_layer);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_modal_blocks_background_keyboard(void)
+{
+    TEST(modal_blocks_background_keyboard);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Background", 0, 0, 400, 300, 0);
+    ASSERT_TRUE(iui_push_id(ctx, "window", sizeof("window")));
+    iui_set_focus(ctx, "Button");
+    iui_begin_modal(ctx, "modal");
+    iui_end_modal(ctx);
+
+    iui_update_key(ctx, IUI_KEY_ENTER);
+    ASSERT_FALSE(iui_button(ctx, "Button", IUI_ALIGN_LEFT));
+    ASSERT_EQ(ctx->key_pressed, IUI_KEY_ENTER);
 
     iui_close_modal(ctx);
+    ASSERT_TRUE(iui_button(ctx, "Button", IUI_ALIGN_LEFT));
+    iui_pop_id(ctx);
+    iui_end_window(ctx);
     iui_end_frame(ctx);
     free(buffer);
     PASS();
@@ -564,7 +625,6 @@ static void test_menu_open_close(void)
     ASSERT_NEAR(menu.x, 100.f, 0.1f);
     ASSERT_NEAR(menu.y, 50.f, 0.1f);
     ASSERT_EQ(menu.hovered_index, -1);
-    ASSERT_EQ(menu.frames_since_open, 0);
 
     iui_menu_close(&menu);
     ASSERT_FALSE(menu.open);
@@ -599,13 +659,9 @@ static void test_menu_begin_end(void)
 
     iui_menu_open(&menu, 10.f, 20.f);
     ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
-    /* Frame counter is 0 after begin (incremented in end for click protection)
-     */
-    ASSERT_EQ(menu.frames_since_open, 0);
-
+    ASSERT_TRUE(iui_is_modal_active(ctx));
     iui_menu_end(ctx, &menu);
-    /* After end, frame counter is incremented */
-    ASSERT_EQ(menu.frames_since_open, 1);
+    ASSERT_TRUE(menu.open);
 
     iui_end_frame(ctx);
     free(buffer);
@@ -664,7 +720,7 @@ static void test_menu_close_releases_modal(void)
     iui_menu_close(&menu);
     iui_menu_end(ctx, &menu);
     ASSERT_FALSE(iui_is_modal_active(ctx));
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    ASSERT_EQ(ctx->modal.depth, 0);
     iui_end_frame(ctx);
 
     /* Closed between frames: the next begin releases the modal */
@@ -679,6 +735,121 @@ static void test_menu_close_releases_modal(void)
     iui_begin_frame(ctx, 0.016f);
     ASSERT_FALSE(iui_menu_begin(ctx, &menu, NULL));
     ASSERT_FALSE(iui_is_modal_active(ctx));
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_menu_replacement_owns_modal(void)
+{
+    TEST(menu_replacement_owns_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state old = {0}, replacement = {0};
+    iui_menu_open(&old, 10.f, 20.f);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_menu_begin(ctx, &old, NULL));
+    iui_menu_end(ctx, &old);
+    iui_end_frame(ctx);
+
+    iui_menu_close(&old);
+    iui_menu_open(&replacement, 20.f, 30.f);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_menu_begin(ctx, &replacement, NULL));
+    iui_menu_end(ctx, &replacement);
+    ASSERT_FALSE(iui_menu_begin(ctx, &old, NULL));
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_EQ(ctx->modal.depth, 1);
+    ASSERT_FALSE(
+        iui_should_process_input(ctx, (iui_rect_t) {250, 250, 40, 40}));
+
+    iui_menu_close(&replacement);
+    ASSERT_FALSE(iui_menu_begin(ctx, &replacement, NULL));
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(ctx->modal.depth, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_menu_item_ignores_opening_press(void)
+{
+    TEST(menu_item_ignores_opening_press);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    iui_menu_item item = {.text = "Item"};
+    iui_menu_open(&menu, 10.f, 20.f);
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
+        iui_update_mouse_pos(ctx, menu.x + 5.f, menu.y + menu.height + 5.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_EQ(iui_menu_add_item(ctx, &menu, &item), frame == 1);
+        if (frame == 1) {
+            iui_menu_close(&menu);
+            ASSERT_EQ(ctx->mouse_pressed, 0);
+            ASSERT_EQ(ctx->mouse_released, 0);
+        }
+        iui_menu_end(ctx, &menu);
+        iui_end_frame(ctx);
+    }
+
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    free(buffer);
+    PASS();
+}
+
+static void test_menu_consumes_dismissal_click(void)
+{
+    TEST(menu_consumes_dismissal_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_menu_state menu = {0};
+
+    /* Exercise both separate button edges and edges delivered together. */
+    for (int batched = 0; batched <= 1; batched++) {
+        iui_menu_open(&menu, 200.f, 100.f);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
+        iui_menu_end(ctx, &menu);
+        iui_end_frame(ctx);
+
+        iui_update_mouse_pos(ctx, 10.f, 10.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT,
+                                 batched ? IUI_MOUSE_LEFT : 0);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_TRUE(iui_menu_begin(ctx, &menu, NULL));
+        iui_menu_end(ctx, &menu);
+        ASSERT_FALSE(menu.open);
+        ASSERT_FALSE(iui_is_modal_active(ctx));
+        ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_RIGHT);
+        ASSERT_EQ(ctx->mouse_held, IUI_MOUSE_RIGHT);
+        ASSERT_EQ(ctx->mouse_released, 0);
+        ASSERT_EQ(
+            iui_get_component_state(ctx, (iui_rect_t) {0, 0, 50, 50}, false),
+            IUI_STATE_HOVERED);
+        iui_end_frame(ctx);
+
+        if (!batched) {
+            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT);
+            iui_begin_frame(ctx, 0.016f);
+            ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_RIGHT);
+            iui_end_frame(ctx);
+        }
+    }
+
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
     iui_end_frame(ctx);
 
     free(buffer);
@@ -909,7 +1080,7 @@ static void test_dialog_close_releases_modal(void)
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(iui_dialog(ctx, &dialog, 800.f, 600.f), -1);
     ASSERT_FALSE(iui_is_modal_active(ctx));
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    ASSERT_EQ(ctx->modal.depth, 0);
     iui_end_frame(ctx);
 
     free(buffer);
@@ -925,100 +1096,97 @@ static void test_input_layer_initial_state(void)
     const iui_context *ctx = create_test_context(buffer, false);
     ASSERT_TRUE(ctx != NULL);
 
-    /* Initial state: no active layers */
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
-    ASSERT_EQ(iui_get_current_layer(ctx), 0);
+    /* Initial state: no active layers, no modal */
+    ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+    ASSERT_EQ(ctx->modal.depth, 0);
 
     free(buffer);
     PASS();
 }
 
-static void test_input_layer_push_pop(void)
+/* Layers are removed by ID, wherever they sit in the stack */
+static void test_input_layer_push_remove(void)
 {
-    TEST(input_layer_push_pop);
+    TEST(input_layer_push_remove);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_TRUE(ctx != NULL);
 
     iui_begin_frame(ctx, 0.016f);
 
-    /* Push first layer */
-    int layer1 = iui_push_layer(ctx, 100);
+    int layer1 = 0, layer2 = 0;
+    ASSERT_TRUE(iui_push_layer(ctx, &layer1));
     ASSERT_TRUE(layer1 > 0);
-    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
-    ASSERT_EQ(iui_get_current_layer(ctx), layer1);
+    ASSERT_TRUE(iui_push_layer(ctx, &layer2));
+    ASSERT_TRUE(layer2 > 0 && layer2 != layer1);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 2);
 
-    /* Push second layer */
-    int layer2 = iui_push_layer(ctx, 200);
-    ASSERT_TRUE(layer2 > 0);
-    ASSERT_TRUE(layer2 != layer1);
-    ASSERT_EQ(iui_get_current_layer(ctx), layer2);
+    /* Removing the lower layer keeps the one above it */
+    iui_remove_layer(ctx, layer1);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 1);
+    ASSERT_EQ(ctx->input_layer.layer_stack[0], layer2);
 
-    /* Pop second layer */
-    iui_pop_layer(ctx);
-    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
+    /* Unknown IDs are ignored */
+    iui_remove_layer(ctx, layer1);
+    iui_remove_layer(ctx, 0);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 1);
 
-    /* Pop first layer */
-    iui_pop_layer(ctx);
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
-    ASSERT_EQ(iui_get_current_layer(ctx), 0);
+    iui_remove_layer(ctx, layer2);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+
+    /* The ID belongs to the surface and is reused on the next push */
+    int kept = layer1;
+    ASSERT_TRUE(iui_push_layer(ctx, &layer1));
+    ASSERT_EQ(layer1, kept);
+    iui_remove_layer(ctx, layer1);
 
     iui_end_frame(ctx);
     free(buffer);
     PASS();
 }
 
-static void test_input_layer_register_region(void)
+/* A surface's region blocks other content (including the base layer) under it
+ * in the next frame, but not the surface's own content.
+ */
+static void test_input_layer_blocks_underneath(void)
 {
-    TEST(input_layer_register_region);
+    TEST(input_layer_blocks_underneath);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_TRUE(ctx != NULL);
 
-    iui_begin_frame(ctx, 0.016f);
-
-    /* Push a layer and register a blocking region */
-    int layer = iui_push_layer(ctx, 100);
-    ASSERT_TRUE(layer > 0);
-
+    int sheet = 0;
     iui_rect_t region = {100, 100, 200, 150};
-    iui_register_blocking_region(ctx, region);
+    iui_rect_t widget = {150, 125, 50, 30};
+    iui_rect_t outside = {10, 10, 50, 30};
 
-    /* Region registered - test passes if no crash */
-    iui_pop_layer(ctx);
-    iui_end_frame(ctx);
+    for (int frame = 0; frame < 3; frame++) {
+        iui_update_mouse_pos(ctx, 160.f, 130.f);
+        iui_begin_frame(ctx, 0.016f);
 
-    free(buffer);
-    PASS();
-}
+        /* Base content drawn before the sheet: blocked once the sheet has
+         * registered its region in an earlier frame.
+         */
+        ASSERT_EQ(iui_should_process_input(ctx, widget), frame == 0);
+        ASSERT_EQ(iui_get_component_state(ctx, widget, false),
+                  frame == 0 ? IUI_STATE_HOVERED : IUI_STATE_DEFAULT);
+        ASSERT_TRUE(iui_should_process_input(ctx, outside));
 
-static void test_input_layer_should_process(void)
-{
-    TEST(input_layer_should_process);
-    void *buffer = malloc(iui_min_memory_size());
-    iui_context *ctx = create_test_context(buffer, false);
-    ASSERT_TRUE(ctx != NULL);
+        ASSERT_TRUE(iui_push_layer(ctx, &sheet));
+        ASSERT_TRUE(iui_register_blocking_region(ctx, region));
+        /* The sheet's own content is never blocked by its region */
+        ASSERT_TRUE(iui_should_process_input(ctx, widget));
+        ASSERT_EQ(iui_get_component_state(ctx, widget, false),
+                  IUI_STATE_HOVERED);
+        iui_remove_layer(ctx, sheet);
+        iui_end_frame(ctx);
+    }
 
-    /* Frame 1: Register blocking region */
+    /* Once the sheet stops registering, its region expires after a frame */
     iui_begin_frame(ctx, 0.016f);
-    (void) iui_push_layer(ctx, 100);
-    iui_rect_t blocking_region = {100, 100, 200, 150};
-    iui_register_blocking_region(ctx, blocking_region);
-
-    /* Widget inside blocking region should process input */
-    iui_rect_t inside_widget = {150, 125, 50, 30};
-    ASSERT_TRUE(iui_should_process_input(ctx, inside_widget));
-
-    iui_pop_layer(ctx);
     iui_end_frame(ctx);
-
-    /* Frame 2: Now blocking region is active (double-buffered) */
     iui_begin_frame(ctx, 0.016f);
-
-    /* No layer active now, all widgets should process */
-    iui_rect_t any_widget = {50, 50, 50, 30};
-    ASSERT_TRUE(iui_should_process_input(ctx, any_widget));
-
+    ASSERT_TRUE(iui_should_process_input(ctx, widget));
     iui_end_frame(ctx);
 
     free(buffer);
@@ -1034,28 +1202,17 @@ static void test_input_layer_stack_overflow_guard(void)
 
     iui_begin_frame(ctx, 0.016f);
 
-    /* Push layers up to limit */
-    int layers[IUI_MAX_INPUT_LAYERS + 2];
+    int layers[IUI_MAX_INPUT_LAYERS + 2] = {0};
     int pushed = 0;
     for (int i = 0; i < IUI_MAX_INPUT_LAYERS + 2; i++) {
-        layers[i] = iui_push_layer(ctx, i * 10);
-        if (layers[i] > 0)
+        if (iui_push_layer(ctx, &layers[i]))
             pushed++;
     }
-
-    /* Should have pushed exactly IUI_MAX_INPUT_LAYERS */
     ASSERT_EQ(pushed, IUI_MAX_INPUT_LAYERS);
 
-    /* Pop all layers */
-    for (int i = 0; i < IUI_MAX_INPUT_LAYERS; i++) {
-        iui_pop_layer(ctx);
-    }
-
-    /* Extra pops should be safe */
-    iui_pop_layer(ctx);
-    iui_pop_layer(ctx);
-
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    for (int i = 0; i < IUI_MAX_INPUT_LAYERS + 2; i++)
+        iui_remove_layer(ctx, layers[i]);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 0);
 
     iui_end_frame(ctx);
     free(buffer);
@@ -1073,17 +1230,14 @@ static void test_input_layer_with_modal_compat(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     iui_end_window(ctx);
 
-    /* Legacy modal blocking should still work */
     iui_begin_modal(ctx, "test_modal");
     iui_end_modal(ctx);
 
-    /* Widget outside modal should be blocked by legacy modal system */
+    /* Widget outside modal should be blocked */
     iui_rect_t widget_bounds = {50, 50, 100, 30};
     ASSERT_FALSE(iui_should_process_input(ctx, widget_bounds));
 
     iui_close_modal(ctx);
-
-    /* After closing modal, widget should process input */
     ASSERT_TRUE(iui_should_process_input(ctx, widget_bounds));
 
     iui_end_frame(ctx);
@@ -1091,78 +1245,651 @@ static void test_input_layer_with_modal_compat(void)
     PASS();
 }
 
-static void test_input_layer_double_buffer(void)
+/* Regions registered by modal content are not stored as surface regions; a
+ * press inside one counts as a click inside the modal instead.
+ */
+static void test_input_layer_modal_region(void)
 {
-    TEST(input_layer_double_buffer);
+    TEST(input_layer_modal_region);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_TRUE(ctx != NULL);
 
-    /* Frame 1: Register region */
-    iui_begin_frame(ctx, 0.016f);
-    (void) iui_push_layer(ctx, 100);
     iui_rect_t region = {100, 100, 200, 150};
-    iui_register_blocking_region(ctx, region);
-    iui_pop_layer(ctx);
-    iui_end_frame(ctx);
-
-    /* Frame 2: Region should now be blocking */
+    iui_update_mouse_pos(ctx, 150.f, 150.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
-    /* Without active layer, should still process */
-    iui_rect_t widget = {50, 50, 30, 30};
-    ASSERT_TRUE(iui_should_process_input(ctx, widget));
-    iui_end_frame(ctx);
-
-    /* Frame 3: Old regions should be cleared */
-    iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_should_process_input(ctx, widget));
+    iui_begin_modal(ctx, "m");
+    ASSERT_TRUE(iui_register_blocking_region(ctx, region));
+    ASSERT_TRUE(ctx->modal.stack[0].clicked_inside);
+    iui_end_modal(ctx);
+    ASSERT_EQ(ctx->input_layer.region_count[ctx->input_layer.current_buffer],
+              0);
+    iui_close_modal(ctx);
     iui_end_frame(ctx);
 
     free(buffer);
     PASS();
 }
 
-static void test_input_layer_system(void)
+/* Nested Overlay Tests */
+
+static const char *g_nested_options[] = {"A", "B", "C", "D"};
+
+/* One frame of a dropdown drawn inside a full-screen dialog */
+static bool fullscreen_dropdown_frame(iui_context *ctx,
+                                      iui_fullscreen_dialog_state *dialog,
+                                      int *selected)
 {
-    TEST(input_layer_system);
+    bool changed = false;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+    if (iui_fullscreen_dialog_begin(ctx, dialog, 800.f, 600.f)) {
+        iui_dropdown_options options = {
+            .options = g_nested_options,
+            .option_count = 4,
+            .selected_index = selected,
+        };
+        changed = iui_dropdown(ctx, &options);
+        iui_fullscreen_dialog_end(ctx, dialog);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return changed;
+}
+
+/* A dropdown opened inside a full-screen dialog must stay open while the dialog
+ * re-enters its own modal every frame, and must block the dialog's own controls
+ * until it closes.
+ */
+static void test_dropdown_inside_fullscreen_dialog(void)
+{
+    TEST(dropdown_inside_fullscreen_dialog);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    /* Test initial state */
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
-    ASSERT_EQ(iui_get_current_layer(ctx), 0);
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
+    iui_fullscreen_dialog_state dialog = {0};
+    int selected = 0;
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+    for (int i = 0; i < 2; i++)
+        fullscreen_dropdown_frame(ctx, &dialog, &selected);
 
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    /* The dialog lays its content out below the header */
+    float field_x = IUI_FULLSCREEN_DIALOG_PADDING + 10.f;
+    float field_y = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT +
+                    IUI_FULLSCREEN_DIALOG_PADDING + 10.f;
+    iui_update_mouse_pos(ctx, field_x, field_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    fullscreen_dropdown_frame(ctx, &dialog, &selected);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    for (int i = 0; i < 3; i++)
+        fullscreen_dropdown_frame(ctx, &dialog, &selected);
 
-    /* Test layer pushing */
-    int layer = iui_push_layer(ctx, 100);
-    ASSERT_TRUE(layer > 0);
+    /* Pick "C" from the menu that is still open three frames later */
+    float option_y = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT +
+                     IUI_FULLSCREEN_DIALOG_PADDING + IUI_DROPDOWN_HEIGHT +
+                     2.5f * IUI_DROPDOWN_ITEM_HEIGHT;
+    iui_update_mouse_pos(ctx, field_x, option_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    ASSERT_TRUE(fullscreen_dropdown_frame(ctx, &dialog, &selected));
+    ASSERT_EQ(selected, 2);
+    ASSERT_TRUE(dialog.open);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
 
-    ASSERT_TRUE(iui_get_layer_depth(ctx) != 0);
-    ASSERT_TRUE(iui_get_current_layer(ctx) > 0);
-    ASSERT_EQ(iui_get_layer_depth(ctx), 1);
+    /* Reopen, then press the dialog's close button: the dropdown on top takes
+     * the click (closing itself) and the dialog stays open.
+     */
+    iui_update_mouse_pos(ctx, field_x, field_y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    fullscreen_dropdown_frame(ctx, &dialog, &selected);
+    fullscreen_dropdown_frame(ctx, &dialog, &selected);
+    iui_update_mouse_pos(ctx, IUI_FULLSCREEN_DIALOG_PADDING + 24.f,
+                         IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT * 0.5f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    fullscreen_dropdown_frame(ctx, &dialog, &selected);
+    ASSERT_TRUE(dialog.open);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
 
-    /* Test blocking region registration */
-    iui_rect_t bounds = {0, 0, 100, 100};
-    bool success = iui_register_blocking_region(ctx, bounds);
-    ASSERT_TRUE(success);
+    /* Closing the dialog from the application releases everything */
+    iui_fullscreen_dialog_close(&dialog);
+    fullscreen_dropdown_frame(ctx, &dialog, &selected);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
 
-    /* Test input processing */
-    bool should_process = iui_should_process_input(ctx, bounds);
-    /* Should process since rendering is in the same layer */
-    ASSERT_TRUE(should_process);
+    free(buffer);
+    PASS();
+}
 
-    iui_pop_layer(ctx);
-
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
-    ASSERT_EQ(iui_get_current_layer(ctx), 0);
-    ASSERT_EQ(iui_get_layer_depth(ctx), 0);
-
+/* One frame of a dropdown and a menu drawn inside a modal side sheet.
+ * Returns true if the first menu item was clicked.
+ */
+static bool side_sheet_frame(iui_context *ctx,
+                             iui_side_sheet_state *sheet,
+                             iui_menu_state *menu,
+                             int *selected)
+{
+    bool clicked = false;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+    if (iui_side_sheet_begin(ctx, sheet, 800.f, 600.f)) {
+        iui_dropdown_options options = {
+            .options = g_nested_options,
+            .option_count = 4,
+            .selected_index = selected,
+        };
+        iui_dropdown(ctx, &options);
+        if (iui_menu_begin(ctx, menu, NULL)) {
+            clicked =
+                iui_menu_add_item(ctx, menu, &(iui_menu_item) {.text = "Item"});
+            iui_menu_end(ctx, menu);
+        }
+        iui_side_sheet_end(ctx, sheet);
+    }
     iui_end_window(ctx);
     iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Overlays opened inside a modal side sheet nest above it instead of evicting
+ * it (and being evicted by it the next frame).
+ */
+static void test_overlays_inside_modal_side_sheet(void)
+{
+    TEST(overlays_inside_modal_side_sheet);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_side_sheet_state sheet = {.modal = true, .anim_progress = 1.f};
+    iui_menu_state menu = {0};
+    int selected = 0;
+    iui_side_sheet_open(&sheet);
+    for (int i = 0; i < 2; i++)
+        side_sheet_frame(ctx, &sheet, &menu, &selected);
+
+    /* Open the dropdown, wait a few frames, then pick "D" */
+    float field_x = 800.f - IUI_SIDE_SHEET_WIDTH + IUI_SIDE_SHEET_PADDING;
+    float field_y = IUI_SIDE_SHEET_PADDING;
+    test_simulate_click(ctx, field_x + 10.f, field_y + 10.f);
+    for (int i = 0; i < 3; i++)
+        side_sheet_frame(ctx, &sheet, &menu, &selected);
+    test_simulate_click(
+        ctx, field_x + 10.f,
+        field_y + IUI_DROPDOWN_HEIGHT + 3.5f * IUI_DROPDOWN_ITEM_HEIGHT);
+    side_sheet_frame(ctx, &sheet, &menu, &selected);
+    ASSERT_EQ(selected, 3);
+    ASSERT_TRUE(sheet.open);
+
+    /* A menu inside the sheet works the same way */
+    iui_menu_open(&menu, 600.f, 300.f);
+    for (int i = 0; i < 3; i++)
+        ASSERT_FALSE(side_sheet_frame(ctx, &sheet, &menu, &selected));
+    ASSERT_TRUE(menu.open);
+    test_simulate_click(
+        ctx, 610.f, 300.f + IUI_MENU_PADDING_V + IUI_MENU_ITEM_HEIGHT * 0.5f);
+    ASSERT_TRUE(side_sheet_frame(ctx, &sheet, &menu, &selected));
+
+    /* The sheet keeps its modal after the nested overlays go away */
+    iui_menu_close(&menu);
+    side_sheet_frame(ctx, &sheet, &menu, &selected);
+    ASSERT_TRUE(sheet.open);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* Orphaned Modal Tests */
+
+/* A dropdown that stops being drawn while open (the application switched views)
+ * must not keep blocking input.
+ */
+static void test_orphaned_dropdown_releases_modal(void)
+{
+    TEST(orphaned_dropdown_releases_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0, clicks = 0;
+    bool show_dropdown = true;
+    for (int frame = 0; frame < 8; frame++) {
+        if (frame == 1 || frame == 6)
+            test_simulate_click(ctx, 30.f, 50.f);
+        if (frame == 4)
+            show_dropdown = false;
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+        if (show_dropdown) {
+            iui_dropdown_options options = {
+                .options = g_nested_options,
+                .option_count = 4,
+                .selected_index = &selected,
+            };
+            iui_dropdown(ctx, &options);
+        } else if (iui_button(ctx, "Button", IUI_ALIGN_LEFT)) {
+            clicks++;
+        }
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        if (frame == 2)
+            ASSERT_TRUE(iui_is_modal_active(ctx));
+    }
+
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_EQ(clicks, 1);
+    free(buffer);
+    PASS();
+}
+
+/* The documented guard `if (menu.open) iui_menu_begin(...)` never calls the
+ * menu again after iui_menu_close(); its modal must still be released.
+ */
+static void test_guarded_menu_close_releases_modal(void)
+{
+    TEST(guarded_menu_close_releases_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    iui_menu_open(&menu, 10.f, 20.f);
+    for (int frame = 0; frame < 4; frame++) {
+        if (frame == 2)
+            iui_menu_close(&menu);
+        iui_begin_frame(ctx, 0.016f);
+        if (menu.open && iui_menu_begin(ctx, &menu, NULL))
+            iui_menu_end(ctx, &menu);
+        iui_end_frame(ctx);
+        ASSERT_EQ(iui_is_modal_active(ctx), frame < 2);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Overlays closed through their ctx-less close functions and then no longer
+ * drawn release their modal at the end of the next frame, and so does a user
+ * modal whose begin call stops.
+ */
+static void test_closed_overlays_release_modal(void)
+{
+    TEST(closed_overlays_release_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_dialog_state dialog = {0};
+    iui_date_picker_state picker = {0};
+    iui_search_view_state search = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+    iui_date_picker_show(&picker, 2026, 1, 1);
+    iui_search_view_open(&search);
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    iui_dialog_close(&dialog);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_date_picker(ctx, &picker, 800.f, 600.f);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    iui_date_picker_close(&picker);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    iui_begin_frame(ctx, 0.016f);
+    if (iui_search_view_begin(ctx, &search, 800.f, 600.f, "Search"))
+        iui_search_view_end(ctx, &search);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    iui_search_view_close(&search);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_modal(ctx, "user");
+    iui_end_modal(ctx);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* User Modal Dismissal Tests */
+
+/* One frame of an application that opens a user modal from a button. The modal
+ * hosts a window; it closes when iui_modal_should_close() says so.
+ */
+static void user_modal_frame(iui_context *ctx, bool *open, iui_rect_t *btn)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+    *btn = iui_get_layout_rect(ctx);
+    if (iui_button(ctx, "Open", IUI_ALIGN_LEFT))
+        *open = true;
+    iui_end_window(ctx);
+    if (*open) {
+        iui_begin_modal(ctx, "user_modal");
+        iui_begin_window(ctx, "Modal", 200, 200, 300, 200, 0);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Content");
+        iui_end_window(ctx);
+        iui_end_modal(ctx);
+        if (iui_modal_should_close(ctx)) {
+            iui_close_modal(ctx);
+            *open = false;
+        }
+    }
+    iui_end_frame(ctx);
+}
+
+/* A button that acts on press opens the modal one frame before the release of
+ * that press; the release must not dismiss the modal.
+ */
+static void test_user_modal_ignores_opening_release(void)
+{
+    TEST(user_modal_ignores_opening_release);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    bool open = false;
+    iui_rect_t btn = {0};
+    user_modal_frame(ctx, &open, &btn);
+
+    iui_update_mouse_pos(ctx, btn.x + 5.f, btn.y + 5.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_TRUE(open);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_TRUE(open);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_TRUE(open);
+
+    /* A real click outside still dismisses it */
+    iui_update_mouse_pos(ctx, 50.f, 500.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    user_modal_frame(ctx, &open, &btn);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_FALSE(open);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* A click on empty background of a window drawn inside the modal is a click
+ * inside the modal, not a dismissal.
+ */
+static void test_user_modal_window_background_click(void)
+{
+    TEST(user_modal_window_background_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    bool open = true;
+    iui_rect_t btn = {0};
+    for (int i = 0; i < 2; i++)
+        user_modal_frame(ctx, &open, &btn);
+
+    iui_update_mouse_pos(ctx, 350.f, 350.f); /* inside "Modal", no widget */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    user_modal_frame(ctx, &open, &btn);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    user_modal_frame(ctx, &open, &btn);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_TRUE(open);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* Dismissal needs both ends of the click outside: a press outside dragged onto
+ * the modal's empty background and released there keeps it open.
+ */
+static void test_user_modal_release_inside_keeps_open(void)
+{
+    TEST(user_modal_release_inside_keeps_open);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    bool open = true;
+    iui_rect_t btn = {0};
+    for (int i = 0; i < 2; i++)
+        user_modal_frame(ctx, &open, &btn);
+
+    iui_update_mouse_pos(ctx, 50.f, 500.f); /* outside "Modal" */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    user_modal_frame(ctx, &open, &btn);
+    iui_update_mouse_pos(ctx, 350.f, 350.f); /* inside "Modal", no widget */
+    user_modal_frame(ctx, &open, &btn);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    user_modal_frame(ctx, &open, &btn);
+    user_modal_frame(ctx, &open, &btn);
+    ASSERT_TRUE(open);
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* A user modal that does not fit on the owner stack reports it, so the caller
+ * can skip its content and its iui_end_modal(); the scopes of the modals
+ * already open stay balanced.
+ */
+static void test_modal_stack_overflow_reported(void)
+{
+    TEST(modal_stack_overflow_reported);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    char name[16];
+    for (int i = 0; i < IUI_MODAL_STACK_DEPTH; i++) {
+        snprintf(name, sizeof(name), "m%d", i);
+        ASSERT_TRUE(iui_begin_modal(ctx, name));
+    }
+    ASSERT_EQ(ctx->modal.rendering, IUI_MODAL_STACK_DEPTH);
+    ASSERT_FALSE(iui_begin_modal(ctx, "overflow"));
+    ASSERT_EQ(ctx->modal.rendering, IUI_MODAL_STACK_DEPTH);
+    ASSERT_EQ(ctx->modal.depth, IUI_MODAL_STACK_DEPTH);
+    for (int i = IUI_MODAL_STACK_DEPTH; i > 0; i--) {
+        ASSERT_EQ(ctx->modal.rendering, i);
+        iui_end_modal(ctx);
+    }
+    ASSERT_EQ(ctx->modal.rendering, 0);
+    ASSERT_FALSE(iui_begin_modal(NULL, "m0"));
+    ASSERT_FALSE(iui_begin_modal(ctx, NULL));
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Re-entering an open owner from the content of one nested in it links the two
+ * owners' saved drawing slots into a loop. Closing the outer owner, which also
+ * removes the nested one, must still finish and leave no modal drawing.
+ */
+static void test_modal_reentry_cycle_closes(void)
+{
+    TEST(modal_reentry_cycle_closes);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_begin_modal(ctx, "a"));
+    ASSERT_TRUE(iui_begin_modal(ctx, "b")); /* nested in a */
+    ASSERT_TRUE(iui_begin_modal(ctx, "a")); /* a again, inside b */
+    iui_close_modal(ctx);
+    ASSERT_EQ(ctx->modal.depth, 0);
+    ASSERT_EQ(ctx->modal.rendering, 0);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Overlay Action Blocking Tests */
+
+/* Click a snackbar action at x on the bar's centre line, optionally with a user
+ * modal open.
+ *
+ * Returns the iui_snackbar() result.
+ */
+static bool snackbar_click_at(iui_context *ctx, float x, bool with_modal)
+{
+    iui_snackbar_state bar = {0};
+    iui_snackbar_show(&bar, "Saved", 10.f, "Undo");
+    iui_update_mouse_pos(ctx, x, 600.f - 16.f - 24.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    if (with_modal) {
+        iui_begin_modal(ctx, "blocker");
+        iui_end_modal(ctx);
+    }
+    bool clicked = iui_snackbar(ctx, &bar, 800.f, 600.f);
+    if (with_modal)
+        iui_close_modal(ctx);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Click a banner action at x on the banner's centre line.
+ *
+ * Returns the iui_banner() result.
+ */
+static int banner_click_at(iui_context *ctx, float x, bool with_modal)
+{
+    iui_banner_options options = {.message = "Offline", .action1 = "Retry"};
+    iui_begin_frame(ctx, 0.016f);
+    if (with_modal) {
+        iui_begin_modal(ctx, "blocker");
+        iui_end_modal(ctx);
+    }
+    iui_begin_window(ctx, "Main", 0, 0, 800, 600, 0);
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    float height = fmaxf(IUI_BANNER_MIN_HEIGHT,
+                         ctx->font_height * 2 + IUI_BANNER_PADDING * 2);
+    iui_update_mouse_pos(ctx, x, row.y + height * 0.5f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    int result = iui_banner(ctx, &options);
+    iui_end_window(ctx);
+    if (with_modal)
+        iui_close_modal(ctx);
+    iui_end_frame(ctx);
+    return result;
+}
+
+/* Click a rich tooltip action at (x, y) in a window of height @win_h whose
+ * first row is the anchor. A short window clamps the tooltip over the anchor
+ * row, which is the only way its action can be under the pointer while the
+ * anchor is hovered.
+ */
+static bool tooltip_click_at(iui_context *ctx,
+                             float win_h,
+                             float x,
+                             float y,
+                             bool with_modal)
+{
+    iui_update_mouse_pos(ctx, x, y);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    if (with_modal) {
+        iui_begin_modal(ctx, "blocker");
+        iui_end_modal(ctx);
+    }
+    iui_begin_window(ctx, "Tip", 0, 0, 400, win_h, IUI_WINDOW_PINNED);
+    bool clicked = iui_tooltip_rich(ctx, NULL, "Body", "Act");
+    iui_end_window(ctx);
+    if (with_modal)
+        iui_close_modal(ctx);
+    iui_end_frame(ctx);
+    return clicked;
+}
+
+/* Snackbar, banner and rich tooltip actions are hit-tested like other widgets,
+ * so an open modal blocks them.
+ */
+static void test_modal_blocks_overlay_actions(void)
+{
+    TEST(modal_blocks_overlay_actions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    float snackbar_x = -1.f;
+    for (float x = 0.f; x < 800.f && snackbar_x < 0.f; x += 4.f) {
+        if (snackbar_click_at(ctx, x, false))
+            snackbar_x = x;
+    }
+    ASSERT_TRUE(snackbar_x >= 0.f);
+    ASSERT_FALSE(snackbar_click_at(ctx, snackbar_x, true));
+    ASSERT_TRUE(snackbar_click_at(ctx, snackbar_x, false));
+
+    /* A press that starts off the action and is released on it is no click */
+    {
+        iui_snackbar_state bar = {0};
+        iui_snackbar_show(&bar, "Saved", 10.f, "Undo");
+        iui_update_mouse_pos(ctx, 5.f, 5.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_FALSE(iui_snackbar(ctx, &bar, 800.f, 600.f));
+        iui_end_frame(ctx);
+        iui_update_mouse_pos(ctx, snackbar_x, 600.f - 16.f - 24.f);
+        iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 0.016f);
+        ASSERT_FALSE(iui_snackbar(ctx, &bar, 800.f, 600.f));
+        iui_end_frame(ctx);
+    }
+
+    float banner_x = -1.f;
+    for (float x = 0.f; x < 800.f && banner_x < 0.f; x += 4.f) {
+        if (banner_click_at(ctx, x, false) == 1)
+            banner_x = x;
+    }
+    ASSERT_TRUE(banner_x >= 0.f);
+    ASSERT_EQ(banner_click_at(ctx, banner_x, true), 0);
+    ASSERT_EQ(banner_click_at(ctx, banner_x, false), 1);
+
+    /* Search for a window height and pointer position where the rich tooltip
+     * action is clickable at all, then block it with a modal.
+     */
+    float tip_h = -1.f, tip_x = 0.f, tip_y = 0.f;
+    for (float h = 40.f; h < 200.f && tip_h < 0.f; h += 4.f) {
+        /* Windows keep their first size: start over for every height */
+        ctx = create_test_context(buffer, false);
+        ASSERT_NOT_NULL(ctx);
+        for (float y = 0.f; y < h && tip_h < 0.f; y += 2.f) {
+            for (float x = 0.f; x < 400.f && tip_h < 0.f; x += 8.f) {
+                if (tooltip_click_at(ctx, h, x, y, false)) {
+                    tip_h = h;
+                    tip_x = x;
+                    tip_y = y;
+                }
+            }
+        }
+    }
+    ASSERT_TRUE(tip_h > 0.f);
+    ASSERT_FALSE(tooltip_click_at(ctx, tip_h, tip_x, tip_y, true));
+    ASSERT_TRUE(tooltip_click_at(ctx, tip_h, tip_x, tip_y, false));
 
     free(buffer);
     PASS();
@@ -1241,13 +1968,11 @@ void run_input_layer_tests(void)
 {
     SECTION_BEGIN("Input Layer System");
     test_input_layer_initial_state();
-    test_input_layer_push_pop();
-    test_input_layer_register_region();
-    test_input_layer_should_process();
+    test_input_layer_push_remove();
+    test_input_layer_blocks_underneath();
     test_input_layer_stack_overflow_guard();
     test_input_layer_with_modal_compat();
-    test_input_layer_double_buffer();
-    test_input_layer_system();
+    test_input_layer_modal_region();
     SECTION_END();
 }
 
@@ -1258,8 +1983,20 @@ void run_modal_tests(void)
     test_modal_input_blocking();
     test_modal_inside_interaction();
     test_modal_clicked_inside_tracking();
+    test_modal_close_preserves_other_layers();
+    test_modal_blocks_background_keyboard();
     test_modal_nested_guard();
     test_modal_extended_functions();
+    test_dropdown_inside_fullscreen_dialog();
+    test_overlays_inside_modal_side_sheet();
+    test_orphaned_dropdown_releases_modal();
+    test_guarded_menu_close_releases_modal();
+    test_closed_overlays_release_modal();
+    test_user_modal_ignores_opening_release();
+    test_user_modal_window_background_click();
+    test_user_modal_release_inside_keeps_open();
+    test_modal_stack_overflow_reported();
+    test_modal_reentry_cycle_closes();
     test_time_picker_24h_inner_ring();
     SECTION_END();
 }
@@ -1272,6 +2009,7 @@ void run_snackbar_tests(void)
     test_snackbar_auto_dismiss();
     test_snackbar_persistent();
     test_snackbar_null_safety();
+    test_modal_blocks_overlay_actions();
     SECTION_END();
 }
 
@@ -1305,6 +2043,9 @@ void run_menu_tests(void)
     test_menu_begin_end();
     test_menu_item_basic();
     test_menu_close_releases_modal();
+    test_menu_replacement_owns_modal();
+    test_menu_consumes_dismissal_click();
+    test_menu_item_ignores_opening_press();
     SECTION_END();
 }
 

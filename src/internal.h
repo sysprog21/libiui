@@ -194,10 +194,11 @@ typedef struct {
     bool key0_to_key1;
     float t;
     void *widget;
+    uint32_t button_id;
 } iui_animation;
 
 typedef struct {
-    void *widget;
+    uint32_t button_id;
     float t;
 } iui_hover;
 
@@ -206,41 +207,67 @@ typedef struct {
     int depth;
 } iui_clip_state;
 
-/* Blocking region for input layer system */
+/* Blocking region registered by a non-modal surface (standard sheet or drawer).
+ * Regions are read one frame later, so the bounds a surface drew last frame
+ * shield whatever is rendered beneath it this frame.
+ */
 typedef struct {
-    iui_rect_t bounds;     /* Bounds that blocks input */
-    int layer_id, z_order; /* Layer ID and z-order */
+    iui_rect_t bounds; /* Area the surface covers */
+    int layer_id;      /* Stable ID of the surface layer that owns it */
 } iui_block_region_t;
 
-/* Layer stack entry for nested overlays */
-typedef struct {
-    int layer_id; /* Unique layer ID */
-    int z_order;  /* Z-order value (higher = on top) */
-} iui_layer_entry_t;
-
-/* Input layer state (internal, managed by context) */
+/* Input layer state (internal, managed by context)
+ *
+ * A layer is a non-modal surface currently being drawn. Its ID is owned by the
+ * surface state (e.g. iui_bottom_sheet_state.layer_id), so it stays the same
+ * from frame to frame and last frame's regions can be matched against the layer
+ * drawing now. Modal overlays do not use layers; they block input through the
+ * modal owner stack (iui_modal_state).
+ */
 typedef struct {
     /* Double-buffered regions: write to current, read from previous */
     iui_block_region_t regions[2][IUI_MAX_BLOCKING_REGIONS];
     int region_count[2]; /* Count per buffer */
     int current_buffer;  /* 0 or 1, swapped each frame */
 
-    /* Layer stack for nested overlays (stores both ID and z_order) */
-    iui_layer_entry_t layer_stack[IUI_MAX_INPUT_LAYERS];
-    int layer_depth;      /* Current stack depth */
-    int next_layer_id;    /* Unique layer ID counter */
-    int current_layer_id; /* Active layer ID (0 = base) */
-    int current_z_order;  /* Active layer z_order */
+    int layer_stack[IUI_MAX_INPUT_LAYERS]; /* IDs of surfaces being drawn */
+    int layer_depth;                       /* Current stack depth */
+    int next_layer_id;                     /* Last ID handed out */
 } iui_layer_state_t;
 
-/* Modal state structure for blocking input outside modal */
+/* Maximum number of modal owners open at once. Nesting is shallow in practice
+ * (e.g. a dropdown inside a full-screen dialog), so a small fixed stack keeps
+ * the context size bounded.
+ */
+#define IUI_MODAL_STACK_DEPTH 4
+
+/* One open modal overlay. Built-in overlays are identified by their state
+ * pointer; user modals (iui_begin_modal) have a NULL owner and are identified
+ * by the hash of their name.
+ */
 typedef struct {
-    bool active;         /* true when any modal is open */
-    bool rendering;      /* true when currently drawing widgets inside modal */
-    bool clicked_inside; /* true if a click occurred inside the modal */
-    int frames_since_open; /* counts frames since modal opened */
-    uint32_t id;           /* hash of the modal's identifier */
-    int layer_id;          /* input layer ID for unified modal system */
+    const void *owner;      /* built-in overlay instance, NULL for user modal */
+    uint32_t id;            /* hash of the modal's identifier */
+    uint32_t renewed_frame; /* frame in which the owner last began */
+    int frames_since_open;  /* 0 in the frame it opened, then 1 */
+    int parent;             /* 1-based slot it was opened inside, 0 = none */
+    int prev_rendering;     /* modal.rendering to restore when it ends */
+    bool clicked_inside;    /* current left click was pressed inside it */
+    bool released_inside;   /* left button was released inside it this frame */
+    bool ignore_release;    /* left button was down when it opened */
+} iui_modal_entry;
+
+/* Modal owner stack, ordered by opening time. An owner opened while another
+ * owner's content is being drawn is nested in it (parent); one opened from
+ * outside any modal is a top-level sibling. Only the top owner's content
+ * receives input; every owner below it, and everything outside the modals, is
+ * blocked.
+ */
+typedef struct {
+    iui_modal_entry stack[IUI_MODAL_STACK_DEPTH];
+    int depth;      /* number of open owners, 0 = no modal */
+    int rendering;  /* 1-based slot of the owner drawing now, 0 = none */
+    uint32_t frame; /* frame counter used to detect orphaned owners */
 } iui_modal_state;
 
 typedef struct {
@@ -331,6 +358,8 @@ struct iui_context {
     iui_vec2 mouse_pos;
     int key_pressed, char_input;
     uint8_t mouse_pressed, mouse_held, mouse_released, modifiers;
+    bool suppress_left_release;
+    iui_vec2 left_press_pos; /* pointer position at the latest left press */
 
     /* WARM PATH - Modal and Input Layer */
     iui_modal_state modal;
@@ -381,12 +410,6 @@ struct iui_context {
         float action_x, bar_y, bar_height;
     } appbar;
 
-    struct {
-        bool open;
-        float x, y, width;
-        bool click_ready;
-        const int *selected;
-    } dropdown;
 
     /* COOL PATH - Scroll State */
     iui_scroll_state *active_scroll;
@@ -506,6 +529,15 @@ static inline uint16_t iui_float_to_u16(float v)
     if (v >= (float) UINT16_MAX)
         return UINT16_MAX;
     return (uint16_t) (v + 0.5f);
+}
+
+/* Input is blocked when a modal is open and the content being drawn does not
+ * belong to the top owner: either no owner is drawing, or a parent owner is
+ * drawing while a nested overlay is open above it.
+ */
+static inline bool iui_modal_blocks_input(const iui_context *ctx)
+{
+    return ctx->modal.depth > 0 && ctx->modal.rendering != ctx->modal.depth;
 }
 
 /* Core internal functions (iui_core.c) */
@@ -1069,6 +1101,52 @@ void iui_input_frame_begin(iui_context *ctx);
 /* Frame start: swap double buffers and reset registration counter */
 void iui_input_layer_frame_begin(iui_context *ctx);
 
+/* Push the surface layer whose stable ID lives in @layer_id. A zero ID is
+ * replaced by a fresh one, which the caller keeps for later frames.
+ * Returns false (and pushes nothing) when IUI_MAX_INPUT_LAYERS is reached.
+ */
+bool iui_push_layer(iui_context *ctx, int *layer_id);
+
+/* Remove the layer @layer_id wherever it sits in the stack. Surfaces remove
+ * their own ID rather than popping the top, so a layer pushed above them and
+ * left behind cannot make them remove the wrong entry. No-op if absent.
+ */
+void iui_remove_layer(iui_context *ctx, int layer_id);
+
+/* Register @bounds as covered by the surface drawing now. While a modal owner
+ * is drawing, the region is not stored (modals block through the owner stack);
+ * a left press or release inside it instead counts as inside that modal, so
+ * empty modal background does not dismiss it.
+ * Returns false if IUI_MAX_BLOCKING_REGIONS is reached.
+ */
+bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds);
+
+/* True if the pointer, when inside @bounds, may interact with the content being
+ * drawn now: no modal blocks it and no surface registered last frame covers the
+ * pointer unless that surface is the one drawing now.
+ */
+bool iui_should_process_input(const iui_context *ctx, iui_rect_t bounds);
+
+/* Modal owner stack (modal.c) */
+
+/* The pointer is over content of the owner drawing now (the top one): note a
+ * left press or release there as inside it, for iui_modal_should_close().
+ */
+static inline void iui_modal_note_inside(iui_context *ctx)
+{
+    iui_modal_entry *e = &ctx->modal.stack[ctx->modal.rendering - 1];
+    if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
+        e->clicked_inside = true;
+    if (ctx->mouse_released & IUI_MOUSE_LEFT)
+        e->released_inside = true;
+}
+
+/* Frame hooks: age owners at frame start; at frame end release every owner that
+ * did not begin this frame (its widget stopped being drawn).
+ */
+void iui_modal_frame_begin(iui_context *ctx);
+void iui_modal_frame_end(iui_context *ctx);
+
 /* Focus system functions (iui_core.c) */
 
 void iui_register_focusable(iui_context *ctx, uint32_t id);
@@ -1609,37 +1687,76 @@ static inline void iui_anim_step(float *progress, bool open, float dt)
         *progress = fmaxf(target, *progress - step);
 }
 
-/* Close the modal named @id if it is still active.
- * Overlays call this when they find themselves closed (by the user, by a
- * click handler, or by the caller clearing the state) so the modal does not
- * outlive its widget and keep its input layer on the stack.
- */
-static inline void iui_modal_release(iui_context *ctx, const char *id)
-{
-    if (ctx->modal.active && ctx->modal.id == iui_hash_str(id))
-        iui_close_modal(ctx);
-}
+/* Consume the current left click, including its eventual release. */
+void iui_consume_left_click(iui_context *ctx);
 
-/* Enter modal @id on behalf of an overlay and record that the overlay owns
- * it, so a later iui_overlay_modal_release() only closes its own modal.
+/* Built-in overlays use their state address as the modal owner.
+ *
+ * Begin pushes @owner above any open owner, or, if it is already open,
+ * re-enables its content for this frame without disturbing owners above it.
+ * Returns false only if the modal stack is full.
  */
-static inline void iui_overlay_modal_begin(iui_context *ctx,
-                                           const char *id,
-                                           bool *held)
-{
-    iui_begin_modal(ctx, id);
-    *held = true;
-}
+bool iui_overlay_modal_begin(iui_context *ctx,
+                             const char *id,
+                             const void *owner);
 
-/* Release modal @id if the overlay still owns it */
-static inline void iui_overlay_modal_release(iui_context *ctx,
-                                             const char *id,
-                                             bool *held)
+/* Stop drawing @owner's content (no-op unless @owner is the one drawing). */
+void iui_overlay_modal_end(iui_context *ctx, const void *owner);
+
+/* Close @owner and the overlays nested in it. No-op if not open. */
+void iui_overlay_modal_release(iui_context *ctx, const void *owner);
+
+/* Stack slot of @owner, or -1 if it holds no modal. */
+static inline int iui_overlay_modal_find(const iui_context *ctx,
+                                         const void *owner)
 {
-    if (*held) {
-        iui_modal_release(ctx, id);
-        *held = false;
+    for (int i = ctx->modal.depth - 1; i >= 0; i--) {
+        if (ctx->modal.stack[i].owner == owner)
+            return i;
     }
+    return -1;
+}
+
+static inline bool iui_overlay_modal_owns(const iui_context *ctx,
+                                          const void *owner)
+{
+    return iui_overlay_modal_find(ctx, owner) >= 0;
+}
+
+/* True if @owner is open with no other owner above it, i.e. its content
+ * receives input and clicks outside it are its own to handle.
+ */
+static inline bool iui_overlay_modal_is_top(const iui_context *ctx,
+                                            const void *owner)
+{
+    return ctx->modal.depth > 0 &&
+           iui_overlay_modal_find(ctx, owner) == ctx->modal.depth - 1;
+}
+
+/* True once @owner is open and past the frame it opened in. Overlays act on
+ * clicks only then, so the click that opened one cannot also act on it.
+ */
+static inline bool iui_overlay_modal_armed(const iui_context *ctx,
+                                           const void *owner)
+{
+    int slot = iui_overlay_modal_find(ctx, owner);
+    return slot >= 0 && ctx->modal.stack[slot].frames_since_open >= 1;
+}
+
+/* Hit-test a text action (snackbar, banner, rich tooltip) that acts on the left
+ * release of a press that also started on it, so dragging onto the action does
+ * not click it. The state comes from iui_get_component_state(), so an open
+ * modal or a covering surface blocks the action like any other widget.
+ * Returns true when the action is clicked.
+ */
+static inline bool iui_release_action(iui_context *ctx,
+                                      iui_rect_t rect,
+                                      iui_state_t *state)
+{
+    *state = iui_get_component_state(ctx, rect, false);
+    return *state != IUI_STATE_DEFAULT &&
+           (ctx->mouse_released & IUI_MOUSE_LEFT) &&
+           in_rect(&rect, ctx->left_press_pos);
 }
 
 /* Begin a centered modal surface (dialogs, pickers): enter the modal, block
@@ -1647,13 +1764,13 @@ static inline void iui_overlay_modal_release(iui_context *ctx,
  */
 static inline void iui_modal_surface(iui_context *ctx,
                                      const char *modal_id,
-                                     bool *modal_held,
+                                     const void *owner,
                                      iui_rect_t rect,
                                      float corner,
                                      float screen_width,
                                      float screen_height)
 {
-    iui_overlay_modal_begin(ctx, modal_id, modal_held);
+    iui_overlay_modal_begin(ctx, modal_id, owner);
     iui_register_blocking_region(ctx, rect);
     iui_emit_box(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 0.f,
                  ctx->colors.scrim);

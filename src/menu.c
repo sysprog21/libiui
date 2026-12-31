@@ -13,7 +13,6 @@ void iui_menu_open(iui_menu_state *menu, float x, float y)
     menu->x = x;
     menu->y = y;
     menu->hovered_index = -1;
-    menu->frames_since_open = 0;
     menu->width = 0.f; /* Will be computed in iui_menu_begin */
     menu->height = 0.f;
 }
@@ -25,7 +24,6 @@ void iui_menu_close(iui_menu_state *menu)
 
     menu->open = false;
     menu->hovered_index = -1;
-    menu->frames_since_open = 0;
 }
 
 bool iui_menu_begin(iui_context *ctx,
@@ -39,18 +37,11 @@ bool iui_menu_begin(iui_context *ctx,
      * this menu entered, otherwise it keeps blocking all other input.
      */
     if (!menu->open) {
-        iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
+        iui_overlay_modal_release(ctx, menu);
         return false;
     }
 
-    /* Reset hover state each frame (updated by iui_menu_add_item) */
     menu->hovered_index = -1;
-
-    /* Note: frame counter is incremented in iui_menu_end() AFTER the
-     * click protection check, ensuring the first frame after opening
-     * (frames_since_open == 0) blocks clicks.
-     */
-
     /* Get menu dimensions from options or use defaults */
     float min_width = (options && options->min_width > 0.f)
                           ? options->min_width
@@ -102,7 +93,7 @@ bool iui_menu_begin(iui_context *ctx,
     /* Enable modal blocking for click-outside-to-close.
      * This blocks input to widgets rendered before the menu.
      */
-    iui_overlay_modal_begin(ctx, "menu_modal", &menu->modal_held);
+    iui_overlay_modal_begin(ctx, "menu_modal", menu);
 
     /* Register blocking region for input layer system */
     iui_register_blocking_region(ctx, bg_rect);
@@ -114,10 +105,9 @@ bool iui_menu_add_item(iui_context *ctx,
                        iui_menu_state *menu,
                        const iui_menu_item *item)
 {
-    if (!ctx || !menu || !menu->open || !item)
+    if (!ctx || !menu || !menu->open || !item ||
+        !iui_overlay_modal_owns(ctx, menu))
         return false;
-
-    bool clicked = false;
 
     /* Handle divider */
     if (item->is_divider) {
@@ -207,9 +197,10 @@ bool iui_menu_add_item(iui_context *ctx,
                       item->trailing_icon, text_color);
     }
 
-    /* Handle click */
-    if (state == IUI_STATE_PRESSED)
-        clicked = true;
+    bool clicked =
+        iui_overlay_modal_armed(ctx, menu) && state == IUI_STATE_PRESSED;
+    if (clicked)
+        iui_consume_left_click(ctx);
 
     menu->height += item_h;
     menu->item_count++; /* Index of the next item */
@@ -223,9 +214,12 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
 
     /* An item handler closed the menu during this frame */
     if (!menu->open) {
-        iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
+        iui_overlay_modal_release(ctx, menu);
         return;
     }
+
+    if (!iui_overlay_modal_owns(ctx, menu))
+        return;
 
     /* Add bottom padding to final height */
     menu->height += IUI_MENU_PADDING_V;
@@ -238,25 +232,24 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
         .height = menu->height,
     };
 
-    /* End modal blocking */
-    iui_end_modal(ctx);
+    /* End modal content */
+    iui_overlay_modal_end(ctx, menu);
 
     /* Check for outside-click-to-close.
      * Use mouse PRESS (not release) to avoid closing from the button release
      * that opened the menu.
-     * Check BEFORE incrementing to ensure first frame (value 0) is protected.
      */
-    if (menu->frames_since_open >= 1) {
+    if (iui_overlay_modal_armed(ctx, menu) &&
+        iui_overlay_modal_is_top(ctx, menu)) {
         bool mouse_in_menu = in_rect(&menu_rect, ctx->mouse_pos);
         bool mouse_pressed = (ctx->mouse_pressed & IUI_MOUSE_LEFT);
 
         /* Close on NEW click outside menu bounds */
         if (!mouse_in_menu && mouse_pressed) {
+            iui_consume_left_click(ctx);
             iui_menu_close(menu);
-            iui_overlay_modal_release(ctx, "menu_modal", &menu->modal_held);
+            iui_overlay_modal_release(ctx, menu);
+            return;
         }
     }
-
-    /* Increment frame counter AFTER protection check */
-    menu->frames_since_open++;
 }

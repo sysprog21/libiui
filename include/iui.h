@@ -283,13 +283,11 @@ typedef struct {
 
 /* Menu state structure (user-provided for menu lifecycle) */
 typedef struct {
-    bool open;             /* true when menu is visible */
-    float x, y;            /* menu position */
-    float width, height;   /* computed menu dimensions */
-    int hovered_index;     /* currently hovered item index */
-    int item_count;        /* internal: items added so far this frame */
-    int frames_since_open; /* prevents premature close */
-    bool modal_held;       /* internal: menu owns the active modal */
+    int hovered_index;   /* currently hovered item index */
+    bool open;           /* true when menu is visible */
+    float x, y;          /* menu position */
+    float width, height; /* computed menu dimensions */
+    int item_count;      /* internal: items added so far this frame */
 } iui_menu_state;
 
 /* Dialog state structure for alert/confirmation dialogs
@@ -297,14 +295,12 @@ typedef struct {
  * Distinct from iui_begin_modal() which allows arbitrary content
  */
 typedef struct {
-    const char *title;     /* dialog title text */
-    const char *message;   /* dialog body message */
-    const char *buttons;   /* semicolon-separated button labels */
-    int selected_button;   /* 0-N for clicked button, -1 if dismissed */
-    bool open;             /* true when dialog is visible */
-    int frames_since_open; /* frame counter for open protection */
-    int button_count;      /* parsed button count (internal) */
-    bool modal_held;       /* internal: dialog owns the active modal */
+    const char *title;   /* dialog title text */
+    const char *message; /* dialog body message */
+    const char *buttons; /* semicolon-separated button labels */
+    int selected_button; /* 0-N for clicked button, -1 if dismissed */
+    bool open;           /* true when dialog is visible */
+    int button_count;    /* parsed button count (internal) */
 } iui_dialog_state;
 
 /* Date picker state structure for calendar date selection
@@ -317,9 +313,7 @@ typedef struct {
     int year, month, day;      /* selected date (year/month/day) */
     int view_year, view_month; /* currently viewing year/month (1-12) */
     bool open;                 /* true when picker is visible */
-    int frames_since_open;     /* frame counter for open protection */
     bool confirmed;            /* true when user confirmed selection */
-    bool modal_held;           /* internal: picker owns the active modal */
 } iui_date_picker_state;
 
 /* Time picker state structure for clock time selection
@@ -333,10 +327,8 @@ typedef struct {
     bool is_pm;            /* AM/PM indicator (for 12H format) */
     bool use_24h;          /* true for 24H format, false for 12H */
     bool open;             /* true when picker is visible */
-    int frames_since_open; /* frame counter for open protection */
     bool confirmed;        /* true when user confirmed selection */
     bool selecting_minute; /* true when selecting minute */
-    bool modal_held;       /* internal: picker owns the active modal */
 } iui_time_picker_state;
 
 /* Full-screen dialog state for immersive tasks
@@ -346,12 +338,10 @@ typedef struct {
  * Full-screen modal with app bar header and content area
  */
 typedef struct {
-    const char *title;     /* dialog title in header */
-    bool open;             /* true when dialog is visible */
-    int frames_since_open; /* frame counter for open protection */
-    int action_count;      /* number of actions added this frame */
-    float action_x;        /* next action button x position (internal) */
-    bool modal_held;       /* internal: dialog owns the active modal */
+    const char *title; /* dialog title in header */
+    bool open;         /* true when dialog is visible */
+    int action_count;  /* number of actions added this frame */
+    float action_x;    /* next action button x position (internal) */
 } iui_fullscreen_dialog_state;
 
 /* Search view state for full-screen search experience
@@ -364,10 +354,8 @@ typedef struct {
     char query[IUI_SEARCH_QUERY_SIZE]; /* current search query text */
     size_t cursor;                     /* cursor position in query */
     bool open;                         /* true when search view is visible */
-    int frames_since_open; /* frame counter for open protection (internal) */
-    float suggestion_y;    /* next suggestion y position (internal) */
-    float width;           /* view (screen) width (internal) */
-    bool modal_held;       /* internal: view owns the active modal */
+    float suggestion_y; /* next suggestion y position (internal) */
+    float width;        /* view (screen) width (internal) */
 } iui_search_view_state;
 
 /* Dropdown menu options for configuration */
@@ -466,7 +454,7 @@ typedef struct {
     float content_h;     /* internal: height of items and dividers so far */
     int selected;        /* currently selected item index */
     float anim_progress; /* 0.0 = closed, 1.0 = fully open */
-    int layer_id;        /* internal: input layer pushed by a modal drawer */
+    int layer_id;        /* internal: input layer ID of a standard drawer */
     bool clipped;        /* internal: begin pushed a clip rect */
 } iui_nav_drawer_state;
 
@@ -480,7 +468,7 @@ typedef struct {
     float anim_progress; /* 0.0 = closed, 1.0 = fully open */
     float saved_layout_x, saved_layout_y;
     float saved_layout_w, saved_layout_h;
-    int layer_id; /* input layer ID for standard sheets */
+    int layer_id; /* internal: input layer ID of a standard sheet */
     bool clipped; /* internal: begin pushed a clip rect */
 } iui_side_sheet_state;
 
@@ -1144,7 +1132,11 @@ float iui_motion_progress(float elapsed,
                           const iui_motion_config *config);
 
 /* Component state helper functions
- * Get the current state of a component based on bounds and interaction
+ *
+ * Get the current state of a component based on bounds and interaction.
+ * Returns IUI_STATE_DEFAULT while input to it is blocked: a modal is open and
+ * the component is not part of the top modal's content, or a sheet or drawer
+ * drawn over it in the previous frame covers the pointer.
  */
 iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
@@ -1198,13 +1190,22 @@ void iui_pop_clip(iui_context *ctx);
 
 /* Modal blocking functions
  *
- * Usage pattern:
+ * Usage pattern (every frame while the modal is shown):
  * 1. Render background windows/widgets (will be blocked when modal is active)
- * 2. Call iui_begin_modal(ctx, "modal_id") to start modal
+ * 2. Call iui_begin_modal(ctx, "modal_id") to start modal; if it returns
+ *    true:
  * 3. Render modal content (will accept input)
  * 4. Call iui_end_modal(ctx)
  * 5. Check iui_modal_should_close(ctx) for click-outside-to-dismiss
  * 6. Call iui_close_modal(ctx) when user confirms/cancels to fully deactivate
+ *
+ * Modals nest: user modals and built-in overlays (menus, dropdowns, dialogs,
+ * pickers, search view, modal sheets and drawers) share one small stack of
+ * owners. An overlay opened while another is open is pushed above it, and only
+ * the top owner's content receives input; owners below it are blocked until it
+ * closes. A modal whose begin call is skipped for a whole frame is closed at
+ * the end of that frame, so stop calling iui_begin_modal() (or the overlay's
+ * widget) and its blocking goes away by itself.
  *
  * Overlay Naming Conventions:
  *
@@ -1223,67 +1224,38 @@ void iui_pop_clip(iui_context *ctx);
  *   These remain visible until explicitly dismissed, can be toggled.
  */
 
-/* Begin a modal window
+/* Begin (or, on later frames, re-enter) a modal window
  * @ctx: current UI context
  * @id: unique identifier for the modal
+ *
+ * Widgets drawn until iui_end_modal() form the modal content. A modal begun
+ * while another is open nests above it.
+ *
+ * Returns false if the modal could not open: @ctx or @id is NULL, or the few
+ * slots for modals open at once are all taken. Then skip its content and do not
+ * call iui_end_modal(), which would end the enclosing modal instead.
  */
-void iui_begin_modal(iui_context *ctx, const char *id);
+bool iui_begin_modal(iui_context *ctx, const char *id);
 
+/* End the modal content started by the matching iui_begin_modal(). The modal
+ * stays open (and keeps blocking) until iui_close_modal().
+ */
 void iui_end_modal(iui_context *ctx);
+
+/* Close the user modal being drawn, or else the topmost user modal, together
+ * with any overlay opened inside it.
+ */
 void iui_close_modal(iui_context *ctx);
+
+/* True while any modal (user modal or built-in overlay) is open */
 bool iui_is_modal_active(const iui_context *ctx);
+
+/* True on the release of a left click that started and ended outside the
+ * topmost user modal, i.e. outside its widgets and any window begun inside it.
+ * The release of the press that opened the modal is ignored, and so is every
+ * click while a nested overlay is open above it.
+ */
 bool iui_modal_should_close(const iui_context *ctx);
-
-/* Input Layer System
- *
- * This system provides reliable input blocking for overlay components:
- * - Modal dialogs, bottom sheets, navigation drawers
- * - Nested overlays with correct Z-ordering
- * - Double-buffered registration prevents same-frame race conditions
- *
- * Usage:
- * // Push a layer before rendering overlay
- * int layer = iui_push_layer(ctx, 100);  // z_order: higher = on top
- *
- * // Register blocking region (auto-called by modal widgets)
- * iui_register_blocking_region(ctx, dialog_bounds);
- *
- * // Render overlay widgets...
- * iui_pop_layer(ctx);
- *
- * For widgets, replace manual modal checks with:
- * if (iui_should_process_input(ctx, widget_bounds)) { ... }
- */
-
-/* Push a new input layer onto the stack
- * @z_order:    Higher values are "on top" and block lower layers
- *
- * Returns Layer ID (always > 0), or 0 on stack overflow
- */
-int iui_push_layer(iui_context *ctx, int z_order);
-
-/* Pop the current layer from the stack */
-void iui_pop_layer(iui_context *ctx);
-
-/* Check if input should be processed for the given bounds
- * Returns true if no blocking region covers the bounds, or if the bounds are
- *         within the current layer's regions.
- * This replaces scattered (modal.active && !modal.rendering) checks.
- */
-bool iui_should_process_input(iui_context *ctx, iui_rect_t bounds);
-
-/* Register a blocking region for the current layer
- * Regions registered in frame N block input in frame N+1 (double-buffered).
- * Called automatically by modal widgets (dialog, menu, sheet).
- * Returns true on success, false if region limit reached.
- */
-bool iui_register_blocking_region(iui_context *ctx, iui_rect_t bounds);
-
-/* Get current layer ID (0 = base layer, no overlay active) */
-int iui_get_current_layer(const iui_context *ctx);
-
-/* Get current layer stack depth (0 = no layers, 1 = one overlay, etc.) */
-int iui_get_layer_depth(const iui_context *ctx);
 
 /* MD3 Keyboard Focus System
  *
@@ -2192,7 +2164,7 @@ typedef struct {
     bool dragging;       /* Currently being dragged */
     float drag_start_y;  /* Y position when drag started */
     float drag_start_height; /* Height when drag started */
-    int layer_id;            /* internal: input layer of a modal sheet */
+    int layer_id;            /* internal: input layer ID of a standard sheet */
 } iui_bottom_sheet_state;
 
 /* Begin bottom sheet rendering. Returns true if sheet is visible */
@@ -2289,7 +2261,9 @@ void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state);
  */
 void iui_menu_open(iui_menu_state *menu, float x, float y);
 
-/* Close the menu */
+/* Close the menu. Its modal is released by the next iui_menu_begin(), or at the
+ * end of the next frame if the menu is no longer drawn.
+ */
 void iui_menu_close(iui_menu_state *menu);
 
 /* Begin menu rendering.
@@ -2502,6 +2476,10 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search);
  * - Menu appears below field when clicked
  * - Selected option shown in field
  * - Helper text support
+ *
+ * Each dropdown is identified by its selected_index pointer, so give every
+ * dropdown its own int. The open menu is a modal; it closes when an option is
+ * picked, on a click outside, or when the dropdown stops being drawn.
  *
  * Dimensions (MD3):
  * - Field height: 56dp (same as TextField)

@@ -428,6 +428,118 @@ static void test_bottom_sheet_full_height(void)
     PASS();
 }
 
+/* Overlay Blocking Regression Tests */
+
+/* A modal dialog shown inside a standard sheet must not make the sheet's end
+ * remove the wrong input layer (which leaked the sheet's layer every frame).
+ */
+static void test_bottom_sheet_dialog_inside_keeps_layers_balanced(void)
+{
+    TEST(bottom_sheet_dialog_inside_keeps_layers_balanced);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+
+    for (int frame = 0; frame < IUI_MAX_INPUT_LAYERS + 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
+            iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_bottom_sheet_end(ctx, &sheet);
+        }
+        ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+        iui_end_frame(ctx);
+    }
+    ASSERT_TRUE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
+/* Widgets drawn before a standard sheet and covered by it do not receive the
+ * click; the sheet's own content does.
+ */
+static void test_standard_sheet_blocks_widgets_underneath(void)
+{
+    TEST(standard_sheet_blocks_widgets_underneath);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .open = true, .anim_progress = 1.f};
+    iui_rect_t under = {100, 420, 200, 40}; /* inside sheet y 300..600 */
+    iui_rect_t beside = {100, 100, 200, 40};
+
+    for (int frame = 0; frame < 2; frame++) {
+        iui_update_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
+        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        iui_begin_frame(ctx, 0.016f);
+        iui_state_t background =
+            iui_get_component_state(ctx, frame ? under : beside, false);
+        /* Only content outside the sheet is reachable */
+        ASSERT_EQ(background, frame ? IUI_STATE_DEFAULT : IUI_STATE_PRESSED);
+        ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+        if (frame)
+            ASSERT_EQ(iui_get_component_state(ctx, under, false),
+                      IUI_STATE_PRESSED);
+        iui_bottom_sheet_end(ctx, &sheet);
+        iui_end_frame(ctx);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A modal sheet blocks everything behind its scrim; a left press on the scrim
+ * closes it and is consumed, other buttons do not close it.
+ */
+static void test_modal_sheet_blocks_and_consumes_scrim_click(void)
+{
+    TEST(modal_sheet_blocks_and_consumes_scrim_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_bottom_sheet_state sheet = {
+        .height = 300.f, .modal = true, .open = true, .anim_progress = 1.f};
+    iui_rect_t background = {100, 100, 200, 40};
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_frame(ctx);
+
+    /* Right press on the scrim: ignored */
+    iui_update_mouse_pos(ctx, 150.f, 110.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(sheet.open);
+
+    /* Left press on the scrim: closes the sheet and is consumed */
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    ASSERT_FALSE(sheet.open);
+    ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
+    iui_bottom_sheet_end(ctx, &sheet);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Runner function */
 void run_bottom_sheet_tests(void)
 {
@@ -457,6 +569,11 @@ void run_bottom_sheet_tests(void)
     /* Edge cases */
     test_bottom_sheet_zero_height();
     test_bottom_sheet_full_height();
+
+    /* Overlay blocking */
+    test_bottom_sheet_dialog_inside_keeps_layers_balanced();
+    test_standard_sheet_blocks_widgets_underneath();
+    test_modal_sheet_blocks_and_consumes_scrim_click();
 
     SECTION_END();
 }

@@ -229,7 +229,6 @@ void iui_search_view_open(iui_search_view_state *search)
     search->query[0] = '\0';
     search->cursor = 0;
     search->open = true;
-    search->frames_since_open = 0;
     search->suggestion_y = 0.f;
 }
 
@@ -239,7 +238,6 @@ void iui_search_view_close(iui_search_view_state *search)
         return;
 
     search->open = false;
-    search->frames_since_open = 0;
 }
 
 bool iui_search_view_begin(iui_context *ctx,
@@ -255,20 +253,15 @@ bool iui_search_view_begin(iui_context *ctx,
      * up the orphaned modal state to prevent blocking other modals.
      */
     if (!search->open) {
-        iui_overlay_modal_release(ctx, "search_view_modal",
-                                  &search->modal_held);
+        iui_overlay_modal_release(ctx, search);
         return false;
     }
 
-    /* Note: frame counter is incremented in iui_search_view_end() AFTER
-     * all click protection checks, ensuring the first frame after opening
-     * (frames_since_open == 0) blocks clicks.
-     */
 
     /* Reset suggestion count for this frame */
 
     /* Begin modal blocking */
-    iui_overlay_modal_begin(ctx, "search_view_modal", &search->modal_held);
+    iui_overlay_modal_begin(ctx, "search_view_modal", search);
 
     /* Full screen bounds */
     iui_rect_t screen_bounds = {0, 0, screen_width, screen_height};
@@ -291,10 +284,11 @@ bool iui_search_view_begin(iui_context *ctx,
         ctx->colors.on_surface_variant);
 
     /* Handle back click */
-    if (search->frames_since_open >= 1 && back_state == IUI_STATE_PRESSED) {
+    if (iui_overlay_modal_armed(ctx, search) &&
+        back_state == IUI_STATE_PRESSED) {
+        iui_consume_left_click(ctx);
         iui_search_view_close(search);
-        iui_overlay_modal_release(ctx, "search_view_modal",
-                                  &search->modal_held);
+        iui_overlay_modal_release(ctx, search);
         return false;
     }
 
@@ -356,7 +350,7 @@ bool iui_search_view_begin(iui_context *ctx,
             ctx->colors.on_surface_variant);
 
         /* Handle clear click */
-        if (search->frames_since_open >= 1 &&
+        if (iui_overlay_modal_armed(ctx, search) &&
             clear_state == IUI_STATE_PRESSED) {
             search->query[0] = '\0';
             search->cursor = 0;
@@ -375,7 +369,8 @@ bool iui_search_view_suggestion(iui_context *ctx,
                                 const char *icon,
                                 const char *text)
 {
-    if (!ctx || !search || !search->open || !text)
+    if (!ctx || !search || !search->open || !text ||
+        !iui_overlay_modal_owns(ctx, search))
         return false;
 
     float padding = IUI_SEARCH_VIEW_PADDING;
@@ -411,10 +406,11 @@ bool iui_search_view_suggestion(iui_context *ctx,
     search->suggestion_y += item_h;
 
     /* Handle click */
-    if (search->frames_since_open >= 1 && state == IUI_STATE_PRESSED)
-        return true;
-
-    return false;
+    bool clicked =
+        iui_overlay_modal_armed(ctx, search) && state == IUI_STATE_PRESSED;
+    if (clicked)
+        iui_consume_left_click(ctx);
+    return clicked;
 }
 
 void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
@@ -424,14 +420,10 @@ void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
 
     /* A suggestion handler closed the view during this frame */
     if (!search->open) {
-        iui_overlay_modal_release(ctx, "search_view_modal",
-                                  &search->modal_held);
+        iui_overlay_modal_release(ctx, search);
         return;
     }
 
-    /* End modal blocking */
-    iui_end_modal(ctx);
-
-    /* Increment frame counter AFTER all protection checks */
-    search->frames_since_open++;
+    /* End modal content */
+    iui_overlay_modal_end(ctx, search);
 }

@@ -466,6 +466,97 @@ static void test_nav_components_coexist(void)
     PASS();
 }
 
+/* Overlay Blocking Regression Tests */
+
+/* Standard drawer and side sheet with a modal dialog inside: each surface
+ * removes its own layer, so none leaks.
+ */
+static void test_nav_surfaces_dialog_inside_keep_layers_balanced(void)
+{
+    TEST(nav_surfaces_dialog_inside_keep_layers_balanced);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
+    iui_side_sheet_state sheet = {.open = true, .anim_progress = 1.f};
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", "Message", "OK");
+
+    for (int frame = 0; frame < IUI_MAX_INPUT_LAYERS + 2; frame++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f)) {
+            iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_nav_drawer_end(ctx, &drawer);
+        }
+        ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
+            iui_dialog(ctx, &dialog, 800.f, 600.f);
+            iui_side_sheet_end(ctx, &sheet);
+        }
+        ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+        iui_end_frame(ctx);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A modal drawer blocks the content behind its scrim; a left press on the scrim
+ * closes it and is consumed, other buttons do not close it.
+ */
+static void test_modal_drawer_blocks_and_consumes_scrim_click(void)
+{
+    TEST(modal_drawer_blocks_and_consumes_scrim_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_drawer_state drawer = {
+        .open = true, .modal = true, .anim_progress = 1.f};
+    iui_rect_t background = {500, 100, 200, 40}; /* right of the drawer */
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_pos(ctx, 550.f, 110.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(drawer.open);
+
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(iui_get_component_state(ctx, background, false),
+              IUI_STATE_DEFAULT);
+    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    ASSERT_FALSE(drawer.open);
+    ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
+    iui_nav_drawer_end(ctx, &drawer);
+    iui_end_frame(ctx);
+
+    /* Fully closed: the drawer releases its modal */
+    for (int i = 0; i < 60 && drawer.anim_progress > 0.f; i++) {
+        iui_begin_frame(ctx, 0.016f);
+        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
+            iui_nav_drawer_end(ctx, &drawer);
+        iui_end_frame(ctx);
+    }
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_FALSE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    iui_end_frame(ctx);
+    ASSERT_FALSE(iui_is_modal_active(ctx));
+
+    free(buffer);
+    PASS();
+}
+
 /* Runner function */
 void run_navigation_tests(void)
 {
@@ -490,6 +581,10 @@ void run_navigation_tests(void)
 
     /* Combined tests */
     test_nav_components_coexist();
+
+    /* Overlay blocking */
+    test_nav_surfaces_dialog_inside_keep_layers_balanced();
+    test_modal_drawer_blocks_and_consumes_scrim_click();
 
     SECTION_END();
 }

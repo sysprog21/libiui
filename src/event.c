@@ -20,11 +20,40 @@ void iui_update_mouse_buttons(iui_context *ctx,
 {
     if (!ctx)
         return;
+
+    /* Strip the release of a consumed click. A new left press means that
+     * release was lost (e.g. the button went up outside the window) or, if
+     * delivered in the same batch, belongs to the new click; either way the
+     * flag is stale and the release must pass through.
+     */
+    if (ctx->suppress_left_release) {
+        if (pressed & IUI_MOUSE_LEFT) {
+            ctx->suppress_left_release = false;
+        } else if (released & IUI_MOUSE_LEFT) {
+            released &= ~IUI_MOUSE_LEFT;
+            ctx->suppress_left_release = false;
+        }
+    }
+    if (pressed & IUI_MOUSE_LEFT)
+        ctx->left_press_pos = ctx->mouse_pos;
     ctx->mouse_pressed |= pressed;
     ctx->mouse_released |= released;
     /* Update held buttons: add newly pressed, remove newly released */
     ctx->mouse_held |= pressed;
     ctx->mouse_held &= ~released;
+}
+
+void iui_consume_left_click(iui_context *ctx)
+{
+    ctx->suppress_left_release = (ctx->mouse_held & IUI_MOUSE_LEFT) != 0;
+    ctx->mouse_pressed &= ~IUI_MOUSE_LEFT;
+    ctx->mouse_held &= ~IUI_MOUSE_LEFT;
+    ctx->mouse_released &= ~IUI_MOUSE_LEFT;
+
+    /* Finish any drags whose release will now be hidden from widgets. */
+    ctx->resizing_window = NULL;
+    ctx->dragging_window = NULL;
+    ctx->scroll_dragging = NULL;
 }
 
 /* Keyboard key update (navigation keys) */

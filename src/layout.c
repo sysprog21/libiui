@@ -359,22 +359,14 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;
 
-    /* Per-frame modal state updates */
-    if (ctx->modal.active && ctx->modal.frames_since_open == 0)
-        ctx->modal.frames_since_open = 1;
+    /* Age open modal owners and reset their per-click tracking */
+    iui_modal_frame_begin(ctx);
 
     /* Input layer system: swap double buffers for new frame */
     iui_input_layer_frame_begin(ctx);
 
     /* Per-frame field tracking: reset registration arrays */
     iui_field_tracking_frame_begin(ctx);
-
-    /* Only reset clicked_inside when no mouse buttons are held.
-     * This preserves click origin tracking across frames during drag
-     * operations.
-     */
-    if (ctx->mouse_held == 0)
-        ctx->modal.clicked_inside = false;
 
     /* Reset focus tracking for new frame */
     ctx->focus_count = 0;
@@ -499,6 +491,13 @@ bool iui_begin_window(iui_context *ctx,
     /* Use the updated window bounds for the visible resize handle. */
     handle_rect.x = w->pos.x + w->width - ctx->corner;
     handle_rect.y = w->pos.y + w->height - ctx->corner;
+
+    /* A window drawn as modal content is part of that modal: a press on its
+     * empty background is a click inside, not a dismissal.
+     */
+    if (ctx->modal.rendering > 0)
+        iui_register_blocking_region(
+            ctx, (iui_rect_t) {w->pos.x, w->pos.y, w->width, w->height});
 
     /* MD3 Card/Dialog: unified surface_container_high background with outline
      */
@@ -729,10 +728,8 @@ void iui_end_frame(iui_context *ctx)
     if (ctx->current_window)
         iui_end_window(ctx);
 
-    if (ctx->animation.t >= 1.f) {
-        ctx->animation.widget = NULL;
-        ctx->animation.t = 1.f;
-    }
+    if (ctx->animation.t >= 1.f)
+        ctx->animation = (iui_animation) {.t = 1.f};
 
     if (ctx->mouse_released & IUI_MOUSE_LEFT) {
         ctx->resizing_window = NULL;
@@ -747,6 +744,9 @@ void iui_end_frame(iui_context *ctx)
 
     /* Clear stale field state for widgets not rendered this frame */
     iui_field_tracking_frame_end(ctx);
+
+    /* Release modal owners not drawn this frame (needs this frame's edges) */
+    iui_modal_frame_end(ctx);
 
     /* Reset per-frame input edges (event.c) */
     iui_input_frame_begin(ctx);
@@ -769,6 +769,14 @@ void iui_end_frame(iui_context *ctx)
         ctx->renderer.set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX,
                                     ctx->renderer.user);
     }
+
+    /* Every surface must remove the input layer it pushed. A leaked layer would
+     * make its stale ID current for all later content.
+     */
+    IUI_ASSERT(ctx->input_layer.layer_depth == 0 &&
+               "leaked input layer across frame boundary");
+    if (ctx->input_layer.layer_depth != 0)
+        ctx->input_layer.layer_depth = 0; /* Release recovery */
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);
