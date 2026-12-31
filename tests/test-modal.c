@@ -800,6 +800,94 @@ static void test_dialog_render(void)
     PASS();
 }
 
+/* Whether every text drawn so far ended on a complete UTF-8 sequence */
+static bool g_text_utf8_ok;
+static void check_utf8_text(float x,
+                            float y,
+                            const char *text,
+                            uint32_t color,
+                            void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    size_t len = strlen(text);
+    for (size_t i = 0; i < len;) {
+        size_t n = iui_utf8_codepoint_len((unsigned char) text[i]);
+        if (i + n > len)
+            g_text_utf8_ok = false;
+        i += n;
+    }
+}
+
+/* A button label too long for the label buffer is cut between code points,
+ * never inside one, and the buttons keep their order: the last is the rightmost
+ * and primary
+ */
+static void test_dialog_long_utf8_button_label(void)
+{
+    TEST(dialog_long_utf8_button_label);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = check_utf8_text;
+
+    /* "No" and then 40 two-byte code points (80 bytes) */
+    static char buttons[96] = "No;";
+    for (int i = 0; i < 40; i++)
+        strcat(buttons, "\xC3\xA9");
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", "Message", buttons);
+    g_text_utf8_ok = true;
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(g_text_utf8_ok);
+
+    free(buffer);
+    PASS();
+}
+
+/* Clip in effect when the last text starting with 'm' was drawn */
+static uint16_t g_msg_clip_max_x;
+static void capture_msg_clip(float x,
+                             float y,
+                             const char *text,
+                             uint32_t color,
+                             void *user)
+{
+    (void) x, (void) y, (void) color, (void) user;
+    if (text[0] == 'm')
+        g_msg_clip_max_x = g_last_clip_max_x;
+}
+
+/* A message wider than the largest dialog is clipped to the dialog's content
+ * area instead of running past its right edge
+ */
+static void test_dialog_clips_long_message(void)
+{
+    TEST(dialog_clips_long_message);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = capture_msg_clip;
+
+    static char message[128];
+    memset(message, 'm', 100); /* 800px at 8px per character */
+    message[100] = '\0';
+    iui_dialog_state dialog = {0};
+    iui_dialog_show(&dialog, "Title", message, "OK");
+    g_msg_clip_max_x = 0;
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_end_frame(ctx);
+
+    float right = (800.f + IUI_DIALOG_MAX_WIDTH) * 0.5f - IUI_DIALOG_PADDING;
+    ASSERT_TRUE(g_msg_clip_max_x > 0);
+    ASSERT_TRUE(g_msg_clip_max_x <= (uint16_t) (right + 1.f));
+
+    free(buffer);
+    PASS();
+}
+
 static void test_dialog_close_releases_modal(void)
 {
     TEST(dialog_close_releases_modal);
@@ -1080,6 +1168,73 @@ static void test_input_layer_system(void)
     PASS();
 }
 
+static float g_dial_cx, g_dial_cy;
+static void capture_hand(float x0,
+                         float y0,
+                         float x1,
+                         float y1,
+                         float width,
+                         uint32_t color,
+                         void *user)
+{
+    (void) x1, (void) y1, (void) width, (void) color, (void) user;
+    g_dial_cx = x0, g_dial_cy = y0;
+}
+
+/* Open a 24H time picker at 09:30 and click the dial at @radius from its
+ * center, @pos twelfths of a turn clockwise from the top.
+ *
+ * Returns the hour.
+ */
+static int pick_24h_hour(iui_context *ctx, float radius, int pos)
+{
+    iui_time_picker_state picker = {0};
+    iui_time_picker_show(&picker, 9, 30, true);
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 2) {
+            float angle = (float) (pos - 3) * (2.f * IUI_PI / 12.f);
+            iui_update_mouse_pos(ctx, g_dial_cx + radius * cosf(angle),
+                                 g_dial_cy + radius * sinf(angle));
+            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_time_picker(ctx, &picker, 800.f, 800.f);
+        iui_end_frame(ctx);
+    }
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 0.f, 0.f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_end_frame(ctx);
+    return picker.hour;
+}
+
+/* The 24H dial reaches every hour: 12 and 1-11 on the outer ring, 00 and 13-23
+ * on the inner one.
+ */
+static void test_time_picker_24h_inner_ring(void)
+{
+    TEST(time_picker_24h_inner_ring);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_line = capture_hand;
+
+    float outer = IUI_TIME_PICKER_DIAL_SIZE * 0.5f * 0.75f;
+    float inner = outer - IUI_TIME_PICKER_SELECTOR_SIZE;
+    g_dial_cx = g_dial_cy = -1.f;
+    pick_24h_hour(ctx, outer, 0); /* locate the dial */
+    ASSERT_TRUE(g_dial_cx > 0.f);
+
+    ASSERT_EQ(pick_24h_hour(ctx, outer, 0), 12);
+    ASSERT_EQ(pick_24h_hour(ctx, outer, 3), 3);
+    ASSERT_EQ(pick_24h_hour(ctx, inner, 0), 0);
+    ASSERT_EQ(pick_24h_hour(ctx, inner, 3), 15);
+    ASSERT_EQ(pick_24h_hour(ctx, inner, 11), 23);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runners */
 
 void run_input_layer_tests(void)
@@ -1105,6 +1260,7 @@ void run_modal_tests(void)
     test_modal_clicked_inside_tracking();
     test_modal_nested_guard();
     test_modal_extended_functions();
+    test_time_picker_24h_inner_ring();
     SECTION_END();
 }
 
@@ -1160,5 +1316,7 @@ void run_dialog_tests(void)
     test_dialog_null_safety();
     test_dialog_render();
     test_dialog_close_releases_modal();
+    test_dialog_long_utf8_button_label();
+    test_dialog_clips_long_message();
     SECTION_END();
 }

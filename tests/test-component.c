@@ -451,14 +451,15 @@ static void test_time_picker_24h_keeps_half_day(void)
     iui_time_picker(ctx, &picker, sw, sh);
     iui_end_frame(ctx);
 
-    /* Frame 2: click the "3" position (3 o'clock, right of center) */
+    /* Frame 2: click "15" on the inner 24H ring (3 o'clock) */
     float pad = IUI_TIME_PICKER_PADDING, dial = IUI_TIME_PICKER_DIAL_SIZE;
     float dialog_w = dial + pad * 2.f;
     float dialog_h = pad * 4.f + IUI_TIME_PICKER_HEADER_HEIGHT + dial + 40.f;
     float cx = (sw - dialog_w) * 0.5f + pad + dial * 0.5f;
     float cy = (sh - dialog_h) * 0.5f + pad * 2.f +
                IUI_TIME_PICKER_HEADER_HEIGHT + dial * 0.5f;
-    iui_update_mouse_pos(ctx, cx + dial * 0.5f * 0.75f, cy);
+    iui_update_mouse_pos(
+        ctx, cx + dial * 0.5f * 0.75f - IUI_TIME_PICKER_SELECTOR_SIZE, cy);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_time_picker(ctx, &picker, sw, sh);

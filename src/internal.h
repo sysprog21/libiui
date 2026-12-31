@@ -494,29 +494,6 @@ static inline float ease_out_back(float x)
     return 1.f + c3 * ease_in_cubic(x - 1.f) + c1 * ease_in_quad(x - 1.f);
 }
 
-/* Safe string utilities */
-
-/* Safe string copy: copies up to dst_size-1 chars and null-terminates.
- * Returns number of chars copied (excluding null terminator). Prevents buffer
- * overflow in dialog buttons, menu items, etc.
- */
-static inline size_t iui_safe_copy(char *dst,
-                                   size_t dst_size,
-                                   const char *src,
-                                   size_t src_len)
-{
-    if (!dst || dst_size == 0)
-        return 0;
-    if (!src || src_len == 0) {
-        dst[0] = '\0';
-        return 0;
-    }
-    size_t copy_len = (src_len < dst_size - 1) ? src_len : dst_size - 1;
-    memcpy(dst, src, copy_len);
-    dst[copy_len] = '\0';
-    return copy_len;
-}
-
 /* Safe float-to-uint16 conversion with clamping. Prevents overflow when
  * converting large coordinates to clip rect values.
  */

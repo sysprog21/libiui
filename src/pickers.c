@@ -598,73 +598,91 @@ bool iui_time_picker(iui_context *ctx,
                                   center_dot};
     iui_emit_box(ctx, center_dot_rect, center_dot * 0.5f, ctx->colors.primary);
 
-    /* Calculate number positions and draw */
-    int num_count = 12;                /* 12 numbers for both hour and minute */
-    float num_radius = dial_r * 0.75f; /* Position numbers at 75% of radius */
-
-    /* Dial position 0-11 of the current value (position 0 is "12"/"00").
-     * The dial shows one ring, so 24H hours map onto it modulo 12.
+    /* Number rings. Minutes and 12H hours use one ring at 75% of the radius.
+     * MD3 24H hours add an inner ring: the outer ring holds 12 and 1-11, the
+     * inner ring 00 and 13-23, both with "12"/"00" at the top.
      */
-    int selected_value =
+    float outer_radius = dial_r * 0.75f;
+    float inner_radius = outer_radius - selector_size;
+    bool two_rings = picker->use_24h && !picker->selecting_minute;
+    int ring_count = two_rings ? 2 : 1;
+
+    /* Dial position 0-11 and ring of the current value */
+    int selected_pos =
         picker->selecting_minute ? picker->minute / 5 : picker->hour % 12;
+    int selected_ring =
+        (two_rings && (picker->hour == 0 || picker->hour > 12)) ? 1 : 0;
 
-    /* Track clicked number */
-    int clicked_num = -1;
+    /* Value of the pressed number nearest to the pointer, if any */
+    int clicked_value = -1;
+    float clicked_dist = 0.f;
 
-    for (int i = 0; i < num_count; i++) {
-        /* Angle: 0 = 12 o'clock, clockwise */
-        float angle = (i - 3) * (2.f * IUI_PI /
-                                 12.f); /* -3 to start at 12 o'clock position */
+    for (int ring = 0; ring < ring_count; ring++) {
+        float num_radius = ring == 0 ? outer_radius : inner_radius;
+        for (int i = 0; i < 12; i++) {
+            /* Angle: position 0 at 12 o'clock, clockwise */
+            float angle = (i - 3) * (2.f * IUI_PI / 12.f);
+            float num_x, num_y;
+            iui_polar_to_cart(dial_cx, dial_cy, num_radius, angle, &num_x,
+                              &num_y);
 
-        float num_x, num_y;
-        iui_polar_to_cart(dial_cx, dial_cy, num_radius, angle, &num_x, &num_y);
+            /* Number label and the value it selects */
+            int value;
+            char num_str[4];
+            if (picker->selecting_minute) {
+                value = i * 5;
+                snprintf(num_str, sizeof(num_str), "%02d", value);
+            } else if (ring == 1) {
+                value = i == 0 ? 0 : 12 + i;
+                snprintf(num_str, sizeof(num_str), "%02d", value);
+            } else {
+                value = i == 0 ? 12 : i;
+                snprintf(num_str, sizeof(num_str), "%d", value);
+            }
 
-        /* Number label */
-        char num_str[4];
-        if (picker->selecting_minute) {
-            snprintf(num_str, sizeof(num_str), "%02d", i * 5);
-        } else {
-            int display_num = (i == 0) ? 12 : i;
-            snprintf(num_str, sizeof(num_str), "%d", display_num);
-        }
+            iui_rect_t num_rect = {num_x - selector_size * 0.5f,
+                                   num_y - selector_size * 0.5f, selector_size,
+                                   selector_size};
 
-        float num_w = iui_get_text_width(ctx, num_str);
-        iui_rect_t num_rect = {num_x - selector_size * 0.5f,
-                               num_y - selector_size * 0.5f, selector_size,
-                               selector_size};
+            /* Highlight the same position the selector hand points at */
+            bool is_selected = selected_ring == ring && selected_pos == i;
 
-        /* Highlight the same position the selector hand points at */
-        bool is_selected = (selected_value == i);
+            iui_state_t num_state =
+                iui_get_component_state(ctx, num_rect, false);
 
-        iui_state_t num_state = iui_get_component_state(ctx, num_rect, false);
+            /* Draw selection circle */
+            if (is_selected) {
+                iui_emit_box(ctx, num_rect, selector_size * 0.5f,
+                             ctx->colors.primary);
+            } else {
+                iui_draw_hover_layer(ctx, num_rect, selector_size * 0.5f,
+                                     ctx->colors.on_surface, num_state);
+            }
 
-        /* Draw selection circle */
-        if (is_selected) {
-            iui_emit_box(ctx, num_rect, selector_size * 0.5f,
-                         ctx->colors.primary);
-        } else {
-            iui_draw_hover_layer(ctx, num_rect, selector_size * 0.5f,
-                                 ctx->colors.on_surface, num_state);
-        }
+            /* Draw number text */
+            uint32_t num_color =
+                is_selected ? ctx->colors.on_primary : ctx->colors.on_surface;
+            iui_draw_text_centered(ctx, num_rect, num_str, num_color);
 
-        /* Draw number text */
-        uint32_t num_color =
-            is_selected ? ctx->colors.on_primary : ctx->colors.on_surface;
-        float text_x = num_x - num_w * 0.5f;
-        float text_y = num_y - ctx->font_height * 0.5f;
-        iui_internal_draw_text(ctx, text_x, text_y, num_str, num_color);
-
-        /* Handle click */
-        if (frames_active >= 1 && num_state == IUI_STATE_PRESSED) {
-            clicked_num = i;
+            /* Inner targets overlap their neighbors: take the nearest */
+            if (frames_active >= 1 && num_state == IUI_STATE_PRESSED) {
+                float dx = ctx->mouse_pos.x - num_x;
+                float dy = ctx->mouse_pos.y - num_y;
+                float dist = dx * dx + dy * dy;
+                if (clicked_value < 0 || dist < clicked_dist) {
+                    clicked_value = value;
+                    clicked_dist = dist;
+                }
+            }
         }
     }
 
     /* Draw selector hand (line from center to selected) */
     if (ctx->renderer.draw_line) {
-        float sel_angle = (selected_value - 3) * (2.f * IUI_PI / 12.f);
+        float hand_radius = selected_ring == 1 ? inner_radius : outer_radius;
+        float sel_angle = (selected_pos - 3) * (2.f * IUI_PI / 12.f);
         float sel_x, sel_y;
-        iui_polar_to_cart(dial_cx, dial_cy, num_radius - selector_size * 0.3f,
+        iui_polar_to_cart(dial_cx, dial_cy, hand_radius - selector_size * 0.3f,
                           sel_angle, &sel_x, &sel_y);
 
         iui_ink_bounds_extend(
@@ -675,19 +693,11 @@ bool iui_time_picker(iui_context *ctx,
     }
 
     /* Update selected value on click */
-    if (clicked_num >= 0) {
+    if (clicked_value >= 0) {
         if (picker->selecting_minute) {
-            picker->minute = clicked_num * 5;
+            picker->minute = clicked_value;
         } else {
-            if (picker->use_24h) {
-                /* Keep the current half of the day: the single ring cannot
-                 * express 13-23, so clicking "3" at 15:00 stays at 15:00
-                 * rather than jumping to 03:00.
-                 */
-                picker->hour = (picker->hour >= 12 ? 12 : 0) + clicked_num;
-            } else {
-                picker->hour = (clicked_num == 0) ? 12 : clicked_num;
-            }
+            picker->hour = clicked_value;
             /* Auto-advance to minute selection after hour is selected */
             picker->selecting_minute = true;
         }

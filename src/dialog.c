@@ -24,29 +24,24 @@ static int dialog_count_buttons(const char *buttons)
     return count;
 }
 
-/* Copy the @index-th label of a semicolon-separated list into @out.
- * Returns false if there is no such label or it is empty.
+/* Copy the label at the start of the semicolon-separated list @p into @out, cut
+ * on a code point boundary if @out cannot hold all of it, so the copy never
+ * ends in a partial UTF-8 sequence. An empty label leaves @out empty.
+ *
+ * Returns where the next label starts, or NULL after the last one.
  */
-static bool dialog_button_label(const char *buttons,
-                                int index,
-                                char *out,
-                                size_t out_size)
+static const char *dialog_next_label(const char *p, char *out, size_t out_size)
 {
-    const char *start = buttons;
-    for (int i = 0; start && i < index; i++) {
-        start = strchr(start, ';');
-        if (start)
-            start++;
+    const char *end = strchr(p, ';');
+    size_t len = end ? (size_t) (end - p) : strlen(p);
+    if (len > out_size - 1) {
+        len = out_size - 1;
+        while (len > 0 && iui_utf8_is_continuation((unsigned char) p[len]))
+            len--;
     }
-    if (!start)
-        return false;
-
-    const char *end = strchr(start, ';');
-    size_t len = end ? (size_t) (end - start) : strlen(start);
-    if (len == 0)
-        return false;
-    iui_safe_copy(out, out_size, start, len);
-    return true;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return end ? end + 1 : NULL;
 }
 
 void iui_dialog_show(iui_dialog_state *dialog,
@@ -108,16 +103,20 @@ int iui_dialog(iui_context *ctx,
     if (dialog->message)
         message_width = iui_get_text_width(ctx, dialog->message);
 
-    /* Calculate total buttons width */
+    /* Total width of the buttons, walking the label list once */
     int btn_count = dialog->buttons ? dialog->button_count : 0;
     char btn_text[64];
-    for (int i = 0; i < btn_count; i++) {
-        if (dialog_button_label(dialog->buttons, i, btn_text, sizeof(btn_text)))
-            buttons_width +=
-                iui_get_text_width(ctx, btn_text) + IUI_DIALOG_PADDING;
+    int labeled = 0;
+    const char *label = btn_count > 0 ? dialog->buttons : NULL;
+    for (int i = 0; i < btn_count && label; i++) {
+        label = dialog_next_label(label, btn_text, sizeof(btn_text));
+        if (!btn_text[0])
+            continue;
+        buttons_width += iui_get_text_width(ctx, btn_text) + IUI_DIALOG_PADDING;
+        labeled++;
     }
-    if (btn_count > 0)
-        buttons_width += (btn_count - 1) * IUI_DIALOG_BUTTON_SPACING;
+    if (labeled > 0)
+        buttons_width += (labeled - 1) * IUI_DIALOG_BUTTON_SPACING;
 
     /* Dialog width: max of content widths, clamped to min/max */
     float content_width = fmaxf(title_width, message_width);
@@ -147,33 +146,39 @@ int iui_dialog(iui_context *ctx,
     /* Track component for MD3 validation */
     IUI_MD3_TRACK_DIALOG(dialog_bounds, corner);
 
-    /* Draw title */
+    /* Title and message, clipped to the content area: they are not wrapped, and
+     * a long one would run past the dialog. A full clip stack draws them
+     * unclipped rather than not at all.
+     */
     float content_x = dialog_x + IUI_DIALOG_PADDING;
     float content_y = dialog_y + IUI_DIALOG_PADDING;
+    bool clipped = iui_push_clip(
+        ctx, (iui_rect_t) {content_x, dialog_y,
+                           dialog_w - IUI_DIALOG_PADDING * 2.f, dialog_h});
     if (dialog->title) {
         iui_internal_draw_text(ctx, content_x, content_y, dialog->title,
                                ctx->colors.on_surface);
         content_y += ctx->font_height * 1.5f + IUI_DIALOG_CONTENT_SPACING;
     }
-
-    /* Draw message */
     if (dialog->message)
         iui_internal_draw_text(ctx, content_x, content_y, dialog->message,
                                ctx->colors.on_surface_variant);
+    if (clipped)
+        iui_pop_clip(ctx);
 
-    /* Draw buttons right-to-left so the primary (last) action is rightmost and
-     * filled; the others use the text style.
+    /* Buttons are right-aligned in label order, so the primary (last) action is
+     * rightmost and filled; the others use the text style.
      */
     float btn_y =
         dialog_y + dialog_h - IUI_DIALOG_PADDING - IUI_DIALOG_BUTTON_HEIGHT;
-    float btn_x = dialog_x + dialog_w - IUI_DIALOG_PADDING;
-    for (int i = btn_count - 1; i >= 0; i--) {
-        if (!dialog_button_label(dialog->buttons, i, btn_text,
-                                 sizeof(btn_text)))
+    float btn_x = dialog_x + dialog_w - IUI_DIALOG_PADDING - buttons_width;
+    label = btn_count > 0 ? dialog->buttons : NULL;
+    for (int i = 0; i < btn_count && label; i++) {
+        label = dialog_next_label(label, btn_text, sizeof(btn_text));
+        if (!btn_text[0])
             continue;
 
         float btn_w = iui_get_text_width(ctx, btn_text) + IUI_DIALOG_PADDING;
-        btn_x -= btn_w;
         iui_rect_t btn_rect = {btn_x, btn_y, btn_w, IUI_DIALOG_BUTTON_HEIGHT};
         iui_state_t state = iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL,
                                               btn_text, i == btn_count - 1);
@@ -186,7 +191,7 @@ int iui_dialog(iui_context *ctx,
             return i;
         }
 
-        btn_x -= IUI_DIALOG_BUTTON_SPACING;
+        btn_x += btn_w + IUI_DIALOG_BUTTON_SPACING;
     }
 
     /* End modal blocking (but keep modal active for next frame) */

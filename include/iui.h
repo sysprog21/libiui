@@ -2597,7 +2597,8 @@ bool iui_date_picker(iui_context *ctx,
  * Features:
  * - Clock dial with hour/minute selection
  * - Visual selector hand from center to selected value
- * - 12H (with AM/PM toggle) or 24H format
+ * - 12H (with AM/PM toggle) or 24H format; the 24H hour dial has an outer
+ *   ring with 12 and 1-11 and an inner ring with 00 and 13-23
  * - Two-step selection: hour first, then minute
  * - Cancel/OK confirmation buttons
  *
