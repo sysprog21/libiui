@@ -1430,6 +1430,43 @@ static void test_release_then_press_in_one_frame(void)
     PASS();
 }
 
+/* Release, press, release in one frame: consuming the second click leaves the
+ * release before it, which ended the earlier click, to widgets drawn later.
+ */
+static void test_release_press_release_consumed(void)
+{
+    TEST(release_press_release_consumed);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_update_mouse_pos(ctx, 10.f, 10.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_begin_frame(ctx, 0.016f);
+    iui_end_frame(ctx);
+
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_update_mouse_pos(ctx, 200.f, 50.f);
+    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
+    ASSERT_EQ(ctx->mouse_held, 0);
+    iui_consume_left_click(ctx);
+    ASSERT_EQ(ctx->mouse_pressed, 0);
+    ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
+    iui_end_frame(ctx);
+
+    /* The next frame starts clean */
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_EQ(ctx->mouse_released, 0);
+    ASSERT_FALSE(ctx->left_release_first);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* A port batching the release of a consumed scrim press with the next press
  * (SDL polls both before the frame) must hand them over in event order: the
  * stale release is stripped, the new press stays held, and the press keeps its
@@ -2059,6 +2096,7 @@ void run_input_tests(void)
     test_dropdown_hidden_field_closes();
     test_consumed_click_lost_release();
     test_release_then_press_in_one_frame();
+    test_release_press_release_consumed();
     test_port_batched_release_then_press();
     test_port_batched_double_click_stays_held();
     SECTION_END();

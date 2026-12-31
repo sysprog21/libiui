@@ -408,8 +408,9 @@ struct iui_context {
     uint8_t mouse_pressed, mouse_held, mouse_released, modifiers;
     bool suppress_left_release;
 
-    /* The left release this frame came before its left press: it ends an
-     * earlier click
+    /* A left release this frame came before its left press: it ends an earlier
+     * click. Kept until the frame ends, also when the new press is released in
+     * the same frame.
      */
     bool left_release_first;
     iui_vec2 left_press_pos; /* pointer position at the latest left press */
