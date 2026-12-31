@@ -66,6 +66,7 @@ int main(int argc, char **argv)
     run_spec_tests();
     run_focus_tests();
     run_clip_tests();
+    run_render_cache_tests();
     run_field_tracking_tests();
     run_overflow_tests();
     run_navigation_tests();

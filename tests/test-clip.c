@@ -231,6 +231,48 @@ static void test_clip_zero_size(void)
     PASS();
 }
 
+/* A clip with a NaN or infinite component is empty, like a negative size,
+ * rather than the rest of the enclosing clip. An infinite size reaches the
+ * enclosing clip's edge.
+ */
+static void test_clip_non_finite(void)
+{
+    TEST(clip_non_finite);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    const iui_rect_t bad[] = {
+        {50, 50, NAN, 100},  {50, 50, 100, NAN},     {NAN, 50, 100, 100},
+        {50, NAN, 100, 100}, {INFINITY, 50, 10, 10}, {50, -INFINITY, 10, 10},
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        ASSERT_TRUE(iui_push_clip(ctx, bad[i]));
+        iui_rect_t top = ctx->clip.stack[ctx->clip.depth - 1];
+        ASSERT_EQ(top.width, 0.f);
+        ASSERT_EQ(top.height, 0.f);
+        ASSERT_EQ(g_last_clip_max_x, g_last_clip_min_x);
+        iui_pop_clip(ctx);
+    }
+
+    iui_rect_t parent = ctx->clip.stack[ctx->clip.depth - 1];
+    ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {50, 60, INFINITY, INFINITY}));
+    iui_rect_t top = ctx->clip.stack[ctx->clip.depth - 1];
+    ASSERT_NEAR(top.x, 50.f, 0.001f);
+    ASSERT_NEAR(top.y, 60.f, 0.001f);
+    ASSERT_NEAR(top.x + top.width, parent.x + parent.width, 0.001f);
+    ASSERT_NEAR(top.y + top.height, parent.y + parent.height, 0.001f);
+    iui_pop_clip(ctx);
+
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_clip_negative_coords(void)
 {
     TEST(clip_negative_coords);
@@ -312,7 +354,175 @@ static void test_clip_outside_window(void)
     PASS();
 }
 
-/* Test Suite Runner */
+/* Ink Bounds and Text Cache Tests */
+
+/* Ink bounds report the union of everything drawn since the frame began,
+ * only while enabled, and nothing for a frame that drew nothing.
+ */
+static void test_ink_bounds(void)
+{
+    TEST(ink_bounds);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t r = {-1, -1, -1, -1};
+    iui_rect_t a = {10.f, 20.f, 30.f, 40.f}, b = {100.f, 5.f, 10.f, 10.f};
+
+    /* Disabled: nothing is tracked */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_draw_elevated_box(ctx, a, 0.f, IUI_ELEVATION_0, 0xFF000000);
+    ASSERT_FALSE(iui_ink_bounds_get(ctx, &r));
+    iui_end_frame(ctx);
+
+    iui_ink_bounds_enable(ctx, true);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_FALSE(iui_ink_bounds_get(ctx, &r)); /* nothing drawn yet */
+    iui_draw_elevated_box(ctx, a, 0.f, IUI_ELEVATION_0, 0xFF000000);
+    ASSERT_TRUE(iui_ink_bounds_get(ctx, &r));
+    ASSERT_NEAR(r.x, a.x, 0.001f);
+    ASSERT_NEAR(r.y, a.y, 0.001f);
+    ASSERT_NEAR(r.width, a.width, 0.001f);
+    ASSERT_NEAR(r.height, a.height, 0.001f);
+    iui_draw_elevated_box(ctx, b, 0.f, IUI_ELEVATION_0, 0xFF000000);
+    ASSERT_TRUE(iui_ink_bounds_get(ctx, &r));
+    ASSERT_NEAR(r.x, 10.f, 0.001f);
+    ASSERT_NEAR(r.y, 5.f, 0.001f);
+    ASSERT_NEAR(r.width, 100.f, 0.001f); /* 10 .. 110 */
+    ASSERT_NEAR(r.height, 55.f, 0.001f); /* 5 .. 60 */
+    ASSERT_FALSE(iui_ink_bounds_get(ctx, NULL));
+    ASSERT_FALSE(iui_ink_bounds_get(NULL, &r));
+    iui_end_frame(ctx);
+
+    /* A new frame starts empty; a window counts as drawn ink */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_FALSE(iui_ink_bounds_get(ctx, &r));
+    iui_begin_window(ctx, "W", 30, 40, 200, 100, 0);
+    iui_end_window(ctx);
+    ASSERT_TRUE(iui_ink_bounds_get(ctx, &r));
+    ASSERT_NEAR(r.x, 30.f, 0.001f);
+    ASSERT_NEAR(r.y, 40.f, 0.001f);
+    ASSERT_NEAR(r.width, 200.f, 0.001f);
+    ASSERT_NEAR(r.height, 100.f, 0.001f);
+
+    /* Disabling stops reporting */
+    iui_ink_bounds_enable(ctx, false);
+    ASSERT_FALSE(iui_ink_bounds_get(ctx, &r));
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+static float wide_text_width(const char *text, void *user)
+{
+    (void) user;
+    return text ? 20.f * (float) strlen(text) : 0.f;
+}
+
+/* The text cache serves repeated widths without asking the renderer, counts
+ * hits and misses, keys on font height, and only picks up a new renderer
+ * font after iui_text_cache_clear().
+ */
+static void test_text_cache(void)
+{
+    TEST(text_cache);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int hits = -1, misses = -1;
+    iui_text_cache_stats(ctx, &hits, &misses);
+    ASSERT_EQ(hits, 0);
+    ASSERT_EQ(misses, 0);
+
+    /* Disabled: measurements are not counted */
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 40.f);
+    iui_text_cache_stats(ctx, &hits, &misses);
+    ASSERT_EQ(hits + misses, 0);
+
+    iui_text_cache_enable(ctx, true);
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 40.f);
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 40.f);
+    ASSERT_EQ(iui_get_text_width(ctx, "Hi"), 16.f);
+    iui_text_cache_stats(ctx, &hits, &misses);
+    ASSERT_EQ(hits, 1);
+    ASSERT_EQ(misses, 2);
+
+    /* Same text at another font height is a separate entry */
+    float saved = ctx->font_height;
+    ctx->font_height = 24.f;
+    iui_get_text_width(ctx, "Hello");
+    ctx->font_height = saved;
+    iui_text_cache_stats(ctx, &hits, &misses);
+    ASSERT_EQ(misses, 3);
+
+    /* A font change is not seen until the cache is cleared */
+    ctx->renderer.text_width = wide_text_width;
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 40.f);
+    iui_text_cache_clear(ctx);
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 100.f);
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 100.f);
+    iui_text_cache_stats(ctx, &hits, &misses);
+    ASSERT_EQ(hits, 3);
+    ASSERT_EQ(misses, 4);
+
+    /* Disabling bypasses the cache again */
+    iui_text_cache_enable(ctx, false);
+    ctx->renderer.text_width = mock_text_width;
+    ASSERT_EQ(iui_get_text_width(ctx, "Hello"), 40.f);
+    iui_text_cache_stats(ctx, &hits, NULL);
+    iui_text_cache_stats(ctx, NULL, &misses);
+    ASSERT_EQ(hits, 3);
+    ASSERT_EQ(misses, 4);
+
+    free(buffer);
+    PASS();
+}
+
+/* Test Suite Runners */
+
+/* Ink bounds cover only what the active clip lets through */
+static void test_clip_limits_ink_bounds(void)
+{
+    TEST(clip_limits_ink_bounds);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_ink_bounds_enable(ctx, true);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {50, 50, 100, 100}));
+    /* Overlaps the clip's top-left corner */
+    iui_draw_elevated_box(ctx, (iui_rect_t) {0, 0, 120, 80}, 0.f,
+                          IUI_ELEVATION_0, 0xFF00FF00);
+    /* Entirely outside the clip: draws nothing */
+    iui_draw_elevated_box(ctx, (iui_rect_t) {300, 300, 40, 40}, 0.f,
+                          IUI_ELEVATION_0, 0xFF00FF00);
+    iui_pop_clip(ctx);
+
+    iui_rect_t ink;
+    ASSERT_TRUE(iui_ink_bounds_get(ctx, &ink));
+    ASSERT_NEAR(ink.x, 50.f, 0.01f);
+    ASSERT_NEAR(ink.y, 50.f, 0.01f);
+    ASSERT_NEAR(ink.width, 70.f, 0.01f);
+    ASSERT_NEAR(ink.height, 30.f, 0.01f);
+    iui_end_frame(ctx);
+
+    /* Without a clip, ink is still limited to non-negative coordinates */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_draw_elevated_box(ctx, (iui_rect_t) {-10, -20, 30, 40}, 0.f,
+                          IUI_ELEVATION_0, 0xFF00FF00);
+    ASSERT_TRUE(iui_ink_bounds_get(ctx, &ink));
+    ASSERT_NEAR(ink.x, 0.f, 0.01f);
+    ASSERT_NEAR(ink.y, 0.f, 0.01f);
+    ASSERT_NEAR(ink.width, 20.f, 0.01f);
+    ASSERT_NEAR(ink.height, 20.f, 0.01f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
 
 void run_clip_tests(void)
 {
@@ -325,8 +535,18 @@ void run_clip_tests(void)
     test_clip_enclosing_window();
     test_clip_null_context();
     test_clip_zero_size();
+    test_clip_non_finite();
     test_clip_negative_coords();
     test_clip_pop_without_push();
     test_clip_outside_window();
+    test_clip_limits_ink_bounds();
+    SECTION_END();
+}
+
+void run_render_cache_tests(void)
+{
+    SECTION_BEGIN("Ink Bounds & Text Cache");
+    test_ink_bounds();
+    test_text_cache();
     SECTION_END();
 }

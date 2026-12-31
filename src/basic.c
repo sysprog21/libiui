@@ -804,7 +804,8 @@ bool iui_button_styled(iui_context *ctx,
 
     /* Draw border if specified (for outlined buttons) */
     if (border_width > 0.f)
-        iui_draw_rect_outline(ctx, button_rect, border_width, border_color);
+        iui_draw_round_outline(ctx, button_rect, corner, border_width,
+                               border_color, 0);
 
     iui_internal_draw_text(ctx, text_pos.x, text_pos.y, label, text_color);
 

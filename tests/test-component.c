@@ -188,6 +188,35 @@ static void test_button_styled_variants(void)
     PASS();
 }
 
+/* Outlined buttons and cards follow their rounded shape: with arc support the
+ * outline corners are arcs, not the square corners of a rectangle outline.
+ */
+static void test_outlined_buttons_round_corners(void)
+{
+    TEST(outlined_buttons_round_corners);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    reset_counters();
+    iui_button_styled(ctx, "Outlined", IUI_ALIGN_LEFT, IUI_BUTTON_OUTLINED);
+    ASSERT_EQ(g_draw_arc_calls, 4);
+    iui_newline(ctx);
+    reset_counters();
+    iui_icon_button(ctx, "add", IUI_ICON_BUTTON_OUTLINED, NULL);
+    ASSERT_EQ(g_draw_arc_calls, 4);
+    reset_counters();
+    iui_card_begin(ctx, 10, 150, 200, 100, IUI_CARD_OUTLINED);
+    ASSERT_EQ(g_draw_arc_calls, 4);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Typography Scale Tests */
 
 static void test_typography_scale(void)
@@ -1473,6 +1502,7 @@ void run_new_component_tests(void)
     test_card_components();
     test_progress_indicators();
     test_button_styled_variants();
+    test_outlined_buttons_round_corners();
     test_typography_scale();
     test_shape_tokens();
     test_typography_scale_values();

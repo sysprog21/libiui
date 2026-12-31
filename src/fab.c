@@ -209,7 +209,8 @@ bool iui_icon_button(iui_context *ctx,
 
     /* Draw outline (for outlined variant) */
     if (draw_outline)
-        iui_draw_rect_outline(ctx, button_rect, 1.f, outline_color);
+        iui_draw_round_outline(ctx, button_rect, corner_radius, 1.f,
+                               outline_color, 0);
 
     /* Draw state layer for hover/press */
     iui_draw_hover_layer(ctx, button_rect, corner_radius, icon_color, state);

@@ -3021,14 +3021,16 @@ void iui_a11y_notify_focus(iui_context *ctx,
 int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size);
 
 /* Ink-Bounds Tracking
- * Tracks the union bounding box of all draw calls within a frame.
- * When enabled, backends can query the drawn region to blit only the
- * ink-bounds area instead of the full framebuffer.
+ *
+ * Tracks the union bounding box of all draw calls within a frame, each limited
+ * to the clip rect active when it was issued (so never negative). When enabled,
+ * backends can query the drawn region to blit only the ink-bounds area instead
+ * of the full framebuffer.
  */
 void iui_ink_bounds_enable(iui_context *ctx, bool enable);
 
 /* Query the ink-bounds rectangle for the current frame.
- * Returns false if no draw calls were made this frame.
+ * Returns false if nothing visible was drawn this frame.
  */
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
 

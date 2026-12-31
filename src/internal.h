@@ -270,12 +270,14 @@ typedef struct {
 
 /* Performance optimization structures */
 
-/* Per-frame ink-bounds tracking: union bounding box of all draw calls.
- * Backend can use this to blit only the drawn region instead of the full
- * framebuffer. Reset each frame in iui_begin_frame().
+/* Per-frame ink-bounds tracking: union bounding box of all draw calls, each
+ * clipped to the clip rect active at the call. Backend can use this to blit
+ * only the drawn region instead of the full framebuffer. Reset each frame in
+ * iui_begin_frame().
  */
 typedef struct {
     float min_x, min_y, max_x, max_y;
+    float clip_x0, clip_y0, clip_x1, clip_y1; /* current_clip as floats */
     bool valid; /* false = no draw calls this frame */
     bool enabled;
 } iui_ink_bounds_t;
@@ -1002,6 +1004,18 @@ void iui_draw_rect_outline(iui_context *ctx,
                            float width,
                            uint32_t color);
 
+/* Outline @rect with rounded corners of radius @corner and stroke @width. Uses
+ * arcs when the renderer has them; otherwise insets a @fill-colored shape over
+ * an outline-colored one, or falls back to square edges when there is no fill
+ * (0). The fill itself is not drawn when arcs are available.
+ */
+void iui_draw_round_outline(iui_context *ctx,
+                            iui_rect_t rect,
+                            float corner,
+                            float width,
+                            uint32_t color,
+                            uint32_t fill);
+
 /* Push @rect as the clip without intersecting it with the current one, for
  * decorations that may extend past their container (slider value bubble). Pair
  * with iui_pop_clip(); returns false if the clip stack is full.
@@ -1078,6 +1092,16 @@ void iui_ink_bounds_reset(iui_context *ctx);
  * so the first extend unconditionally wins all comparisons. Eliminates the
  * per-call 'valid' branch on Arm Cortex-M pipeline.
  */
+/* Make @clip the clip that draw calls (and the ink bounds) are limited to */
+static inline void iui_set_current_clip(iui_context *ctx, iui_clip_rect clip)
+{
+    ctx->current_clip = clip;
+    ctx->ink_bounds.clip_x0 = clip.minx;
+    ctx->ink_bounds.clip_y0 = clip.miny;
+    ctx->ink_bounds.clip_x1 = clip.maxx;
+    ctx->ink_bounds.clip_y1 = clip.maxy;
+}
+
 static inline void iui_ink_bounds_extend(iui_context *ctx,
                                          float x,
                                          float y,
@@ -1108,6 +1132,19 @@ static inline void iui_ink_bounds_extend(iui_context *ctx,
         y = y1;
         y1 = t;
     }
+
+    /* Only the part inside the active clip reaches the target */
+    const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+    if (x < ink->clip_x0)
+        x = ink->clip_x0;
+    if (y < ink->clip_y0)
+        y = ink->clip_y0;
+    if (x1 > ink->clip_x1)
+        x1 = ink->clip_x1;
+    if (y1 > ink->clip_y1)
+        y1 = ink->clip_y1;
+    if (x >= x1 || y >= y1)
+        return;
 
     if (x < ctx->ink_bounds.min_x)
         ctx->ink_bounds.min_x = x;

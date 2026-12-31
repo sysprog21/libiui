@@ -344,12 +344,12 @@ iui_context *iui_init(const iui_config_t *config)
         .padding = 8.f,
         .corner = fmaxf(config->font_height / 2.f, 2.f),
         .colors = g_theme_light,
-        .current_clip = {0, 0, UINT16_MAX, UINT16_MAX},
         .focus_index = -1,
         .typography = iui_typography_scale_default,
         .shapes = iui_shape_tokens_default,
         .spacing = iui_spacing_tokens_default,
     };
+    iui_set_current_clip(ctx, (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
 
     /* Measurement and drawing must use the same font. */
     if (!ctx->renderer.draw_text || !ctx->renderer.text_width) {

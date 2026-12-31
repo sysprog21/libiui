@@ -50,7 +50,8 @@ void iui_card_begin(iui_context *ctx,
 
     /* Draw border if specified */
     if (border_width > 0.f)
-        iui_draw_rect_outline(ctx, card_rect, border_width, border_color);
+        iui_draw_round_outline(ctx, card_rect, ctx->corner, border_width,
+                               border_color, bg_color);
 
     /* Lay out the card content inside its padding. The caller's layout is
      * not restored by iui_card_end(); cards are placed absolutely.

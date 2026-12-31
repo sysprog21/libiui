@@ -325,6 +325,54 @@ void iui_draw_rect_outline(iui_context *ctx,
         0.f, color);
 }
 
+void iui_draw_round_outline(iui_context *ctx,
+                            iui_rect_t rect,
+                            float corner,
+                            float width,
+                            uint32_t color,
+                            uint32_t fill)
+{
+    if (ctx->renderer.draw_arc) {
+        /* Straight edges between the corners, then one arc per corner. The ink
+         * bounds grow by the stroke width so the corner pixels the arcs stroke
+         * outside @rect are covered.
+         */
+        iui_ink_bounds_extend(ctx, rect.x - width, rect.y - width,
+                              rect.width + 2 * width, rect.height + 2 * width);
+        float x0 = rect.x, y0 = rect.y;
+        float x1 = rect.x + rect.width, y1 = rect.y + rect.height;
+        float inner_w = rect.width - 2 * corner;
+        float inner_h = rect.height - 2 * corner;
+        iui_emit_box(ctx, (iui_rect_t) {x0 + corner, y0, inner_w, width}, 0.f,
+                     color);
+        iui_emit_box(ctx,
+                     (iui_rect_t) {x0 + corner, y1 - width, inner_w, width},
+                     0.f, color);
+        iui_emit_box(ctx, (iui_rect_t) {x0, y0 + corner, width, inner_h}, 0.f,
+                     color);
+        iui_emit_box(ctx,
+                     (iui_rect_t) {x1 - width, y0 + corner, width, inner_h},
+                     0.f, color);
+        iui_draw_arc_soft(ctx, x0 + corner, y0 + corner, corner, IUI_PI,
+                          1.5f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x1 - corner, y0 + corner, corner, 1.5f * IUI_PI,
+                          2.f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x1 - corner, y1 - corner, corner, 0.f,
+                          0.5f * IUI_PI, width, color);
+        iui_draw_arc_soft(ctx, x0 + corner, y1 - corner, corner, 0.5f * IUI_PI,
+                          IUI_PI, width, color);
+    } else if (fill) {
+        /* Outline-colored shape with the fill inset by the stroke width */
+        iui_emit_box(ctx, rect, corner, color);
+        iui_rect_t inner = rect;
+        expand_rect(&inner, -width);
+        iui_emit_box(ctx, inner, corner > width ? corner - width : 0.f, fill);
+    } else {
+        /* No arcs and nothing to inset over: square edges */
+        iui_draw_rect_outline(ctx, rect, width, color);
+    }
+}
+
 /* Internal: Draw line with fallback to box */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -334,15 +382,7 @@ void iui_draw_line_soft(iui_context *ctx,
                         float width,
                         uint32_t color)
 {
-    if (ctx->renderer.draw_line) {
-        /* Conservative AABB: bounding box of endpoints + half-width */
-        float hw = width * 0.5f;
-        iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
-                              fabsf(x1 - x0) + width, fabsf(y1 - y0) + width);
-        /* Route through batch to preserve draw order with boxes */
-        ctx->renderer.draw_line(x0, y0, x1, y1, width, color,
-                                ctx->renderer.user);
-    } else {
+    if (!iui_draw_line(ctx, x0, y0, x1, y1, width, color)) {
         /* Fallback: draw line as rotated-ish box (axis aligned approx) */
         float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
         if (len < 0.1f)
@@ -397,14 +437,8 @@ void iui_draw_circle_soft(iui_context *ctx,
                           uint32_t stroke_color,
                           float stroke_width)
 {
-    if (ctx->renderer.draw_circle) {
-        float outer = radius + stroke_width;
-        iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                              outer * 2.f);
-        /* Route through batch to preserve draw order with boxes */
-        ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
-                                  stroke_width, ctx->renderer.user);
-    } else {
+    if (!iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
+                         stroke_width)) {
         /* Fallback: draw box (square) approximating circle */
         if (fill_color) {
             iui_emit_box(ctx,
@@ -440,15 +474,8 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color)
 {
-    if (ctx->renderer.draw_arc) {
-        /* Conservative: full circle bounding box + arc width */
-        float outer = radius + width * 0.5f;
-        iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                              outer * 2.f);
-        /* Route through batch to preserve draw order with boxes */
-        ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width,
-                               color, ctx->renderer.user);
-    } else {
+    if (!iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width,
+                      color)) {
         /* Fallback: very rough approximation using a box. Since arcs are often
          * used for parts of circles (like eyes), a box might be ugly but
          * functional. Try to bound the arc.
@@ -462,8 +489,6 @@ void iui_draw_arc_soft(iui_context *ctx,
             radius, color);
     }
 }
-
-/* MD3 Divider implementation */
 
 /* Vector Drawing Primitives */
 
@@ -736,7 +761,7 @@ static void apply_clip(iui_context *ctx)
             iui_float_to_u16(rect.y + rect.height),
         };
     }
-    ctx->current_clip = clip;
+    iui_set_current_clip(ctx, clip);
     ctx->renderer.set_clip_rect(clip.minx, clip.miny, clip.maxx, clip.maxy,
                                 ctx->renderer.user);
 }
@@ -756,6 +781,13 @@ bool iui_push_clip(iui_context *ctx, iui_rect_t rect)
     if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
         return false;
 
+    /* A NaN anywhere or an infinite origin clips everything: fmaxf() and
+     * fminf() in iui_clip_visible() drop a NaN operand, which would widen the
+     * clip to the parent's edge. An infinite size still reaches that edge.
+     */
+    if (isnan(rect.width) || isnan(rect.height) || !isfinite(rect.x) ||
+        !isfinite(rect.y))
+        rect = (iui_rect_t) {0};
     if (ctx->clip.depth > 0) {
         iui_rect_t current = ctx->clip.stack[ctx->clip.depth - 1];
         float right = fminf(rect.x + rect.width, current.x + current.width);

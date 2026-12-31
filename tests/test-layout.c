@@ -260,6 +260,54 @@ static void test_grid_restores_layout(void)
     PASS();
 }
 
+/* Remaining Height Tests */
+
+/* iui_get_remaining_height() measures from the layout cursor to the bottom of
+ * the window's content clip (window bottom minus one padding), shrinks as rows
+ * are added, ignores a nested scroll region's clip, and is 0 past the bottom
+ * or outside a window.
+ */
+static void test_remaining_height(void)
+{
+    TEST(remaining_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+    ASSERT_EQ(iui_get_remaining_height(NULL), 0.f);
+
+    iui_begin_window(ctx, "Test", 50, 60, 400, 300, 0);
+    float bottom = 60.f + 300.f - ctx->padding;
+    iui_rect_t row = iui_get_layout_rect(ctx);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - row.y, 0.001f);
+
+    iui_newline(ctx);
+    iui_rect_t next = iui_get_layout_rect(ctx);
+    ASSERT_TRUE(next.y > row.y);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
+
+    /* A 40px scroll viewport does not limit it */
+    iui_scroll_state scroll = {0};
+    iui_scroll_begin(ctx, &scroll, 100.f, 40.f);
+    ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
+    ASSERT_TRUE(iui_get_remaining_height(ctx) > 40.f);
+    iui_scroll_end(ctx, &scroll);
+
+    for (int i = 0; i < 40; i++)
+        iui_newline(ctx);
+    ASSERT_TRUE(iui_get_layout_rect(ctx).y > bottom);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+
+    iui_end_window(ctx);
+    ASSERT_EQ(iui_get_remaining_height(ctx), 0.f);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 void run_layout_tests(void)
 {
@@ -273,5 +321,6 @@ void run_layout_tests(void)
     test_window_no_autosize_ignores_content_width();
     test_grid_reports_width_requirement();
     test_grid_restores_layout();
+    test_remaining_height();
     SECTION_END();
 }
