@@ -13,7 +13,9 @@
 # text differs, so its mtime moves with the compiler or the flags and at no
 # other time. The text is built in memory and the file written with one rename,
 # so that an interrupted run leaves neither a half-written stamp nor a temporary
-# file behind.
+# file behind. A stamp that replaces another waits for the next second first: a
+# make that compares times in whole seconds (3.81 on macOS) would otherwise call
+# an object built in the same second as the new stamp current.
 
 set -eu
 
@@ -42,6 +44,7 @@ if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$new" ]; then
 fi
 
 mkdir -p "$(dirname "$stamp")"
+if [ -f "$stamp" ]; then sleep 1; fi
 tmp=$stamp.$$
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' INT TERM HUP
