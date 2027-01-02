@@ -5,7 +5,8 @@
 # The tree of mk/common.mk is built with a stand-in compiler, rebuilt with the
 # same one (nothing may run), then rebuilt with a second stand-in that differs
 # only in its version banner (every object must be compiled again), and with
-# other CFLAGS. Besides, 'make -q' must call a built tree current, and a run
+# other CFLAGS; the flags of a tree itself and LDFLAGS rebuild or relink it the
+# same way. Besides, 'make -q' must call a built tree current, and a run
 # interrupted while the compiler is asked for its version must leave no
 # temporary stamp file. Several trees built with one compiler command ask it for
 # its version once (a banner with a $ or a # in it included), and a stamp that
@@ -75,6 +76,48 @@ query -DX=1 || {
 }
 query -DY=1 && {
 	echo "check-cc-stamp: make -q finds a tree with other CFLAGS current" >&2
+	fail=1
+}
+
+# The flags of the tree itself (its cflags and libs) and LDFLAGS are part of the
+# state too: another value rebuilds the tree or relinks its output, the same
+# value does nothing. The output here is a program, so the link step runs.
+echo 'int main(void) { return 0; }' >"$tmp/main.c"
+cat >"$tmp/Makefile5" <<EOM
+all: $tmp/o5/prog
+include $root/mk/common.mk
+\$(eval \$(call build-tree,$tmp/o5,p,$tmp/o5/prog,main.c,\$(TREEFLAGS),,\$(TREELIBS),,$tmp/config.h))
+EOM
+echo 'stand-in 5' >"$tmp/banner"
+# flagbuild <make variables>: the number of objects compiled and links run
+flagbuild() {
+	(cd "$tmp" && make -f Makefile5 CC="$tmp/bin/cc" AR=ar CFLAGS= "$@" >"$tmp/log" 2>&1) ||
+		{
+			cat "$tmp/log" >&2
+			echo "check-cc-stamp: make failed on a tree with its own flags" >&2
+			exit 1
+		}
+	echo "$(grep -c '  CC ' "$tmp/log" || true) $(grep -c '  LD ' "$tmp/log" || true)"
+}
+flagbuild >/dev/null
+[ "$(flagbuild)" = "0 0" ] || {
+	echo "check-cc-stamp: an unchanged tree was built again" >&2
+	fail=1
+}
+[ "$(flagbuild TREEFLAGS=-DT=1)" = "1 1" ] || {
+	echo "check-cc-stamp: other flags of the tree did not rebuild it" >&2
+	fail=1
+}
+[ "$(flagbuild TREEFLAGS=-DT=1)" = "0 0" ] || {
+	echo "check-cc-stamp: the same flags of the tree built it again" >&2
+	fail=1
+}
+[ "$(flagbuild TREEFLAGS=-DT=1 LDFLAGS=-lm)" = "1 1" ] || {
+	echo "check-cc-stamp: other LDFLAGS did not relink the tree" >&2
+	fail=1
+}
+[ "$(flagbuild TREEFLAGS=-DT=1 LDFLAGS=-lm TREELIBS=-lm)" = "1 1" ] || {
+	echo "check-cc-stamp: other libs did not relink the tree" >&2
 	fail=1
 }
 

@@ -31,7 +31,10 @@ endif
 #            tree
 #
 # Every object also depends on <root>/cc.stamp, which holds the path and the
-# version banner of the compiler and the compile flags (CFLAGS). The stamp is
+# version banner of the compiler and the compile flags (CFLAGS), and on
+# <root>/<name>.flags.stamp, which adds the flags of the tree itself (cflags,
+# includes, libs, LDFLAGS); the output depends on the second one too, so a
+# change of link flags relinks. Both stamps are
 # written while the makefiles are read, by scripts/cc-stamp.sh, and only when
 # that text changes: switching compilers (a new PATH, MCU_TOOLCHAIN_BIN, CC) or
 # flags rebuilds the tree, an unchanged compiler costs nothing, and 'make -q'
@@ -85,16 +88,18 @@ endef
 # the expansion.
 define build-tree
 $(call cc-stamp,$(1),cc,CC,CFLAGS)
+_flags.$(1)/$(2) = $(5) $$(addprefix -I,$(6)) $(7) $$(LDFLAGS)
+$(call cc-stamp,$(1),$(2).flags,CC,_flags.$(1)/$(2))
 
 $(1)/$(2).objs := $(patsubst %.c,$(1)/$(2)/%.o,$(4))
 
-$$($(1)/$(2).objs): $(1)/$(2)/%.o: %.c $(9) $(1)/cc.stamp
+$$($(1)/$(2).objs): $(1)/$(2)/%.o: %.c $(9) $(1)/cc.stamp $(1)/$(2).flags.stamp
 	@echo "  CC      $$<"
 	@mkdir -p $$(@D)
 	$(Q)$$(CCACHE) $$(CC) $$(CFLAGS) $(5) -I$$(dir $(firstword $(9))) $$(addprefix -I,$(6)) \
 	    -MMD -MP -MF $$(@:.o=.d) -c -o $$@ $$<
 
-$(3): $$($(1)/$(2).objs) $(8)
+$(3): $$($(1)/$(2).objs) $(8) $(1)/$(2).flags.stamp
 ifeq ($(suffix $(3)),.a)
 	@echo "  AR      $$@"
 	@mkdir -p $$(@D)
