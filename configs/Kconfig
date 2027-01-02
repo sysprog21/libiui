@@ -61,7 +61,7 @@ config PORT_WASM
       Software-rendered framebuffer presented on a canvas in the browser.
       No SDL dependency - JavaScript glue only uploads the pixels.
       Automatically selects emcc compiler when enabled.
-      Smaller binary than SDL2+Emscripten (~40% reduction).
+      Smaller binary than SDL2+Emscripten.
 
 config PORT_HEADLESS
     bool "Headless Backend (Testing)"
@@ -180,7 +180,7 @@ config MODULE_BASIC
     help
       Interactive controls: Button, Slider, Segmented Button.
       Note: Text and Divider are always available in core.
-      Disable to save ~600 lines for display-only applications.
+      Disable for display-only applications.
 
 config MODULE_INPUT
     bool "Input Widgets"
@@ -274,7 +274,6 @@ config FEATURE_ACCESSIBILITY
       WCAG 2.1 compliance utilities.
       Contrast ratio calculation, color luminance functions.
       Screen reader hints with semantic roles and states.
-      Adds ~2KB to binary size.
 
 config FEATURE_ANIMATION
     bool "Animation System"
@@ -486,7 +485,7 @@ config OPTIMIZE_SIZE
     bool "Optimize for Size (-Os)"
     default n
     help
-      Trade speed for smaller binary (~15% reduction).
+      Trade speed for smaller binary.
       Recommended for embedded or WASM deployments.
 
 config DEBUG_SYMBOLS

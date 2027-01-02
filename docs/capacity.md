@@ -17,8 +17,7 @@ iui_status_detail_t iui_get_status_detail(const iui_context *ctx);
 - `IUI_ERR_MISUSE`: the call sequence broke a rule (nesting, pairing, size). The
   call had no effect. The same early-out happens in debug and release builds.
 - Cache eviction is normal operation and is never reported.
-- `IUI_ASSERT` was deleted (no caller was left) and the library no longer uses
-  `assert()`; no caller action can abort it.
+- The library does not use `assert()`; no caller action can abort it.
 
 All reports go through one internal function, `iui_status_report()`
 (`src/core.c`). Raise a limit by defining the macro before including `iui.h`
@@ -93,15 +92,8 @@ default test profile; only the unit suite, since the headless and visual suites
 build clients with the default capacities. `make check` also runs
 `scripts/check-claim.sh` and `scripts/check-syms.sh`.
 
-Savings against the previous layout, in bytes of the default context:
-
-- Text cache key 64 to 32 bytes: each entry 80 to 48 bytes, 2048 in total.
-- `focus_windows` kept as a 16-bit tag (the window's slot in the windows table
-  plus one) instead of the 32-bit ID: 2 bytes per focusable widget, 512 in
-  total. The tag is exact for windows; the full-screen surface, which is not in
-  the table, has one shared tag.
-- `IUI_TEXT_CACHE_SIZE` of 0 removes the cache (3344 bytes by default) and the
-  hooks turn into no-ops.
+`IUI_TEXT_CACHE_SIZE` of 0 removes the cache (3344 bytes by default) and the
+hooks turn into no-ops.
 
 The text cache hooks (`iui_text_cache_enable`, `_clear`, `_stats`, `_frame_end`)
 are `static inline` in `src/internal.h`, so `libiui.a` exports no text cache

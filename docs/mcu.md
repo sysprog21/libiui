@@ -123,7 +123,7 @@ so the budgets of the full and minimal images do not move. The differences from
   (`replay_scene_state()`), and before every later pass it puts both back, so
   every pass sees the frame's input once and all passes end in the same state.
   The last pass's state carries into the next frame. The cost is the instruction
-  count of the frame, about 8 to 12 million instructions for the scenes
+  count of the frame, about 7 to 12 million instructions for the scenes
   (`docs/replay.md`); the scene formats its log line once, after the last pass.
 - **No printf.** The scene formats the action log with the library's own
   formatter (`iui_format`, `iui_format_float`), so this image links no `printf`

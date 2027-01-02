@@ -1,5 +1,5 @@
 # libiui default configuration
-# Generated for SDL2 desktop builds with all features enabled
+# SDL2 desktop build with all features enabled
 
 CONFIG_PORT_SDL2=y
 # CONFIG_PORT_HEADLESS is not set

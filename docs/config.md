@@ -89,7 +89,7 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 
 | Symbol | Type | Default | Range | Depends on | Purpose |
 |--------|------|---------|-------|------------|---------|
-| `CONFIG_OPTIMIZE_SIZE` | bool | `n` |  |  | Trade speed for smaller binary (~15% reduction). |
+| `CONFIG_OPTIMIZE_SIZE` | bool | `n` |  |  | Trade speed for smaller binary. |
 | `CONFIG_DEBUG_SYMBOLS` | bool | `n` |  |  | Generate debug information for gdb/lldb. |
 | `CONFIG_LTO` | bool | `n` |  |  | Enable whole-program optimization. |
 | `CONFIG_SANITIZERS` | bool | `n` |  |  | Enable AddressSanitizer and UndefinedBehaviorSanitizer. |

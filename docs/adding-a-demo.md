@@ -56,5 +56,6 @@ nothing else changes when you add a demo.
 Keep a file under about 300 lines (400 at most); split a large demo into
 `<id>.c` plus helper files, as the font editor and PixelWall do.
 
-A context keeps at most 16 windows: the control panel and the demos already use
-all of them, so a new demo has to share a window or replace one.
+A context keeps at most `IUI_MAX_WINDOWS` windows (16 by default): the control
+panel and the demos already use all of them, so a new demo has to share a window
+or replace one.
