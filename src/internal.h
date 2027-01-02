@@ -1738,6 +1738,15 @@ uint32_t iui_widget_register_key(iui_context *ctx,
                                  uint32_t key,
                                  iui_rect_t rect,
                                  bool by_name);
+
+/* The ID iui_widget_register() would give, without registering the widget for
+ * focus: a widget that is not shown still takes its place among equal labels,
+ * so the others keep their IDs. The label's key goes to @key_out if not NULL.
+ */
+uint32_t iui_widget_claim(iui_context *ctx,
+                          const char *label,
+                          iui_rect_t rect,
+                          uint32_t *key_out);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
 
@@ -2390,6 +2399,23 @@ static inline void iui_draw_scrim(iui_context *ctx,
         ctx, rect, 0.f,
         iui_state_layer(ctx->colors.scrim,
                         (uint8_t) (IUI_SCRIM_ALPHA * theme_alpha * progress)));
+}
+
+/* The scrim of a dialog or picker that has closed, faded out by the owner's
+ * @scrim progress over the frames after it closed. Draws nothing once the
+ * progress is 0, and blocks no input: its modal is already released.
+ */
+static inline void iui_modal_scrim_fade_out(iui_context *ctx,
+                                            float *scrim,
+                                            float screen_width,
+                                            float screen_height)
+{
+    if (*scrim <= 0.f)
+        return;
+    iui_anim_step(scrim, false, ctx->delta_time);
+    if (*scrim > 0.f)
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                       *scrim);
 }
 
 /* Draw a @width x @height modal surface (dialogs, pickers) centered on the

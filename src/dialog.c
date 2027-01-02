@@ -77,6 +77,10 @@ void ov_dialog_open(iui_dialog_state *dialog,
     dialog->message = message;
     dialog->buttons = buttons;
     dialog->selected_button = -1;
+
+    /* A reopened dialog fades in from nothing, also when its begin was not
+     * called while closed and so left the old fade-out where it stopped
+     */
     if (!dialog->open)
         dialog->scrim = 0.f;
     dialog->open = true;
@@ -96,10 +100,33 @@ void ov_dialog_close(iui_dialog_state *dialog)
     dialog->button_count = 0;
 }
 
+static int ov_dialog_begin_surface(iui_context *ctx,
+                                   iui_dialog_state *dialog,
+                                   float screen_width,
+                                   float screen_height);
+
 int ov_dialog_begin(iui_context *ctx,
-                    iui_dialog_state *dialog,
+                    iui_dialog_state *state,
                     float screen_width,
                     float screen_height)
+{
+    bool was_open = state && state->open;
+    int result =
+        ov_dialog_begin_surface(ctx, state, screen_width, screen_height);
+
+    /* Once closed, the scrim fades out over the frames that follow; the frame
+     * that closed it from a button drew its scrim with the surface already
+     */
+    if (ctx && state && !was_open)
+        iui_modal_scrim_fade_out(ctx, &state->scrim, screen_width,
+                                 screen_height);
+    return result;
+}
+
+static int ov_dialog_begin_surface(iui_context *ctx,
+                                   iui_dialog_state *dialog,
+                                   float screen_width,
+                                   float screen_height)
 {
     if (!ctx || !dialog)
         return -1;
@@ -111,6 +138,8 @@ int ov_dialog_begin(iui_context *ctx,
     /* Escape dismisses the dialog without choosing a button */
     if (iui_overlay_escape_end(ctx, dialog)) {
         ov_dialog_close(dialog);
+        iui_modal_scrim_fade_out(ctx, &dialog->scrim, screen_width,
+                                 screen_height);
         return -1;
     }
 

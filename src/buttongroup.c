@@ -11,6 +11,11 @@
 #define GROUP_SLOTS (IUI_BUTTON_GROUP_MAX > 2 ? IUI_BUTTON_GROUP_MAX : 2)
 typedef char group_max_fits_a_mask[IUI_BUTTON_GROUP_MAX <= 32 ? 1 : -1];
 
+/* How far a focus ring reaches past the button it surrounds, in dp: its offset
+ * and stroke, and the stroke's antialiased edge
+ */
+#define GROUP_INK_REACH (IUI_FOCUS_RING_OFFSET + IUI_FOCUS_RING_WIDTH + 2.f)
+
 typedef struct {
     uint32_t bg, text;
     uint32_t outline; /* 1dp outline color, or 0 for none */
@@ -52,30 +57,63 @@ static group_colors group_resolve_colors(const iui_context *ctx,
     }
 }
 
-/* Fill @rect with round corners at the ends chosen by @left and @right and
- * @inner corners at the others. The renderer has one radius per box, so a half
- * with inner corners is laid over a full pill of the same color.
+/* One button's shape with every corner at @radius: the focus ring, the fill
+ * (@bg, or 0 for none), the outline (@outline, or 0 for none) and the inner
+ * focus stroke, in that order
  */
-static void group_fill(iui_context *ctx,
-                       iui_rect_t rect,
-                       bool left,
-                       bool right,
-                       float inner,
-                       uint32_t color)
+static void group_paint(iui_context *ctx,
+                        iui_rect_t rect,
+                        float radius,
+                        uint32_t bg,
+                        uint32_t outline,
+                        bool focused)
 {
-    float full = rect.height * 0.5f, half = rect.width * 0.5f;
-    if (!left && !right) {
-        iui_emit_box(ctx, rect, inner, color);
+    if (focused)
+        iui_draw_focus_ring(ctx, rect, radius);
+    if (bg)
+        iui_emit_box(ctx, rect, radius, bg);
+    if (outline)
+        iui_draw_round_outline(ctx, rect, radius, 1.f, outline, 0);
+    if (focused)
+        iui_draw_focus_inner(ctx, rect, radius);
+}
+
+/* Paint a button with full round corners at the ends chosen by @left and @right
+ * and @inner corners at the others. The renderer has one radius per shape, so a
+ * shape with two kinds of corners is painted twice, once per half of the rect,
+ * each time with the radius of that half and a clip that keeps the other half
+ * out (docs/shape-contract.md).
+ */
+static void group_shape(iui_context *ctx,
+                        iui_rect_t rect,
+                        bool left,
+                        bool right,
+                        float inner,
+                        uint32_t bg,
+                        uint32_t outline,
+                        bool focused)
+{
+    float full = rect.height * 0.5f;
+    if (left == right) {
+        group_paint(ctx, rect, left ? full : inner, bg, outline, focused);
         return;
     }
-    iui_emit_box(ctx, rect, full, color);
-    if (!right)
-        iui_emit_box(ctx,
-                     (iui_rect_t) {rect.x + half, rect.y, half, rect.height},
-                     inner, color);
-    if (!left)
-        iui_emit_box(ctx, (iui_rect_t) {rect.x, rect.y, half, rect.height},
-                     inner, color);
+    float mid = floorf(rect.x + rect.width * 0.5f);
+    float x0 = rect.x - GROUP_INK_REACH,
+          x1 = rect.x + rect.width + GROUP_INK_REACH;
+    float y = rect.y - GROUP_INK_REACH, h = rect.height + 2.f * GROUP_INK_REACH;
+    iui_rect_t halves[2] = {{x0, y, mid - x0, h}, {mid, y, x1 - mid, h}};
+    for (int i = 0; i < 2; i++) {
+        /* A half with no clip slot left is not painted: painting it unclipped
+         * would lay the other radius over this half. One with no visible area
+         * gets an empty clip and draws nothing.
+         */
+        if (!iui_push_clip(ctx, halves[i]))
+            continue;
+        group_paint(ctx, rect, (i == 0 ? left : right) ? full : inner, bg,
+                    outline, focused);
+        iui_pop_clip(ctx);
+    }
 }
 
 /* Name of button @i: its label, else its icon for an icon-only button */
@@ -198,15 +236,7 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
             bg = bg ? iui_blend_color(bg, layer) : layer;
         }
 
-        if (focused)
-            iui_draw_focus_ring(ctx, rect, h * 0.5f);
-        if (bg)
-            group_fill(ctx, rect, left, right, inner, bg);
-        if (col.outline)
-            iui_draw_round_outline(ctx, rect, left || right ? h * 0.5f : inner,
-                                   1.f, col.outline, 0);
-        if (focused)
-            iui_draw_focus_inner(ctx, rect, h * 0.5f);
+        group_shape(ctx, rect, left, right, inner, bg, col.outline, focused);
 
         float cx = rect.x + rect.width * 0.5f, cy = y + h * 0.5f;
         if (split && i == 1)

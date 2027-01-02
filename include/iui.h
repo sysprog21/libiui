@@ -432,7 +432,7 @@ typedef struct {
     int selected_button; /* 0-N for clicked button, -1 if dismissed */
     bool open;           /* true when dialog is visible */
     int button_count;    /* parsed button count (internal) */
-    float scrim;         /* scrim fade-in progress 0-1 (internal) */
+    float scrim;         /* scrim fade progress 0-1 (internal) */
 } iui_dialog_state;
 
 /* Date picker state structure for calendar date selection
@@ -446,7 +446,7 @@ typedef struct {
     int view_year, view_month; /* currently viewing year/month (1-12) */
     bool open;                 /* true when picker is visible */
     bool confirmed;            /* true when user confirmed selection */
-    float scrim;               /* scrim fade-in progress 0-1 (internal) */
+    float scrim;               /* scrim fade progress 0-1 (internal) */
 } iui_date_picker_state;
 
 /* Time picker state structure for clock time selection
@@ -462,7 +462,7 @@ typedef struct {
     bool open;             /* true when picker is visible */
     bool confirmed;        /* true when user confirmed selection */
     bool selecting_minute; /* true when selecting minute */
-    float scrim;           /* scrim fade-in progress 0-1 (internal) */
+    float scrim;           /* scrim fade progress 0-1 (internal) */
 } iui_time_picker_state;
 
 /* Full-screen dialog state for immersive tasks
@@ -1536,10 +1536,11 @@ iui_value_result iui_segmented(iui_context *ctx,
  *
  * Supports custom colors, value indicator bubble, start/end labels and tick
  * marks: with options->show_ticks a dot marks each step of a stepped slider,
- * unless the steps are closer than IUI_SLIDER_TICK_MIN_GAP dp apart or more
- * than IUI_SLIDER_TICK_MAX. The dots are in on_primary over the active track
- * and on_surface_variant over the inactive one, so a custom track color needs a
- * contrast with them. A disabled slider draws none.
+ * and one at the end of the track when the last step stops short of it, unless
+ * the steps are closer than IUI_SLIDER_TICK_MIN_GAP dp apart or more than
+ * IUI_SLIDER_TICK_MAX. The dots are in on_primary over the active track and
+ * on_surface_variant over the inactive one, so a custom track color needs a
+ * contrast with them. A disabled slider keeps its dots, dimmed.
  *
  * Reference: https://m3.material.io/components/sliders/specs
  * @ctx: current UI context
@@ -1936,7 +1937,9 @@ void iui_overlay_close(iui_context *ctx, const iui_overlay_opts_t *o);
  *   NAV_DRAWER: always 0; the drawer is drawn by iui_nav_begin().
  *
  * DIALOG, SNACKBAR and the pickers draw everything themselves: they need no
- * iui_overlay_end().
+ * iui_overlay_end(). A DIALOG or picker that has closed keeps drawing its
+ * scrim, fading out over a few frames and blocking no input; call this every
+ * frame until the scrim is gone, as while it was open.
  */
 int iui_overlay_begin(iui_context *ctx, const iui_overlay_opts_t *o);
 
@@ -3001,8 +3004,10 @@ typedef struct {
  * declared last, is a three-dot action that toggles @overflow_open; the library
  * never clears it. While it is set the caller opens an IUI_OVERLAY_MENU at
  * (@overflow_x, @overflow_y, set once the item is declared) with the actions
- * that did not fit, and clears it when the menu closes. Set @floating before
- * the first frame (or between frames) and keep the structure zeroed otherwise:
+ * that did not fit, and clears it when the menu closes. Set @vibrant for the
+ * vibrant scheme: a primary_container bar with on_primary_container actions,
+ * instead of surface_container and on_surface_variant. Set @floating before the
+ * first frame (or between frames) and keep the structure zeroed otherwise:
  *
  *   DOCKED    the bar spans @size from @x, square cornered and flat; with
  *             @total_items set, the actions sit in equal cells (48 to 80dp
@@ -3027,6 +3032,7 @@ typedef struct {
     bool floating; /* a floating toolbar, else a docked one */
     bool
         overflow_open; /* toggled by the overflow action; the caller clears it */
+    bool vibrant; /* primary_container bar and on_primary_container actions */
 
     /* Set by iui_nav_begin() */
     float x, y, cell; /* first action's cell, and the distance between cells */
@@ -3241,8 +3247,17 @@ typedef struct {
  *   option was picked, the chosen one again included;
  * - changed and committed, together: another option was picked. The menu
  *   closes on a pick, so a choice is a change in one step.
- * An open menu takes its height in the layout, so the widgets after the
- * dropdown move down while it is open and none is drawn over it.
+ *
+ * Placement: the menu opens below the field and takes its height in the layout,
+ * so the widgets after the dropdown move down while it is open and none is
+ * drawn over it. Widgets are drawn in call order and there is no deferred
+ * overlay pass, so a menu that cannot be drawn last opens above the field
+ * instead: when the visible area (a scroll area or window clip) ends before the
+ * menu does and has more room above, or when the field is in a grid, whose next
+ * row would cover a menu below. An upward menu is as tall as the room above it
+ * (the wheel scrolls the rest), takes no layout height and leaves the helper
+ * text visible. Put a dropdown in a grid row that has room above it for the
+ * menu, or outside the grid.
  */
 iui_value_result iui_dropdown(iui_context *ctx,
                               const iui_dropdown_options *options);

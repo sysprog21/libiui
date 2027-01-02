@@ -1170,6 +1170,96 @@ static void test_modal_surface_scrim_fade_and_theme_alpha(void)
     PASS();
 }
 
+/* Closing a dialog or picker fades its scrim out over the next frames, as
+ * opening fades it in, instead of removing it at once; a closed one whose scrim
+ * is gone draws none
+ */
+static void test_modal_surface_scrim_fades_out(void)
+{
+    TEST(modal_surface_scrim_fades_out);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    int full = IUI_SCRIM_ALPHA;
+
+    iui_dialog_state dialog = {0};
+    iui_date_picker_state date = {0};
+    iui_time_picker_state time = {0};
+    struct {
+        iui_overlay_kind_t kind;
+        void *state;
+    } surfaces[] = {{IUI_OVERLAY_DIALOG, &dialog},
+                    {IUI_OVERLAY_DATE_PICKER, &date},
+                    {IUI_OVERLAY_TIME_PICKER, &time}};
+    for (int i = 0; i < 3; i++) {
+        iui_overlay_opts_t o = {.kind = surfaces[i].kind,
+                                .state = surfaces[i].state,
+                                .year = 2026,
+                                .month = 6,
+                                .day = 15,
+                                .hour = 10,
+                                .minute = 30,
+                                .title = "T",
+                                .message = "M",
+                                .buttons = "OK"};
+        iui_overlay_open(ctx, &o);
+        int alpha = 0;
+        for (int f = 0; f < 30; f++)
+            alpha = surface_scrim_frame(ctx, o.kind, o.state);
+        ASSERT_EQ(alpha, full);
+
+        iui_overlay_close(ctx, &o);
+        int prev = full, frames = 0;
+        for (; frames < 60; frames++) {
+            alpha = surface_scrim_frame(ctx, o.kind, o.state);
+            if (alpha < 0)
+                break;
+            /* Each frame is fainter than the last, none is at full strength */
+            ASSERT_TRUE(alpha < prev);
+            prev = alpha;
+        }
+        ASSERT_TRUE(frames > 1 && frames < 60);
+
+        /* Closed by Escape: the scrim is there on that very frame, once */
+        iui_overlay_open(ctx, &o);
+        for (int f = 0; f < 30; f++)
+            surface_scrim_frame(ctx, o.kind, o.state);
+        test_key(ctx, IUI_KEY_ESCAPE);
+        alpha = surface_scrim_frame(ctx, o.kind, o.state);
+        ASSERT_TRUE(alpha > 0 && alpha <= full);
+        int boxes = 0;
+        for (int b = 0; b < g_box_log_count; b++)
+            boxes += g_box_log[b].rect.width >= 400.f &&
+                     g_box_log[b].rect.height >= 300.f &&
+                     (g_box_log[b].color & 0x00FFFFFFu) == 0;
+        ASSERT_EQ(boxes, 1);
+        while (surface_scrim_frame(ctx, o.kind, o.state) >= 0)
+            ;
+
+        /* Reopened after the fade, it fades in from nothing again */
+        iui_overlay_open(ctx, &o);
+        alpha = surface_scrim_frame(ctx, o.kind, o.state);
+        ASSERT_TRUE(alpha > 0 && alpha < full);
+        for (int f = 0; f < 30; f++)
+            surface_scrim_frame(ctx, o.kind, o.state);
+
+        /* Closed and reopened with no frame between, whose fade-out never ran,
+         * it still fades in
+         */
+        iui_overlay_close(ctx, &o);
+        iui_overlay_open(ctx, &o);
+        alpha = surface_scrim_frame(ctx, o.kind, o.state);
+        ASSERT_TRUE(alpha > 0 && alpha < full);
+        iui_overlay_close(ctx, &o);
+        while (surface_scrim_frame(ctx, o.kind, o.state) >= 0)
+            ;
+    }
+
+    free(buffer);
+    PASS();
+}
+
 static void test_dialog_button_count(void)
 {
     TEST(dialog_button_count);
@@ -5102,6 +5192,7 @@ void run_dialog_tests(void)
     test_dialog_show_close();
     test_dialog_button_count();
     test_modal_surface_scrim_fade_and_theme_alpha();
+    test_modal_surface_scrim_fades_out();
     test_dialog_null_safety();
     test_dialog_render();
     test_dialog_button_click_index();

@@ -742,17 +742,10 @@ static void register_focusable(iui_context *ctx,
     iui_mark(&ctx->marks.focus_widgets, ctx->focus_count);
 }
 
-uint32_t iui_widget_register(iui_context *ctx,
-                             const char *label,
-                             iui_rect_t rect)
-{
-    return iui_widget_register_key(ctx, iui_label_id(ctx, label), rect, false);
-}
-
-uint32_t iui_widget_register_key(iui_context *ctx,
-                                 uint32_t key,
-                                 iui_rect_t rect,
-                                 bool by_name)
+static uint32_t claim_id(iui_context *ctx,
+                         uint32_t key,
+                         iui_rect_t rect,
+                         bool by_name)
 {
     /* ID 0 means no widget */
     uint32_t base = by_name ? iui_widget_id_named(ctx, key)
@@ -763,9 +756,35 @@ uint32_t iui_widget_register_key(iui_context *ctx,
         if (!id)
             id = 1;
     }
+    return id;
+}
 
+uint32_t iui_widget_claim(iui_context *ctx,
+                          const char *label,
+                          iui_rect_t rect,
+                          uint32_t *key_out)
+{
+    uint32_t key = iui_label_id(ctx, label);
+    if (key_out)
+        *key_out = key;
+    return claim_id(ctx, key, rect, false);
+}
+
+uint32_t iui_widget_register_key(iui_context *ctx,
+                                 uint32_t key,
+                                 iui_rect_t rect,
+                                 bool by_name)
+{
+    uint32_t id = claim_id(ctx, key, rect, by_name);
     register_focusable(ctx, id, key, rect);
     return id;
+}
+
+uint32_t iui_widget_register(iui_context *ctx,
+                             const char *label,
+                             iui_rect_t rect)
+{
+    return iui_widget_register_key(ctx, iui_label_id(ctx, label), rect, false);
 }
 
 /* Set focus to a widget by name, resolved in the current ID scope */

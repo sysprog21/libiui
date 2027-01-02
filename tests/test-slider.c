@@ -205,16 +205,33 @@ static void test_slider_ticks(void)
     iui_slider_options off = {.show_ticks = true, .disabled = true};
     float value = 50.f;
 
-    /* A dot per step; too dense, continuous, unasked and disabled: none */
+    /* A dot per step; too dense, continuous and unasked: none */
     ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &ticks, false, dots), 5);
     ASSERT_EQ(ticks_frame(ctx, &value, 1.f, &ticks, false, dots), 0);
     ASSERT_EQ(ticks_frame(ctx, &value, 0.f, &ticks, false, dots), 0);
     ASSERT_EQ(ticks_frame(ctx, &value, 25.f, NULL, false, dots), 0);
-    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &off, false, dots), 0);
+
+    /* A disabled slider keeps its dots, dimmed */
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &off, false, dots), 5);
+    for (int i = 0; i < g_box_log_count; i++)
+        if (g_box_log[i].rect.width == IUI_SLIDER_TICK_SIZE &&
+            g_box_log[i].rect.height == IUI_SLIDER_TICK_SIZE)
+            ASSERT_TRUE((g_box_log[i].color >> 24) < 0xFFu);
+
+    /* The end of the track is marked when the last step stops short of it: the
+     * steps 0, 30, 60 and 90 of 0..100 and a dot at 100, closer to the last
+     */
+    ASSERT_EQ(ticks_frame(ctx, &value, 30.f, &ticks, false, dots), 5);
+    ASSERT_TRUE(dots[4].x - dots[3].x < dots[3].x - dots[2].x - 1.f);
+    ASSERT_TRUE(dots[4].x > dots[3].x + IUI_SLIDER_TICK_SIZE);
+
+    /* A last step a hair short of the end gives way to the end's dot */
+    ASSERT_EQ(ticks_frame(ctx, &value, 33.f, &ticks, false, dots), 4);
 
     /* The dots are evenly spaced at one height; those up to the thumb (the
      * third dot, at 50) are in the on-primary color
      */
+    value = 50.f; /* the stepped frames above snapped it */
     ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &ticks, false, dots), 5);
     float gap = dots[1].x - dots[0].x;
     for (int i = 1; i < 5; i++) {

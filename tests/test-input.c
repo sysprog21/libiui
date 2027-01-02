@@ -1402,6 +1402,98 @@ static void test_dropdown_open_menu_takes_layout_height(void)
     PASS();
 }
 
+/* One frame of a dropdown placed by @where: 0 at the bottom of a scroll area, 1
+ * in the second row of a fixed grid. *@field receives its row.
+ */
+static void placed_dropdown_frame(iui_context *ctx,
+                                  int where,
+                                  int *selected,
+                                  iui_rect_t *field)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Placed", 0, 0, 400, 600, 0);
+    iui_scroll_state scroll = {0};
+    iui_rect_t viewport;
+    if (where != 1) {
+        iui_scroll_begin(ctx, &scroll, 300.f, where ? 250.f : 150.f, &viewport);
+
+        /* Where 0 sits low in the area; where 2 is at its top, with room below
+         * for part of the menu only
+         */
+        while (where == 0 && ctx->layout.y - viewport.y < 80.f)
+            iui_newline(ctx);
+    } else {
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                    .cols = 1,
+                                                    .cell_w = 300.f,
+                                                    .cell_h = 70.f,
+                                                    .pad = 4.f});
+        iui_layout_next(ctx, NULL);
+        iui_layout_next(ctx, NULL);
+        /* Room above for the menu: it is the second of two 70dp rows */
+    }
+    *field = iui_get_layout_rect(ctx);
+    iui_dropdown(ctx,
+                 &(iui_dropdown_options) {.options = g_dropdown_items,
+                                          .option_count = where == 2 ? 10 : 3,
+                                          .selected_index = selected});
+    if (where != 1)
+        iui_scroll_end(ctx, &scroll);
+    else
+        iui_layout_end(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* Open the menu of a dropdown placed by @where and return the top and bottom of
+ * its box; a menu below the field would be clipped (scroll area) or covered by
+ * the next row (grid), so it opens above
+ */
+static void placed_menu_extent(int where, float *top, float *bottom, float *fy)
+{
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ctx->renderer.draw_box = test_log_draw_box;
+    int selected = 0;
+    iui_rect_t field = {0};
+    placed_dropdown_frame(ctx, where, &selected, &field);
+    test_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    g_box_log_count = 0;
+    placed_dropdown_frame(ctx, where, &selected, &field);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    *top = *bottom = -1.f;
+    for (int i = 0; i < g_box_log_count; i++)
+        if (g_box_log[i].color == iui_get_theme(ctx)->surface_container &&
+            g_box_log[i].rect.width == field.width) {
+            *top = g_box_log[i].rect.y;
+            *bottom = g_box_log[i].rect.y + g_box_log[i].rect.height;
+        }
+    *fy = field.y;
+    free(buffer);
+}
+
+static void test_dropdown_opens_upward_when_cut_off(void)
+{
+    TEST(dropdown_opens_upward_when_cut_off);
+    float top, bottom, fy;
+    for (int where = 0; where < 2; where++) {
+        placed_menu_extent(where, &top, &bottom, &fy);
+        ASSERT_TRUE(bottom > 0.f);
+        ASSERT_TRUE(bottom <= fy + 0.5f);
+        ASSERT_TRUE(top >= 0.f);
+    }
+
+    /* Room below for part of the menu and none above: the menu is cut to the
+     * room, not left to run past the clip out of reach of the wheel
+     */
+    placed_menu_extent(2, &top, &bottom, &fy);
+    ASSERT_TRUE(top >= fy + IUI_DROPDOWN_HEIGHT - 0.5f);
+    ASSERT_TRUE(bottom - top < IUI_DROPDOWN_MENU_MAX_HEIGHT - 1.f);
+    ASSERT_TRUE(bottom - top >= IUI_DROPDOWN_ITEM_HEIGHT);
+    PASS();
+}
+
 /* The menu shows on the frame its field is pressed, not one frame later, and
  * the opening press does not pick the option under it
  */
@@ -2403,6 +2495,7 @@ void run_input_tests(void)
     test_dropdown_label_and_helper_text();
     test_dropdown_menu_draws_on_open();
     test_dropdown_open_menu_takes_layout_height();
+    test_dropdown_opens_upward_when_cut_off();
     test_two_dropdowns_are_independent();
     test_dropdown_hidden_field_closes();
     test_consumed_click_lost_release();

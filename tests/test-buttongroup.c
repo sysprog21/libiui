@@ -441,6 +441,105 @@ static void test_group_squeezes_into_narrow_layout(void)
     PASS();
 }
 
+/* Shapes drawn with the clip in effect, to see which corners a half shows */
+typedef struct {
+    float x, w, r; /* a box's left and width, or an arc's center and radius */
+    uint16_t clip_min_x, clip_max_x;
+    bool arc;
+} shape_entry;
+static shape_entry g_shapes[256];
+static int g_shape_count;
+static uint16_t g_cur_min_x, g_cur_max_x;
+
+static void shape_clip(uint16_t min_x,
+                       uint16_t min_y,
+                       uint16_t max_x,
+                       uint16_t max_y,
+                       void *user)
+{
+    (void) min_y, (void) max_y, (void) user;
+    g_cur_min_x = min_x, g_cur_max_x = max_x;
+}
+
+static void shape_box(iui_rect_t rect, float r, uint32_t color, void *user)
+{
+    (void) color, (void) user;
+    if (g_shape_count < 256)
+        g_shapes[g_shape_count++] = (shape_entry) {
+            rect.x, rect.width, r, g_cur_min_x, g_cur_max_x, false};
+}
+
+static void shape_arc(float cx,
+                      float cy,
+                      float radius,
+                      float start,
+                      float end,
+                      float width,
+                      uint32_t color,
+                      void *user)
+{
+    (void) cy, (void) start, (void) end, (void) width, (void) color;
+    (void) user;
+    if (g_shape_count < 256)
+        g_shapes[g_shape_count++] =
+            (shape_entry) {cx, 0.f, radius, g_cur_min_x, g_cur_max_x, true};
+}
+
+/* The end button of a connected row is round at the row's end and has the small
+ * corner toward its neighbor: the fill, the outline and the focus ring are each
+ * painted per half, and no full-radius shape reaches into the inner half
+ */
+static void test_group_per_corner_shapes(void)
+{
+    TEST(group_per_corner_shapes);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.set_clip_rect = shape_clip;
+    ctx->renderer.draw_box = shape_box;
+    ctx->renderer.draw_arc = shape_arc;
+    iui_button_group_options opts = {.labels = g_labels, .count = 3};
+    float full = IUI_BUTTON_GROUP_HEIGHT * 0.5f;
+
+    for (int outlined = 0; outlined < 2; outlined++) {
+        opts.style = outlined ? IUI_BUTTON_OUTLINED : IUI_BUTTON_TONAL;
+        iui_set_focus(ctx, "Day");
+        g_shape_count = 0;
+        g_cur_min_x = g_cur_max_x = 0;
+        group_frame(ctx, &opts, -1.f, 0.f);
+        geometry(ctx, g_labels, 3, IUI_BUTTON_GROUP_GAP);
+        float mid = floorf(g_row.x[0] + g_row.w[0] * 0.5f);
+        int inner_half = 0, round_half = 0;
+        for (int i = 0; i < g_shape_count; i++) {
+            const shape_entry *e = &g_shapes[i];
+            /* Only what the first button paints: left of the second button */
+            if (e->x > g_row.x[1] - 1.f)
+                continue;
+            bool inner_side = e->clip_min_x + 1.f >= mid;
+            bool round_side = e->clip_max_x <= mid + 1.f;
+
+            /* A shape of full radius must not show on the inner half; the focus
+             * ring is larger by its offset and stroke
+             */
+            bool big = e->r > IUI_BUTTON_GROUP_INNER_CORNER +
+                                  IUI_FOCUS_RING_OFFSET + IUI_FOCUS_RING_WIDTH +
+                                  0.5f;
+            /* An arc centered, or a box reaching, past the middle */
+            bool past_mid = e->arc ? e->x > mid : e->x + e->w > mid;
+            if (big && past_mid)
+                ASSERT_TRUE(round_side);
+            inner_half += inner_side && !big;
+            round_half += round_side && e->r >= full - 0.5f;
+        }
+        /* Both halves are painted: inner corners right, round corners left */
+        ASSERT_TRUE(inner_half > 0);
+        ASSERT_TRUE(round_half > 0);
+    }
+
+    free(buffer);
+    PASS();
+}
+
 static void test_group_invalid(void)
 {
     TEST(group_invalid);
@@ -501,6 +600,7 @@ void run_button_group_tests(void)
     test_group_icon_only();
     test_group_keyboard_activation();
     test_group_squeezes_into_narrow_layout();
+    test_group_per_corner_shapes();
     test_group_invalid();
     SECTION_END();
 }

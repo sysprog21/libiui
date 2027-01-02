@@ -26,6 +26,7 @@ unless noted below. The scenes are defined in `scripts/headless-test.py`.
 | `segmented.png` | Segmented button with the middle segment chosen              |
 | `button_group_elevated.png` | Elevated button group and split button, with shadows |
 | `button_group_styles.png` | Outlined and text button groups, and an icon-only group |
+| `toolbar_vibrant.png` | Docked and floating toolbars in the vibrant color scheme |
 | `toolbar_labels.png` | Docked toolbar with labels and an overflow action |
 | `chips.png`     | Assist, filter (off and on), input and suggestion chips      |
 | `selection_controls.png` | Checkboxes, radio buttons and switches, off and on, with and without switch icons |
@@ -38,6 +39,7 @@ unless noted below. The scenes are defined in `scripts/headless-test.py`.
 | `tabs_secondary.png` | Three secondary tabs; the second is selected            |
 | `search_bar.png` | Search bars with a placeholder and with a query             |
 | `dropdown.png`  | A closed dropdown with helper text and an open one           |
+| `dropdown_upward.png` | An open dropdown at the bottom of a scroll area, its menu above the field |
 | `dividers.png`  | A full-width divider and a list-inset divider                |
 | `card_styles.png` | Filled and outlined cards                                  |
 | `carousel.png`  | A carousel of items wider than its viewport                  |
@@ -56,6 +58,7 @@ unless noted below. The scenes are defined in `scripts/headless-test.py`.
 | `nav_rail.png`, `nav_rail_expanded.png` | Collapsed and expanded navigation rail, two destinations |
 | `nav_drawer_modal.png`, `nav_drawer_standard.png` | Modal drawer over a scrim, and a standard drawer |
 | `dialog.png`    | Basic dialog with two buttons over the scrim                 |
+| `dialog_fading.png` | The scrim left over a dialog closed a few frames earlier, part way through its fade-out |
 | `fullscreen_dialog.png` | Full-screen dialog with a header action              |
 | `date_picker.png` | Date picker showing June 2026 with the 15th chosen        |
 | `time_picker.png` | 12-hour time picker dial at 10:30                         |

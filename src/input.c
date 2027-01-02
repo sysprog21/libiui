@@ -1160,6 +1160,25 @@ iui_value_result iui_dropdown(iui_context *ctx,
     float content_h = options->option_count * item_h;
     float menu_h = fminf(content_h, IUI_DROPDOWN_MENU_MAX_HEIGHT);
 
+    /* Where the menu goes: below the field, unless the visible area ends before
+     * the menu does and there is more of it above, or the field is in a grid,
+     * whose next row would be drawn over the menu. An upward menu is drawn
+     * after the rows above it, so nothing covers it, and it takes no layout
+     * height.
+     */
+    iui_rect_t room = iui_clip_visible(
+        ctx, (iui_rect_t) {field_rect.x, -1e6f, field_rect.width, 2e6f});
+    float below = room.y + room.height - (field_rect.y + field_rect.height);
+    float above = field_rect.y - room.y;
+    bool up = ctx->clip.depth > 0 && above >= item_h &&
+              field_rect.y < room.y + room.height &&
+              ((below < menu_h && above > below) ||
+               (ctx->in_grid && above >= menu_h));
+    if (up)
+        menu_h = fminf(menu_h, above);
+    else if (below > item_h && below < menu_h)
+        menu_h = below; /* all of it in view, the wheel scrolls the rest */
+
     bool is_open = iui_overlay_modal_resume(ctx, owner);
 
     /* A field press closes an open menu or opens a closed one; disabling closes
@@ -1189,12 +1208,12 @@ iui_value_result iui_dropdown(iui_context *ctx,
 
     dropdown_draw_field(ctx, options, field_rect, state, selected, is_open);
 
-    /* The menu covers the space below the field, where the helper text goes:
-     * the text is drawn only while the menu is not, so it cannot show through
-     * the first option.
+    /* A menu below the field covers the space where the helper text goes: the
+     * text is drawn only while the menu is not, so it cannot show through the
+     * first option.
      */
     float total_h = field_rect.height;
-    if (options->helper_text && !draw_menu) {
+    if (options->helper_text && (!draw_menu || up)) {
         iui_internal_draw_text(
             ctx, field_rect.x + ctx->spacing.md,
             field_rect.y + field_rect.height + 4.f, options->helper_text,
@@ -1204,8 +1223,10 @@ iui_value_result iui_dropdown(iui_context *ctx,
     }
 
     if (draw_menu) {
-        iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_rect.height,
-                                field_rect.width, menu_h};
+        iui_rect_t menu_rect = {
+            field_rect.x,
+            up ? field_rect.y - menu_h : field_rect.y + field_rect.height,
+            field_rect.width, menu_h};
         /* Choosing an option closes the menu */
         int clicked = dropdown_menu(ctx, options, menu_rect, selected);
         if (clicked >= 0) {
@@ -1225,10 +1246,11 @@ iui_value_result iui_dropdown(iui_context *ctx,
 
         iui_overlay_modal_end(ctx, owner, is_open);
 
-        /* Widgets are drawn in call order, so a later one would cover the menu:
-         * the menu takes its height in the layout instead.
+        /* Widgets are drawn in call order, so a later one would cover a menu
+         * below: it takes its height in the layout instead.
          */
-        total_h += menu_h;
+        if (!up)
+            total_h += menu_h;
     }
     ctx->layout.y += total_h + ctx->padding;
 

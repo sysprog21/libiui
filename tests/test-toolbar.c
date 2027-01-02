@@ -305,6 +305,165 @@ static void test_toolbar_ignores_other_items(void)
 
 /* Test Suite Runner */
 
+/* One frame of a toolbar of @n actions named @name (all the same when @same),
+ * in a bar @size wide; returns the bit mask of the actions pressed
+ */
+static int narrow_frame(iui_context *ctx,
+                        iui_toolbar_state *tb,
+                        int n,
+                        float size,
+                        bool same)
+{
+    static const char *const icons[] = {"edit", "share", "delete", "add",
+                                        "home"};
+    iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR,
+                          .state = tb,
+                          .y = 200.f,
+                          .size = size,
+                          .total_items = n};
+    int mask = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_nav_begin(ctx, &nav);
+    for (int i = 0; i < n; i++)
+        mask |= iui_nav_item(ctx, &nav,
+                             &(iui_nav_item_t) {.icon = icons[same ? 0 : i]})
+                << i;
+    iui_nav_end(ctx, &nav);
+    iui_end_frame(ctx);
+    return mask;
+}
+
+/* The vibrant scheme fills the bar with primary_container instead of
+ * surface_container, docked and floating
+ */
+static void test_toolbar_vibrant_scheme(void)
+{
+    TEST(toolbar_vibrant_scheme);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
+
+    for (int floating = 0; floating < 2; floating++) {
+        for (int vibrant = 0; vibrant < 2; vibrant++) {
+            iui_toolbar_state tb = {.floating = floating, .vibrant = vibrant};
+            g_box_log_count = 0;
+            narrow_frame(ctx, &tb, 3, 400.f, false);
+            ASSERT_EQ(test_count_boxes_of(t->primary_container),
+                      vibrant ? 1 : 0);
+            ASSERT_EQ(test_count_boxes_of(t->surface_container),
+                      vibrant ? 0 : 1);
+        }
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* An action cut off by the bar takes no focus and cannot be pressed */
+static void test_toolbar_clipped_actions_take_no_focus(void)
+{
+    TEST(toolbar_clipped_actions_take_no_focus);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* A floating bar is at most as wide as its layout: 2 of 5 actions fit in
+     * 140dp, and the others lie outside the clip of the bar
+     */
+    iui_toolbar_state tb = {.floating = true};
+    narrow_frame(ctx, &tb, 5, 140.f, false);
+    int visible = ctx->focus_count;
+    ASSERT_TRUE(visible > 0 && visible < 5);
+
+    /* Tab never lands on a cut-off action, and Enter presses a shown one */
+    for (int i = 0; i < 6; i++) {
+        iui_focus_next(ctx);
+        int pressed = narrow_frame(ctx, &tb, 5, 140.f, false);
+        ASSERT_EQ(ctx->focus_count, visible);
+        ASSERT_EQ(pressed, 0);
+    }
+    test_key(ctx, IUI_KEY_ENTER);
+    int pressed = narrow_frame(ctx, &tb, 5, 140.f, false);
+    ASSERT_TRUE(pressed != 0 && (pressed >> visible) == 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* Actions with the same icon and no ID scope are still different widgets: Tab
+ * visits each and Enter presses one only
+ */
+static void test_toolbar_same_label_actions_have_own_ids(void)
+{
+    TEST(toolbar_same_label_actions_have_own_ids);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_toolbar_state tb = {0};
+    narrow_frame(ctx, &tb, 3, 400.f, true);
+    ASSERT_EQ(ctx->focus_count, 3);
+    for (int i = 0; i < 3; i++)
+        for (int j = i + 1; j < 3; j++)
+            ASSERT_TRUE(ctx->focus_order[i] != ctx->focus_order[j]);
+
+    for (int i = 0; i < 3; i++) {
+        iui_focus_next(ctx);
+        narrow_frame(ctx, &tb, 3, 400.f, true);
+        test_key(ctx, IUI_KEY_ENTER);
+        ASSERT_EQ(narrow_frame(ctx, &tb, 3, 400.f, true), 1 << i);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A cut-off action still takes its place among equal labels of one ID scope, so
+ * the next action keeps its ID and focus does not move to it
+ */
+static void test_toolbar_clipped_action_keeps_neighbor_id(void)
+{
+    TEST(toolbar_clipped_action_keeps_neighbor_id);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t ids[2][3] = {{0}};
+    for (int cut = 0; cut < 2; cut++) {
+        iui_toolbar_state tb = {0};
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+        ASSERT_TRUE(iui_push_id(ctx, "bar", 3));
+        /* The first of three 48dp actions spans x 96..144; cut it off */
+        bool clipped =
+            cut && iui_push_clip(ctx, (iui_rect_t) {150, 0, 250, 300});
+        iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR,
+                              .state = &tb,
+                              .y = 100.f,
+                              .size = 400.f,
+                              .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        for (int i = 0; i < 3; i++)
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_end(ctx, &nav);
+        if (clipped)
+            iui_pop_clip(ctx);
+        ASSERT_EQ(ctx->focus_count, cut ? 2 : 3);
+        for (int i = 0; i < ctx->focus_count; i++)
+            ids[cut][i + cut] = ctx->focus_order[i];
+        iui_pop_id(ctx);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    ASSERT_EQ(ids[1][1], ids[0][1]);
+    ASSERT_EQ(ids[1][2], ids[0][2]);
+
+    free(buffer);
+    PASS();
+}
+
 void run_toolbar_tests(void)
 {
     SECTION_BEGIN("Toolbar");
@@ -313,5 +472,9 @@ void run_toolbar_tests(void)
     test_toolbar_focus_and_activation();
     test_toolbar_labels_and_overflow();
     test_toolbar_ignores_other_items();
+    test_toolbar_vibrant_scheme();
+    test_toolbar_clipped_actions_take_no_focus();
+    test_toolbar_same_label_actions_have_own_ids();
+    test_toolbar_clipped_action_keeps_neighbor_id();
     SECTION_END();
 }

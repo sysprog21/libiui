@@ -380,12 +380,14 @@ static const char *icons[] = {"share", "edit"};""",
     # === Slider tick marks (stepped slider, then a range slider) ===
     "slider_ticks": TestCase(
         name="slider_ticks",
-        description="Sliders with a tick mark at each step",
-        state_vars="""static float value = 50.f;
+        description="Sliders with a tick mark at each step, one whose last step stops short of the end, a disabled one",
+        state_vars="""static float value = 50.f, uneven = 60.f, dim = 50.f;
 static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""",
         code="""iui_slider_options opts = {.show_ticks = true};
         iui_slider(ctx, &value, 0.f, 100.f, 25.f, &opts);
-        iui_range_slider(ctx, &range, 0.f, 100.f, 10.f, &opts);""",
+        iui_range_slider(ctx, &range, 0.f, 100.f, 10.f, &opts);
+        iui_slider(ctx, &uneven, 0.f, 100.f, 30.f, &opts);
+        iui_slider(ctx, &dim, 0.f, 100.f, 25.f, &(iui_slider_options) {.show_ticks = true, .disabled = true});""",
         validate_code="test_passed = 1;",
         min_box_calls=6,
     ),
@@ -408,6 +410,26 @@ static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""
         description="Floating toolbar",
         state_vars="static iui_toolbar_state tb = {.floating = true};",
         code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "toolbar_vibrant": TestCase(
+        name="toolbar_vibrant",
+        description="Docked and floating toolbars in the vibrant color scheme",
+        state_vars="""static iui_toolbar_state docked = {.vibrant = true};
+static iui_toolbar_state floating = {.floating = true, .vibrant = true};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &docked, .x = 10, .y = 100, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);
+        nav = (iui_nav_opts_t) {.kind = IUI_NAV_TOOLBAR, .state = &floating, .x = 10, .y = 200, .size = 380, .total_items = 3};
         iui_nav_begin(ctx, &nav);
         iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
         iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
@@ -645,6 +667,21 @@ static const char *const items[] = {"Apple", "Banana"};""",
         code="""iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel1, .label = "Fruit", .helper_text = "Pick one"});
         iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel2, .label = "Other"});""",
         inject_code="if (frame == 1) iui_headless_inject_click(port, 100.0f, 130.0f);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "dropdown_upward": TestCase(
+        name="dropdown_upward",
+        description="An open dropdown at the bottom of a scroll area opens upward",
+        state_vars="""static int sel = 0;
+static iui_scroll_state sc;
+static const char *const items[] = {"Apple", "Banana", "Cherry"};""",
+        code="""iui_rect_t vp;
+        iui_scroll_begin(ctx, &sc, 300.0f, 170.0f, &vp);
+        while (iui_get_layout_rect(ctx).y - vp.y < 80.0f) iui_newline(ctx);
+        iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 3, .selected_index = &sel, .label = "Fruit"});
+        iui_scroll_end(ctx, &sc);""",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 100.0f, 150.0f);",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
@@ -892,6 +929,20 @@ static bool opened = false;""",
         windowless=True,
         validate_code="test_passed = 1;",
         min_box_calls=2,
+    ),
+    "dialog_fading": TestCase(
+        name="dialog_fading",
+        description="A dialog closed on frame 7: only its scrim is left, fading out",
+        state_vars="""static iui_dialog_state dlg = {0};
+static int calls = 0;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DIALOG, .state = &dlg, .title = "Discard draft?", .message = "Your changes will be lost.", .buttons = "Cancel;Discard", .screen_w = 400, .screen_h = 300};
+        if (calls == 0) iui_overlay_open(ctx, &o);
+        if (calls == 7) iui_overlay_close(ctx, &o);
+        calls++;
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=1,
     ),
     "fullscreen_dialog": TestCase(
         name="fullscreen_dialog",

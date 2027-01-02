@@ -318,9 +318,33 @@ static void slider_draw_track(iui_context *ctx,
             radius, colors->active);
 }
 
+/* A dot at @x on a stepped slider's track, skipped when it lies on the one
+ * before at @prev (rounding, or the end of the range, can put two together)
+ */
+static void slider_draw_tick(iui_context *ctx,
+                             iui_rect_t track,
+                             float x,
+                             float *prev,
+                             bool active,
+                             bool disabled)
+{
+    float size = IUI_SLIDER_TICK_SIZE;
+    if (x - *prev < size)
+        return;
+    *prev = x;
+    iui_rect_t dot = {x - size * 0.5f, track.y + (track.height - size) * .5f,
+                      size, size};
+    uint32_t color =
+        active ? ctx->colors.on_primary : ctx->colors.on_surface_variant;
+    iui_emit_box(ctx, dot, size * 0.5f, iui_dim_if_disabled(color, disabled));
+    iui_md3_track(ctx, IUI_MD3_COMP_SLIDER_TICK, dot, size * 0.5f);
+}
+
 /* A dot at each step of a stepped slider, on the active part of the track up to
- * @to_x in the color of the text on it and beyond that in the inactive one;
- * steps closer than the minimum gap are not marked
+ * @to_x in the color of the text on it and beyond that in the inactive one, and
+ * one at @max when the last step stops short of it, so the end of the track is
+ * always marked; steps closer than the minimum gap are not marked. A disabled
+ * slider keeps its dots, dimmed.
  */
 static void slider_draw_ticks(iui_context *ctx,
                               iui_rect_t track,
@@ -328,27 +352,26 @@ static void slider_draw_ticks(iui_context *ctx,
                               float max,
                               float step,
                               float from_x,
-                              float to_x)
+                              float to_x,
+                              bool disabled)
 {
     float n = (max - min) / step;
     if (!(step > 0.f) || !(n >= 1.f) || n > IUI_SLIDER_TICK_MAX ||
         track.width / n < IUI_SLIDER_TICK_MIN_GAP)
         return;
-    float size = IUI_SLIDER_TICK_SIZE, prev = -INFINITY;
-    for (int i = 0, last = (int) (n + 0.5f); i <= last; i++) {
-        float x = slider_x(track, min, max, fminf(min + (float) i * step, max));
-        /* Rounding or the end of the range can put a dot on the one before */
-        if (x - prev < size)
+    float prev = -INFINITY, x = 0.f, end = track.x + track.width;
+    int last = (int) (n + 0.001f);
+    for (int i = 0; i <= last; i++) {
+        x = slider_x(track, min, max, fminf(min + (float) i * step, max));
+        /* A step that lies on the end gives way to the end's own dot */
+        if (x < end - 0.5f && end - x < IUI_SLIDER_TICK_SIZE)
             continue;
-        prev = x;
-        iui_rect_t dot = {x - size * 0.5f,
-                          track.y + (track.height - size) * .5f, size, size};
-        bool active = x >= from_x && x <= to_x;
-        iui_emit_box(
-            ctx, dot, size * 0.5f,
-            active ? ctx->colors.on_primary : ctx->colors.on_surface_variant);
-        iui_md3_track(ctx, IUI_MD3_COMP_SLIDER_TICK, dot, size * 0.5f);
+        slider_draw_tick(ctx, track, x, &prev, x >= from_x && x <= to_x,
+                         disabled);
     }
+    if (x < end - 0.5f)
+        slider_draw_tick(ctx, track, end, &prev, end >= from_x && end <= to_x,
+                         disabled);
 }
 
 /* Square of half-size @half centered at (@x, @center_y): a thumb's box */
@@ -591,9 +614,9 @@ iui_value_result iui_slider(iui_context *ctx,
                   touch_rect.height * .5f);
 
     slider_draw_track(ctx, track_rect, track_rect.x, thumb_x, &colors);
-    if (options && options->show_ticks && !disabled)
+    if (options && options->show_ticks)
         slider_draw_ticks(ctx, track_rect, min, max, step, track_rect.x,
-                          thumb_x);
+                          thumb_x, disabled);
     if (!disabled) {
         if (thumb_state == IUI_STATE_HOVERED || is_dragging)
             slider_draw_halo(ctx, thumb_x, center_y, half_size * 2.f,
@@ -785,8 +808,9 @@ iui_value_result iui_range_slider(iui_context *ctx,
     high_x = slider_x(track_rect, min, max, high);
 
     slider_draw_track(ctx, track_rect, low_x, high_x, &colors);
-    if (options && options->show_ticks && !disabled)
-        slider_draw_ticks(ctx, track_rect, min, max, step, low_x, high_x);
+    if (options && options->show_ticks)
+        slider_draw_ticks(ctx, track_rect, min, max, step, low_x, high_x,
+                          disabled);
 
     /* State layers on hover/drag */
     if (!disabled) {

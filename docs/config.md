@@ -443,9 +443,9 @@ each module and feature after them.
 
 | Image metric | Limit (bytes) |
 |--------------|---------------|
-| `minimal.flash` | 39300 |
+| `minimal.flash` | 39370 |
 | `minimal.ram` | 8400 |
-| `full.flash` | 49000 |
+| `full.flash` | 49100 |
 | `full.ram` | 34050 |
 | `replay.flash` | 79000 |
 | `replay.ram` | 32200 |

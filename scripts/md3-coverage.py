@@ -10,9 +10,9 @@ Fails when
   - a variant of OUT_OF_SCOPE is missing or not out-of-scope; delete its entry
     there when the feature ships
 
-A "done" row needs API, spec, golden and test; a "partial" row needs an API and
-lacks at least one of the other three, with the gap said; "planned" and
-"out-of-scope" rows name no evidence.
+A "done" row needs API, spec, golden and test and an empty gap column; a
+"partial" row needs an API and lacks at least one of the other three, with the
+gap said; "planned" and "out-of-scope" rows name no evidence.
 
 Usage: scripts/md3-coverage.py [--root DIR]
 """
@@ -81,6 +81,8 @@ def check_row(row, root, idents, spec, tests, errors):
         errors.append(f"{name}: {state} row has no API")
     if state == "done" and not (sp and gold and test):
         errors.append(f"{name}: done row lacks a spec, golden or test")
+    if state == "done" and row["gap"]:
+        errors.append(f"{name}: done row carries a gap note; make the gap its own row")
     if state == "partial":
         if sp and gold and test:
             errors.append(f"{name}: has every evidence; make it done")

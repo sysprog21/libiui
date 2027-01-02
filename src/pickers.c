@@ -265,10 +265,33 @@ static int date_picker_days(iui_context *ctx,
     return clicked;
 }
 
+static bool ov_date_picker_begin_surface(iui_context *ctx,
+                                         iui_date_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height);
+
 bool ov_date_picker_begin(iui_context *ctx,
-                          iui_date_picker_state *picker,
+                          iui_date_picker_state *state,
                           float screen_width,
                           float screen_height)
+{
+    bool was_open = state && state->open;
+    bool result =
+        ov_date_picker_begin_surface(ctx, state, screen_width, screen_height);
+
+    /* Once closed, the scrim fades out over the frames that follow; the frame
+     * that closed it from a button drew its scrim with the surface already
+     */
+    if (ctx && state && !was_open)
+        iui_modal_scrim_fade_out(ctx, &state->scrim, screen_width,
+                                 screen_height);
+    return result;
+}
+
+static bool ov_date_picker_begin_surface(iui_context *ctx,
+                                         iui_date_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height)
 {
     if (!ctx || !picker)
         return false;
@@ -280,6 +303,8 @@ bool ov_date_picker_begin(iui_context *ctx,
     /* Escape closes the picker without choosing */
     if (iui_overlay_escape_end(ctx, picker)) {
         ov_date_picker_close(picker);
+        iui_modal_scrim_fade_out(ctx, &picker->scrim, screen_width,
+                                 screen_height);
         return false;
     }
 
@@ -537,10 +562,33 @@ static int time_picker_dial(iui_context *ctx,
     return clicked;
 }
 
+static bool ov_time_picker_begin_surface(iui_context *ctx,
+                                         iui_time_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height);
+
 bool ov_time_picker_begin(iui_context *ctx,
-                          iui_time_picker_state *picker,
+                          iui_time_picker_state *state,
                           float screen_width,
                           float screen_height)
+{
+    bool was_open = state && state->open;
+    bool result =
+        ov_time_picker_begin_surface(ctx, state, screen_width, screen_height);
+
+    /* Once closed, the scrim fades out over the frames that follow; the frame
+     * that closed it from a button drew its scrim with the surface already
+     */
+    if (ctx && state && !was_open)
+        iui_modal_scrim_fade_out(ctx, &state->scrim, screen_width,
+                                 screen_height);
+    return result;
+}
+
+static bool ov_time_picker_begin_surface(iui_context *ctx,
+                                         iui_time_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height)
 {
     if (!ctx || !picker)
         return false;
@@ -552,6 +600,8 @@ bool ov_time_picker_begin(iui_context *ctx,
     /* Escape closes the picker without choosing */
     if (iui_overlay_escape_end(ctx, picker)) {
         ov_time_picker_close(picker);
+        iui_modal_scrim_fade_out(ctx, &picker->scrim, screen_width,
+                                 screen_height);
         return false;
     }
 
