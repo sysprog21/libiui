@@ -36,6 +36,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -1264,13 +1265,25 @@ def run_test(name, screenshot=False, verbose=False, png=None):
     except subprocess.CalledProcessError as e:
         return False, {"error": f"compile: {e.stderr[:200]}"}
 
-    png_path = str(png or BUILD_DIR / f"{name}.png") if screenshot else None
-    args = [str(exe)] + ([png_path] if png_path else [])
+    # The test writes with fopen, which follows a symlink planted at a
+    # predictable path: it renders to a fresh file beside the target, and
+    # the rename replaces the target itself, never what it points to.
+    target = Path(png or BUILD_DIR / f"{name}.png") if screenshot else None
+    shot = None
+    if target:
+        fd, shot = tempfile.mkstemp(
+            prefix=f".{target.stem}.", suffix=".png", dir=target.parent
+        )
+        os.close(fd)
+        _WORKFILES.append(Path(shot))
+    args = [str(exe)] + ([shot] if shot else [])
 
     try:
         out = subprocess.run(args, capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
         return False, {"error": "timeout"}
+    if shot and os.path.getsize(shot):
+        os.replace(shot, target)
 
     info = {"frames": 0, "box": 0, "passed": 0}
     for line in out.stdout.split("\n"):

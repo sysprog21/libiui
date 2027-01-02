@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,39 @@ class GoldenExitStatus(unittest.TestCase):
 
     def test_all_fail_exits_nonzero(self):
         self.assertNotEqual(self.golden(set(ht.TESTS)), 0)
+
+
+class ScreenshotTarget(unittest.TestCase):
+    """--screenshot must not write through a symlink at the PNG path."""
+
+    def test_symlink_at_the_png_path_is_replaced_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            victim = tmp / "victim"
+            victim.write_text("keep")
+            png = tmp / "out.png"
+            png.symlink_to(victim)
+            lib = tmp / "libiui.a"
+            lib.write_bytes(b"")
+
+            def fake(cmd, **_):
+                if len(cmd) > 1 and cmd[0] != "cc":  # the test program
+                    with open(cmd[1], "wb") as f:  # as iui_headless_save_screenshot
+                        f.write(b"PNGDATA")
+                return subprocess.CompletedProcess(
+                    cmd, 0, "frames: 1\nbox: 1\npassed: 1\n", ""
+                )
+
+            with (
+                mock.patch.object(ht, "BUILD_DIR", tmp),
+                mock.patch.object(ht, "LIB_PATH", lib),
+                mock.patch.object(ht.subprocess, "run", side_effect=fake),
+            ):
+                name = next(iter(ht.TESTS))
+                ht.run_test(name, screenshot=True, png=png)
+            self.assertEqual(victim.read_text(), "keep")
+            self.assertFalse(png.is_symlink())
+            self.assertEqual(png.read_bytes(), b"PNGDATA")
 
 
 class Comparison(unittest.TestCase):
