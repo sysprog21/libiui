@@ -14,56 +14,99 @@ too) through the iui_value_result they return.
 The rewrite is textual. A call it cannot parse (unbalanced parentheses, or too
 few arguments) is left as it is, so review the diff and build afterwards. Calls
 that had no context argument (iui_menu_open(), iui_dialog_show() and the like)
-get the context name most used nearby, which may need adjusting; pass NULL
-where no context is in scope, as it is not read for those.
+get the iui_context pointer declared in the function around them, or NULL when
+there is none (the context is not read for those). Text in comments and in
+string and character literals is never rewritten.
 """
 
+import functools
 import re
 import sys
 
-CTX_NAMES = r"ctx|ui|c"
+MASKED = "\x01"
+
+
+@functools.lru_cache(maxsize=4)
+def code_mask(text):
+    """text with every comment, string literal and character literal replaced
+    by MASKED, character for character (a line comment takes its newline), so
+    that an index into the mask is an index into the text."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "\"'":
+            j = i + 1
+            while j < n and text[j] != ch and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            end = min(j + 1, n)
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            end = n if j < 0 else j + 2
+        elif text.startswith("//", i):
+            j = i
+            while j < n and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            end = min(j + 1, n)
+        else:
+            i += 1
+            continue
+        out[i:end] = MASKED * (end - i)
+        i = end
+    return "".join(out)
+
+
+def normalize(arg, mask):
+    """Trim an argument and squeeze the blanks between its tokens, leaving the
+    text of a literal or a comment as it is."""
+    out, blank = [], False
+    for ch, m in zip(arg, mask):
+        if m.isspace():
+            blank = True
+            continue
+        if blank and out:
+            out.append(" ")
+        blank = False
+        out.append(ch)
+    return "".join(out)
 
 
 def find_calls(text, name):
-    """Return (start, end, args) for each call of name, args as stripped text."""
+    """Return (start, end, args) for each call of name in code, args as text."""
+    mask = code_mask(text)
     pattern = re.compile(r"(?<![\w>.])" + re.escape(name) + r"\s*\(")
     calls = []
     pos = 0
     while True:
-        match = pattern.search(text, pos)
+        match = pattern.search(mask, pos)
         if not match:
             return calls
-        depth, cur, i, quote = 1, match.end(), match.end(), None
+        depth, cur, i = 1, match.end(), match.end()
         args = []
-        while i < len(text) and depth:
-            ch = text[i]
-            if quote:
-                if ch == "\\":
-                    i += 1
-                elif ch == quote:
-                    quote = None
-            elif ch in "\"'":
-                quote = ch
-            elif text.startswith("/*", i):
-                i = text.find("*/", i) + 1
-                if i == 0:
-                    break
-            elif ch in "([{":
+        while i < len(mask) and depth:
+            ch = mask[i]
+            if ch in "([{":
                 depth += 1
             elif ch in ")]}":
                 depth -= 1
                 if not depth:
                     break
             elif ch == "," and depth == 1:
-                args.append(text[cur:i])
+                args.append((cur, i))
                 cur = i + 1
             i += 1
         if depth:
             pos = match.end()
             continue
-        if text[cur:i].strip() or args:
-            args.append(text[cur:i])
-        calls.append((match.start(), i + 1, [" ".join(a.split()) for a in args]))
+        if mask[cur:i].strip() or args:
+            args.append((cur, i))
+        calls.append(
+            (
+                match.start(),
+                i + 1,
+                [normalize(text[a:b], mask[a:b]) for a, b in args],
+            )
+        )
         pos = i + 1
 
 
@@ -86,9 +129,22 @@ def rewrite(text, name, build):
 
 
 def ctx_near(text, pos):
-    """The context name used by the closest earlier call."""
-    names = re.findall(r"\biui_\w+\(\s*(" + CTX_NAMES + r")\s*[,)]", text[:pos])
-    return names[-1] if names else "ctx"
+    """The iui_context pointer declared in the function around pos (a parameter
+    or a local before pos), or NULL when there is none."""
+    mask = code_mask(text)
+    depth, top = 0, -1
+    for i in range(pos):
+        if mask[i] == "{":
+            if depth == 0:
+                top = i
+            depth += 1
+        elif mask[i] == "}" and depth:
+            depth -= 1
+    if not depth:  # not inside a function body
+        return "NULL"
+    head = max(mask.rfind(";", 0, top), mask.rfind("}", 0, top)) + 1
+    names = re.findall(r"\biui_context\s*\*\s*(?:const\s+)?(\w+)", mask[head:pos])
+    return names[-1] if names else "NULL"
 
 
 def literal(type_name, **members):
@@ -548,8 +604,26 @@ VALUE_MEMBER = [
 TEXTFIELD_MEMBER = {"value_changed": "changed", "submitted": "committed"}
 
 
+def in_parentheses(text, start):
+    """True if start is inside an unclosed ( or [: an if condition, an argument
+    or a for header, whose semicolons end no statement."""
+    mask = code_mask(text)
+    depth = 0
+    for i in range(start - 1, -1, -1):
+        ch = mask[i]
+        if ch in ")]}":
+            depth += 1
+        elif ch in "([{":
+            if not depth:
+                return ch != "{"
+            depth -= 1
+    return False
+
+
 def is_statement(text, start):
     """True if the call at start stands alone, so its result is ignored."""
+    if in_parentheses(text, start):
+        return False
     line_start = text.rfind("\n", 0, start) + 1
     before = text[line_start:start].strip()
     if before:
