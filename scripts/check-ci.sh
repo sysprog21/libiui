@@ -99,6 +99,11 @@ grep -q 'check-wasm WASM_SCENES=0' mk/ci.mk ||
 grep -q 'check-dead DEAD_REQUIRE_WASM=1' mk/ci.mk ||
 	fail "ci-wasm does not scan the WebAssembly files for dead code"
 
+# ci-test is the job with SDL2: its dead-code scan must not skip the SDL2 port
+awk '/^ci-test:/ { on = 1; next } on && /^[^[:space:]]/ { exit } on' mk/ci.mk |
+	grep -Eq 'check .*DEAD_REQUIRE_SDL2=1' ||
+	fail "ci-test does not require the SDL2 dead-code scan"
+
 if command -v actionlint >/dev/null 2>&1; then
 	actionlint "$workflow" || fail "actionlint reports problems"
 else

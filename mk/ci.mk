@@ -33,7 +33,7 @@ ci-format:
 ci-test:
 	@$(CI_CONFIG)
 	$(CI_MAKE) all
-	$(CI_MAKE) check CHECK_PRESETS=
+	$(CI_MAKE) check CHECK_PRESETS= DEAD_REQUIRE_SDL2=1
 	$(CI_MAKE) check-parity PARITY_REQUIRE=sdl2
 	$(CI_MAKE) check-host
 	sh scripts/check-profiles.sh -j$(CI_JOBS)

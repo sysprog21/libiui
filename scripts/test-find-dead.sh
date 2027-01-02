@@ -4,7 +4,11 @@
 #
 #   string     a comment opener inside a string literal must not hide the rest
 #              of the line from the macro scan
+#   continued  a string continued with a backslash holds a comment opener in its
+#              second line
 #   kconfig    a symbol named only in the help text of another is still unused
+#   indented   a property indented deeper than the help keyword, but not as
+#              deep as the help text, is a reference
 #   sdl2       an unused static of ports/sdl2.c is found (needs pkg-config sdl2)
 #
 # Usage: scripts/test-find-dead.sh
@@ -53,6 +57,18 @@ EOT
 scan "$dir" | grep -q '^find-dead: OK$' ||
 	fail "string: a // inside a string hid a reference"
 
+# continued: the second line of the string starts with "//"
+fresh continued
+cat >"$dir/src/a.c" <<'EOT'
+#define IUI_AFTER_CONTINUED 1
+const char *s = "first \
+// second"; int v = IUI_AFTER_CONTINUED;
+const char *t = "third \\
+n// fourth"; int w = IUI_AFTER_CONTINUED;
+EOT
+scan "$dir" | grep -q '^find-dead: OK$' ||
+	fail "continued: a // in a continued string hid a reference"
+
 # comment: a comment still hides what it holds
 fresh comment
 cat >"$dir/src/a.c" <<'EOT'
@@ -82,6 +98,25 @@ echo "$out" | grep -q 'kconfig:FOO' ||
 	fail "kconfig: a name in help text counted as a reference"
 echo "$out" | grep -q 'kconfig:BAR' &&
 	fail "kconfig: a dependency was not counted as a reference"
+
+# indented: BAR is named by a depends line two columns deeper than help, and the
+# help text is four deeper
+fresh indented
+cat >"$dir/configs/Kconfig" <<'EOT'
+config BAR
+	bool "Bar"
+
+config QUX
+	bool "Qux"
+	help
+	    Text that does not name the symbol.
+	  depends on BAR
+EOT
+out=$(scan "$dir")
+echo "$out" | grep -q 'kconfig:QUX' ||
+	fail "indented: the scan did not report the unused symbol"
+echo "$out" | grep -q 'kconfig:BAR' &&
+	fail "indented: a line between the help and its text was skipped"
 
 # sdl2: an unused static in the SDL2 port
 if pkg-config --exists sdl2 2>/dev/null; then

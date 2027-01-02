@@ -55,12 +55,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/find-dead.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 # Strip C comments, keeping line structure. A comment opener inside a string or
-# a character constant ("http://...") starts nothing.
+# a character constant ("http://...") starts nothing, and a string that ends its
+# line with a backslash goes on in the next one.
 strip_comments() {
 	awk '
-    !inc && $0 !~ /["\047\/]/ { print; next }
+    FNR == 1 { q = "" }
+    !inc && q == "" && $0 !~ /["\047\/]/ { print; next }
     {
-        out = ""; q = ""; n = length($0); i = 1
+        out = ""; n = length($0); i = 1
         while (i <= n) {
             c = substr($0, i, 1); d = substr($0, i, 2)
             if (inc) {
@@ -81,19 +83,34 @@ strip_comments() {
             }
         }
         print out
+        if (q != "" && substr($0, n, 1) != "\\") q = ""
     }' "$@"
 }
 
 # Kconfig with the help text of every symbol removed: prose is not a reference.
+# The text is the lines as deep as its first line, which is deeper than the
+# keyword (a tab is a stop of eight columns); a line between the two depths is a
+# property again.
 kconfig_code() {
 	awk '
     BEGIN { help = -1 }
-    function indent(s) { match(s, /^[ \t]*/); return RLENGTH }
+    function indent(s,    i, col, c) {
+        col = 0
+        for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (c == " ") col++
+            else if (c == "\t") col += 8 - col % 8
+            else break
+        }
+        return col
+    }
     help >= 0 {
-        if ($0 ~ /^[ \t]*$/ || indent($0) > help) next
+        if ($0 ~ /^[ \t]*$/) next
+        if (text < 0) text = indent($0)
+        if (text > help && indent($0) >= text) next
         help = -1
     }
-    /^[ \t]*help[ \t]*$/ { help = indent($0); next }
+    /^[ \t]*help[ \t]*$/ { help = indent($0); text = -1; next }
     { print }' "$@"
 }
 
