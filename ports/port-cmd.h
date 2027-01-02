@@ -1301,7 +1301,8 @@ static inline bool iui_cmdbuf_area(const iui_cmdbuf_t *cb,
 /* The damage table of the library (src/damage.c), which iui_cmdbuf_diff() uses
  * to merge rectangles
  */
-#ifndef IUI_INTERNAL_H /* the library's own build declares it */
+#if !defined(IUI_INTERNAL_H) || !defined(CONFIG_FEATURE_DAMAGE)
+/* the library's own build declares it when the damage table is built */
 void iui_damage_insert(iui_rect_t *tab,
                        size_t *count,
                        size_t cap,

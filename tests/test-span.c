@@ -476,11 +476,32 @@ static void test_span_circles(void)
                           count_blend_coverage};
     r.span_ops = &ops;
 
-    /* The fill is spans and edge pixels: no pixel is written outside them */
-    iui_raster_clear(&r, 0xFF203040);
-    calls_opaque = calls_alpha = calls_cov = 0;
-    iui_raster_circle_fill(&r, 20.3f, 4.6f, 4.2f, 0xFFE0A030);
-    ASSERT_TRUE(calls_opaque >= 8 && calls_alpha >= 8 && calls_cov == 0);
+    /* The fill is a solid core per row between two coverage runs, and every
+     * pixel has the coverage of its center's signed distance
+     */
+    static const struct {
+        float cx, cy, radius;
+    } discs[] = {{20.3f, 4.6f, 4.2f}, {35.4f, 4.5f, 33.6f}};
+    for (size_t i = 0; i < sizeof(discs) / sizeof(discs[0]); i++) {
+        iui_raster_clear(&r, 0xFF203040);
+        calls_opaque = calls_alpha = calls_cov = 0;
+        iui_raster_circle_fill(&r, discs[i].cx, discs[i].cy, discs[i].radius,
+                               0xFFE0A030);
+        ASSERT_TRUE(calls_cov >= 8 && calls_opaque >= 6);
+        for (int y = 0; y < SPAN_H; y++) {
+            for (int x = 0; x < SPAN_W; x++) {
+                float fx = (float) x + 0.5f - discs[i].cx;
+                float fy = (float) y + 0.5f - discs[i].cy;
+                float cov = iui_raster_sdf_coverage(sqrtf(fx * fx + fy * fy) -
+                                                    discs[i].radius);
+                uint32_t want = 0xFF203040;
+                if (cov > 0.0f)
+                    want = iui_blend_aa(want, 0xFFE0A030, cov);
+                ref[y * SPAN_W + x] = want;
+            }
+        }
+        ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+    }
 
     calls_opaque = calls_alpha = calls_cov = 0;
     iui_raster_clear(&r, 0xFF203040);
@@ -503,6 +524,85 @@ static void test_span_circles(void)
     }
     ASSERT_TRUE(ring > 20);
     ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+    PASS();
+}
+
+/* The coverage of the pixel centers of a box with whole-pixel edges and rounded
+ * corners, from the signed distance of a rounded box
+ */
+static float
+ref_rounded_cov(int x, int y, int w, int h, float radius, int px, int py)
+{
+    float qx = fabsf((float) px + 0.5f - ((float) x + (float) w * 0.5f)) -
+               ((float) w * 0.5f - radius);
+    float qy = fabsf((float) py + 0.5f - ((float) y + (float) h * 0.5f)) -
+               ((float) h * 0.5f - radius);
+    float ox = qx > 0.f ? qx : 0.f, oy = qy > 0.f ? qy : 0.f;
+    float inner = qx > qy ? qx : qy;
+    float d = sqrtf(ox * ox + oy * oy) + (inner < 0.f ? inner : 0.f) - radius;
+    return iui_raster_sdf_coverage(d);
+}
+
+/* Filled rounded boxes take the coverage of their corner pixels from the signed
+ * distance too: fractional radii, odd sizes, a radius that clamps to half the
+ * box (a pill, a disc) and a radius of a pixel or less
+ */
+static void test_span_rounded_box(void)
+{
+    TEST(span_rounded_box);
+    static uint32_t fb[SPAN_W * SPAN_H], ref[SPAN_W * SPAN_H];
+    iui_raster_ctx_t r;
+    ASSERT_TRUE(iui_raster_setup(&r, fb, SPAN_W, SPAN_H, 0));
+    static const struct {
+        int x, y, w, h;
+        float radius;
+    } boxes[] = {
+        {3, 1, 30, 8, 3.7f}, {3, 1, 9, 9, 4.5f},   {3, 1, 9, 9, 40.f},
+        {3, 1, 30, 8, 4.f},  {3, 1, 31, 7, 2.25f}, {3, 0, 30, 8, 1.2f},
+        {3, 1, 8, 5, 2.6f},  {3, 1, 5, 5, 2.5f},
+    };
+    for (size_t i = 0; i < sizeof(boxes) / sizeof(boxes[0]); i++) {
+        iui_raster_clear(&r, 0xFF203040);
+        iui_raster_rounded_rect(&r, (float) boxes[i].x, (float) boxes[i].y,
+                                (float) boxes[i].w, (float) boxes[i].h,
+                                boxes[i].radius, 0xFFE0A030);
+        float radius = boxes[i].radius;
+        if (radius > (float) boxes[i].w * 0.5f)
+            radius = (float) boxes[i].w * 0.5f;
+        if (radius > (float) boxes[i].h * 0.5f)
+            radius = (float) boxes[i].h * 0.5f;
+        for (int y = 0; y < SPAN_H; y++) {
+            for (int x = 0; x < SPAN_W; x++) {
+                float cov = ref_rounded_cov(boxes[i].x, boxes[i].y, boxes[i].w,
+                                            boxes[i].h, radius, x, y);
+                uint32_t want = 0xFF203040;
+                if (cov > 0.0f)
+                    want = iui_blend_aa(want, 0xFFE0A030, cov);
+                ref[y * SPAN_W + x] = want;
+            }
+        }
+        ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+    }
+
+    /* Under a narrow clip only its pixels change, and only they are counted */
+    iui_raster_clear(&r, 0xFF203040);
+    uint32_t pristine[SPAN_W * SPAN_H];
+    memcpy(pristine, fb, sizeof(pristine));
+    r.clip_min_x = 4;
+    r.clip_max_x = 7;
+    r.pixels_drawn = 0;
+    iui_raster_rounded_rect(&r, 3.f, 1.f, 30.f, 8.f, 3.7f, 0xFFE0A030);
+    iui_raster_circle_fill(&r, 5.5f, 4.5f, 4.2f, 0xFFE0A030);
+    int changed = 0;
+    for (int y = 0; y < SPAN_H; y++) {
+        for (int x = 0; x < SPAN_W; x++) {
+            bool inside = x >= 4 && x < 7;
+            changed += fb[y * SPAN_W + x] != pristine[y * SPAN_W + x];
+            ASSERT_TRUE(inside ||
+                        fb[y * SPAN_W + x] == pristine[y * SPAN_W + x]);
+        }
+    }
+    ASSERT_TRUE(changed > 0 && r.pixels_drawn <= 2u * 3u * SPAN_H);
     PASS();
 }
 
@@ -534,6 +634,7 @@ void run_span_tests(void)
     test_span_capsule_exact();
     test_span_rows_one_call();
     test_span_circles();
+    test_span_rounded_box();
     test_span_nan_coverage();
     SECTION_END();
 }

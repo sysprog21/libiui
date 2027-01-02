@@ -30,9 +30,10 @@
  *        coordinates by the HiDPI factor (used by sdl2.c and wasm.c)
  *
  * Anti-aliasing rule:
- *   Strokes (lines, path segments, circle outlines, arcs) are coverage from a
- *   signed distance field. For a pixel center at signed distance d from the
- *   shape boundary (negative inside, in pixels):
+ *   Strokes (lines, path segments, circle outlines, arcs) and the edges of
+ *   filled discs and rounded boxes are coverage from a signed distance field.
+ *   For a pixel center at signed distance d from the shape boundary (negative
+ *   inside, in pixels):
  *
  *       coverage = clamp(0.5 - d, 0, 1)
  *
@@ -42,8 +43,9 @@
  *   all angles get the same edge. A stroke is at least one pixel wide, so it
  *   never vanishes.
  *
- *   Filled rounded rectangles and discs are not strokes: they keep their own
- *   per-row edge coverage (a follow-up may move them to the same rule).
+ *   A filled disc takes the distance to its center less its radius. A rounded
+ *   box has whole-pixel edges, so only its corners have an edge: the distance
+ *   to the circle of the corner.
  *
  * Pixel formats:
  *   A raster context writes either ARGB32 (the default) or opaque RGB565, as
@@ -545,6 +547,16 @@ static inline int iui_span_head(const void *dst,
     return head < (size_t) n ? (int) head : n;
 }
 
+/* The fill of a box and its alpha loop stay out of line: the compiler inlines
+ * them into the box code or not by how many callers they have, and inlined
+ * there they ran up to 15% slower (the dashboard scene of make bench).
+ */
+#if defined(__GNUC__)
+#define IUI_SPAN_NOINLINE __attribute__((noinline))
+#else
+#define IUI_SPAN_NOINLINE
+#endif
+
 /* Run a span function of the context: its own or the scalar one */
 
 static inline void iui_span_fill_opaque(const iui_raster_ctx_t *r,
@@ -561,11 +573,11 @@ static inline void iui_span_fill_opaque(const iui_raster_ctx_t *r,
         iui_span_fill_opaque_argb8888(dst, n, color);
 }
 
-static inline void iui_span_fill_alpha(const iui_raster_ctx_t *r,
-                                       void *dst,
-                                       int n,
-                                       uint32_t color,
-                                       uint8_t alpha)
+static IUI_SPAN_NOINLINE void iui_span_fill_alpha(const iui_raster_ctx_t *r,
+                                                  void *dst,
+                                                  int n,
+                                                  uint32_t color,
+                                                  uint8_t alpha)
 {
     const iui_span_ops_t *o = r->span_ops;
     if (o && o->fill_alpha)
@@ -764,10 +776,12 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
         y >= r->clip_max_y)
         return;
 
-    /* One pixel of fill_alpha(): the alpha scaled like iui_blend_aa() does */
+    /* The alpha scaled like iui_blend_aa() does. One pixel is blended here and
+     * not through the span table, whose call would cost more than the blend:
+     * the result is that of fill_alpha() for one pixel.
+     */
     uint32_t c = iui_aa_color(color, brightness > 1.0f ? 1.0f : brightness);
-    iui_span_fill_alpha(r, iui_raster_px_ptr(r, x, y), 1, c,
-                        iui_color_alpha(c));
+    iui_raster_blend(r, iui_raster_row_ptr(r, y), x, c);
     r->pixels_drawn++;
     r->pixel_calls++;
 }
@@ -778,13 +792,13 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
  * Rows that follow each other in memory (the whole width of packed rows) are
  * one run, so the span table is called once.
  */
-static inline void iui_raster_fill_rows(const iui_raster_ctx_t *r,
-                                        int x0,
-                                        int count,
-                                        int y0,
-                                        int y1,
-                                        uint32_t color,
-                                        uint8_t alpha)
+static IUI_SPAN_NOINLINE void iui_raster_fill_rows(const iui_raster_ctx_t *r,
+                                                   int x0,
+                                                   int count,
+                                                   int y0,
+                                                   int y1,
+                                                   uint32_t color,
+                                                   uint8_t alpha)
 {
     int rows = y1 - y0;
     bool packed = count == r->width &&
@@ -869,6 +883,180 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
     r->span_calls += (uint64_t) rows;
 }
 
+/* Coverage of a pixel whose center lies at signed distance @a d from a shape
+ * boundary, negative inside: the anti-aliasing rule of the header comment.
+ */
+static inline float iui_raster_sdf_coverage(float d)
+{
+    float c = 0.5f - d;
+    return c < 0.0f ? 0.0f : (c > 1.0f ? 1.0f : c);
+}
+
+/* Coverage byte of a pixel center at signed distance @d, truncated as
+ * iui_aa_color() does
+ */
+static inline uint8_t iui_raster_sdf_cov_u8(float d)
+{
+    return (uint8_t) (iui_raster_sdf_coverage(d) * 255.0f);
+}
+
+/* Blend the @n coverages @cov of the pixels from (@px, @py) on, those inside
+ * the clip, and count the ones that draw
+ */
+static inline void iui_raster_blend_clipped(iui_raster_ctx_t *r,
+                                            int px,
+                                            int n,
+                                            int py,
+                                            uint32_t color,
+                                            const uint8_t *cov)
+{
+    int lo = r->clip_min_x > px ? r->clip_min_x - px : 0;
+    int64_t room = (int64_t) r->clip_max_x - px;
+    int hi = room < n ? (int) room : n;
+    if (lo >= hi)
+        return;
+    iui_span_blend_coverage(r, iui_raster_px_ptr(r, px + lo, py), hi - lo,
+                            color, cov + lo);
+    for (int i = lo; i < hi; i++)
+        r->pixels_drawn += cov[i] != 0;
+}
+
+/* Coverage of the @n pixels from column @px of a row whose pixel centers are
+ * @dy2 (squared) below the center of a circle of @radius about x = @cx: the
+ * signed distance to the circle
+ */
+static inline void iui_raster_circle_cov(uint8_t *cov,
+                                         int px,
+                                         int n,
+                                         float cx,
+                                         float dy2,
+                                         float radius)
+{
+    for (int i = 0; i < n; i++) {
+        float dx = (float) (px + i) + 0.5f - cx;
+        cov[i] = iui_raster_sdf_cov_u8(sqrtf(dx * dx + dy2) - radius);
+    }
+}
+
+/* Blend the pixels [@x0, @x1) of row @py whose coverage is the signed distance
+ * to a circle of @radius about (@cx, @cy): a filled disc's edge. @dy2 is the
+ * squared vertical distance of the row's pixel centers to @cy. Pixels outside
+ * the clip are left alone.
+ */
+static inline void iui_raster_circle_edge(iui_raster_ctx_t *r,
+                                          int x0,
+                                          int x1,
+                                          int py,
+                                          float cx,
+                                          float dy2,
+                                          float radius,
+                                          uint32_t color)
+{
+    if (x0 < r->clip_min_x)
+        x0 = r->clip_min_x;
+    if (x1 > r->clip_max_x)
+        x1 = r->clip_max_x;
+    for (int run = x0; run < x1;) {
+        int n = x1 - run < IUI_RASTER_SPAN_RUN ? x1 - run : IUI_RASTER_SPAN_RUN;
+        uint8_t cov[IUI_RASTER_SPAN_RUN];
+        iui_raster_circle_cov(cov, run, n, cx, dy2, radius);
+        iui_raster_blend_clipped(r, run, n, py, color, cov);
+        run += n;
+    }
+}
+
+/* floorf() and ceilf() as integers, for values that fit an int, without a call
+ * to the math library
+ */
+static inline int iui_raster_floor_i(float v)
+{
+    int i = (int) v;
+    return i - (v < (float) i);
+}
+
+static inline int iui_raster_ceil_i(float v)
+{
+    int i = (int) v;
+    return i + (v > (float) i);
+}
+
+/* The columns that a row of a circle of @radius about x = @cx touches. @dy2 is
+ * the squared vertical distance of the row's pixel centers to the center. The
+ * pixel centers nearer than radius - 0.5 are solid, those farther than radius +
+ * 0.5 are outside, and the rest are the edge.
+ *
+ * The columns [*first, *end) are not outside.
+ *
+ * Returns true when the row has a solid core, the columns [*in_first,
+ * *in_last]; the edge is then the rest.
+ */
+static inline bool iui_raster_circle_row(float cx,
+                                         float dy2,
+                                         float radius,
+                                         int *first,
+                                         int *end,
+                                         int *in_first,
+                                         int *in_last)
+{
+    float outer = radius + 0.5f, inner = radius - 0.5f;
+    float s_out = sqrtf(fmaxf(outer * outer - dy2, 0.0f));
+    *first = iui_raster_floor_i(cx - s_out - 0.5f);
+    *end = iui_raster_ceil_i(cx + s_out - 0.5f) + 1;
+    if (!(inner > 0.0f && dy2 < inner * inner))
+        return false;
+    float s_in = sqrtf(inner * inner - dy2);
+    *in_first = iui_raster_ceil_i(cx - s_in - 0.5f);
+    *in_last = iui_raster_floor_i(cx + s_in - 0.5f);
+    return *in_first <= *in_last;
+}
+
+/* The two corners of a row of a rounded box whose left edge is at @x, whose
+ * width is @w and whose corner circles have @radius: the row is @dy2 (squared)
+ * from the rows of the circle centers. Each corner has the coverage of its
+ * pixel centers' signed distance, the right one mirroring the left. Walks from
+ * the first pixel center within radius + 0.5 of a circle center to the first
+ * one inside radius - 0.5, which is solid: it takes no square root. Gives the
+ * number of pixels from each side that the caller must not fill, at most
+ * @reach.
+ */
+static inline int iui_raster_corner_row(iui_raster_ctx_t *r,
+                                        int x,
+                                        int w,
+                                        int py,
+                                        float dy2,
+                                        float radius,
+                                        int reach,
+                                        uint32_t color)
+{
+    float outer = radius + 0.5f, inner = radius - 0.5f;
+    float inner2 = inner > 0.0f ? inner * inner : -1.0f;
+    float s_out = sqrtf(fmaxf(outer * outer - dy2, 0.0f));
+    /* floor() of a value of at least -1 */
+    int col = (int) (radius - s_out + 0.5f) - 1;
+    if (col < 0)
+        col = 0;
+
+    while (col < reach) {
+        uint8_t cov[IUI_RASTER_SPAN_RUN], mirror[IUI_RASTER_SPAN_RUN];
+        int n = 0;
+        for (; n < IUI_RASTER_SPAN_RUN && col + n < reach; n++) {
+            float dx = (float) (col + n) + 0.5f - radius;
+            float d2 = dx * dx + dy2;
+            if (d2 < inner2) {
+                reach = col + n; /* the solid core starts here */
+                break;
+            }
+            cov[n] = iui_raster_sdf_cov_u8(sqrtf(d2) - radius);
+        }
+        for (int i = 0; i < n; i++)
+            mirror[i] = cov[n - 1 - i];
+        iui_raster_blend_clipped(r, x + col, n, py, color, cov);
+        iui_raster_blend_clipped(r, x + w - col - n, n, py, color, mirror);
+        col += n;
+    }
+    return reach;
+}
+
 /* Fill rounded rectangle with anti-aliased corners */
 static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
                                            float fx,
@@ -905,75 +1093,30 @@ static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
     if (radius > (float) h / 2.0f)
         radius = (float) h / 2.0f;
 
-    float r2 = radius * radius;
-    int ir = (int) ceilf(radius);
+    /* A corner is the part of a quarter circle about (x + radius, y + radius)
+     * whose pixel centers lie on the outer side of the center; the rest of the
+     * row is solid. The box has whole-pixel edges, so no other edge needs
+     * coverage. A corner never reaches past the middle column.
+     */
+    int reach = (int) floorf(radius + 0.5f);
+    if (reach > w / 2)
+        reach = w / 2;
+    float far_c = (float) h - radius;
 
     /* Only the rows inside the clip are walked */
     int first = iui_raster_clamp_i64((int64_t) r->clip_min_y - y, 0, h);
     int end = iui_raster_clamp_i64((int64_t) r->clip_max_y - y, 0, h);
     for (int row = first; row < end; row++) {
         int line_y = y + row;
-        int x_start = x;
-        int x_end = x + w - 1;
-        float aa_left = 0.0f, aa_right = 0.0f;
-
-        if (row < ir) {
-            /* Top rounded corners */
-            float dy = radius - (float) row - 0.5f;
-            if (dy > 0.0f) {
-                float dy2 = dy * dy;
-                if (dy2 < r2) {
-                    float dx = sqrtf(r2 - dy2);
-                    float inset_f = radius - dx;
-                    int inset = (int) floorf(inset_f);
-                    aa_left = inset_f - (float) inset;
-                    aa_right = aa_left;
-                    if (inset >= 0) {
-                        x_start = x + inset + 1;
-                        x_end = x + w - 1 - inset - 1;
-                    }
-                } else {
-                    continue;
-                }
-            }
-        } else if (row >= h - ir) {
-            /* Bottom rounded corners */
-            float dy = (float) row - (float) (h - 1) + radius - 0.5f;
-            if (dy > 0.0f) {
-                float dy2 = dy * dy;
-                if (dy2 < r2) {
-                    float dx = sqrtf(r2 - dy2);
-                    float inset_f = radius - dx;
-                    int inset = (int) floorf(inset_f);
-                    aa_left = inset_f - (float) inset;
-                    aa_right = aa_left;
-                    if (inset >= 0) {
-                        x_start = x + inset + 1;
-                        x_end = x + w - 1 - inset - 1;
-                    }
-                } else {
-                    continue;
-                }
-            }
-        }
-
-        if (x_start <= x_end)
-            iui_raster_hline(r, x_start, x_end, line_y, color);
-
-        if (aa_left > 0.01f && x_start > x)
-            iui_raster_pixel_aa(r, x_start - 1, line_y, color, 1.0f - aa_left);
-        if (aa_right > 0.01f && x_end < x + w - 1)
-            iui_raster_pixel_aa(r, x_end + 1, line_y, color, 1.0f - aa_right);
+        float mid = (float) row + 0.5f;
+        float dy = fmaxf(fmaxf(radius - mid, mid - far_c), 0.0f);
+        int core = 0;
+        if (dy > 0.0f)
+            core = iui_raster_corner_row(r, x, w, line_y, dy * dy, radius,
+                                         reach, color);
+        if (core <= w - 1 - core)
+            iui_raster_hline(r, x + core, x + w - 1 - core, line_y, color);
     }
-}
-
-/* Coverage of a pixel whose center lies at signed distance @a d from a shape
- * boundary, negative inside: the anti-aliasing rule of the header comment.
- */
-static inline float iui_raster_sdf_coverage(float d)
-{
-    float c = 0.5f - d;
-    return c < 0.0f ? 0.0f : (c > 1.0f ? 1.0f : c);
 }
 
 /* A stroke is at least this wide, so it covers a pixel center at all */
@@ -1114,7 +1257,9 @@ static inline void iui_raster_line(iui_raster_ctx_t *r,
     iui_raster_capsule(r, x0, y0, x1, y1, width * 0.5f, color);
 }
 
-/* Fill circle with anti-aliased edges */
+/* Fill circle: the coverage of each pixel comes from its center's signed
+ * distance to the boundary, as for a stroke
+ */
 static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
                                           float cx,
                                           float cy,
@@ -1126,45 +1271,30 @@ static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
         !(fabsf(cy) < IUI_RASTER_COORD_LIMIT))
         return;
 
-    float r2 = radius * radius;
-    int ir = (int) ceilf(radius);
-
     /* Only the rows inside the clip are walked */
-    int first =
-        iui_raster_clamp_i64((int64_t) r->clip_min_y - (int) cy, -ir, ir + 1);
-    int last = iui_raster_clamp_i64((int64_t) r->clip_max_y - 1 - (int) cy,
-                                    -ir - 1, ir);
-    for (int y = first; y <= last; y++) {
-        float fy = (float) y;
-        float dy2 = fy * fy;
-
-        if (dy2 > r2)
+    int y0 = iui_raster_clamp_i64((int64_t) floorf(cy - radius - 1.0f),
+                                  r->clip_min_y, r->clip_max_y);
+    int y1 = iui_raster_clamp_i64((int64_t) ceilf(cy + radius + 1.0f),
+                                  r->clip_min_y, r->clip_max_y);
+    for (int py = y0; py < y1; py++) {
+        float dy = (float) py + 0.5f - cy;
+        float dy2 = dy * dy;
+        float outer = radius + 0.5f;
+        if (dy2 >= outer * outer)
             continue;
 
-        float x_extent = sqrtf(r2 - dy2);
-        float left_edge = cx - x_extent;
-        float right_edge = cx + x_extent;
-
-        int x_left = (int) floorf(left_edge);
-        int x_right = (int) ceilf(right_edge);
-        int iy = (int) cy + y;
-
-        float left_coverage = 1.0f - (left_edge - (float) x_left);
-        float right_coverage = right_edge - floorf(right_edge);
-
-        if (left_coverage > 1.0f)
-            left_coverage = 1.0f;
-        if (right_coverage > 1.0f)
-            right_coverage = 1.0f;
-
-        if (left_coverage > 0.01f)
-            iui_raster_pixel_aa(r, x_left, iy, color, left_coverage);
-
-        if (x_left + 1 <= x_right - 1)
-            iui_raster_hline(r, x_left + 1, x_right - 1, iy, color);
-
-        if (x_right != x_left && right_coverage > 0.01f)
-            iui_raster_pixel_aa(r, x_right, iy, color, right_coverage);
+        int first, end, in_first, in_last;
+        bool solid = iui_raster_circle_row(cx, dy2, radius, &first, &end,
+                                           &in_first, &in_last);
+        if (solid) {
+            iui_raster_circle_edge(r, first, in_first, py, cx, dy2, radius,
+                                   color);
+            iui_raster_hline(r, in_first, in_last, py, color);
+            iui_raster_circle_edge(r, in_last + 1, end, py, cx, dy2, radius,
+                                   color);
+        } else {
+            iui_raster_circle_edge(r, first, end, py, cx, dy2, radius, color);
+        }
     }
 }
 

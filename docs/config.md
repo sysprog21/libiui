@@ -445,7 +445,7 @@ each module and feature after them.
 |--------------|---------------|
 | `minimal.flash` | 39370 |
 | `minimal.ram` | 8400 |
-| `full.flash` | 49100 |
+| `full.flash` | 49850 |
 | `full.ram` | 34050 |
 | `replay.flash` | 80400 |
 | `replay.ram` | 32200 |
