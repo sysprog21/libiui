@@ -11,8 +11,11 @@
  * The rule of iui_path_curve_to() is compared with the fixed rule it replaced
  * (0.15 segments per pixel of control polygon, 4 to 12) on segments and on the
  * pixels of a stroke that differ from a 200-segment reference by more than 0.1.
- * Set IUI_FLATTEN_TABLE=1 to print the table; docs/curve-flattening.md holds
- * it.
+ * A candidate is measured next to them: the bound computed on each half of the
+ * cubic after one de Casteljau split, each half cut into its own number of
+ * equal steps. It must keep the tolerance; the table shows its segments, error
+ * and time against the rule in use. Set IUI_FLATTEN_TABLE=1 to print the table;
+ * docs/curve-flattening.md holds it.
  */
 
 #include <stdlib.h>
@@ -47,6 +50,29 @@ static int flat_old_segments(const double *p, double s)
     double n = len * s * 0.15;
     n = n < 4.0 ? 4.0 : (n > 12.0 ? 12.0 : n);
     return (int) n;
+}
+
+/* Steps of each half of the cubic p0..p3 after a split at t = 1/2. The second
+ * differences of the left half are a/4 and (a + b)/8, those of the right half
+ * (a + b)/8 and b/4, with a = p0 - 2 p1 + p2 and b = p1 - 2 p2 + p3; each half
+ * is cut into ceil(sqrt(0.75 * M / tolerance)) steps of its own parameter (at
+ * least 1), so the polyline stays within the tolerance of each half.
+ */
+static void flat_half_counts(const float *q, int *nl, int *nr)
+{
+    float ax = q[0] - 2 * q[2] + q[4], ay = q[1] - 2 * q[3] + q[5];
+    float bx = q[2] - 2 * q[4] + q[6], by = q[3] - 2 * q[5] + q[7];
+    float a2 = ax * ax + ay * ay, b2 = bx * bx + by * by;
+    float cx = ax + bx, cy = ay + by, c2 = (cx * cx + cy * cy) * 0.25f;
+    float ml2 = (a2 > c2 ? a2 : c2) * (1.0f / 16.0f);
+    float mr2 = (b2 > c2 ? b2 : c2) * (1.0f / 16.0f);
+    float k = 0.75f / IUI_FLATTEN_TOLERANCE;
+    float n[2] = {ceilf(sqrtf(k * sqrtf(ml2))), ceilf(sqrtf(k * sqrtf(mr2)))};
+    int cap = IUI_FLATTEN_MAX_SEGMENTS / 2;
+    for (int i = 0; i < 2; i++)
+        n[i] = n[i] >= (float) cap ? (float) cap : (n[i] >= 1.0f ? n[i] : 1.0f);
+    *nl = (int) n[0];
+    *nr = (int) n[1];
 }
 
 static void flat_at(const double *p, double t, double *x, double *y)
@@ -122,6 +148,23 @@ static void flat_poly(const double *p, double s, int n, double *xs, double *ys)
         flat_at(q, (double) i / n, &xs[i], &ys[i]);
 }
 
+/* The curve p scaled by @a s, its halves cut into @a nl and @a nr steps */
+static void flat_half_poly(const double *p,
+                           double s,
+                           int nl,
+                           int nr,
+                           double *xs,
+                           double *ys)
+{
+    double q[8];
+    for (int i = 0; i < 8; i++)
+        q[i] = p[i] * s;
+    for (int i = 0; i <= nl; i++)
+        flat_at(q, 0.5 * i / nl, &xs[i], &ys[i]);
+    for (int i = 1; i <= nr; i++)
+        flat_at(q, 0.5 + 0.5 * i / nr, &xs[nl + i], &ys[nl + i]);
+}
+
 /* The control points of the curve scaled by @a s, as the port sees them */
 static int flat_new_segments(const double *p, double s)
 {
@@ -138,16 +181,14 @@ static volatile float flat_sink;
 
 static uint32_t fb[FLAT_W * FLAT_H];
 
-/* Stroke the polyline of @a n steps into fb, 1 px wide */
-static void flat_stroke(const double *p, double s, int n)
+/* Stroke the polyline of @a n steps (n + 1 points) into fb, 1 px wide */
+static void flat_stroke_points(const double *xs, const double *ys, int n)
 {
     static iui_path_state_t path;
     iui_raster_ctx_t r;
-    double xs[201], ys[201];
     iui_raster_setup(&r, fb, FLAT_W, FLAT_H, 0);
     iui_raster_clear(&r, 0xFF000000);
     iui_path_init(&path);
-    flat_poly(p, s, n, xs, ys);
     for (int i = 0; i <= n; i++) {
         if (i == 0)
             iui_path_move_to(&path, (float) xs[i] + 8.0f, (float) ys[i] + 8.0f);
@@ -157,15 +198,15 @@ static void flat_stroke(const double *p, double s, int n)
     iui_raster_path_stroke(&r, &path, 1.0f, 0xFFFFFFFF);
 }
 
-/* Pixels of the stroke of @a n steps that differ from @a ref, the stroke of 200
- * steps, by more than 0.1 (26 of 255) in a channel
+/* Pixels of the stroke of the polyline of @a n steps that differ from @a ref,
+ * the stroke of 200 equal steps, by more than 0.1 (26 of 255) in a channel
  */
-static int flat_pixel_diff(const double *p,
-                           double s,
+static int flat_pixel_diff(const double *xs,
+                           const double *ys,
                            int n,
                            const uint32_t *ref)
 {
-    flat_stroke(p, s, n);
+    flat_stroke_points(xs, ys, n);
     int bad = 0;
     for (int i = 0; i < FLAT_W * FLAT_H; i++) {
         int d = 0;
@@ -179,10 +220,12 @@ static int flat_pixel_diff(const double *p,
     return bad;
 }
 
+enum { FLAT_OLD, FLAT_NEW, FLAT_HALVES, FLAT_RULES };
+
 /* Nanoseconds to pick the segment count and evaluate the points, the same float
- * evaluation for both rules, for the table
+ * evaluation for every rule, for the table
  */
-static double flat_cost_ns(const double *p, double s, bool old_rule)
+static double flat_cost_ns(const double *p, double s, int rule)
 {
     float q[8], sink = 0.0f;
     enum { CALLS = 20000 };
@@ -191,10 +234,16 @@ static double flat_cost_ns(const double *p, double s, bool old_rule)
     clock_t a = clock();
     for (int c = 0; c < CALLS; c++) {
         q[2] += 1e-6f; /* the count cannot be hoisted */
-        int n = old_rule ? flat_old_segments(p, *(volatile const double *) &s)
-                         : iui_path_curve_segments(q[0], q[1], q[2], q[3], q[4],
-                                                   q[5], q[6], q[7],
-                                                   IUI_PORT_MAX_PATH_POINTS);
+        int n, nr;
+        if (rule == FLAT_OLD) {
+            n = flat_old_segments(p, *(volatile const double *) &s);
+        } else if (rule == FLAT_NEW) {
+            n = iui_path_curve_segments(q[0], q[1], q[2], q[3], q[4], q[5],
+                                        q[6], q[7], IUI_PORT_MAX_PATH_POINTS);
+        } else {
+            flat_half_counts(q, &n, &nr);
+            n += nr;
+        }
         for (int i = 1; i <= n; i++) {
             float t = (float) i / (float) n, mt = 1.0f - t;
             sink += mt * mt * mt * q[0] + 3 * mt * mt * t * q[2] +
@@ -205,6 +254,12 @@ static double flat_cost_ns(const double *p, double s, bool old_rule)
     }
     flat_sink = sink;
     return (double) (clock() - a) * 1e9 / CLOCKS_PER_SEC / CALLS;
+}
+
+static int flat_cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *) a, y = *(const double *) b;
+    return (x > y) - (x < y);
 }
 
 /* Fewest equal parameter steps that keep the error within the tolerance */
@@ -224,10 +279,16 @@ static void test_flatten_error_bound(void)
     TEST(flatten_error_bound);
     static uint32_t ref[FLAT_W * FLAT_H];
     bool table = getenv("IUI_FLATTEN_TABLE") != NULL;
+    /* Per rule: segments, largest error and the time of every case */
+    static const char *const rule_names[FLAT_RULES] = {"old", "current",
+                                                       "halves"};
+    int total[FLAT_RULES] = {0};
+    double worst[FLAT_RULES] = {0}, ns[FLAT_RULES][FLAT_N * 3];
+    int fewest_total = 0;
     if (table)
         printf(
             "\ncurve      scale   fewest |   old: n   err   px   ns |   new: n "
-            "  err   px   ns\n");
+            "  err   px   ns | halves: n   err   px   ns\n");
     for (int c = 0; c < FLAT_N; c++) {
         for (int s = 1; s <= 3; s++) {
             const double *p = flat_curves[c].p;
@@ -256,20 +317,55 @@ static void test_flatten_error_bound(void)
                 ASSERT_TRUE(fabs((double) path.points_x[i] - xs[i]) < 0.01);
                 ASSERT_TRUE(fabs((double) path.points_y[i] - ys[i]) < 0.01);
             }
+
+            /* The candidate: each half of the split keeps the tolerance */
+            float qf[8];
+            for (int i = 0; i < 8; i++)
+                qf[i] = (float) q[i];
+            int nl, nr;
+            flat_half_counts(qf, &nl, &nr);
+            double hxs[FLAT_PTS], hys[FLAT_PTS];
+            flat_half_poly(p, s, nl, nr, hxs, hys);
+            double err_half = flat_error(q, hxs, hys, nl + nr);
+            ASSERT_TRUE(err_half <= IUI_FLATTEN_TOLERANCE + 0.01);
+
             if (table) {
-                flat_stroke(p, s, 200);
+                int fewest = flat_needed(q), n[FLAT_RULES] = {no, nn, nl + nr};
+                double rxs[FLAT_RULES][FLAT_PTS], rys[FLAT_RULES][FLAT_PTS];
+                double err[FLAT_RULES] = {0, err_new, err_half};
+                flat_poly(p, s, no, rxs[FLAT_OLD], rys[FLAT_OLD]);
+                err[FLAT_OLD] = flat_error(q, rxs[FLAT_OLD], rys[FLAT_OLD], no);
+                memcpy(rxs[FLAT_NEW], xs, sizeof(xs));
+                memcpy(rys[FLAT_NEW], ys, sizeof(ys));
+                memcpy(rxs[FLAT_HALVES], hxs, sizeof(hxs));
+                memcpy(rys[FLAT_HALVES], hys, sizeof(hys));
+                double ref_xs[201], ref_ys[201];
+                flat_poly(p, s, 200, ref_xs, ref_ys);
+                flat_stroke_points(ref_xs, ref_ys, 200);
                 memcpy(ref, fb, sizeof(ref));
-                double oxs[FLAT_PTS], oys[FLAT_PTS];
-                flat_poly(p, s, no, oxs, oys);
-                double err_old = flat_error(q, oxs, oys, no);
-                printf(
-                    "%-9s %3dx   %5d | %8d %5.3f %4d %4.0f | %8d %5.3f %4d "
-                    "%4.0f\n",
-                    flat_curves[c].name, s, flat_needed(q), no, err_old,
-                    flat_pixel_diff(p, s, no, ref), flat_cost_ns(p, s, true),
-                    nn, err_new, flat_pixel_diff(p, s, nn, ref),
-                    flat_cost_ns(p, s, false));
+                int col = c * 3 + s - 1;
+                fewest_total += fewest;
+                printf("%-9s %3dx   %5d |", flat_curves[c].name, s, fewest);
+                for (int r = 0; r < FLAT_RULES; r++) {
+                    ns[r][col] = flat_cost_ns(p, s, r);
+                    total[r] += n[r];
+                    worst[r] = err[r] > worst[r] ? err[r] : worst[r];
+                    printf(" %8d %5.3f %4d %4.0f |", n[r], err[r],
+                           flat_pixel_diff(rxs[r], rys[r], n[r], ref),
+                           ns[r][col]);
+                }
+                printf("\n");
             }
+        }
+    }
+    if (table) {
+        printf("\nover the %d cases   segments  largest error  median ns\n",
+               FLAT_N * 3);
+        printf("fewest              %8d\n", fewest_total);
+        for (int r = 0; r < FLAT_RULES; r++) {
+            qsort(ns[r], FLAT_N * 3, sizeof(double), flat_cmp_double);
+            printf("%-18s  %8d  %13.3f  %9.0f\n", rule_names[r], total[r],
+                   worst[r], ns[r][FLAT_N * 3 / 2]);
         }
     }
     PASS();
