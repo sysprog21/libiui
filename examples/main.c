@@ -31,6 +31,17 @@ typedef struct {
     bool running; /* cleared to leave the native loop */
 } app_t;
 
+/* Release the demos, the UI buffer and the port, once */
+static void app_shutdown(app_t *app)
+{
+    demos_shutdown();
+    free(app->iui_buffer);
+    app->iui_buffer = NULL;
+    g_iui_port.shutdown(app->port);
+    app->port = NULL;
+    app->ui = NULL;
+}
+
 /* Frame callback. Called from the native loop or emscripten_set_main_loop_arg
  */
 static void app_frame(void *arg)
@@ -43,7 +54,11 @@ static void app_frame(void *arg)
     if (!g_iui_port.poll_events(port)) {
         app->running = false;
 #ifdef __EMSCRIPTEN__
+        /* emscripten_set_main_loop_arg() with simulate_infinite_loop never
+         * returns to main(), so the browser loop releases everything itself
+         */
         emscripten_cancel_main_loop();
+        app_shutdown(app);
 #endif
         return;
     }
@@ -142,9 +157,7 @@ int main(int argc, char *argv[])
     while (app.running)
         app_frame(&app);
 
-    demos_shutdown();
-    free(app.iui_buffer);
-    g_iui_port.shutdown(app.port);
+    app_shutdown(&app);
 #endif
 
     return 0;
