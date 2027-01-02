@@ -272,8 +272,8 @@ typedef struct {
     /* Draw calls by kind, for profiling: single pixels (iui_raster_pixel and
      * iui_raster_pixel_aa calls that pass the clip), horizontal spans
      * (iui_raster_hline, including the rows of a fill) and rectangle fills
-     * (iui_raster_fill_rect). Line strokes write their pixels directly and
-     * only add to pixels_drawn.
+     * requested (every iui_raster_fill_rect call, clipped away or not). Line
+     * strokes write their pixels directly and only add to pixels_drawn.
      */
     uint64_t pixel_calls, span_calls, fill_calls;
 } iui_raster_ctx_t;

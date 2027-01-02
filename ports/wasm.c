@@ -328,6 +328,7 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
                                 iui_button, down != 0, (float) x, (float) y);
 }
 
+/* Scroll deltas carry the sign of IUI_INPUT_SCROLL (include/iui.h) */
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_scroll(float dx, float dy)
 {

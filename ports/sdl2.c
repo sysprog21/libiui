@@ -329,12 +329,11 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
                 /* SDL's x is positive to the right, the library's to the
                  * left; a flipped (natural) device reverses both axes.
                  */
-                if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-                    wx = -wx;
-                    wy = -wy;
-                }
-                ctx->queued_input.scroll_x -= wx * IUI_PORT_WHEEL_STEP;
-                ctx->queued_input.scroll_y += wy * IUI_PORT_WHEEL_STEP;
+                float dir = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
+                                ? -1.f
+                                : 1.f;
+                ctx->queued_input.scroll_x -= dir * wx * IUI_PORT_WHEEL_STEP;
+                ctx->queued_input.scroll_y += dir * wy * IUI_PORT_WHEEL_STEP;
             }
             break;
         }

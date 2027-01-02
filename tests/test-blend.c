@@ -513,9 +513,6 @@ static void test_rgb565_shadow_quality(void)
     PASS();
 }
 
-/* The layout rules: 2-byte pixels, a stride that holds a row and a whole number
- * of pixels, and an aligned buffer
- */
 /* Draw calls are counted by kind: clipped pixels, spans (each row of a fill
  * too) and fills
  */
@@ -539,6 +536,9 @@ static void test_raster_call_counters(void)
     PASS();
 }
 
+/* The layout rules: 2-byte pixels, a stride that holds a row and a whole number
+ * of pixels, and an aligned buffer
+ */
 static void test_rgb565_layout(void)
 {
     TEST(rgb565_layout);

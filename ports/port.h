@@ -81,7 +81,7 @@ typedef struct {
     uint8_t mouse_released;   /* bitfield of iui_mouse_button_t */
     iui_key_code_t key;       /* Key code or IUI_KEY_NONE (0) */
     uint32_t text;            /* Unicode codepoint for text input or 0 */
-    float scroll_x, scroll_y; /* Horizontal/Vertical scroll delta */
+    float scroll_x, scroll_y; /* Scroll delta, signed as IUI_INPUT_SCROLL */
     uint8_t modifiers;        /* iui_modifier_t flags for the queued key */
     /* Set by iui_port_queue_button(): */
     uint8_t released_first; /* released before mouse_pressed (earlier click) */

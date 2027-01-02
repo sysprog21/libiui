@@ -12,7 +12,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-modules check-module-matrix \
-              check-parity check-claim check-syms check-gen check-help \
+              check-parity check-wasm-glue check-claim check-syms check-gen check-help \
               config defconfig oldconfig savedefconfig gen-md3 indent \
               libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
@@ -37,6 +37,7 @@ HELP.check-docs := Check docs/api-map.md against the public API
 HELP.check-modules := Check the module table against the tree
 HELP.check-module-matrix := Build the library with each module off alone
 HELP.check-parity := Replay scripted input on each port and compare frames and logs
+HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
 HELP.check-gen := Check the generated MD3 files are up to date

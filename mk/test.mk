@@ -85,6 +85,17 @@ check-parity: $(T)/libiui.a
 	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
 	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)'
 
+# The browser glue of assets/web/iui-wasm.js, run under node without a browser.
+# Skipped with a message when node is not installed.
+check-wasm-glue:
+	@echo ""
+	@echo "=== Running WebAssembly glue tests ==="
+	@if command -v node >/dev/null 2>&1; then \
+	    node tests/test-wasm-glue.js; \
+	else \
+	    echo "node not found: skipping the WebAssembly glue tests"; \
+	fi
+
 # Every source and test is in the module table, every module has its symbol
 check-modules:
 	@sh scripts/check-modules.sh
@@ -108,11 +119,12 @@ check-syms:
 
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs \
-       check-modules check-claim check-syms check-help check-parity
+       check-modules check-claim check-syms check-help check-parity \
+       check-wasm-glue
 	@echo ""
 	@echo "=== All tests passed ==="
 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-parity check-modules check-claim \
-        check-syms check-help check-module-matrix
+        check-syms check-help check-module-matrix check-wasm-glue

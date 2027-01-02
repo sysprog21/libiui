@@ -744,19 +744,17 @@ typedef struct {
     int pages;   /* 1 or 2 */
     bool full;   /* copy the whole frame */
     int history; /* previous frames whose ink bounds join this frame's */
+    bool gated;  /* must never leave a stale pixel: fails the run */
 } flush_policy_t;
 
 static const flush_policy_t g_policies[] = {
-    {"full", 1, true, 0},           {"ink", 1, false, 0},
-    {"ink+prev", 1, false, 1},      {"2pg ink+prev", 2, false, 1},
-    {"2pg ink+2prev", 2, false, 2},
+    {"full", 1, true, 0, true},           {"ink", 1, false, 0, false},
+    {"ink+prev", 1, false, 1, false},     {"2pg ink+prev", 2, false, 1, false},
+    {"2pg ink+2prev", 2, false, 2, true},
 };
 #define N_POLICIES (sizeof(g_policies) / sizeof(g_policies[0]))
 
 typedef struct {
-    double bytes;      /* copied per frame */
-    double stale_px;   /* stale pixels per frame after the copy */
-    int stale_frames;  /* frames with any stale pixel */
     uint32_t *page[2]; /* the display */
     irect_t hist[FLUSH_HISTORY_MAX];
 } flush_state_t;
@@ -1166,6 +1164,7 @@ int main(int argc, char **argv)
      * policies are measured, not gated.
      */
     for (size_t i = 0; i < n_flush; i++)
-        bad += flush[i].stale_frames[0] != 0 || flush[i].stale_frames[4] != 0;
+        for (size_t k = 0; k < N_POLICIES; k++)
+            bad += g_policies[k].gated && flush[i].stale_frames[k] != 0;
     return bad ? 1 : 0;
 }
