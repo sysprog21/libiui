@@ -1194,6 +1194,40 @@ static void test_search_view_end_reports_leaked_clips(void)
     PASS();
 }
 
+/* A viewport with no height is not rejected: it begins, clips everything and
+ * needs its end, which restores the clip stack and the region
+ */
+static void test_scroll_zero_height_viewport(void)
+{
+    TEST(scroll_zero_height_viewport);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    int depth = ctx->clip.depth;
+
+    /* An explicit 0 means the layout height, so take it with a negative size
+     * that leaves nothing
+     */
+    iui_rect_t vp = iui_scroll_begin(ctx, &scroll, 0.f, -ctx->layout.height);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(vp.width > 0.f);
+    ASSERT_EQ(vp.height, 0.f);
+    ASSERT_TRUE(ctx->active_scroll == &scroll);
+    ASSERT_EQ(ctx->clip.depth, depth + 1);
+    ASSERT_FALSE(iui_scroll_end(ctx, &scroll)); /* nothing to scroll */
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    ASSERT_EQ(ctx->clip.depth, depth);
+
+    /* The window then ends without a complaint */
+    iui_end_window(ctx);
+    ASSERT_STATUS_OK(ctx);
+    free(buffer);
+    PASS();
+}
+
 /* Caller errors: a status and no effect, in debug and release alike */
 static void test_misuse_scroll_and_grid(void)
 {
@@ -1409,6 +1443,7 @@ void run_overflow_tests(void)
 #endif
     test_search_query_limit_is_not_an_error();
     test_search_view_end_reports_leaked_clips();
+    test_scroll_zero_height_viewport();
     test_misuse_scroll_and_grid();
     test_misuse_nested_grid_and_table();
     test_misuse_unbalanced_at_window_and_frame_end();

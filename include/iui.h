@@ -2611,8 +2611,12 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options);
  *
  * Returns the content bounds rect (for drawing scrollbar or other purposes). A
  * nested begin, or a view_w wider than the layout, begins nothing: it returns
- * an empty rect and sets IUI_ERR_MISUSE. Call iui_scroll_end() only after a
- * begin that returned a non-empty rect: after a rejected nested begin on the
+ * an empty rect and sets IUI_ERR_MISUSE. A viewport with no height (or no
+ * width, when the layout has none left) is not rejected: it begins, returns a
+ * rect with that side zero and clips everything, and needs its
+ * iui_scroll_end(). Call iui_scroll_end() after every begin that was not
+ * rejected (nested, too wide, or a full clip stack; the status is kept for the
+ * frame, so test the call's own result): after a rejected nested begin on the
  * same state, iui_scroll_end() ends the outer region (a different state is
  * ignored and returns false).
  */

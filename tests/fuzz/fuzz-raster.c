@@ -17,8 +17,10 @@
  * sees any access past it; UBSan sees the float-to-int conversions and integer
  * overflows. Beyond that, after every call every byte outside the clip
  * rectangle (and every byte of row padding) is what it was before the call, and
- * the clip rectangle stays inside the band. A call that does not return within
- * the per-input timeout is a finding too (make fuzz passes -timeout=2).
+ * the clip rectangle stays inside the band. A call that moves the band or sets
+ * the clip leaves every byte as it was, and a clear writes pixels only. A call
+ * that does not return within the per-input timeout is a finding too (make fuzz
+ * passes -timeout=2).
  */
 
 #include <stdio.h>
@@ -176,10 +178,10 @@ static void raster_op(iui_raster_ctx_t *r, fz_in *in)
     }
 }
 
-/* Whether the op just read clears the whole band: it ignores the clip */
-static bool op_is_clear(const fz_in *in)
+/* The op about to be read: the fz_u8() that picks it is the next byte */
+static int next_op(const fz_in *in)
 {
-    return fz_left(in) > 0 && in->p[0] % 15 == 14;
+    return fz_left(in) > 0 ? in->p[0] % 15 : -1;
 }
 
 static void run_geometry(fz_in *in)
@@ -208,23 +210,24 @@ static void run_geometry(fz_in *in)
         abort();
     for (int i = 0; i < MAX_OPS && fz_left(in) > 0; i++) {
         memcpy(before, fb, stride * (size_t) rows);
-        bool clear = op_is_clear(in);
+        int op = next_op(in);
+        bool clear = op == 14;
+        bool moves_only = op >= 11 && op <= 13; /* clip and band calls */
         int x0 = r.clip_min_x, y0 = r.clip_min_y, x1 = r.clip_max_x,
             y1 = r.clip_max_y;
         int band0 = r.band_y0, band1 = iui_raster_band_end(&r);
         raster_op(&r, in);
         check_clip(&r);
-        if (band0 != r.band_y0) {
-            /* The band moved: the storage now holds other rows */
-            continue;
-        }
-        if (clear)
-            check_outside(&r, before, 0, band0, r.width, band1);
-        else if (x0 == r.clip_min_x && y0 == r.clip_min_y &&
-                 x1 == r.clip_max_x && y1 == r.clip_max_y)
-            check_outside(&r, before, x0, y0, x1, y1);
-        else /* a clip call: nothing may be drawn */
+
+        /* A clip or band call draws nothing; after a band move the storage is
+         * the same bytes, read as other rows
+         */
+        if (moves_only || band0 != r.band_y0)
             check_outside(&r, before, 0, 0, 0, 0);
+        else if (clear)
+            check_outside(&r, before, 0, band0, r.width, band1);
+        else
+            check_outside(&r, before, x0, y0, x1, y1);
     }
     free(before);
     free(fb);
@@ -249,7 +252,7 @@ static void run_surface(fz_in *in)
         memcpy(before, s.pixels, bytes);
         int x0 = s.raster.clip_min_x, y0 = s.raster.clip_min_y,
             x1 = s.raster.clip_max_x, y1 = s.raster.clip_max_y;
-        bool clips = false;
+        bool clips = false, begins = false;
         uint32_t color = fz_u32(in);
         switch (fz_u8(in) % 8) {
         case 0: {
@@ -306,14 +309,19 @@ static void run_surface(fz_in *in)
         }
         case 6:
             iui_sw_surface_begin(&s, color);
-            clips = true;
+            begins = true;
             break;
         default:
             iui_sw_set_clip_rect(0, 0, UINT16_MAX, UINT16_MAX, &s);
             clips = true;
         }
         check_clip(&s.raster);
-        if (!clips)
+        if (begins) /* clears the band, padding stays */
+            check_outside(&s.raster, before, 0, s.raster.band_y0,
+                          s.raster.width, iui_raster_band_end(&s.raster));
+        else if (clips) /* a clip call draws nothing */
+            check_outside(&s.raster, before, 0, 0, 0, 0);
+        else
             check_outside(&s.raster, before, x0, y0, x1, y1);
     }
     free(before);

@@ -19,7 +19,16 @@ FUZZ_TIME ?= 10
 FUZZ_CC ?= clang
 FUZZ_ARGS ?=
 
-override CC := $(FUZZ_CC)
+# The fuzz profile compiles with FUZZ_CC. CC from the environment is replaced;
+# CC on the command line would win over this assignment, so it is refused
+# unless it names the same compiler.
+ifeq ($(origin CC),command line)
+    ifneq ($(CC),$(FUZZ_CC))
+        $(error make fuzz: choose the compiler with FUZZ_CC, not CC)
+    endif
+else
+    CC := $(FUZZ_CC)
+endif
 
 FUZZ_INCS := include src tests ports
 FUZZ_SAN := -O1 -g -fsanitize=fuzzer-no-link,address,undefined \
