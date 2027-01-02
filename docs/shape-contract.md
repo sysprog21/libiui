@@ -111,5 +111,6 @@ stores it as one more command, so a stream recorded before still plays). Where
 it is missing, or with `CONFIG_FEATURE_LOADING_CONTOURS` off, the indicator
 keeps its lobed discs (`src/loading.c`). The symbol is on in the `tiny` preset: the
 outlines cost flash only in an image that draws the indicator, and binding the
-software renderer links its path fill (about 0.8 KB) in any image. The measured
-cost is in `docs/config.md`.
+software renderer links its path fill (about 0.8 KB) in any image that does not
+define `IUI_PORT_PATH_FILL` as 0 before including `port-sw.h`, as the Cortex-M4
+replay image does. The measured cost is in `docs/config.md`.

@@ -22,6 +22,12 @@
 /* Before iui.h, so the capacities match the library's */
 #include <iui_config.h>
 
+/* No replay scene draws a loading indicator, the only user of the path fill, so
+ * binding leaves it out of the image. A scene that did would draw its fallback
+ * form, and parity would show it.
+ */
+#define IUI_PORT_PATH_FILL 0
+
 #include "port-sw.h"
 #include "replay-wire.h"
 #include "semihost.h"

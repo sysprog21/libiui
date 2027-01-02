@@ -449,7 +449,7 @@ each module and feature after them.
 | `minimal.ram` | 8400 |
 | `full.flash` | 49850 |
 | `full.ram` | 34050 |
-| `replay.flash` | 81800 |
+| `replay.flash` | 80400 |
 | `replay.ram` | 32200 |
 
 ### Cost of each module and feature
