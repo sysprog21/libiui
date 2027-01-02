@@ -66,3 +66,4 @@ tools/kconfig
 # WebAssembly build artifacts
 assets/web/libiui_example.js
 assets/web/libiui_example.wasm
+__pycache__/

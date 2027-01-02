@@ -18,21 +18,13 @@ SYSROOT ?=
 # If PORT_WASM is selected in .config AND user didn't explicitly set CC,
 # automatically switch to emcc.
 
-# Skip auto-selection for clean targets
-CLEAN_TARGETS := clean distclean
-ifneq ($(filter $(CLEAN_TARGETS),$(MAKECMDGOALS)),)
-    _SKIP_EMCC_AUTO := 1
-endif
-
 ifeq ($(CONFIG_PORT_WASM),y)
     ifeq ($(origin CC),default)
         # Check if emcc is available
         EMCC_PATH := $(shell which emcc 2>/dev/null)
         ifneq ($(EMCC_PATH),)
             CC := emcc
-            ifneq ($(_SKIP_EMCC_AUTO),1)
-                $(info [libiui] Auto-selecting Emscripten for WebAssembly build)
-            endif
+            $(info [libiui] Auto-selecting Emscripten for WebAssembly build)
         else
             $(error CONFIG_PORT_WASM requires Emscripten. Please install emcc or run 'make config' to select a different backend.)
         endif
@@ -49,34 +41,15 @@ endif
 ifeq ($(origin AR),default)
     AR := $(CROSS_COMPILE)ar
 endif
-ifeq ($(origin RANLIB),default)
-    RANLIB := $(CROSS_COMPILE)ranlib
-endif
-ifeq ($(origin STRIP),default)
-    STRIP := $(CROSS_COMPILE)strip
-endif
-
-# Host toolchain (for build-time tools)
-HOSTCC  ?= cc
-HOSTAR  ?= ar
 
 # Detect compiler type from version string
 CC_VERSION := $(shell $(CC) --version 2>&1)
 
 CC_IS_EMCC  := $(if $(findstring emcc,$(CC_VERSION)),1,0)
-CC_IS_CLANG := $(if $(findstring clang,$(CC_VERSION)),1,0)
-# GCC detection: check for both "GCC" and "gcc" (case-insensitive match)
-CC_IS_GCC   := $(if $(or $(findstring GCC,$(CC_VERSION)),$(findstring gcc,$(CC_VERSION))),1,0)
-# Clang also contains "gcc" in some paths, so exclude if clang detected
-ifeq ($(CC_IS_CLANG),1)
-    CC_IS_GCC := 0
-endif
 
 # Emscripten overrides
 ifeq ($(CC_IS_EMCC),1)
-    AR     := emar
-    RANLIB := emranlib
-    STRIP  := emstrip
+    AR := emar
 endif
 
 # ============================================================================
@@ -132,6 +105,8 @@ else
 endif
 
 # Use override to preserve user-supplied CFLAGS/LDFLAGS
+CFLAGS ?=
+LDFLAGS ?=
 override CFLAGS := $(CFLAGS_BASE) $(KCONFIG_CFLAGS) $(CFLAGS)
 override LDFLAGS := -lm $(KCONFIG_LDFLAGS) $(LDFLAGS)
 

@@ -3,12 +3,14 @@
 #
 # Usage: scripts/check-preset.sh <preset>     (tiny, desktop, ...)
 #
-# The preset is configs/<preset>_defconfig. Its configuration header is
-# generated into .build/test-<preset>, which the test goals then use instead of
-# the default one, so the library and every test are built with the preset's
-# capacities. The headless and visual suites build their clients with the
-# default capacities, which iui_init() refuses against a library built with
-# other ones, so they are not run here.
+# The preset is configs/<preset>_defconfig. The test profile is built from its
+# capacities and options, plus what the tests need whatever the preset says (the
+# headless port, every module and demo: configs/test_defconfig), in its own
+# tree, $O/preset-<preset> (O defaults to .build), so the library and every
+# test are built with the preset's capacities. The headless and
+# visual suites build their clients with the default capacities, which
+# iui_init() refuses against a library built with other ones, so they are not
+# run here.
 
 set -eu
 
@@ -22,17 +24,13 @@ defconfig=configs/${preset}_defconfig
 	exit 2
 }
 
-dir=.build/test-$preset
-mkdir -p "$dir"
-cfg=$dir/config
-export KCONFIG_CONFIG=$cfg
-python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig "$defconfig" >/dev/null
-python3 tools/kconfig/genconfig.py --header-path "$dir/iui_config.h" configs/Kconfig >/dev/null
-unset KCONFIG_CONFIG
+tmp=$(mktemp "${TMPDIR:-/tmp}/preset.XXXXXX")
+trap 'rm -f "$tmp"' EXIT INT TERM
+# The lines of the test configuration win over those of the preset.
+awk 'NR == FNR { if (match($0, /CONFIG_[A-Z0-9_]+/)) seen[substr($0, RSTART, RLENGTH)] = 1; next }
+    !(match($0, /CONFIG_[A-Z0-9_]+/) && (substr($0, RSTART, RLENGTH) in seen))' \
+	configs/test_defconfig "$defconfig" >"$tmp"
+cat configs/test_defconfig >>"$tmp"
 
 echo "=== Running the unit suite on the $preset preset ==="
-# libiui_test is linked into the tree root whatever the build directory: drop
-# it before and after, so no goal runs a binary built for another preset.
-rm -f libiui_test
-trap 'rm -f libiui_test' EXIT
-make check-unit TEST_BUILD_DIR="$dir"
+make O="${O:-.build}/preset-$preset" TEST_DEFCONFIG="$tmp" check-unit

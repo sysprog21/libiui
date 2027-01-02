@@ -9,6 +9,7 @@
 #                       #define/#ifndef/#undef line
 #   kconfig:<name>      Kconfig symbol with no CONFIG_<name> user and no other
 #                       Kconfig symbol that mentions it
+#   make:<name>         make variable that nothing reads
 #   func:<name>         function declared in include/iui.h with no caller in
 #                       tests/, ports/ or examples/
 #
@@ -150,6 +151,37 @@ strip_comments $(find ports tests $(existing examples) \
 	grep -oE '(^|[^A-Za-z0-9_])iui_[a-z0-9_]+' | sed 's/^[^i]*//' |
 	sort -u >"$tmp/fn-refs"
 comm -23 "$tmp/fn-defs" "$tmp/fn-refs" | sed 's/^/func:/' >>"$tmp/found"
+
+# ---- make variables --------------------------------------------------------
+# Defined in Makefile or mk/*.mk (assignment or define) but named nowhere else
+# in the build files, scripts or CI.
+mkfiles="Makefile $(find mk -name '*.mk' | sort | tr '\n' ' ')"
+# shellcheck disable=SC2086
+cat $mkfiles >"$tmp/mk-all"
+sed -nE 's/^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)*([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*[:+?!]*=.*/\2/p;
+    s/^[[:space:]]*define[[:space:]]+([A-Za-z_][A-Za-z0-9_.-]*).*/\1/p' \
+	"$tmp/mk-all" | sort -u >"$tmp/mk-defs"
+# Text in which a name counts as used: everything but the left-hand sides.
+# shellcheck disable=SC2086
+{
+	sed -E 's/^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]*[:+?!]*=//;
+	    s/^[[:space:]]*define[[:space:]]+[A-Za-z_][A-Za-z0-9_.-]*//' "$tmp/mk-all"
+	cat $(find scripts .ci .github -type f ! -name dead-allow.txt ! -name find-dead.sh 2>/dev/null)
+	cat README.md CONTRIBUTING.md
+} >"$tmp/mk-uses"
+while IFS= read -r v; do
+	case $v in CONFIG_*) continue ;; esac
+	# Used by name, or one of a family read as PREFIX.$(key)
+	esc=$(printf '%s' "$v" | sed 's/[.]/[.]/g')
+	grep -qE "(^|[^A-Za-z0-9_.-])$esc([^A-Za-z0-9_-]|\$)" "$tmp/mk-uses" && continue
+	case $v in
+	*.*)
+		fam=$(printf '%s' "${v%.*}" | sed 's/[.]/[.]/g')
+		grep -qE "(^|[^A-Za-z0-9_.-])$fam[.]\\$[({]" "$tmp/mk-uses" && continue
+		;;
+	esac
+	echo "make:$v"
+done <"$tmp/mk-defs" >>"$tmp/found"
 
 sort -u "$tmp/found" -o "$tmp/found"
 

@@ -84,9 +84,10 @@ The test suite checks these values against constants taken from the specificatio
 
 ## Quick Start
 ```shell
-make                 # Build library and demo
+make                 # Build library and demo into .build/default
 make check           # Run unit and headless tests
-./libiui_example     # Interactive demo
+.build/default/libiui_example   # Interactive demo
+make install PREFIX=/usr/local   # libiui.a, headers and libiui.pc (DESTDIR honored)
 ```
 
 ## Configuration
@@ -288,10 +289,12 @@ make check-api            # Public function count within tests/api-budget.txt
 make check-docs           # docs/api-map.md lists every public function
 ```
 
-To run the tests under AddressSanitizer and UBSan, enable `CONFIG_SANITIZERS`
-(Build Options in `make config`) and run `make check`.
-The test targets use their own all-modules configuration under `.build/test`
-and never modify `.config`.
+To run the tests under AddressSanitizer and UBSan, run
+`make PROFILE=asan check`.
+Each profile (`default`, `test`, `bench`, `asan`) builds in its own tree,
+`.build/<profile>`, with its own generated `iui_config.h`. The test profiles use
+an all-modules configuration (`configs/test_defconfig`) and never read or modify
+`.config`; `make check bench` builds both without one affecting the other.
 
 ```shell
 make bench                # rendering benchmarks (see tests/bench-README.md)

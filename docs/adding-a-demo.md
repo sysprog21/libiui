@@ -25,8 +25,8 @@ nothing else changes when you add a demo.
    #endif
    ```
    The order of the list is the order of the toggles.
-4. **Add the file to the Makefile source list** (`libiui_example_files-...` in
-   `Makefile`), guarded by the same symbol.
+4. **Add the file to the Makefile source list** (`EXAMPLE_SRCS-...` in
+   `mk/sources.mk`), guarded by the same symbol.
 5. **Run `make check`.** It builds every demo, and `tests/test-examples.c` runs
    each registered demo (and the template) for a few frames on the headless
    port and fails if one draws nothing. Also run `scripts/check-demo-matrix.sh`

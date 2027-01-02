@@ -3,9 +3,6 @@
 # Suppress built-in rules and variables for reproducibility
 MAKEFLAGS += --no-builtin-rules --no-builtin-variables
 
-# Out-of-tree build support: make O=/path/to/build
-BUILD_DIR := $(if $(O),$(O),.build)
-
 # Verbosity control
 ifeq ($(V),1)
     Q :=
@@ -14,99 +11,47 @@ else
     MAKEFLAGS += --no-print-directory
 endif
 
-# Create build directory
-$(BUILD_DIR):
-	@mkdir -p $@
+# build-tree: compile a list of sources and link them into one output.
+#
+#   $(eval $(call build-tree,<root>,<name>,<output>,<sources>,<cflags>,
+#                            <includes>,<libs>,<inputs>,<config-header>))
+#
+#   root     directory that holds the object tree
+#   name     tree name; sets <root>/<name>.objs to the object list
+#   output   file to produce; a name ending in .a is archived, anything else
+#            is linked
+#   sources  .c files; objects go to <root>/<name>/<source path>.o, so two
+#            sources with the same basename never collide
+#   cflags   flags for this tree only
+#   includes directories for -I (the directory of the config header comes first)
+#   libs     link flags placed after the objects
+#   inputs   extra files linked in before libs; they are prerequisites too
+#   config   generated config header, then any file it derives from; every
+#            object depends on them, so a configuration change rebuilds the
+#            tree
+#
+# Each object writes a .d file next to it; it is read back at the bottom of
+# the expansion.
+define build-tree
+$(1)/$(2).objs := $(patsubst %.c,$(1)/$(2)/%.o,$(4))
 
-# Collect all objects for a target (simple version)
-# Uses flat structure: src/foo.c -> .build/foo.o
-# Example sources keep a subdirectory: their names (list.c, navigation.c) would
-# otherwise collide with src/.
-define src-to-obj
-$(if $(filter examples/%,$(1)),$(BUILD_DIR)/examples/,$(BUILD_DIR)/)$(notdir $(1:.c=.o))
-endef
+$$($(1)/$(2).objs): $(1)/$(2)/%.o: %.c $(9)
+	@echo "  CC      $$<"
+	@mkdir -p $$(@D)
+	$(Q)$$(CC) $$(CFLAGS) $(5) -I$$(dir $(firstword $(9))) $$(addprefix -I,$(6)) \
+	    -MMD -MP -MF $$(@:.o=.d) -c -o $$@ $$<
 
-define collect-objs
-$(foreach src,$(filter %.c,$($(1)_files-y)),$(call src-to-obj,$(src)))
-endef
-
-# Global include paths (collected from all targets)
-GLOBAL_INCLUDES := include src tests ports externals examples
-
-# Global extra CFLAGS (for SDL2, etc.) - set by Makefile before including this
-
-# Dependency generation flags
-DEPFLAGS = -MMD -MP -MF $(BUILD_DIR)/$(notdir $*).d
-
-# Configuration file dependency - rebuild when config changes
-# Use recursive assignment (=) so $(wildcard) evaluates at rule execution time,
-# not parse time. This handles 'make distclean check' correctly when .config
-# exists initially but gets deleted by distclean before check runs.
-CONFIG_DEPS = $(wildcard .config) src/iui_config.h
-
-# Pattern rules for different source directories
-# PREREQ_GENERATED can be set by main Makefile for code generation dependencies
-# CONFIG_DEPS ensures rebuild when configuration changes (port selection, etc.)
-$(BUILD_DIR)/%.o: src/%.c $(CONFIG_DEPS) | $(BUILD_DIR) $(PREREQ_GENERATED)
-	@echo "  CC      $<"
-	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) $(DEPFLAGS) \
-	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
-	    -c -o $@ $<
-
-$(BUILD_DIR)/%.o: tests/%.c $(CONFIG_DEPS) | $(BUILD_DIR) $(PREREQ_GENERATED)
-	@echo "  CC      $<"
-	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) $(DEPFLAGS) \
-	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
-	    -c -o $@ $<
-
-$(BUILD_DIR)/examples:
-	@mkdir -p $@
-
-$(BUILD_DIR)/examples/%.o: examples/%.c $(CONFIG_DEPS) | $(BUILD_DIR)/examples $(PREREQ_GENERATED)
-	@echo "  CC      $<"
-	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) \
-	    -MMD -MP -MF $(BUILD_DIR)/examples/$(notdir $*).d \
-	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
-	    -c -o $@ $<
-
-$(BUILD_DIR)/%.o: ports/%.c $(CONFIG_DEPS) | $(BUILD_DIR) $(PREREQ_GENERATED)
-	@echo "  CC      $<"
-	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) $(DEPFLAGS) \
-	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
-	    -c -o $@ $<
-
-# Static library rule generator
-define target.a-rules
-$(1)_objs := $(call collect-objs,$(1))
-
-$(1): TARGET_NAME := $(1)
-$(1): $$($(1)_objs)
+$(3): $$($(1)/$(2).objs) $(8)
+ifeq ($(suffix $(3)),.a)
 	@echo "  AR      $$@"
-	$(Q)$$(AR) rcs $$@ $$^
-
-endef
-
-# Executable rule generator
-define target-rules
-$(1)_objs := $(call collect-objs,$(1))
-
-$(1): TARGET_NAME := $(1)
-$(1): $$($(1)_objs) $$($(1)_depends-y)
+	@mkdir -p $$(@D)
+	$(Q)rm -f $$@
+	$(Q)$$(AR) rcs $$@ $$($(1)/$(2).objs)
+else
 	@echo "  LD      $$@"
-	$(Q)$$(CC) $$(CFLAGS) -o $$@ $$($(1)_objs) $$($(1)_ldflags-y) $$(LDFLAGS)
+	@mkdir -p $$(@D)
+	$(Q)$$(CC) $$(CFLAGS) $(5) -o $$@ $$($(1)/$(2).objs) $(8) $(7) $$(LDFLAGS)
+endif
 
+-include $$($(1)/$(2).objs:.o=.d)
 endef
-
-# Expand all targets
-$(foreach T,$(target.a-y),$(eval $(call target.a-rules,$T)))
-$(foreach T,$(target-y),$(eval $(call target-rules,$T)))
-
-# Include generated dependency files (ignore if missing)
--include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/examples/*.d)
-
-# Clean rule
-clean-build:
-	rm -rf $(BUILD_DIR)
-	rm -f $(target.a-y) $(target-y)
-
-.PHONY: clean-build

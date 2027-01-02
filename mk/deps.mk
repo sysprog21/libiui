@@ -16,7 +16,7 @@ PKG_CONFIG ?= pkg-config
 # packages: space-separated package names
 #
 # Usage:
-#   libiui.a_cflags-$(CONFIG_PORT_SDL2) += $(call dep,cflags,sdl2)
+#   LIB_CFLAGS += $(call dep,cflags,sdl2)
 #   TARGET_LIBS += $(call dep,libs,sdl2)
 #
 # Tries package-specific config tool first (e.g., sdl2-config),
@@ -31,17 +31,5 @@ $(shell \
             $(PKG_CONFIG) --$(1) $$pkg $(DEVNULL); \
         fi; \
     done \
-)
-endef
-
-# Check if a package exists
-# Returns "y" if found, empty otherwise
-define pkg-exists
-$(shell \
-    if command -v $(1)-config >/dev/null 2>&1; then \
-        echo y; \
-    elif $(PKG_CONFIG) --exists $(1) $(DEVNULL); then \
-        echo y; \
-    fi \
 )
 endef

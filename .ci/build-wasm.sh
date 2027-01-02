@@ -17,7 +17,6 @@ build)
 
 	# Apply WASM configuration using proper Kconfig flow
 	python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig configs/wasm_defconfig
-	python3 tools/kconfig/genconfig.py --header-path src/iui_config.h configs/Kconfig
 
 	# Build with full Emscripten toolchain
 	CC=emcc AR=emar RANLIB=emranlib make $PARALLEL
@@ -29,13 +28,10 @@ deploy-prep)
 	cp assets/web/index.html deploy/
 	cp assets/web/iui-wasm.js deploy/
 
-	# Copy generated files (may be in assets/web or root)
+	# make wasm-install copies the build into assets/web
 	if [ -f assets/web/libiui_example.js ]; then
 		cp assets/web/libiui_example.js deploy/
 		cp assets/web/libiui_example.wasm deploy/
-	elif [ -f libiui_example.js ]; then
-		cp libiui_example.js deploy/
-		cp libiui_example.wasm deploy/
 	else
 		print_error "WASM artifacts not found - build may have failed"
 		exit 1

@@ -30,6 +30,7 @@ Usage:
 """
 
 import argparse
+import atexit
 import importlib.util
 import os
 import struct
@@ -40,9 +41,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
-BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
+BUILD_ROOT = os.environ.get("O") or ".build"  # same meaning as O= for make
+BUILD_DIR = PROJECT_ROOT / BUILD_ROOT / "headless"  # generated tests, PNGs
 GOLDEN_DIR = PROJECT_ROOT / "tests" / "golden"
-TEST_LIB_TARGET = ".build/test/libiui.a"  # make target, relative to the root
+TEST_LIB_TARGET = f"{BUILD_ROOT}/test/libiui.a"  # make target, relative to the root
 LIB_PATH = PROJECT_ROOT / TEST_LIB_TARGET  # Default, overridden via --lib
 PIXEL_FORMATS = ("argb8888", "rgb565")
 PIXEL_FORMAT = "argb8888"  # framebuffer of the widget tests, set by --pixel-format
@@ -53,21 +55,21 @@ PIXEL_FORMAT = "argb8888"  # framebuffer of the widget tests, set by --pixel-for
 RGB565_TOLERANCE = 12
 
 
-def get_sanitizer_flags():
-    """Read .config and return sanitizer flags if enabled."""
-    config_path = PROJECT_ROOT / ".config"
-    if not config_path.exists():
-        return []
-    try:
-        content = config_path.read_text()
-        if "CONFIG_SANITIZERS=y" in content:
-            return ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
-    except (IOError, OSError):
-        pass
-    return []
+_WORKFILES = []
 
 
-SANITIZER_FLAGS = get_sanitizer_flags()
+def workfile(name):
+    """A per-process path in BUILD_DIR, so that runs in parallel never share
+    one, removed when the process exits."""
+    path = BUILD_DIR / f"{Path(name).stem}_{os.getpid()}{Path(name).suffix}"
+    _WORKFILES.append(path)
+    return path
+
+
+atexit.register(lambda: [p.unlink(missing_ok=True) for p in _WORKFILES])
+
+# Compile and link flags for the sanitizer profile, set by --sanitize
+SANITIZER_FLAGS = []
 
 # =============================================================================
 # Shared Memory Constants (must match headless-shm.h)
@@ -468,7 +470,7 @@ def build_library():
         return False
 
 
-def run_test(name, screenshot=False, verbose=False):
+def run_test(name, screenshot=False, verbose=False, png=None):
     """Compile and run a unified test. Returns (passed, info_dict)."""
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
@@ -483,9 +485,9 @@ def run_test(name, screenshot=False, verbose=False):
     source = source.replace("{WIDGET_CODE}", tc.code)
     source = source.replace("{VALIDATE_CODE}", tc.validate_code or "test_passed = 1;")
 
-    src = BUILD_DIR / f"test_{name}.c"
+    src = workfile(f"test_{name}.c")
     src.write_text(source)
-    exe = BUILD_DIR / f"test_{name}"
+    exe = workfile(f"test_{name}")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -500,6 +502,7 @@ def run_test(name, screenshot=False, verbose=False):
                 "-DIUI_MD3_RUNTIME_VALIDATION",
                 f"-DIUI_TEST_PIXEL_FORMAT=IUI_PIXEL_{PIXEL_FORMAT.upper()}",
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -514,7 +517,7 @@ def run_test(name, screenshot=False, verbose=False):
     except subprocess.CalledProcessError as e:
         return False, {"error": f"compile: {e.stderr[:200]}"}
 
-    png_path = str(BUILD_DIR / f"{name}.png") if screenshot else None
+    png_path = str(png or BUILD_DIR / f"{name}.png") if screenshot else None
     args = [str(exe)] + ([png_path] if png_path else [])
 
     try:
@@ -659,9 +662,9 @@ def run_md3_tests(verbose=False):
         return False, {"error": "No MD3 checks generated"}
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    src = BUILD_DIR / "test_md3_spec.c"
+    src = workfile("test_md3_spec.c")
     src.write_text(MD3_TEST_TEMPLATE.replace("{CHECKS}", checks))
-    exe = BUILD_DIR / "test_md3_spec"
+    exe = workfile("test_md3_spec")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -674,6 +677,7 @@ def run_md3_tests(verbose=False):
                 str(exe),
                 str(src),
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -870,16 +874,15 @@ int main(int argc, char **argv) {
 def run_md3_runtime_tests(verbose=False):
     """Run MD3 runtime validation tests - checks actual rendered dimensions."""
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    src = BUILD_DIR / "test_md3_runtime.c"
+    src = workfile("test_md3_runtime.c")
     src.write_text(MD3_RUNTIME_TEST_TEMPLATE)
-    exe = BUILD_DIR / "test_md3_runtime"
+    exe = workfile("test_md3_runtime")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
 
     try:
         # Include the test build directory for iui_config.h
-        test_build_dir = LIB_PATH.parent
         subprocess.run(
             [
                 "cc",
@@ -888,7 +891,7 @@ def run_md3_runtime_tests(verbose=False):
                 str(src),
                 "-DIUI_MD3_RUNTIME_VALIDATION",
                 f"-I{PROJECT_ROOT}/include",
-                f"-I{test_build_dir}",  # For iui_config.h from test build
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -1049,9 +1052,9 @@ def run_visual_test(
         GOLDEN_DIR.mkdir(exist_ok=True)
 
     # Run test with screenshot
-    screenshot_path = BUILD_DIR / f"{name}.png"
+    screenshot_path = workfile(f"{name}.png")
     screenshot_path.unlink(missing_ok=True)  # never accept a stale screenshot
-    passed, info = run_test(name, screenshot=True, verbose=verbose)
+    passed, info = run_test(name, screenshot=True, verbose=verbose, png=screenshot_path)
 
     if not passed:
         return False, {"error": f"Test failed: {info.get('error', 'unknown')}"}
@@ -1278,9 +1281,9 @@ int main(void) {
 }
 """
 
-    src = BUILD_DIR / "test_shm_self.c"
+    src = workfile("test_shm_self.c")
     src.write_text(shm_self_test)
-    exe = BUILD_DIR / "test_shm_self"
+    exe = workfile("test_shm_self")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -1295,6 +1298,7 @@ int main(void) {
                 str(src),
                 f"-I{PROJECT_ROOT}",
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 *SANITIZER_FLAGS,
                 str(LIB_PATH),
@@ -1358,6 +1362,11 @@ def main(argv=None):
     )
     parser.add_argument(
         "--lib", help=f"Prebuilt headless libiui.a (default: build {TEST_LIB_TARGET})"
+    )
+    parser.add_argument(
+        "--sanitize",
+        action="store_true",
+        help="The library is built with AddressSanitizer and UBSan",
     )
     parser.add_argument(
         "--golden", action="store_true", help="Generate golden images for visual tests"
@@ -1454,6 +1463,9 @@ def main(argv=None):
     PIXEL_FORMAT = args.pixel_format
     if args.dsl:
         MD3_DSL_PATH = Path(args.dsl)
+
+    if args.sanitize:
+        SANITIZER_FLAGS[:] = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 
     # Determine library path
     global LIB_PATH

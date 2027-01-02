@@ -122,6 +122,8 @@ jobs:
           make defconfig
           make $PARALLEL
           make check
+          scripts/check-profiles.sh $PARALLEL
+          scripts/check-install.sh
 
   headless-tests:
     needs: [detect-code-related-file-changes, unit-tests]
@@ -162,10 +164,7 @@ jobs:
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test with ASan
-        run: |
-          make defconfig
-          echo "CONFIG_SANITIZERS=y" >> .config
-          make check
+        run: make PROFILE=asan check
 
   build-matrix:
     needs: [detect-code-related-file-changes]
@@ -192,8 +191,8 @@ jobs:
           make defconfig
           for mod in ${{ matrix.modules }}; do echo "$mod" >> .config; done
           make libiui.a $PARALLEL
-          size libiui.a || true
-          ls -lh libiui.a
+          size .build/default/libiui.a || true
+          ls -lh .build/default/libiui.a
 
   demo-matrix:
     needs: [detect-code-related-file-changes]

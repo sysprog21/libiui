@@ -7,7 +7,7 @@
 # demo on.
 #
 # Usage: scripts/check-demo-matrix.sh [make-args...]   (for example -j8)
-# It overwrites .config and src/iui_config.h.
+# It overwrites .config; the build derives its header from it.
 
 set -eu
 
@@ -25,8 +25,6 @@ build() { # build <label> <defconfig> [make-args...]
 	shift 2
 	echo "=== $label ==="
 	python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig "$cfg" >/dev/null
-	python3 tools/kconfig/genconfig.py --header-path src/iui_config.h \
-		configs/Kconfig >/dev/null
 	make clean-build >/dev/null
 	make "$@" libiui_example
 }

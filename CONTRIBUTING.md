@@ -56,6 +56,7 @@ To maintain a uniform style across languages, run:
 * `shfmt -w $(find . -type f -name "*.sh")` to clean and standardize all shell scripts.
 * `black .` to enforce a consistent, idiomatic layout for Python code.
 * `make indent` to run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/`, and `black` over every tracked Python script (it does not run `shfmt`).
+* `make gen-md3` to rewrite the committed MD3 validation files (`src/*-gen.inc`, `tests/test-md3-gen.inc`) after editing `src/md3-spec.dsl`; builds never regenerate them, so no build needs Python for this. `make check-gen` fails when they are stale; CI runs it on a clean checkout, because it compares the working tree.
 
 ## Coding Style for Shell Script
 

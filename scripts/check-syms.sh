@@ -25,7 +25,7 @@ defconfig=configs/${preset}_defconfig
 	exit 2
 }
 
-dir=.build/syms-$preset
+dir=${O:-.build}/syms-$preset
 rm -rf "$dir"
 mkdir -p "$dir"
 export KCONFIG_CONFIG=$dir/config

@@ -1,0 +1,45 @@
+# mk/profiles.mk - Build profiles, as data.
+#
+# A profile is one configuration built in its own tree, $(O)/<profile>/. Each
+# profile generates its own iui_config.h there, so profiles never read or write
+# each other's files. Every goal belongs to one profile; the Makefile runs one
+# sub-make per profile, so 'make check bench' and 'make -j check all' keep the
+# profiles apart.
+#
+# Adding a profile takes a defconfig and the lines below:
+#   PROFILES              add its name
+#   PROFILE_KIND.<p>      lib (library and example), test or bench
+#   PROFILE_DEFCONFIG.<p> defconfig that makes its configuration; the default
+#                         profile uses .config instead
+#   PROFILE_CFLAGS.<p>    flags added to its compiler and linker command lines
+#   PROFILE_GOALS.<p>     goals that select it (unlisted goals use default)
+#
+# PROFILE=<name> on the command line selects a profile for every goal.
+
+PROFILES := default test bench asan
+
+PROFILE_KIND.default := lib
+PROFILE_KIND.test := test
+PROFILE_KIND.bench := bench
+PROFILE_KIND.asan := test
+
+# TEST_DEFCONFIG=configs/<preset>_defconfig runs the tests on another
+# configuration (see scripts/check-preset.sh).
+TEST_DEFCONFIG ?= configs/test_defconfig
+PROFILE_DEFCONFIG.test := $(TEST_DEFCONFIG)
+PROFILE_DEFCONFIG.bench := configs/test_defconfig
+PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
+
+# The tests track rendered dimensions; the benchmark would time that tracking.
+PROFILE_CFLAGS.default :=
+PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION
+PROFILE_CFLAGS.bench :=
+PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION \
+                       -fsanitize=address,undefined -fno-omit-frame-pointer
+
+PROFILE_GOALS.default :=
+PROFILE_GOALS.test := check check-unit check-headless check-visual \
+                      check-visual-tolerant golden-update check-dead \
+                      check-capacity check-api check-docs libiui_test
+PROFILE_GOALS.bench := bench
+PROFILE_GOALS.asan :=
