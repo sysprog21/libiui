@@ -16,7 +16,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
-make O="$tmp/build" DESTDIR="$tmp/stage" PREFIX=/opt/iui "$@" install >/dev/null
+# The scratch paths come after the caller's arguments, so that an O=, DESTDIR=
+# or PREFIX= among them cannot move the install out of the scratch directory
+make "$@" O="$tmp/build" DESTDIR="$tmp/stage" PREFIX=/opt/iui install >/dev/null
 
 # The version in libiui.pc is the one git describes, not a fixed number
 want=$(sh scripts/git-version.sh 2>/dev/null || echo 0.0.0-unknown)
@@ -76,7 +78,7 @@ for a in "$@"; do
 	shift
 	case $a in VERSION=*) ;; *) set -- "$@" "$a" ;; esac
 done
-make -C "$tmp/archive" O="$tmp/build-archive" DESTDIR="$tmp/stage3" PREFIX=/opt/iui "$@" install >/dev/null
+make -C "$tmp/archive" "$@" O="$tmp/build-archive" DESTDIR="$tmp/stage3" PREFIX=/opt/iui install >/dev/null
 got=$(sed -n 's/^Version: //p' "$tmp/stage3/opt/iui/lib/pkgconfig/libiui.pc")
 [ "$got" = 0.0.0-unknown ] || {
 	echo "check-install: a tree outside git says '$got', not 0.0.0-unknown" >&2
@@ -85,7 +87,7 @@ got=$(sed -n 's/^Version: //p' "$tmp/stage3/opt/iui/lib/pkgconfig/libiui.pc")
 
 # VERSION= replaces whatever git says (after the arguments, so it also wins over
 # one the caller passed)
-make O="$tmp/build" DESTDIR="$tmp/stage2" PREFIX=/opt/iui "$@" VERSION=7.8.9-test install >/dev/null
+make "$@" O="$tmp/build" DESTDIR="$tmp/stage2" PREFIX=/opt/iui VERSION=7.8.9-test install >/dev/null
 got=$(sed -n 's/^Version: //p' "$tmp/stage2/opt/iui/lib/pkgconfig/libiui.pc")
 [ "$got" = 7.8.9-test ] || {
 	echo "check-install: VERSION=7.8.9-test gave '$got'" >&2
