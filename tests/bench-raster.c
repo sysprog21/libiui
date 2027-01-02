@@ -46,8 +46,11 @@
 
 /* clock_gettime() and getrusage() are POSIX, hidden by -std=c99 */
 #define _XOPEN_SOURCE 700
-#define _DEFAULT_SOURCE  /* syscall() */
-#define _DARWIN_C_SOURCE /* ru_maxrss under -std=c99 on macOS */
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* ru_maxrss under -std=c99 */
+#else
+#define _DEFAULT_SOURCE /* syscall() */
+#endif
 
 #include <errno.h>
 #include <math.h>

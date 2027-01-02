@@ -9,7 +9,7 @@
  * symbols, is not. The program must not use stdio.
  */
 
-#ifndef _GNU_SOURCE
+#if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
 /* mmap and mmap64 are two symbols here, never one through a redirection */

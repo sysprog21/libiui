@@ -18,6 +18,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-install-hooks.XXXXXX")
+# git reports the physical path, and macOS keeps TMPDIR behind a symlink
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 

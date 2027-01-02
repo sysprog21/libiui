@@ -2,4 +2,3 @@
 # One per line: <key> <one-line reason>. Keys look like macro:NAME,
 # kconfig:NAME, make:NAME, func:NAME or warn:FILE:NAME. Stale entries fail the scan.
 make:PYTHONDONTWRITEBYTECODE read by the python interpreter
-warn:tests/bench-raster.c:_DARWIN_C_SOURCE feature macro that exposes ru_maxrss on macOS

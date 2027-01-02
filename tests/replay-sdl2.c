@@ -95,10 +95,12 @@ static SDL_Keycode sdl_key(int key)
 }
 
 /* One SDL_TEXTINPUT event per run of whole code points that fits its buffer */
-static bool push_text(const char *s, size_t len)
+static bool push_text(iui_port_ctx *port, const char *s, size_t len)
 {
     while (len) {
         SDL_Event e = {.type = SDL_TEXTINPUT};
+        /* The SDL3 compatibility layer looks the window of a text event up */
+        e.text.windowID = SDL_GetWindowID(port->window);
         size_t n = 0;
         while (n < len) {
             uint32_t cp;
@@ -122,7 +124,6 @@ static bool push_text(const char *s, size_t len)
 
 static bool send(iui_port_ctx *port, const replay_event *ev)
 {
-    (void) port;
     SDL_Event e;
     memset(&e, 0, sizeof(e));
     switch (ev->type) {
@@ -156,10 +157,10 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
     case REPLAY_CHAR: {
         char utf8[5] = {0};
         replay_utf8_encode(ev->codepoint, utf8);
-        return push_text(utf8, strlen(utf8));
+        return push_text(port, utf8, strlen(utf8));
     }
     case REPLAY_TEXT:
-        return push_text(ev->text, strlen(ev->text));
+        return push_text(port, ev->text, strlen(ev->text));
     case REPLAY_WHEEL:
         /* SDL's y is the library's sign (negative is wheel down); x is opposite
          */
