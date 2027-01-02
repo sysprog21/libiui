@@ -95,6 +95,7 @@ ci-wasm:
 # example page through changes of the device pixel ratio. A missing tool or
 # browser fails the job.
 ci-wasm-browser:
+	sh scripts/ci-run.sh emcc wasm-browser test -x .build/browser-tools/node_modules/.bin/playwright
 	sh scripts/ci-run.sh emcc wasm-browser $(CI_MAKE) check-wasm-browser BROWSER_REQUIRE=1
 
 # The core needs no printf, fmod or double helpers (checked with the Cortex-M4

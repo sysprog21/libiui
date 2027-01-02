@@ -100,7 +100,7 @@ async function main() {
     const playwright = loadPlaywright();
     if (!playwright) {
         process.stderr.write("playwright is not installed (npm install --prefix .build/browser-tools " +
-                             "playwright, then npx --prefix .build/browser-tools playwright install chromium; IUI_BROWSER_TOOLS names another directory)\n");
+                             "playwright, then .build/browser-tools/node_modules/.bin/playwright install chromium; IUI_BROWSER_TOOLS names another directory)\n");
         return UNAVAILABLE;
     }
     let browser;
@@ -108,7 +108,7 @@ async function main() {
         browser = await playwright.chromium.launch();
     } catch (e) {
         process.stderr.write("chromium does not start: " + String(e.message).split("\n")[0] +
-                             " (npx --prefix .build/browser-tools playwright install chromium)\n");
+                             " (.build/browser-tools/node_modules/.bin/playwright install chromium)\n");
         return UNAVAILABLE;
     }
     const result = { chromium: browser.version(), replay: [], example: {}, failures: [] };

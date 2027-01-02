@@ -43,14 +43,34 @@ endif
 # a recipe, so a quoted flag such as "-DX=(1)" stays one word; each word is
 # resolved on the PATH the recipes use, so a launcher (ccache cc) does not hide
 # which compiler runs.
+#
+# The compiler is asked for its version banner once per make run and compiler
+# command, whatever the number of trees: _cc_cmds lists the commands asked (each
+# with the characters make reads in a word replaced, cc-word), _ccb.<n> holds the
+# banner of the n-th. The script prints the banner with every character outside
+# a plain set replaced, so that it can be kept as it is.
+#
+# The script prints nothing else; the shell echoes a marker after it succeeds,
+# and no marker is an error. (make 3.81, on macOS, has no .SHELLSTATUS to test.)
 cc-quote = '$(subst ','\'',$(1))'
 CC_STAMP_SH := $(dir $(lastword $(MAKEFILE_LIST)))../scripts/cc-stamp.sh
+CC_STAMP_OK := cc-stamp-written
+
+cc-space := $(subst x, ,x)
+cc-hash := \#
+cc-tab := $(subst x,	,x)
+cc-word = $(subst $(cc-tab),!T!,$(subst $(cc-hash),!H!,$(subst $$,!D!,$(subst \,!L!,$(subst %,!P!,$(subst $(cc-space),!S!,$(subst !,!B!,$(1))))))))
+_cc_cmds :=
+_cc_idx :=
+cc-pos = $(strip $(foreach n,$(_cc_idx),$(if $(filter $(call cc-word,$(1)),$(word $(n),$(_cc_cmds))),$(n))))
+cc-banner = $(if $(cc-pos),,$(eval _cc_cmds += $(call cc-word,$(1)))$(eval _cc_idx += $(words $(_cc_idx) x))$(eval _ccb.$(words $(_cc_idx)) := $(shell PATH=$(call cc-quote,$(PATH)) sh $(call cc-quote,$(CC_STAMP_SH)) --banner $(call cc-quote,$(1)))))$(_ccb.$(cc-pos))
 
 define cc-stamp-rule
 _$(2)_stamp_$(1) := 1
-$$(shell PATH=$$(call cc-quote,$$(PATH)) sh $$(call cc-quote,$$(CC_STAMP_SH)) \
-    $$(call cc-quote,$(1)/$(2).stamp) $$(call cc-quote,$$($(4))) $$(call cc-quote,$$($(3))))
-$$(if $$(filter-out 0,$$(.SHELLSTATUS)),$$(error cannot write $(1)/$(2).stamp))
+_$(2)_stamp_out_$(1) := $$(shell PATH=$$(call cc-quote,$$(PATH)) sh $$(call cc-quote,$$(CC_STAMP_SH)) \
+    $$(call cc-quote,$(1)/$(2).stamp) $$(call cc-quote,$$($(4))) $$(call cc-quote,$$($(3))) \
+    $$(call cc-quote,$$(call cc-banner,$$($(3)))) && echo $$(CC_STAMP_OK))
+$$(if $$(filter $$(CC_STAMP_OK),$$(_$(2)_stamp_out_$(1))),,$$(error cannot write $(1)/$(2).stamp))
 endef
 
 # cc-stamp: <root>/<name>.stamp follows the compiler named by variable <var>

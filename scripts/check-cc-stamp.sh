@@ -7,7 +7,9 @@
 # only in its version banner (every object must be compiled again), and with
 # other CFLAGS. Besides, 'make -q' must call a built tree current, and a run
 # interrupted while the compiler is asked for its version must leave no
-# temporary stamp file.
+# temporary stamp file. Several trees built with one compiler command ask it for
+# its version once (a banner with a $ or a # in it included), and a stamp that
+# cannot be written stops make.
 #
 # Usage: scripts/check-cc-stamp.sh
 
@@ -29,7 +31,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/cc" <<EOM
 #!/bin/sh
 for a in "\$@"; do
-	if [ "\$a" = "--version" ]; then cat "$tmp/banner"; exit 0; fi
+	if [ "\$a" = "--version" ]; then echo x >>"$tmp/calls"; cat "$tmp/banner"; exit 0; fi
 done
 exec "$real" "\$@"
 EOM
@@ -75,6 +77,60 @@ query -DY=1 && {
 	echo "check-cc-stamp: make -q finds a tree with other CFLAGS current" >&2
 	fail=1
 }
+
+# Three trees, two roots apart, one compiler command: one version request per
+# make run, and another command is another request. Both the command and the
+# banner hold characters make treats as its own.
+cat >"$tmp/Makefile3" <<EOM
+all: $tmp/o1/t.a $tmp/o2/t.a $tmp/o3/t.a
+include $root/mk/common.mk
+\$(eval \$(call build-tree,$tmp/o1,t,$tmp/o1/t.a,one.c,,,,,$tmp/config.h))
+\$(eval \$(call build-tree,$tmp/o2,t,$tmp/o2/t.a,one.c,,,,,$tmp/config.h))
+\$(eval \$(call build-tree,$tmp/o3,t,$tmp/o3/t.a,one.c,,,,,$tmp/config.h))
+EOM
+echo 'stand-in $(x) # 1' >"$tmp/banner"
+: >"$tmp/calls"
+(cd "$tmp" && make -f Makefile3 CC="$tmp/bin/cc '-DQ=a#b%c' -DQ2=1" AR=ar CFLAGS= >"$tmp/log" 2>&1) || {
+	cat "$tmp/log" >&2
+	echo "check-cc-stamp: make failed on three trees" >&2
+	exit 1
+}
+calls=$(wc -l <"$tmp/calls")
+[ "$calls" -eq 1 ] || {
+	echo "check-cc-stamp: three trees asked the compiler for its version $calls times" >&2
+	fail=1
+}
+grep -q 'stand-in ?(x) ? 1' "$tmp/o2/cc.stamp" || {
+	echo "check-cc-stamp: the stamp lost the banner: $(cat "$tmp/o2/cc.stamp")" >&2
+	fail=1
+}
+: >"$tmp/calls"
+(cd "$tmp" && make -f Makefile3 CC="$tmp/bin/cc -DQ=2" AR=ar CFLAGS= >"$tmp/log" 2>&1) || {
+	cat "$tmp/log" >&2
+	echo "check-cc-stamp: make failed on a second compiler command" >&2
+	exit 1
+}
+calls=$(wc -l <"$tmp/calls")
+[ "$calls" -eq 1 ] || {
+	echo "check-cc-stamp: another command asked for its version $calls times" >&2
+	fail=1
+}
+
+# A stamp that cannot be written (its directory would sit under a file) is an
+# error of make, not a silent pass
+: >"$tmp/blocked"
+cat >"$tmp/Makefile4" <<EOM
+all: $tmp/blocked/o/t.a
+include $root/mk/common.mk
+\$(eval \$(call build-tree,$tmp/blocked/o,t,$tmp/blocked/o/t.a,one.c,,,,,$tmp/config.h))
+EOM
+if (cd "$tmp" && make -f Makefile4 CC="$tmp/bin/cc" AR=ar CFLAGS= >"$tmp/log" 2>&1); then
+	echo "check-cc-stamp: make passed although the stamp could not be written" >&2
+	fail=1
+elif ! grep -q 'cannot write' "$tmp/log"; then
+	echo "check-cc-stamp: make failed without naming the stamp: $(cat "$tmp/log")" >&2
+	fail=1
+fi
 
 # A termination while the compiler is asked for its banner (a launcher that
 # takes long) leaves no stamp.* temporary

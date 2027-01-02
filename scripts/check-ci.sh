@@ -6,7 +6,8 @@
 # - the workflow holds no change-detection shell of its own and every .ci
 #   script it names exists and is executable
 # - every ci-* goal of mk/ci.mk is run by a job of the workflow, and the browser
-#   job requires the browser (BROWSER_REQUIRE=1)
+#   job requires the browser (BROWSER_REQUIRE=1) and the installed Playwright
+#   program, which the installer runs directly
 # - actionlint finds nothing in the workflow (skipped with a message when it is
 #   not installed)
 #
@@ -79,6 +80,18 @@ for g in $goals; do
 done
 grep -q '^[[:space:]]*sh scripts/ci-run.sh.* check-wasm-browser BROWSER_REQUIRE=1' mk/ci.mk ||
 	fail "ci-wasm-browser does not pass BROWSER_REQUIRE=1"
+
+# The browser tools run from the installed program: npx --prefix does not
+# promise to use the copy installed under that prefix
+pw=.build/browser-tools/node_modules/.bin/playwright
+grep -q "^[[:space:]]*$pw install --with-deps chromium" .ci/install-deps.sh ||
+	fail ".ci/install-deps.sh does not run $pw"
+if grep -rnE 'npx .*playwright' .ci .github mk scripts docs tests -I 2>/dev/null |
+	grep -v 'scripts/check-ci.sh' >"$tmp/npx"; then
+	fail "Playwright runs through npx: $(cat "$tmp/npx")"
+fi
+grep -Eq "^[[:space:]]+sh scripts/ci-run.sh emcc wasm-browser test -x $pw\$" mk/ci.mk ||
+	fail "ci-wasm-browser does not require $pw"
 
 # ci-wasm runs the scenes once, in the parity comparison
 grep -q 'check-wasm WASM_SCENES=0' mk/ci.mk ||

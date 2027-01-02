@@ -29,7 +29,7 @@ Playwright is not a dependency of the repository. Install it where the check
 looks, and its Chromium:
 
   npm install --prefix .build/browser-tools playwright
-  npx --prefix .build/browser-tools playwright install chromium
+  .build/browser-tools/node_modules/.bin/playwright install chromium
 
 (IUI_BROWSER_TOOLS names another directory.) Without node, Playwright or the
 browser the check is skipped with a message; --require (BROWSER_REQUIRE=1 for

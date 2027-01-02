@@ -57,7 +57,7 @@ Playwright is not a dependency of the repository and nothing is downloaded by
 
 ```
 npm install --prefix .build/browser-tools playwright
-npx --prefix .build/browser-tools playwright install chromium
+.build/browser-tools/node_modules/.bin/playwright install chromium
 make check-wasm-browser
 ```
 

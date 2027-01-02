@@ -97,7 +97,8 @@ browser)
 		exit 1
 	fi
 	npm install --no-audit --no-fund --prefix .build/browser-tools playwright
-	npx --prefix .build/browser-tools playwright install --with-deps chromium
+	# The installed program itself, not a launcher that may fetch another copy
+	.build/browser-tools/node_modules/.bin/playwright install --with-deps chromium
 	;;
 *)
 	print_error "Unknown mode: $MODE"

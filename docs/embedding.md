@@ -300,8 +300,10 @@ every module, no printf, no demo) in its own tree, and checks that
   window or graphics symbol,
 - the program runs to the end with allocator entry points that abort
   (`examples/engine/trap-alloc.c`: `malloc`, `calloc`, `realloc`,
-  `posix_memalign`, `aligned_alloc` and `mmap`, not a call made inside the C
-  library), and a probe aborts on each of them,
+  `posix_memalign`, `aligned_alloc` and `mmap`, and `memalign`, `valloc` and
+  `mmap64` where the C library links them; not a call made inside the C
+  library), and a probe, built with the host's compiler and flags, aborts on
+  each of them,
 - the command stream it writes, drawn with the shared software rasterizer
   (`tests/host-compare.c`), gives the same pixels after every frame as a direct
   render of the same script through that rasterizer, and

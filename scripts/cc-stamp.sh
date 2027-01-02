@@ -1,29 +1,40 @@
 #!/bin/sh
 # Write a compiler stamp when its text changed.
 #
-# Usage: scripts/cc-stamp.sh <stamp> <cflags> <compiler command>
+# Usage: scripts/cc-stamp.sh <stamp> <cflags> <compiler command> <banner>
+#        scripts/cc-stamp.sh --banner <compiler command>
 #
 # The compiler command is one string, read by the shell as a recipe reads it (a
-# quoted flag stays one word). The stamp holds the command, the path of each
-# word of it, the first line of its version banner and the compile flags
-# (mk/common.mk, build-tree). The file is replaced only when that text differs,
-# so its mtime moves with the compiler or the flags and at no other time. The
-# text is built in memory and the file written with one rename, so that an
-# interrupted run leaves neither a half-written stamp nor a temporary file
-# behind.
+# quoted flag stays one word). --banner prints the first line of the compiler's
+# version banner, with $, # and \ replaced by ? (make reads them in a value);
+# make asks for it once per compiler command and gives it to every stamp. The
+# stamp holds the command, the path of each word of it, the banner and the
+# compile flags (mk/common.mk, build-tree). The file is replaced only when that
+# text differs, so its mtime moves with the compiler or the flags and at no
+# other time. The text is built in memory and the file written with one rename,
+# so that an interrupted run leaves neither a half-written stamp nor a temporary
+# file behind.
 
 set -eu
 
-stamp=${1:?usage: cc-stamp.sh <stamp> <cflags> <compiler command>}
-flags=${2?usage: cc-stamp.sh <stamp> <cflags> <compiler command>}
-cc=${3:?usage: cc-stamp.sh <stamp> <cflags> <compiler command>}
+usage='usage: cc-stamp.sh <stamp> <cflags> <compiler command> <banner> | --banner <compiler command>'
 
-# shellcheck disable=SC2086
+if [ "${1:-}" = --banner ]; then
+	eval "set -- ${2:?$usage}"
+	"$@" --version 2>&1 | sed 1q | tr -d '\n' | tr '$#\\' '???'
+	exit 0
+fi
+
+stamp=${1:?$usage}
+flags=${2?$usage}
+cc=${3:?$usage}
+banner=${4?$usage}
+
 new=$(
 	printf 'CC=%s\n' "$cc"
 	eval "set -- $cc"
 	for w in "$@"; do command -v -- "$w" || :; done
-	"$@" --version 2>&1 | sed 1q || :
+	printf '%s\n' "$banner"
 	printf 'CFLAGS=%s\n' "$flags"
 )
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$new" ]; then
