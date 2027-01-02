@@ -359,6 +359,7 @@ typedef enum {
     IUI_MD3_COMP_TOOLBAR_DOCKED,
     IUI_MD3_COMP_TOOLBAR_FLOATING,
     IUI_MD3_COMP_SPLIT_BUTTON,
+    IUI_MD3_COMP_FAB_MENU_ITEM,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
 
@@ -1620,6 +1621,7 @@ bool btn_icon(iui_context *ctx,
               const char *icon,
               iui_icon_button_style_t style,
               bool *selected);
+bool btn_fab_menu(iui_context *ctx, const iui_button_options *options);
 
 /* Frame hooks: age owners at frame start; at frame end release every owner that
  * did not begin this frame (its widget stopped being drawn).
@@ -1995,6 +1997,9 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_SPLIT_BUTTON:
         v |= md3_check_split_button(h, scale);
+        break;
+    case IUI_MD3_COMP_FAB_MENU_ITEM:
+        v |= md3_check_fab_menu_item(h, scale);
         break;
     case IUI_MD3_COMP_LOADING_INDICATOR:
         v |= md3_check_loading_indicator(h, scale);

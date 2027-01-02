@@ -232,6 +232,11 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_FAB_EXTENDED_HEIGHT` | `56.f` |  |  |
 | `IUI_FAB_EXTENDED_PADDING` | `16.f` |  |  |
 | `IUI_FAB_EXTENDED_GAP` | `8.f` |  |  |
+| `IUI_FAB_MENU_MAX` | `6` |  | FAB menu - https://m3.material.io/components/fab-menu/specs An open menu turns the FAB into a 56dp close ...; items in one menu |
+| `IUI_FAB_MENU_ITEM_HEIGHT` | `56.f` |  |  |
+| `IUI_FAB_MENU_ITEM_GAP` | `4.f` |  |  |
+| `IUI_FAB_MENU_BUTTON_GAP` | `8.f` |  | close button to the nearest item |
+| `IUI_FAB_MENU_PADDING` | `16.f` |  | each side of an item's content |
 | `IUI_ICON_BUTTON_SIZE` | `40.f` |  | Icon Button - https://m3.material.io/components/icon-buttons/specs |
 | `IUI_ICON_BUTTON_TOUCH_TARGET` | `48.f` |  |  |
 | `IUI_ICON_BUTTON_ICON_SIZE` | `24.f` |  |  |
@@ -423,11 +428,11 @@ each module and feature after them.
 
 | Image metric | Limit (bytes) |
 |--------------|---------------|
-| `minimal.flash` | 36750 |
+| `minimal.flash` | 38500 |
 | `minimal.ram` | 8400 |
-| `full.flash` | 46350 |
+| `full.flash` | 47900 |
 | `full.ram` | 34050 |
-| `replay.flash` | 92550 |
+| `replay.flash` | 93550 |
 | `replay.ram` | 34950 |
 
 ### Cost of each module and feature

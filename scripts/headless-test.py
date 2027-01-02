@@ -340,6 +340,17 @@ static const char *labels[] = {"Save"};""",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
+    # === FAB menu (open, two actions above the close button) ===
+    "fab_menu": TestCase(
+        name="fab_menu",
+        description="FAB menu with its actions shown",
+        state_vars="""static bool open = true;
+static const char *items[] = {"Share", "Edit"};
+static const char *icons[] = {"share", "edit"};""",
+        code="""iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB_MENU, .x = 310.f, .y = 214.f, .icon = "add", .items = items, .item_icons = icons, .count = 2, .open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
     # === Toolbars (docked across the window, then floating) ===
     "toolbar_docked": TestCase(
         name="toolbar_docked",

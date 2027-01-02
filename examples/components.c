@@ -108,6 +108,19 @@ void components_tab_buttons(iui_context *ui)
                                           .y = fab_y,
                                           .icon = "compose",
                                           .label = "New"});
+    /* The menu opens upward over the rows above, at the right of the window */
+    static bool fab_menu_open;
+    static const char *const fab_items[] = {"Share", "Edit"};
+    static const char *const fab_item_icons[] = {"share", "edit"};
+    iui_button(ui, &(iui_button_options) {
+                       .kind = IUI_BUTTON_KIND_FAB_MENU,
+                       .x = win_rect.x + win_rect.width - IUI_FAB_SIZE - 16.f,
+                       .y = fab_y,
+                       .icon = "add",
+                       .items = fab_items,
+                       .item_icons = fab_item_icons,
+                       .count = 2,
+                       .open = &fab_menu_open});
 
     if (iui_layout_begin(
             ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 64.f})) {

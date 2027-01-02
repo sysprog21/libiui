@@ -176,6 +176,28 @@ static inline md3_violation_t md3_check_fab_extended_gap(int px, float scale)
     return md3_check_gap(px, 8.0f, scale);
 }
 
+/* Fab Menu Item validator */
+static inline md3_violation_t md3_check_fab_menu_item(int height_px, float scale)
+{
+    return md3_check_exact(height_px, 56.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_fab_menu_item_corner(int radius_px, float scale)
+{
+    return md3_check_corner_radius(radius_px, 28.0f, scale);
+}
+static inline md3_violation_t md3_check_fab_menu_item_icon(int size_px, float scale)
+{
+    return md3_check_icon_size(size_px, 24.0f, scale);
+}
+static inline md3_violation_t md3_check_fab_menu_item_padding_h(int px, float scale)
+{
+    return md3_check_padding(px, 16.0f, scale);
+}
+static inline md3_violation_t md3_check_fab_menu_item_gap(int px, float scale)
+{
+    return md3_check_gap(px, 8.0f, scale);
+}
+
 /* Chip validator */
 static inline md3_violation_t md3_check_chip_corner(int radius_px, float scale)
 {

@@ -7,9 +7,22 @@ static void api_example_widgets(iui_context *ctx)
                                                .alignment = IUI_ALIGN_CENTER,
                                                .style = IUI_BUTTON_FILLED}))
         puts("saved");
-    /* kinds: text (default), IUI_BUTTON_KIND_ICON, _FAB, _EXTENDED_FAB */
+    /* kinds: text (default), IUI_BUTTON_KIND_ICON, _FAB, _EXTENDED_FAB, _FAB_MENU */
     iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "settings"});
     iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 260.f, .y = 180.f, .icon = "add"});
+    static bool fab_open;
+    static const char *const fab_items[] = {"Share", "Edit"};
+    int which = -1;
+    if (iui_button(ctx, &(iui_button_options) {
+                            .kind = IUI_BUTTON_KIND_FAB_MENU,
+                            .x = 300.f,
+                            .y = 200.f,
+                            .icon = "add",
+                            .items = fab_items,
+                            .count = 2,
+                            .open = &fab_open,
+                            .chosen = &which}))
+        printf("item %d\n", which); /* the menu closes itself */
     /* end */
 
     /* example: iui_button_group */

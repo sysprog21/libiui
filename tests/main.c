@@ -72,6 +72,7 @@ int main(int argc, char **argv)
     run_slider_tests();
     run_chip_tests();
     run_loading_tests();
+    run_fabmenu_tests();
     run_button_group_tests();
     run_toolbar_tests();
     run_spec_tests();

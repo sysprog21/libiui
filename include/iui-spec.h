@@ -220,6 +220,26 @@
 #define IUI_FAB_EXTENDED_GAP 8.f
 #endif
 
+/* FAB menu - https://m3.material.io/components/fab-menu/specs An open menu
+ * turns the FAB into a 56dp close button with a stack of 56dp pills above it,
+ * 4dp apart, right aligned with the button.
+ */
+#ifndef IUI_FAB_MENU_MAX
+#define IUI_FAB_MENU_MAX 6 /* items in one menu */
+#endif
+#ifndef IUI_FAB_MENU_ITEM_HEIGHT
+#define IUI_FAB_MENU_ITEM_HEIGHT 56.f
+#endif
+#ifndef IUI_FAB_MENU_ITEM_GAP
+#define IUI_FAB_MENU_ITEM_GAP 4.f
+#endif
+#ifndef IUI_FAB_MENU_BUTTON_GAP
+#define IUI_FAB_MENU_BUTTON_GAP 8.f /* close button to the nearest item */
+#endif
+#ifndef IUI_FAB_MENU_PADDING
+#define IUI_FAB_MENU_PADDING 16.f /* each side of an item's content */
+#endif
+
 /* Icon Button - https://m3.material.io/components/icon-buttons/specs */
 #ifndef IUI_ICON_BUTTON_SIZE
 #define IUI_ICON_BUTTON_SIZE 40.f

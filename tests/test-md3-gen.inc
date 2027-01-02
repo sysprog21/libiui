@@ -142,6 +142,34 @@ static void test_md3_gen_fab_extended(void)
     ASSERT_TRUE(md3_check_fab_extended_gap(7, 1.f) & MD3_GAP);
     PASS();
 }
+static void test_md3_gen_fab_menu_item(void)
+{
+    TEST(md3_gen_fab_menu_item);
+    /* Exact height 56dp ±0px */
+    ASSERT_EQ(md3_check_fab_menu_item(56, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_menu_item(55, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_fab_menu_item(57, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_fab_menu_item(112, 2.f), MD3_OK);
+    /* Corner radius 28dp */
+    ASSERT_EQ(md3_check_fab_menu_item_corner(28, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_menu_item_corner(29, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_TRUE(md3_check_fab_menu_item_corner(27, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_EQ(md3_check_fab_menu_item_corner(56, 2.f), MD3_OK);
+    /* Icon size 24dp */
+    ASSERT_EQ(md3_check_fab_menu_item_icon(24, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_menu_item_icon(25, 1.f) & MD3_ICON_SIZE);
+    ASSERT_TRUE(md3_check_fab_menu_item_icon(23, 1.f) & MD3_ICON_SIZE);
+    ASSERT_EQ(md3_check_fab_menu_item_icon(48, 2.f), MD3_OK);
+    /* Padding horizontal 16dp */
+    ASSERT_EQ(md3_check_fab_menu_item_padding_h(16, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_menu_item_padding_h(17, 1.f) & MD3_PADDING);
+    ASSERT_TRUE(md3_check_fab_menu_item_padding_h(15, 1.f) & MD3_PADDING);
+    /* Gap 8dp */
+    ASSERT_EQ(md3_check_fab_menu_item_gap(8, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_fab_menu_item_gap(9, 1.f) & MD3_GAP);
+    ASSERT_TRUE(md3_check_fab_menu_item_gap(7, 1.f) & MD3_GAP);
+    PASS();
+}
 static void test_md3_gen_chip(void)
 {
     TEST(md3_gen_chip);
@@ -1172,6 +1200,7 @@ static void run_md3_gen_tests(void)
     test_md3_gen_fab();
     test_md3_gen_fab_large();
     test_md3_gen_fab_extended();
+    test_md3_gen_fab_menu_item();
     test_md3_gen_chip();
     test_md3_gen_textfield();
     test_md3_gen_icon_button();

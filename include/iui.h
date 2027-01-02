@@ -2087,6 +2087,15 @@ typedef enum iui_icon_button_style {
  *     @fab_size (IUI_FAB_STANDARD by default: 56dp; SMALL 40dp, LARGE 96dp).
  *   EXTENDED_FAB: a 56dp-high FAB with a label and a variable width, positioned
  *     like FAB at (@x, @y). @label (required), @icon (optional).
+ *   FAB_MENU: a 56dp FAB at (@x, @y) that opens a menu of actions. @icon (the
+ *     closed FAB), @items (required, @count labels from the top of the menu
+ *     down, so the last is nearest the button), @item_icons (optional, one
+ *     name per item), @open (required, the caller's flag: the FAB sets it, and
+ *     Escape, the close button, an item or a press outside clears it), @label
+ *     (optional, the accessible name of the FAB). While open the FAB becomes a
+ *     close button and the items stack above it, right aligned with it; make
+ *     room for them above @y. Returns true on the frame an item is chosen and
+ *     sets @chosen, if given, to its index.
  *
  * Returns true if the button was clicked this frame; a kind whose module is
  * disabled in the build, or a missing required member, returns false.
@@ -2101,12 +2110,22 @@ typedef enum iui_icon_button_style {
  *   if (iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB,
  *                                              .x = x, .y = y, .icon = "add"}))
  *       handle_add();
+ *
+ *   static bool menu_open;
+ *   static const char *const items[] = {"Share", "Edit"};
+ *   int which = -1;
+ *   if (iui_button(ctx, &(iui_button_options) {
+ *                           .kind = IUI_BUTTON_KIND_FAB_MENU, .x = x, .y = y,
+ *                           .icon = "add", .items = items, .count = 2,
+ *                           .open = &menu_open, .chosen = &which}))
+ *       handle_item(which);
  */
 typedef enum {
     IUI_BUTTON_KIND_TEXT,
     IUI_BUTTON_KIND_ICON,
     IUI_BUTTON_KIND_FAB,
     IUI_BUTTON_KIND_EXTENDED_FAB,
+    IUI_BUTTON_KIND_FAB_MENU,
 } iui_button_kind_t;
 
 typedef struct {
@@ -2118,7 +2137,12 @@ typedef struct {
     iui_icon_button_style_t icon_style; /* ICON */
     bool *selected;                     /* ICON */
     iui_fab_size_t fab_size;            /* FAB */
-    float x, y;                         /* FAB, EXTENDED_FAB */
+    float x, y;                         /* FAB, EXTENDED_FAB, FAB_MENU */
+    const char *const *items;           /* FAB_MENU: @count labels */
+    const char *const *item_icons;      /* FAB_MENU: icon names, or NULL */
+    uint32_t count;                     /* FAB_MENU: 1 to IUI_FAB_MENU_MAX */
+    bool *open;                         /* FAB_MENU: shown while true */
+    int *chosen;                        /* FAB_MENU: set to the item pressed */
 } iui_button_options;
 
 bool iui_button(iui_context *ctx, const iui_button_options *options);

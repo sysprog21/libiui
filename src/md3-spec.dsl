@@ -85,6 +85,14 @@ COMPONENT fab_extended {
     corner_radius @shape.large
 }
 
+COMPONENT fab_menu_item {
+    height EXACT 56
+    icon_size 24
+    padding_h 16
+    gap 8
+    corner_radius 28
+}
+
 COMPONENT chip {
     height MIN 32
     icon_size 18

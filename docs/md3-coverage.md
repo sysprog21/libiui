@@ -37,7 +37,7 @@ The table records no per-item size cost or accessibility entry.
 | Icon button | standard, filled, tonal, outlined, toggle | partial | iui_button, IUI_BUTTON_KIND_ICON | icon_button | - | test-component.c::icon_button_styles_and_toggle | no golden |
 | FAB | small, standard, large | partial | iui_button, IUI_BUTTON_KIND_FAB, IUI_FAB_SMALL, IUI_FAB_LARGE | fab_small, fab, fab_large | - | test-component.c::fab_sizes_and_clicks | no golden |
 | Extended FAB | label and icon | partial | iui_button, IUI_BUTTON_KIND_EXTENDED_FAB | fab_extended | - | test-component.c::fab_sizes_and_clicks | no golden |
-| FAB menu | | planned | - | - | - | - | not implemented |
+| FAB menu | open stack of actions | done | iui_button, IUI_BUTTON_KIND_FAB_MENU | fab_menu_item | fab_menu | test-fabmenu.c::fab_menu_open_geometry | standard size and one color scheme; no scrim, no per-item colors, no open or close animation |
 | Button group | connected, standard | done | iui_button_group, iui_button_group_options | button_group | button_group | test-buttongroup.c::group_single_select | outlined and text styles draw as tonal; no icon-only buttons; no overflow menu |
 | Segmented button | single select (legacy form) | partial | iui_segmented | segmented | - | test-component.c::segmented_touch_target | no golden; the catalog replaces it with the button group |
 | Split button | label button with trailing menu toggle | done | iui_button_group, IUI_BUTTON_GROUP_SPLIT | split_button | split_button | test-buttongroup.c::split_button | the menu itself is the caller's; small size only; elevated draws no shadow |

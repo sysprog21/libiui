@@ -1461,6 +1461,8 @@ bool iui_button(iui_context *ctx, const iui_button_options *options)
     case IUI_BUTTON_KIND_EXTENDED_FAB:
         return btn_fab_extended(ctx, options->x, options->y, options->icon,
                                 options->label);
+    case IUI_BUTTON_KIND_FAB_MENU:
+        return btn_fab_menu(ctx, options);
 #endif
     default:
         return false;

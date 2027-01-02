@@ -94,8 +94,8 @@ MODULE_SRCS.SELECTION := src/chips.c
 MODULE_TESTS.SELECTION := tests/test-chip.c
 MODULE_SRCS.PICKER := src/pickers.c
 MODULE_SRCS.SEARCH := src/searchbar.c
-MODULE_SRCS.ACTION := src/fab.c src/buttongroup.c
-MODULE_TESTS.ACTION := tests/test-buttongroup.c
+MODULE_SRCS.ACTION := src/fab.c src/buttongroup.c src/fabmenu.c
+MODULE_TESTS.ACTION := tests/test-buttongroup.c tests/test-fabmenu.c
 
 FEATURES := FOCUS DYNAMIC_COLOR DAMAGE
 FEATURE_TESTS.FOCUS := tests/test-focus.c

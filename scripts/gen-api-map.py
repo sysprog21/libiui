@@ -178,7 +178,7 @@ CATEGORIES = [
         [
             (
                 "iui_button",
-                "Draw a text, icon, FAB or extended FAB button from options.",
+                "Draw a text, icon, FAB, extended FAB or FAB menu button from options.",
             ),
             (
                 "iui_button_group",
