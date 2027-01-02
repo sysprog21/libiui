@@ -238,3 +238,13 @@ void test_simulate_click(iui_context *ctx, float x, float y)
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 }
+
+bool test_frame_status_ok(const iui_context *ctx, const char *what)
+{
+    if (iui_get_status(ctx) != IUI_ERR_MISUSE)
+        return true;
+    printf("  [FAIL] %s: IUI_ERR_MISUSE (detail %d)\n", what,
+           (int) iui_get_status_detail(ctx));
+    g_tests_failed++;
+    return false;
+}

@@ -599,6 +599,150 @@ static void test_port_press_after_text(void)
     PASS();
 }
 
+/* Path points dropped at IUI_PORT_MAX_PATH_POINTS set a flag that survives the
+ * reset after a stroke and is taken exactly once
+ */
+static void test_path_overflow_flag(void)
+{
+    TEST(path_overflow_flag);
+    iui_path_state_t path;
+    memset(&path, 0, sizeof(path));
+    iui_path_init(&path);
+
+    iui_path_move_to(&path, 0.f, 0.f);
+    for (int i = 1; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        iui_path_line_to(&path, (float) i, 0.f);
+    ASSERT_EQ(path.count, IUI_PORT_MAX_PATH_POINTS);
+    ASSERT_FALSE(iui_path_take_overflow(&path)); /* exactly full: no drop */
+
+    iui_path_line_to(&path, 1000.f, 0.f);
+    ASSERT_EQ(path.count, IUI_PORT_MAX_PATH_POINTS);
+    iui_path_reset(&path); /* what a stroke does before the core polls */
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    ASSERT_FALSE(iui_path_take_overflow(&path));
+
+    /* Curve tessellation and the scaled variants drop points the same way */
+    iui_path_move_to(&path, 0.f, 0.f);
+    for (int i = 1; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        iui_path_line_to(&path, (float) i, 0.f);
+    iui_path_curve_to(&path, 10.f, 0.f, 20.f, 10.f, 30.f, 0.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    iui_path_curve_to_scaled(&path, 10.f, 0.f, 20.f, 10.f, 30.f, 0.f, 2.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    iui_path_line_to_scaled(&path, 1.f, 1.f, 2.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+
+    /* A new subpath has room again */
+    iui_path_move_to(&path, 0.f, 0.f);
+    ASSERT_FALSE(iui_path_take_overflow(&path));
+    PASS();
+}
+
+/* The port under test; flood_stroke() adds too many points to its path, as a
+ * glyph longer than the buffer would, before the real stroke
+ */
+static const iui_vector_t *g_flood_real;
+static bool g_flood_on;
+
+static void flood_stroke(float width, uint32_t color, void *user)
+{
+    if (g_flood_on) {
+        g_flood_real->path_move(0.f, 0.f, user);
+        for (int i = 0; i <= IUI_PORT_MAX_PATH_POINTS; i++)
+            g_flood_real->path_line((float) i, 1.f, user);
+    }
+    g_flood_real->path_stroke(width, color, user);
+}
+
+/* Through a port's own vector callbacks, the overflow reaches the core status
+ * and is gone the next frame.
+ */
+static void flood_and_check(iui_port_ctx *port, const char *name)
+{
+    TEST(path_overflow_reaches_status);
+    ASSERT_NOT_NULL(port);
+    g_iui_port.configure(port);
+    const iui_vector_t *real = g_iui_port.get_vector_callbacks(port);
+    ASSERT_NOT_NULL(real);
+    ASSERT_NOT_NULL(real->path_overflowed);
+
+    g_flood_real = real;
+    g_flood_on = true;
+    iui_vector_t flood = *real;
+    flood.path_stroke = flood_stroke;
+
+    void *buffer = malloc(iui_min_memory_size());
+    ASSERT_NOT_NULL(buffer);
+    iui_context *ui = iui_init(&(iui_config_t) {
+        .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
+        .font_height = 16.f,
+        .renderer = g_iui_port.get_renderer_callbacks(port),
+        .vector = &flood,
+    });
+    if (!ui) {
+        free(buffer);
+        FAIL("iui_init failed");
+        return;
+    }
+
+    iui_begin_frame(ui, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ui, name, 0, 0, 64, 48, 0));
+    iui_text(ui, IUI_ALIGN_LEFT, "A");
+    iui_end_window(ui);
+    iui_end_frame(ui);
+    ASSERT_EQ(iui_get_status(ui), IUI_ERR_CAPACITY);
+    ASSERT_EQ(iui_get_status_detail(ui), IUI_DETAIL_PATH_POINTS);
+
+    /* The flag was taken: normal text in the next frame reports nothing */
+    g_flood_on = false;
+    iui_begin_frame(ui, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ui, name, 0, 0, 64, 48, 0));
+    iui_end_window(ui);
+    iui_end_frame(ui);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    free(buffer);
+    PASS();
+}
+
+static void test_path_overflow_reaches_status(void)
+{
+    iui_port_ctx *port = g_iui_port.init(64, 48, "path overflow");
+    flood_and_check(port, "Headless");
+    if (port)
+        g_iui_port.shutdown(port);
+}
+
+/* The surface that sdl2.c and wasm.c bind has its own path buffer */
+static void test_sw_surface_path_overflow(void)
+{
+    TEST(sw_surface_path_overflow);
+    iui_sw_surface_t surface;
+    memset(&surface, 0, sizeof(surface));
+    ASSERT_TRUE(iui_sw_surface_resize(&surface, 64, 48, 1.f));
+    iui_renderer_t render;
+    iui_vector_t vector;
+    memset(&vector, 0, sizeof(vector));
+    iui_sw_surface_bind(&surface, &render, &vector);
+    ASSERT_NOT_NULL(vector.path_overflowed);
+
+    vector.path_move(0.f, 0.f, render.user);
+    for (int i = 0; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        vector.path_line((float) (i % 60), 1.f, render.user);
+    vector.path_stroke(1.f, 0xffffffffu, render.user);
+    ASSERT_TRUE(vector.path_overflowed(render.user));
+    ASSERT_FALSE(vector.path_overflowed(render.user));
+
+    vector.path_move(0.f, 0.f, render.user);
+#if IUI_PORT_MAX_PATH_POINTS >= 2
+    vector.path_line(5.f, 5.f, render.user);
+#endif
+    vector.path_stroke(1.f, 0xffffffffu, render.user);
+    ASSERT_FALSE(vector.path_overflowed(render.user));
+    iui_sw_surface_free(&surface);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
@@ -613,6 +757,9 @@ void run_port_tests(void)
     test_shm_click_after_text();
 #endif
     test_raster_far_coords();
+    test_path_overflow_flag();
+    test_path_overflow_reaches_status();
+    test_sw_surface_path_overflow();
     test_port_key_queue();
     test_port_left_edge_positions();
     test_port_press_after_text();

@@ -298,6 +298,8 @@ static void surface_content_end(iui_context *ctx)
     ctx->scroll_content_start_y = ctx->surface.saved_scroll_start[1];
     ctx->scroll_content_start_width = ctx->surface.saved_scroll_start[2];
     /* Drop clips the content left open, then this surface's own */
+    if (ctx->clip.depth != ctx->window_clip_depth)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
     ctx->clip.depth = ctx->window_clip_depth;
     ctx->window_clip_depth = ctx->surface.saved_clip_depth;
     iui_pop_clip(ctx);

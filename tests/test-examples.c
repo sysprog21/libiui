@@ -42,6 +42,7 @@ static void run_demo(const demo_t *demo)
 
     iui_headless_reset_stats(port);
     const float dt = 1.f / 60.f;
+    bool misuse = false;
     for (int i = 0; i < SMOKE_FRAMES; i++) {
         demo_env_t env = {.ui = ui, .port = port, .dt = dt, .dark = false};
         g_iui_port.begin_frame(port);
@@ -50,6 +51,8 @@ static void run_demo(const demo_t *demo)
             demo->update(dt);
         demo->draw(&env);
         iui_end_frame(ui);
+        if (!test_frame_status_ok(ui, demo->id))
+            misuse = true;
         g_iui_port.end_frame(port);
     }
 
@@ -60,6 +63,8 @@ static void run_demo(const demo_t *demo)
     free(buffer);
     g_iui_port.shutdown(port);
 
+    if (misuse)
+        return;
     if (!drew) {
         printf("  [FAIL] demo '%s' drew no pixels\n", demo->id);
         g_tests_failed++;

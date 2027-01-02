@@ -875,6 +875,36 @@ static void test_capacity_dialog_actions(void)
     PASS();
 }
 
+/* A full-screen surface ended with a clip still pushed reports it, and the
+ * clip stack is back to what it was when the surface began
+ */
+static void test_misuse_surface_leaked_clip(void)
+{
+    TEST(misuse_surface_leaked_clip);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {10, 10, 50, 50}));
+    iui_fullscreen_dialog_end(ctx, &dialog);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    ASSERT_EQ(ctx->clip.depth, 0);
+    iui_end_frame(ctx);
+
+    /* A balanced surface reports nothing */
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    iui_fullscreen_dialog_end(ctx, &dialog);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
 static void test_capacity_segments(void)
 {
     TEST(capacity_segments);
@@ -1167,6 +1197,7 @@ void run_overflow_tests(void)
     test_capacity_string_buffer();
     test_capacity_appbar_actions();
     test_capacity_dialog_actions();
+    test_misuse_surface_leaked_clip();
     test_capacity_segments();
     test_capacity_dialog_label();
 #ifdef IUI_MD3_RUNTIME_VALIDATION

@@ -246,6 +246,16 @@ static void headless_draw_arc(float cx,
 
 /* Vector Font Callbacks */
 
+static bool headless_path_overflowed(void *user)
+{
+#if HEADLESS_ENABLE_FRAMEBUFFER
+    return iui_path_take_overflow(&((iui_port_ctx *) user)->path);
+#else
+    (void) user;
+    return false;
+#endif
+}
+
 static void headless_path_move(float x, float y, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
@@ -346,7 +356,7 @@ static iui_port_ctx *headless_init(int width, int height, const char *title)
     iui_raster_init(&ctx->raster, ctx->framebuffer, ctx->width, ctx->height);
 
     /* Initialize path state */
-    iui_path_reset(&ctx->path);
+    iui_path_init(&ctx->path);
 #endif
 
     return ctx;
@@ -389,6 +399,7 @@ static void headless_configure(iui_port_ctx *ctx)
     ctx->vector_ops.path_line = headless_path_line;
     ctx->vector_ops.path_curve = headless_path_curve;
     ctx->vector_ops.path_stroke = headless_path_stroke;
+    ctx->vector_ops.path_overflowed = headless_path_overflowed;
 }
 
 static bool headless_poll_events(iui_port_ctx *ctx)

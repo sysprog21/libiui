@@ -813,14 +813,48 @@ typedef struct {
     float points_y[IUI_PORT_MAX_PATH_POINTS];
     int count;
     float pen_x, pen_y;
+    bool overflowed; /* a point was dropped; see iui_path_take_overflow() */
 } iui_path_state_t;
 
-/* Initialize/reset path state */
+/* Clear the path and its overflow flag; use it on fresh storage */
+static inline void iui_path_init(iui_path_state_t *p)
+{
+    p->count = 0;
+    p->pen_x = 0.0f;
+    p->pen_y = 0.0f;
+    p->overflowed = false;
+}
+
+/* Start a new path. The overflow flag survives a reset: a stroke resets the
+ * path before the core polls it with iui_path_take_overflow().
+ */
 static inline void iui_path_reset(iui_path_state_t *p)
 {
     p->count = 0;
     p->pen_x = 0.0f;
     p->pen_y = 0.0f;
+}
+
+/* Append a point, or flag an overflow when the buffer is full */
+static inline void iui_path_push(iui_path_state_t *p, float x, float y)
+{
+    if (p->count >= IUI_PORT_MAX_PATH_POINTS) {
+        p->overflowed = true;
+        return;
+    }
+    p->points_x[p->count] = x;
+    p->points_y[p->count] = y;
+    p->count++;
+}
+
+/* Returns whether a point was dropped since the last call, and clears the flag.
+ * Ports wire it to iui_vector_t.path_overflowed.
+ */
+static inline bool iui_path_take_overflow(iui_path_state_t *p)
+{
+    bool overflowed = p->overflowed;
+    p->overflowed = false;
+    return overflowed;
 }
 
 /* Move pen to position, starting a new subpath */
@@ -829,12 +863,7 @@ static inline void iui_path_move_to(iui_path_state_t *p, float x, float y)
     p->pen_x = x;
     p->pen_y = y;
     p->count = 0;
-
-    if (p->count < IUI_PORT_MAX_PATH_POINTS) {
-        p->points_x[p->count] = x;
-        p->points_y[p->count] = y;
-        p->count++;
-    }
+    iui_path_push(p, x, y);
 }
 
 /* Add line segment to current position */
@@ -842,12 +871,7 @@ static inline void iui_path_line_to(iui_path_state_t *p, float x, float y)
 {
     p->pen_x = x;
     p->pen_y = y;
-
-    if (p->count < IUI_PORT_MAX_PATH_POINTS) {
-        p->points_x[p->count] = x;
-        p->points_y[p->count] = y;
-        p->count++;
-    }
+    iui_path_push(p, x, y);
 }
 
 /* Add cubic Bezier curve using adaptive tessellation
@@ -889,11 +913,7 @@ static inline void iui_path_curve_to(iui_path_state_t *p,
         float py =
             mt3 * p0y + 3.0f * mt2 * t * p1y + 3.0f * mt * t2 * p2y + t3 * p3y;
 
-        if (p->count < IUI_PORT_MAX_PATH_POINTS) {
-            p->points_x[p->count] = px;
-            p->points_y[p->count] = py;
-            p->count++;
-        }
+        iui_path_push(p, px, py);
     }
 
     p->pen_x = p3x;
@@ -953,11 +973,7 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
         float py =
             mt3 * p0y + 3.0f * mt2 * t * p1y + 3.0f * mt * t2 * p2y + t3 * p3y;
 
-        if (p->count < IUI_PORT_MAX_PATH_POINTS) {
-            p->points_x[p->count] = px;
-            p->points_y[p->count] = py;
-            p->count++;
-        }
+        iui_path_push(p, px, py);
     }
 
     p->pen_x = p3x;
@@ -1178,6 +1194,11 @@ static inline void iui_sw_path_stroke(float width, uint32_t color, void *user)
     iui_path_reset(&s->path);
 }
 
+static inline bool iui_sw_path_overflowed(void *user)
+{
+    return iui_path_take_overflow(&((iui_sw_surface_t *) user)->path);
+}
+
 /* Fill in the callbacks that draw on @a s; the text callbacks stay NULL, so
  * the vector font is used
  */
@@ -1198,6 +1219,7 @@ static inline void iui_sw_surface_bind(iui_sw_surface_t *s,
     vector_ops->path_line = iui_sw_path_line;
     vector_ops->path_curve = iui_sw_path_curve;
     vector_ops->path_stroke = iui_sw_path_stroke;
+    vector_ops->path_overflowed = iui_sw_path_overflowed;
 }
 
 #ifdef __cplusplus

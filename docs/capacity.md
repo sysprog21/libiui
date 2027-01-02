@@ -70,7 +70,12 @@ behave the same in both builds.
 | Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | returns an empty rect, no grid begun | `test_misuse_scroll_and_grid` |
 | No open scroll region at `iui_end_window()` | `IUI_DETAIL_UNBALANCED_SCROLL` | region dropped | `test_misuse_unbalanced_at_window_and_frame_end` |
 | Clip pushes and pops balance at window end and frame end | `IUI_DETAIL_UNBALANCED_CLIP` | stack reset to the window (or to empty) | `test_misuse_unbalanced_at_window_and_frame_end` |
+| Clip pushes and pops balance at the end of a full-screen dialog | `IUI_DETAIL_UNBALANCED_CLIP` | leaked clips dropped, stack back to what it was at the surface begin | `test_misuse_surface_leaked_clip` |
 | Input layers pushed are removed by window end and frame end | `IUI_DETAIL_UNBALANCED_LAYER` | window end drops the window's layer and any leaked above it; frame end empties the stack | `test_misuse_unbalanced_at_window_and_frame_end` |
+
+`iui_scroll_begin()` returns an empty rect when it is rejected. Skip the
+matching `iui_scroll_end()`: a different state is ignored, but the same state
+as the open outer region ends that region.
 
 ## Port path overflow
 
@@ -83,18 +88,17 @@ flag, if a point was dropped since the last call. The core calls it after every
 hook never reports (the previous behavior). `iui_vector_t` has no size field,
 so code that builds one must be recompiled against this header.
 
-What the software port (`ports/port-sw.h`, used by `headless.c` and `sdl2.c`)
-must do to use it. The core side is done and tested with a mock port
-(`test_capacity_path_points`); this part is not yet wired:
+The software port (`ports/port-sw.h`, used by `headless.c`, `sdl2.c` and
+`wasm.c`) implements it:
 
-1. Add a `bool overflowed` member to `iui_path_state_t`.
-2. Set it wherever a point is skipped because
-   `count >= IUI_PORT_MAX_PATH_POINTS`: `iui_path_line_to()` and the curve and
-   arc tessellation loops. (`iui_path_move_to()` restarts the path at count 0,
-   so it cannot overflow.)
-3. Leave it alone in `iui_path_reset()`: the stroke resets the path before the
-   core polls. Only a new `iui_path_take_overflow(iui_path_state_t *)` clears
-   it: it returns the flag and clears it.
-4. Each port context (`headless.c`, `sdl2.c`) fills `vector_ops.path_overflowed`
-   with a wrapper that returns `iui_path_take_overflow(&ctx->path)` for its
-   `user`. `wasm.c` keeps no path buffer and needs nothing.
+1. `iui_path_state_t` has a `bool overflowed` member, set by every path of
+   `iui_path_move_to()`, `iui_path_line_to()` and the curve tessellation
+   (plain and scaled) that skips a point because the buffer is full.
+2. `iui_path_reset()` leaves it alone: the stroke resets the path before the
+   core polls. Only `iui_path_take_overflow()` returns and clears it.
+3. `iui_sw_surface_bind()` (sdl2, wasm) and the headless port set
+   `iui_vector_t.path_overflowed` to wrappers around it.
+
+Tests: `test_path_overflow_flag` (the flag), `test_sw_surface_path_overflow`
+(the surface callbacks) and `test_path_overflow_reaches_status` (the headless
+port through the core to `IUI_DETAIL_PATH_POINTS`).
