@@ -151,4 +151,9 @@ const replay_adapter *replay_adapter_headless(iui_pixel_format_t format);
 /* The SDL2 port, in the replay client built with REPLAY_SDL2 */
 const replay_adapter *replay_adapter_sdl2(void);
 
+/* The WebAssembly port, in the replay client built with REPLAY_WASM (ARGB8888,
+ * or RGB565 with REPLAY_WASM_RGB565 and IUI_PORT_SURFACE_FORMAT)
+ */
+const replay_adapter *replay_adapter_wasm(void);
+
 #endif /* TEST_REPLAY_H */

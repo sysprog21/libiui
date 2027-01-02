@@ -4,7 +4,8 @@
 # Reports:
 #   warn:<file>:<name>  unused static function, macro or variable, from a
 #                       -Wunused-function -Wunused-macros -Wunused-variable
-#                       build of src/, tests/, examples/ and the headless port
+#                       build of src/, tests/, examples/ and the headless port (and
+#                       with emcc, the WebAssembly port and its replay adapter)
 #   macro:<name>        IUI_* macro that nothing references outside its own
 #                       #define/#ifndef/#undef line
 #   kconfig:<name>      Kconfig symbol with no CONFIG_<name> user and no other
@@ -87,7 +88,7 @@ cat $other_files >"$tmp/other"
 cc=${CC:-cc}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 # shellcheck disable=SC2016
-find src tests examples ports/headless.c -name '*.c' | sort |
+find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c | sort |
 	xargs -P "$jobs" -I{} sh -c '
     if ! out=$("$1" -std=c99 -c -o /dev/null -Wunused-function \
         -Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION \
@@ -97,6 +98,20 @@ find src tests examples ports/headless.c -name '*.c' | sort |
     fi
     printf "%s\n" "$out" | grep -E "warning: .*(unused|not used)" || true' \
 		_ "$cc" "$cfgdir" {} >"$tmp/warn"
+
+# The WebAssembly port and its replay adapter need Emscripten's headers: the
+# same scan with emcc when it is installed (CI runs it for the wasm job)
+if command -v emcc >/dev/null 2>&1; then
+	for f in ports/wasm.c tests/replay-wasm.c; do
+		if ! out=$(emcc -std=gnu99 -c -o /dev/null -Wunused-function \
+			-Wunused-macros -Wunused-variable -DREPLAY_WASM -I"$cfgdir" -Iinclude \
+			-Isrc -Itests -Iports "$f" 2>&1); then
+			echo "$f:0:0: error: compile failed" >>"$tmp/warn"
+			printf "%s\n" "$out" | grep -E "error" >&2
+		fi
+		printf "%s\n" "$out" | grep -E "warning: .*(unused|not used)" >>"$tmp/warn" || true
+	done
+fi
 if grep -q ': error: compile failed' "$tmp/warn"; then
 	grep ': error: compile failed' "$tmp/warn" | head -n 5 | sed 's/:0:0:.*//; s/^/find-dead: cannot compile /' >&2
 	exit 2

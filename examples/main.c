@@ -86,20 +86,30 @@ int main(int argc, char *argv[])
 
     static app_t app = {0};
 
-    app.port = g_iui_port.init(800, 600, "libiui Example (Port)");
-    if (!app.port) {
-        fprintf(stderr, "Failed to initialize port\n");
-        return 1;
-    }
-
-    g_iui_port.configure(app.port);
+    /* What the example allocates comes before the port opens, so that the
+     * port's framebuffer is the last block of the heap: a browser that changes
+     * its pixel ratio then frees it and allocates the new one in its place
+     * (ports/wasm.c). Every demo window starts hidden; the control panel turns
+     * them on.
+     */
+    demos_init(false);
 
     app.iui_buffer = malloc(iui_min_memory_size());
     if (!app.iui_buffer) {
         fprintf(stderr, "Failed to allocate UI buffer\n");
-        g_iui_port.shutdown(app.port);
+        demos_shutdown();
         return 1;
     }
+
+    app.port = g_iui_port.init(800, 600, "libiui Example (Port)");
+    if (!app.port) {
+        fprintf(stderr, "Failed to initialize port\n");
+        free(app.iui_buffer);
+        demos_shutdown();
+        return 1;
+    }
+
+    g_iui_port.configure(app.port);
 
     iui_config_t config = {
         .buffer = app.iui_buffer,
@@ -114,13 +124,11 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Failed to initialize libiui\n");
         free(app.iui_buffer);
         g_iui_port.shutdown(app.port);
+        demos_shutdown();
         return 1;
     }
 
     g_iui_port.get_window_size(app.port, &app.window_w, &app.window_h);
-
-    /* Every demo window starts hidden; the control panel turns them on */
-    demos_init(false);
 
     app.dark = true;
     iui_set_theme(app.ui, iui_theme_dark());

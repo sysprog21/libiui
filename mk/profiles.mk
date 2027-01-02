@@ -8,7 +8,7 @@
 #
 # Adding a profile takes a defconfig and the lines below:
 #   PROFILES              add its name
-#   PROFILE_KIND.<p>      lib (library and example), test, bench, mcu, fuzz or host
+#   PROFILE_KIND.<p>      lib (library and example), test, bench, mcu, fuzz, host or wasm
 #   PROFILE_DEFCONFIG.<p> defconfig that makes its configuration; the default
 #                         profile uses .config instead
 #   PROFILE_CFLAGS.<p>    flags added to its compiler and linker command lines
@@ -16,7 +16,7 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default test bench asan mcu fuzz host
+PROFILES := default test bench asan mcu fuzz host wasm
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.test := test
@@ -25,6 +25,7 @@ PROFILE_KIND.asan := test
 PROFILE_KIND.mcu := mcu
 PROFILE_KIND.fuzz := fuzz
 PROFILE_KIND.host := host
+PROFILE_KIND.wasm := wasm
 
 # TEST_DEFCONFIG=configs/<preset>_defconfig runs the tests on another
 # configuration (see scripts/check-preset.sh).
@@ -37,6 +38,8 @@ PROFILE_DEFCONFIG.mcu := configs/tiny_defconfig
 PROFILE_DEFCONFIG.fuzz := configs/test_defconfig
 # The engine host is built with the core preset (mk/host.mk)
 PROFILE_DEFCONFIG.host := configs/core_defconfig
+# The WebAssembly build uses the wasm preset and needs emcc (mk/wasm.mk)
+PROFILE_DEFCONFIG.wasm := configs/wasm_defconfig
 
 # The tests track rendered dimensions; the benchmark would time that tracking.
 # IUI_TEST_HOOKS adds switches the tests flip (drawing what the clip hides).
@@ -50,6 +53,8 @@ PROFILE_CFLAGS.mcu := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 # The fuzz flags are built in mk/fuzz.mk: it builds each library twice, with and
 # without the validation define.
 PROFILE_CFLAGS.fuzz :=
+# Emscripten takes its own optimization flags from mk/sources.mk
+PROFILE_CFLAGS.wasm :=
 
 PROFILE_GOALS.default :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
@@ -62,3 +67,4 @@ PROFILE_GOALS.asan :=
 PROFILE_GOALS.mcu := check-mcu size
 PROFILE_GOALS.fuzz := fuzz
 PROFILE_GOALS.host := check-host
+PROFILE_GOALS.wasm := wasm-install check-wasm wasm-replay

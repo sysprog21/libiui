@@ -82,15 +82,22 @@ check-md3:
 	@python3 scripts/md3-coverage.py
 
 # Replay scripted input on every available port and compare the frames and the
-# action logs (tests/replay, docs/replay.md). PARITY_REQUIRE="sdl2" makes a
+# action logs (tests/replay, docs/replay.md). PARITY_REQUIRE="sdl2 wasm" makes a
 # missing port a failure.
 PARITY_REQUIRE ?=
+# WebAssembly is replayed when emcc and node are installed: its programs are
+# built in the wasm profile first (CC, AR and the flags named, so that those given here
+# do not reach it). "wasm" in PARITY_REQUIRE makes their absence a failure.
 check-parity: $(T)/libiui.a
+	@if command -v emcc >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then \
+	    $(MAKE) -f mk/profile.mk PROFILE=wasm O=$(O) CC=emcc AR=emar CFLAGS= LDFLAGS= wasm-replay || exit 1; \
+	fi
 	@echo ""
 	@echo "=== Running replay parity ==="
 	@python3 scripts/test-check-parity.py
 	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
-	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)'
+	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)' \
+	    --wasm-dir $(O)/wasm
 
 # The browser glue of assets/web/iui-wasm.js, run under node without a browser.
 # Skipped with a message when node is not installed.

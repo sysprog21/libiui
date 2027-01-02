@@ -229,11 +229,11 @@ jobs:
         uses: actions/cache@v5
         with:
           path: emsdk-cache
-          key: emsdk-4.0.3-${{ runner.os }}
+          key: emsdk-7.0.5-${{ runner.os }}
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
         with:
-          version: 4.0.3
+          version: 7.0.5
           actions-cache-folder: emsdk-cache
       - name: Build WebAssembly
         run: make ci-wasm

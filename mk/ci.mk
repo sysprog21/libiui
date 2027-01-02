@@ -78,9 +78,12 @@ ci-scan-build-alpha:
 	$(SCAN) scan-build-alpha sh -c '$(SCAN_BUILD) $(ALPHA_CHECKERS) -o $(SCAN_BUILD_ALPHA_OUT) $(CI_MAKE) all >$(SCAN_BUILD_ALPHA_OUT).log 2>&1; rc=$$?; cat $(SCAN_BUILD_ALPHA_OUT).log; exit $$rc'
 	@test ! -f $(SCAN_BUILD_ALPHA_OUT).log || echo "::notice::Alpha checkers found $$(grep -c 'warning:' $(SCAN_BUILD_ALPHA_OUT).log) warnings (informational only)"
 
-# WebAssembly build of the example application
+# WebAssembly build of the example application, its replay and memory checks,
+# and the parity of its frames with headless
 ci-wasm:
 	sh scripts/ci-run.sh emcc wasm ./.ci/build-wasm.sh build
+	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-wasm
+	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-parity PARITY_REQUIRE=wasm
 
 # The core needs no printf, fmod or double helpers (checked with the Cortex-M4
 # compiler, which CI requires), then the settings fixture runs on a Cortex-M4

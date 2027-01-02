@@ -127,14 +127,10 @@ WARN_FLAGS := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wold-style-definition 
               -Wmissing-prototypes -Wredundant-decls -Wundef -Wvla -Wcast-qual \
               -Wwrite-strings
 
-# Emscripten: the JavaScript exports of ports/wasm.c (EMSCRIPTEN_KEEPALIVE)
-# have no prototype, because no C code calls them, so -Wmissing-prototypes
-# would reject them; its builds are not failed on warnings either, since a
-# newer Emscripten release can add some that a developer did not see.
-ifeq ($(CC_IS_EMCC),1)
-    WARN_FLAGS := $(filter-out -Wmissing-prototypes,$(WARN_FLAGS))
-# CI (set, and not 0 or false) turns warnings into errors
-else ifneq ($(filter-out 0 false,$(CI)),)
+# CI (set, and not 0 or false) turns warnings into errors, Emscripten included:
+# the exports of ports/wasm.c are declared in ports/wasm-exports.h, so
+# -Wmissing-prototypes holds there too.
+ifneq ($(filter-out 0 false,$(CI)),)
     WARN_FLAGS += -Werror
 endif
 

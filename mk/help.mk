@@ -12,7 +12,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
-              check-parity check-wasm-glue check-claim check-syms check-mcu size check-host check-gen \
+              check-parity check-wasm-glue check-wasm wasm-replay check-claim check-syms check-mcu size check-host check-gen \
               check-help check-comments \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
@@ -23,7 +23,7 @@ HELP.all := Build the library and the example application
 HELP.libiui.a := Build the static library
 HELP.libiui_example := Build the example application
 HELP.install := Install library and headers and libiui.pc (PREFIX, DESTDIR)
-HELP.wasm-install := Copy a WebAssembly build into assets/web
+HELP.wasm-install := Build the WebAssembly example (wasm profile, needs emcc) and copy it into assets/web
 HELP.bench := Run the render and rasterizer benchmarks
 HELP.check := Run the unit, headless and source checks
 HELP.check-unit := Run the C unit tests
@@ -38,8 +38,10 @@ HELP.check-docs := Check the generated docs (API map, config) and the customizat
 HELP.check-md3 := Check docs/md3-coverage.md against the header, the spec, the goldens and the tests
 HELP.check-modules := Check the module table against the tree
 HELP.check-module-matrix := Build the library with each module off alone
-HELP.check-parity := Replay scripted input on each port and compare frames and logs
+HELP.check-parity := Replay scripted input on each port (SDL2, RGB565, WebAssembly) and compare frames and logs
 HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
+HELP.check-wasm := Replay the scenes on WebAssembly under node and check the example memory (needs emcc)
+HELP.wasm-replay := Build the replay programs for the WebAssembly port, ARGB8888 and RGB565 (needs emcc)
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
 HELP.check-mcu := Run the settings fixture on a Cortex-M4 in QEMU and check its budgets
@@ -72,7 +74,7 @@ HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
 HELP.ci-build-time := CI job: cold, no-op, one-file and header build times (report only)
 HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
-HELP.ci-wasm := CI job: WebAssembly build (needs emcc)
+HELP.ci-wasm := CI job: WebAssembly build, replay, memory and parity with headless (needs emcc)
 HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU and size gate
 HELP.ci-fuzz := CI job: each fuzz harness for 60 seconds (needs clang)
 
@@ -83,6 +85,7 @@ PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
 PROFILE_HELP.mcu := Cortex-M4 firmware with the tiny preset (arm-none-eabi-gcc)
 PROFILE_HELP.fuzz := libFuzzer harnesses with AddressSanitizer and UBSan (clang)
 PROFILE_HELP.host := Engine host: the core alone, no port, no allocation
+PROFILE_HELP.wasm := WebAssembly library and example with the wasm preset (emcc)
 
 PRESETS := tiny desktop wasm headless core no_animation no_shadows
 PRESET_HELP.tiny := Microcontroller capacities, no printf

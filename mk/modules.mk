@@ -71,7 +71,7 @@ CORE_TESTS := \
     tests/replay-headless.c \
     tests/main.c
 
-STANDALONE_TESTS := tests/replay-main.c tests/replay-sdl2.c
+STANDALONE_TESTS := tests/replay-main.c tests/replay-sdl2.c tests/replay-wasm.c
 
 MODULES := BASIC INPUT CONTAINER LIST NAVIGATION OVERLAY SELECTION PICKER \
            SEARCH ACTION

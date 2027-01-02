@@ -12,11 +12,10 @@ MODE="${1:-build}"
 
 case "$MODE" in
 build)
-	# The wasm preset; it needs emcc, which the make rule checks
-	make wasm_defconfig
 
-	# Build with full Emscripten toolchain
-	CC=emcc AR=emar RANLIB=emranlib make $PARALLEL
+	# The wasm profile: the wasm preset, built with emcc in .build/wasm and
+	# copied into assets/web (warnings are errors when CI is set)
+	make CC=emcc $PARALLEL wasm-install
 	print_success "WebAssembly build complete"
 	;;
 deploy-prep)

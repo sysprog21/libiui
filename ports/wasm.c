@@ -29,6 +29,7 @@
 
 #include "port-sw.h"
 #include "port.h"
+#include "wasm-exports.h"
 
 /* WebAssembly port context */
 struct iui_port_ctx {
@@ -65,13 +66,28 @@ static iui_port_ctx *g_wasm_ctx = NULL;
 
 /* Size the framebuffer to @a pixel_w x @a pixel_h physical pixels for the
  * logical width of the port; false if that cannot be done
+ *
+ * A new size frees the old framebuffer before it allocates the new one, so the
+ * heap never holds both (docs/capacity.md). If the new one cannot be had, the
+ * old size is made again, which the block just freed has room for, and false
+ * tells the caller to try the new size next frame.
  */
 static bool wasm_fit_surface(iui_port_ctx *ctx, int pixel_w, int pixel_h)
 {
-    return ctx->width > 0 &&
-           iui_sw_surface_resize_format(&ctx->surface, pixel_w, pixel_h,
-                                        (float) pixel_w / (float) ctx->width,
-                                        IUI_PORT_SURFACE_FORMAT);
+    if (ctx->width <= 0)
+        return false;
+    int old_w = ctx->surface.width, old_h = ctx->surface.height;
+    if (ctx->surface.pixels && (old_w != pixel_w || old_h != pixel_h))
+        iui_sw_surface_free(&ctx->surface);
+    if (iui_sw_surface_resize_format(&ctx->surface, pixel_w, pixel_h,
+                                     (float) pixel_w / (float) ctx->width,
+                                     IUI_PORT_SURFACE_FORMAT))
+        return true;
+    if (old_w > 0 && old_h > 0)
+        (void) iui_sw_surface_resize_format(&ctx->surface, old_w, old_h,
+                                            (float) old_w / (float) ctx->width,
+                                            IUI_PORT_SURFACE_FORMAT);
+    return false;
 }
 
 /* Port Interface Implementation (iui_port_t) */
@@ -340,21 +356,21 @@ void iui_wasm_scroll(float dx, float dy)
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_key(int keycode, int modifiers)
+int iui_wasm_key(int keycode, int modifiers)
 {
     if (!g_wasm_ctx)
-        return;
-    iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
-                            (uint8_t) modifiers, 0);
+        return 0;
+    return iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
+                                   (uint8_t) modifiers, 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_char(int codepoint)
+int iui_wasm_char(int codepoint)
 {
     if (!g_wasm_ctx || codepoint <= 0)
-        return;
-    iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
-                            (uint32_t) codepoint);
+        return 0;
+    return iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
+                                   (uint32_t) codepoint);
 }
 
 EMSCRIPTEN_KEEPALIVE

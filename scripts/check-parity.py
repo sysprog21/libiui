@@ -10,10 +10,15 @@ log line per frame. The headless ARGB8888 port is the reference:
                    tolerance of the visual suite, in at most 0.1% of pixels);
                    the same rule compares the Cortex-M4 firmware's frame
                    (scripts/check-mcu.py)
-  wasm             not run: there is no WebAssembly replay adapter yet
+  wasm             the WebAssembly port under Node (tests/replay-wasm.js): what
+                   the browser glue presented, frames byte-equal, logs identical
+  wasm-rgb565      the same with an RGB565 framebuffer, frames byte-equal to
+                   headless-rgb565 (the rounding is the one rule, so no
+                   tolerance), logs identical to headless
 
-A port that cannot run here (no SDL2 development files) is reported as skipped;
---require turns that into a failure, so CI can insist on the ports it has.
+A port that cannot run here (no SDL2 development files, no emcc or node for
+WebAssembly) is reported as skipped; --require turns that into a failure, so CI
+can insist on the ports it has ("wasm" stands for both WebAssembly formats).
 
 Usage: scripts/check-parity.py --build-dir .build/test --cflags "..."
 """
@@ -59,13 +64,19 @@ REPLAY_SOURCES = [
     "tests/common.c",
 ]
 
-# name, frames byte-equal to the reference?
+# name, the port whose frames it is compared with (the logs are always those of
+# headless), frames byte-equal to it?
 PORTS = [
-    ("headless", True),
-    ("sdl2", True),
-    ("headless-rgb565", False),
+    ("headless", None, True),
+    ("sdl2", "headless", True),
+    ("headless-rgb565", "headless", False),
+    ("wasm", "headless", True),
+    ("wasm-rgb565", "headless-rgb565", True),
 ]
-NOT_RUN = {"wasm": "no WebAssembly replay adapter (needs emcc)"}
+# A required port that stands for several
+REQUIRE_ALSO = {"wasm": ["wasm-rgb565"]}
+# The replay programs of mk/wasm.mk (make wasm-replay), by port
+WASM_PROGRAMS = {"wasm": "replay-argb.js", "wasm-rgb565": "replay-rgb565.js"}
 
 
 def rgb565_tolerance():
@@ -92,6 +103,23 @@ def sdl2_flags():
         if all(f.returncode == 0 for f in flags):
             return shlex.split(flags[0].stdout), shlex.split(flags[1].stdout)
     return None
+
+
+def wasm_programs(args):
+    """{port: path} of the WebAssembly replay programs, or the reason, as a
+    string, that they cannot run here"""
+    missing = [tool for tool in ("emcc", "node") if shutil.which(tool) is None]
+    if missing:
+        return {name: f"{' and '.join(missing)} not found" for name in WASM_PROGRAMS}
+    if not args.wasm_dir:
+        return {name: "no --wasm-dir given" for name in WASM_PROGRAMS}
+    found = {}
+    for name, program in WASM_PROGRAMS.items():
+        path = Path(args.wasm_dir) / program
+        if not path.exists():
+            sys.exit(f"check-parity: {path} not built (make wasm-replay)")
+        found[name] = path
+    return found
 
 
 def build(args, work):
@@ -122,6 +150,7 @@ def build(args, work):
         "headless", sources + [str(ROOT / "tests/replay-headless.c"), str(lib)]
     )
     exes = {"headless": headless, "headless-rgb565": headless}
+    exes.update(wasm_programs(args))
 
     sdl = sdl2_flags()
     if sdl is None:
@@ -151,7 +180,10 @@ def build(args, work):
 def replay(exe, port, script, out_dir):
     """Run one script; returns (status, message)"""
     out_dir.mkdir(parents=True, exist_ok=True)
-    done = run([str(exe), port, str(script), str(out_dir)])
+    command = [str(exe), port, str(script), str(out_dir)]
+    if exe.suffix == ".js":  # a WebAssembly program, run under node
+        command = ["node", str(ROOT / "tests" / "replay-wasm.js")] + command
+    done = run(command)
     return done.returncode, (done.stderr or done.stdout).strip()
 
 
@@ -217,6 +249,9 @@ def main(argv=None):
         default="",
         help="ports that must run, separated by spaces or commas",
     )
+    parser.add_argument(
+        "--wasm-dir", help="where make wasm-replay put the WebAssembly programs"
+    )
     parser.add_argument("--keep", help="leave the recorded frames and logs here")
     args = parser.parse_args(argv)
 
@@ -226,7 +261,9 @@ def main(argv=None):
     if not (Path(args.build_dir) / "libiui.a").exists():
         sys.exit(f"check-parity: {args.build_dir}/libiui.a not found")
     required = set(args.require.replace(",", " ").split())
-    unknown = required - {p[0] for p in PORTS} - set(NOT_RUN)
+    for name in sorted(required):
+        required.update(REQUIRE_ALSO.get(name, []))
+    unknown = required - {name for name, _, _ in PORTS}
     if unknown:
         sys.exit(f"check-parity: unknown port(s) to require: {sorted(unknown)}")
 
@@ -236,8 +273,7 @@ def main(argv=None):
     failures = []
     try:
         exes = build(args, work)
-        skipped = dict(NOT_RUN)
-        skipped.update({n: r for n, r in exes.items() if isinstance(r, str)})
+        skipped = {n: r for n, r in exes.items() if isinstance(r, str)}
         for name in sorted(required & set(skipped)):
             failures.append(f"{name} is required but was not run: {skipped[name]}")
 
@@ -248,12 +284,12 @@ def main(argv=None):
                 failures.append(f"{script.stem}: headless failed: {msg}")
                 print(f"{script.stem:10} headless         FAIL  {msg}")
                 continue
-            ref_frames = (ref_dir / "frames.rgba").read_bytes()
-            ref_log = (ref_dir / "actions.log").read_text()
+            recorded = {"headless": (ref_dir / "frames.rgba").read_bytes()}
+            ref_log = (ref_dir / "actions.log").read_bytes().decode()
             print(
                 f"{script.stem:10} headless         ref   {len(ref_log.splitlines())} frames"
             )
-            for name, exact in PORTS[1:]:
+            for name, against, exact in PORTS[1:]:
                 exe = exes[name]
                 if isinstance(exe, str):
                     continue
@@ -265,16 +301,18 @@ def main(argv=None):
                     skipped[name] = msg
                     continue
                 problem = (msg or f"exit status {status}") if status else None
+                if not problem and against not in recorded:
+                    problem = f"no {against} frames to compare with"
                 if not problem:
+                    recorded[name] = (out_dir / "frames.rgba").read_bytes()
                     problem = compare_logs(
-                        ref_log, (out_dir / "actions.log").read_text()
+                        ref_log, (out_dir / "actions.log").read_bytes().decode()
                     ) or compare_frames(
-                        ref_frames,
-                        (out_dir / "frames.rgba").read_bytes(),
-                        exact,
-                        tolerance,
+                        recorded[against], recorded[name], exact, tolerance
                     )
                 rule = "exact" if exact else f"within {tolerance}"
+                if against != "headless":
+                    rule += f" to {against}"
                 if problem:
                     failures.append(f"{script.stem}: {name}: {problem}")
                     print(f"{script.stem:10} {name:16} FAIL  {problem}")

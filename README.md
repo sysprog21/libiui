@@ -154,15 +154,17 @@ and warnings:
   (`-dead_strip` on macOS), except in the benchmark profile and with
   Emscripten, which removes dead code itself.
 - The warning set is the single `WARN_FLAGS` in `mk/toolchain.mk`. With `CI=1`
-  (or any value but `0` and `false`) warnings are errors, as in CI, except with
-  Emscripten.
+  (or any value but `0` and `false`) warnings are errors, as in CI, Emscripten
+  included.
 - `scripts/build-time.sh` prints cold, no-op, one-file and header-touch build
   times of the test profile.
 
 Each CI job is one goal, so a developer runs what CI runs: `make ci-format`,
 `ci-test`, `ci-headless`, `ci-sanitize`, `ci-modules`, `ci-demos`,
 `ci-preset PRESET=tiny`, `ci-build-time`, `ci-scan-build`,
-`ci-scan-build-alpha`, `ci-wasm`, `ci-mcu` and `ci-fuzz`. A step that needs a tool the
+`ci-scan-build-alpha`, `ci-wasm`, `ci-mcu` and `ci-fuzz`. `make wasm-install`
+builds the WebAssembly example in its own profile (`wasm`, needs emcc) into
+`assets/web`. A step that needs a tool the
 machine lacks (emcc, the Arm toolchain, QEMU, clang) is skipped with a message
 on a developer machine and fails in CI.
 

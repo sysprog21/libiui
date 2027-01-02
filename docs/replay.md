@@ -8,8 +8,8 @@ every script on every port available and compares them.
 
 ```
 make check-parity                       # ports that can run here
-make check-parity PARITY_REQUIRE=sdl2   # a missing port is a failure
-python3 scripts/check-parity.py --keep /tmp/parity    # keep frames and logs
+make check-parity PARITY_REQUIRE="sdl2 wasm"   # a missing port is a failure
+python3 scripts/check-parity.py --keep /tmp/parity --wasm-dir .build/wasm    # keep frames and logs
 ```
 
 ## Ports
@@ -19,7 +19,8 @@ python3 scripts/check-parity.py --keep /tmp/parity    # keep frames and logs
 | `headless` (ARGB8888) | `iui_headless_inject_input()`, the frame's input queued with the helpers of `ports/port.h` | reference | runs |
 | `sdl2` | SDL events pushed to the queue `ports/sdl2.c` polls (dummy video driver unless `SDL_VIDEODRIVER` is set); the bytes read are the port's own framebuffer, the ones it uploads | bytes equal | runs when SDL2 is installed |
 | `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs; the Cortex-M4 firmware (`docs/mcu.md`) is not replayed, it draws one fixture frame |
-| `wasm` | the JavaScript glue under Node | bytes equal | not run: there is no WebAssembly replay adapter yet |
+| `wasm` (ARGB8888) | DOM events on the page of `tests/wasm-dom.js`, handled by `assets/web/iui-wasm.js` and the exported functions of `ports/wasm.c`; the bytes read are what the glue presented (`ImageData`) | bytes equal | runs when emcc and node are installed |
+| `wasm-rgb565` | as `wasm`, with `IUI_PORT_SURFACE_FORMAT` set to RGB565 | bytes equal to `headless-rgb565` (one rounding, so no tolerance) | as `wasm` |
 
 The action logs must be identical for every port. Browser presentation is not
 part of this comparison.

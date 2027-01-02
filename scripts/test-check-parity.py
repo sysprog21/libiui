@@ -93,6 +93,43 @@ class LogEndings(unittest.TestCase):
         self.assertIn("line endings", cp.compare_logs("a\nb\n", "a\nb"))
 
 
+class Ports(unittest.TestCase):
+    def test_each_port_follows_the_one_it_is_compared_with(self):
+        seen = []
+        for name, against, _ in cp.PORTS:
+            self.assertTrue(against is None or against in seen, name)
+            seen.append(name)
+
+
+class WasmPrograms(unittest.TestCase):
+    class Args:
+        wasm_dir = None
+
+    def reasons(self, tools):
+        which = cp.shutil.which
+        cp.shutil.which = lambda tool: "/bin/" + tool if tool in tools else None
+        try:
+            return cp.wasm_programs(self.Args)
+        finally:
+            cp.shutil.which = which
+
+    def test_no_emcc_is_a_reason_not_a_path(self):
+        got = self.reasons({"node"})
+        self.assertEqual(sorted(got), ["wasm", "wasm-rgb565"])
+        self.assertTrue(all("emcc not found" in r for r in got.values()))
+
+    def test_no_node_is_a_reason(self):
+        got = self.reasons({"emcc"})
+        self.assertTrue(all("node not found" in r for r in got.values()))
+
+    def test_both_missing_names_both(self):
+        self.assertIn("emcc and node", self.reasons(set())["wasm"])
+
+    def test_tools_without_a_directory_is_a_reason(self):
+        got = self.reasons({"emcc", "node"})
+        self.assertTrue(all("--wasm-dir" in r for r in got.values()))
+
+
 class Tolerance(unittest.TestCase):
     def test_follows_the_visual_suite(self):
         self.assertGreater(cp.rgb565_tolerance(), 0)

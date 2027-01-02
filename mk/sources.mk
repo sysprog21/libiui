@@ -36,6 +36,10 @@ ifeq ($(CC_IS_EMCC),1)
     TARGET_LIBS += -sWASM=1 -sINITIAL_MEMORY=33554432
 endif
 
+comma := ,
+empty :=
+space := $(empty) $(empty)
+
 # Example application: the app shell and the registry; each demo is one file,
 # compiled when its Kconfig symbol is on. Keep in step with
 # examples/demo-list.def.
@@ -68,12 +72,15 @@ EXAMPLE_SRCS-$(CONFIG_DEMO_FORTHSALON) += \
     examples/forthsalon.c examples/forthsalon-compile.c \
     examples/forthsalon-vm.c
 
-# Emscripten-specific flags for WebAssembly
+# Emscripten-specific flags for WebAssembly. The exported functions are main and
+# the ones ports/wasm-exports.h declares, so the header is the one list.
+WASM_EXPORTS_JSON = ["$(subst $(space),"$(comma)",$(strip $(1)))"]
 EXAMPLE_LIBS := $(TARGET_LIBS)
 ifeq ($(CC_IS_EMCC),1)
+    WASM_EXPORT_NAMES := _main $(addprefix _,$(shell grep -o '^[^ ].* iui_wasm_[a-z0-9_]*' ports/wasm-exports.h | sed 's/.* //'))
     EXAMPLE_CFLAGS += -Oz
     EXAMPLE_LIBS += \
-        -sEXPORTED_FUNCTIONS='["_main","_iui_wasm_mouse_motion","_iui_wasm_mouse_button","_iui_wasm_scroll","_iui_wasm_key","_iui_wasm_char","_iui_wasm_get_width","_iui_wasm_get_height","_iui_wasm_shutdown"]' \
+        -sEXPORTED_FUNCTIONS='$(call WASM_EXPORTS_JSON,$(WASM_EXPORT_NAMES))' \
         -sALLOW_MEMORY_GROWTH=1 \
         -sASYNCIFY
 endif

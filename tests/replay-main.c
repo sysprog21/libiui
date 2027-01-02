@@ -17,8 +17,10 @@
 static const replay_adapter *find_adapter(const char *name)
 {
     const replay_adapter *list[] = {
-#ifdef REPLAY_SDL2
+#if defined(REPLAY_SDL2)
         replay_adapter_sdl2(),
+#elif defined(REPLAY_WASM)
+        replay_adapter_wasm(),
 #else
         replay_adapter_headless(IUI_PIXEL_ARGB8888),
         replay_adapter_headless(IUI_PIXEL_RGB565),

@@ -375,15 +375,56 @@ For the 800x600 example window the framebuffer is 1.83 MiB at scale 1, 7.32 MiB
 at scale 2 and 16.48 MiB at scale 3 in ARGB8888, and half of that in RGB565.
 
 The browser holds a second copy, the `ImageData` the glue converts into
-(always 4 bytes per pixel, outside WebAssembly memory). Whether the 32 MiB of
-initial linear memory the WebAssembly build requests is the right budget is not
-measured: it needs an Emscripten build, and the library's own state comes on top
-of the framebuffer. At a device pixel ratio of 3 an 800x600 ARGB8888
-framebuffer alone is 16.5 MiB, and at 4 it is 29.3 MiB; memory growth is
-enabled.
+(always 4 bytes per pixel, outside WebAssembly memory).
+
+### WebAssembly linear memory
+
+The example is linked with `-sINITIAL_MEMORY=33554432` (32 MiB) and memory
+growth. `make check-wasm` runs the example under Node in the page of
+`tests/wasm-dom.js` (the glue `assets/web/iui-wasm.js` unchanged, an 800x600
+window) at four device pixel ratios, for 60 frames each, and reads the top of
+the heap through `sbrk(0)`: everything the module has claimed from linear
+memory, its static data, its stack and what it allocated. Without the
+framebuffer that is 0.46 MiB at every ratio (the context, the example's state
+and the stack), so the figure grows with the framebuffer alone.
+
+Measured with Emscripten 7.0.5 (`-Oz`, the `wasm` preset), ARGB8888, in bytes:
+
+<!-- wasm-memory-budget -->
+
+- ratio 1: framebuffer 1.83 MiB, used 2,412,544, budget 2,500,000
+- ratio 2: framebuffer 7.32 MiB, used 8,171,520, budget 8,400,000
+- ratio 3: framebuffer 16.48 MiB, used 17,772,544, budget 18,200,000
+- ratio 4: framebuffer 29.30 MiB, used 31,211,520, budget 32,000,000
+
+The list is the budget: `scripts/check-wasm-memory.py` (part of
+`make check-wasm`) fails when a ratio uses more than its budget or when the
+linear memory has grown beyond the initial 32 MiB, and when the initial size in
+`mk/sources.mk` is not the one stated here. Each budget is the measurement plus
+about 2-4%, so that another Emscripten release, which may lay out the stack and
+the allocator differently, does not trip it; the 4 ratio is held under the
+initial size, which is the point of it: up to that ratio the 32 MiB request is
+enough and the module never has to grow its memory. A larger ratio grows the
+memory (it is enabled) if the browser allows that much. A page that changes
+its ratio while it runs (a zoom, a move to another display) stays within the
+same size: the port frees the old framebuffer before it allocates the new one,
+so the heap never holds both. That works when the framebuffer is the last block
+of the heap, which the example arranges by allocating everything else before it
+opens the port (`examples/main.c`); a program that allocates after the port
+opens leaves a hole the size of the old framebuffer below those blocks, and a
+growing ratio then costs the old and the new framebuffer together (for ratio 3
+to 4 that is 46 MiB, so memory grows past the initial 32 MiB). `make check-wasm`
+runs the example through the ratio sequences 3 to 4, 4 to 1 to 4 and 1 to 2 to 3
+to 4 (`CHANGES` in `scripts/check-wasm-memory.py`), and each must end within the
+budget of its last ratio without growing the memory; `make check-wasm-browser`
+does the same in Chromium with the ratio emulated.
 
 When the WebAssembly framebuffer cannot be allocated (a larger ratio, a zoom),
 the previous framebuffer and canvas are kept and the allocation is tried again
-on the next frame. SDL2 instead draws nothing until `begin_frame` has made the
+on the next frame. `make check-wasm` refuses every request for memory (the ratio
+sequences 1 to 5, 1 to 5 to 2 and 2 to 5 to 1, `REFUSED` in
+`scripts/check-wasm-memory.py`): the ratio 5 framebuffer is 48 MB, more than the
+initial memory, so the page keeps its size and its 32 MiB, and a ratio that fits
+is followed again. SDL2 instead draws nothing until `begin_frame` has made the
 framebuffer and texture again, which it tries on every frame; the same holds
 when an upload or copy fails.
