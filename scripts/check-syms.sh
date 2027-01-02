@@ -38,6 +38,7 @@ if grep -q "CONFIG_FEATURE_PRINTF" "$dir/iui_config.h"; then
 fi
 
 cross=${CROSS-arm-none-eabi-}
+strip=
 if command -v "${cross}gcc" >/dev/null 2>&1; then
 	cc=${cross}gcc
 	nm=${cross}nm
@@ -49,6 +50,8 @@ else
 	nm=nm
 	flags=
 	forbidden='^(fmod|snprintf|vsnprintf|sprintf|vsprintf|printf|vprintf|fprintf|__v?s?n?printf_chk)$'
+	# Mach-O puts an underscore in front of every name
+	if [ "$(uname -s)" = Darwin ]; then strip='s/^_//'; fi
 fi
 
 status=0
@@ -57,7 +60,8 @@ for src in src/*.c; do
 	# shellcheck disable=SC2086
 	$cc -std=c99 -Os $flags -Wall -Wextra -Werror=double-promotion \
 		-Iinclude -Isrc -I"$dir" -c -o "$obj" "$src"
-	bad=$($nm -u "$obj" | awk '{print $NF}' | grep -E "$forbidden" || true)
+	$nm -u "$obj" >"$dir/undefined"
+	bad=$(awk '{print $NF}' "$dir/undefined" | sed "$strip" | grep -E "$forbidden" || true)
 	if [ -n "$bad" ]; then
 		echo "check-syms: $src needs: $(echo "$bad" | tr '\n' ' ')" >&2
 		status=1

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Install build dependencies for CI
-# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis]
+# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis|mcu]
 
 set -euo pipefail
 
@@ -71,9 +71,17 @@ analysis)
 	setup_llvm_repo
 	sudo apt-get install -y -q=2 --no-install-recommends clang-20 clang-tools-20
 	;;
+mcu)
+	if [ "$OS_TYPE" != "Linux" ]; then
+		print_error "The Cortex-M toolchain job only runs on Linux"
+		exit 1
+	fi
+	sudo apt-get update -q=2
+	sudo apt-get install -y -q=2 --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi python3
+	;;
 *)
 	print_error "Unknown mode: $MODE"
-	echo "Usage: $0 [sdl2|headless|format|analysis]"
+	echo "Usage: $0 [sdl2|headless|format|analysis|mcu]"
 	exit 1
 	;;
 esac

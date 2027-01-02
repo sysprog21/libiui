@@ -12,11 +12,8 @@ MODE="${1:-build}"
 
 case "$MODE" in
 build)
-	# Bootstrap Kconfig tools first
-	make defconfig
-
-	# Apply WASM configuration using proper Kconfig flow
-	python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig configs/wasm_defconfig
+	# The wasm preset; it needs emcc, which the make rule checks
+	make wasm_defconfig
 
 	# Build with full Emscripten toolchain
 	CC=emcc AR=emar RANLIB=emranlib make $PARALLEL

@@ -46,6 +46,7 @@ $(foreach s,$(shell sed -n 's/^config[[:space:]]*\([A-Za-z0-9_]*\).*/\1/p' $(KCO
 include mk/toolchain.mk
 include mk/deps.mk
 include mk/common.mk
+include mk/modules.mk
 include mk/sources.mk
 
 ifneq ($(PROFILE),default)

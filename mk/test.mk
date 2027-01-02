@@ -5,47 +5,9 @@
 # Test Suite Sources
 # ============================================================================
 
-# Core tests (always included)
-TEST_SRCS := \
-    tests/common.c \
-    tests/test-init.c \
-    tests/test-memory.c \
-    tests/test-format.c \
-    tests/test-layout.c \
-    tests/test-box.c \
-    tests/test-theme.c \
-    tests/test-state.c \
-    tests/test-demo.c \
-    tests/test-examples.c \
-    tests/test-clip.c \
-    tests/test-tracking.c \
-    tests/test-overflow.c \
-    tests/test-vector.c \
-    tests/test-blend.c \
-    tests/test-core.c \
-    tests/test-port.c \
-    tests/test-api-examples.c \
-    tests/test-replay.c \
-    tests/replay.c \
-    tests/replay-scene.c \
-    tests/replay-headless.c \
-    tests/main.c
-
-# Module-dependent tests
-TEST_SRCS-y :=
-TEST_SRCS-$(CONFIG_MODULE_BASIC)         += tests/test-widget.c tests/test-slider.c
-TEST_SRCS-$(CONFIG_MODULE_INPUT)         += tests/test-input.c
-TEST_SRCS-$(CONFIG_MODULE_CONTAINER)     += tests/test-component.c tests/test-scroll.c tests/test-bottomsheet.c
-TEST_SRCS-$(CONFIG_MODULE_SELECTION)     += tests/test-chip.c
-TEST_SRCS-$(CONFIG_MODULE_OVERLAY)       += tests/test-modal.c
-TEST_SRCS-$(CONFIG_MODULE_NAVIGATION)    += tests/test-navigation.c
-
-# Feature-dependent tests
-TEST_SRCS-$(CONFIG_FEATURE_ACCESSIBILITY) += tests/test-spec.c
-TEST_SRCS-$(CONFIG_FEATURE_FOCUS)        += tests/test-focus.c
-
-# Combine all test sources
-TEST_SRCS += $(TEST_SRCS-y)
+# The tests of the core, of the enabled modules and of the enabled features
+# come from the module table (mk/modules.mk).
+TEST_SRCS := $(CORE_TESTS) $(call module-files,TESTS) $(call feature-files)
 
 TEST_INCS := include src tests ports externals examples
 SANITIZE := $(if $(findstring -fsanitize,$(PROFILE_CFLAGS.$(PROFILE))),--sanitize)
@@ -123,12 +85,34 @@ check-parity: $(T)/libiui.a
 	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
 	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)'
 
+# Every source and test is in the module table, every module has its symbol
+check-modules:
+	@sh scripts/check-modules.sh
+
+# The library builds with each module off alone and with none, and calls only
+# the modules it lists as needs. Not part of check: it builds twelve libraries.
+check-module-matrix:
+	@sh scripts/check-module-matrix.sh
+
+# Every goal, profile and preset has a line in 'make help', and the reverse
+check-help:
+	@sh scripts/check-help.sh
+
+# Each claim the README makes has a row in docs/claim-status.md
+check-claim:
+	@sh scripts/check-claim.sh
+
+# The core needs no printf, fmod or soft-float double helpers (tiny preset)
+check-syms:
+	@sh scripts/check-syms.sh
+
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs \
-        check-parity
+       check-modules check-claim check-syms check-help check-parity
 	@echo ""
 	@echo "=== All tests passed ==="
 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
-        check-api check-docs check-parity
+        check-api check-docs check-parity check-modules check-claim \
+        check-syms check-help check-module-matrix

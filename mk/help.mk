@@ -1,0 +1,89 @@
+# mk/help.mk - What 'make help' prints: every goal, profile and preset, each
+# with one line of text. scripts/check-help.sh fails when a goal, profile or
+# preset has no line here, or a line names one that does not exist.
+#
+#   HELP_GOALS          goals in the order printed
+#   HELP.<goal>         one line for a goal
+#   PROFILE_HELP.<p>    one line for a profile of mk/profiles.mk
+#   PRESETS             presets: configs/<name>_defconfig, 'make <name>_defconfig'
+#   PRESET_HELP.<p>     one line for a preset
+
+HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
+              check check-unit check-headless check-visual \
+              check-visual-tolerant golden-update check-dead check-capacity \
+              check-api check-docs check-modules check-module-matrix \
+              check-parity check-claim check-syms check-gen check-help \
+              config defconfig oldconfig savedefconfig gen-md3 indent \
+              libiui_test clean clean-build distclean help \
+              ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
+              ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu
+
+HELP.all := Build the library and the example application
+HELP.libiui.a := Build the static library
+HELP.libiui_example := Build the example application
+HELP.install := Install library and headers and libiui.pc (PREFIX, DESTDIR)
+HELP.wasm-install := Copy a WebAssembly build into assets/web
+HELP.bench := Run the render and rasterizer benchmarks
+HELP.check := Run the unit, headless and source checks
+HELP.check-unit := Run the C unit tests
+HELP.check-headless := Run the Python headless tests
+HELP.check-visual := Compare rendered scenes with tests/golden byte for byte
+HELP.check-visual-tolerant := Same scenes, compared with a tolerance (diagnostic)
+HELP.golden-update := Rewrite tests/golden from the current renderer
+HELP.check-dead := Scan for unused code, macros, symbols and variables
+HELP.check-capacity := Check that capacity macros are documented and tested
+HELP.check-api := Check the public function count against its budget
+HELP.check-docs := Check docs/api-map.md against the public API
+HELP.check-modules := Check the module table against the tree
+HELP.check-module-matrix := Build the library with each module off alone
+HELP.check-parity := Replay scripted input on each port and compare frames and logs
+HELP.check-claim := Check README claims against docs/claim-status.md
+HELP.check-syms := Check the core needs no printf, fmod or double helpers
+HELP.check-gen := Check the generated MD3 files are up to date
+HELP.check-help := Check this list against the goals that exist
+HELP.config := Edit .config in menuconfig
+HELP.defconfig := Write .config for this machine (emcc: wasm, SDL2, else headless)
+HELP.oldconfig := Update .config after Kconfig changed
+HELP.savedefconfig := Save .config as configs/defconfig
+HELP.gen-md3 := Regenerate the MD3 validation code from the DSL
+HELP.indent := Format the C and Python sources
+HELP.libiui_test := Build the unit test binary
+HELP.clean := Remove every build tree
+HELP.clean-build := Remove the default build tree
+HELP.distclean := Remove build trees, .config and the Kconfig clone
+HELP.help := Print this list
+HELP.ci-format := CI job: newlines, code formatting, generated files
+HELP.ci-test := CI job: build, make check, profile and install checks
+HELP.ci-headless := CI job: headless tests and exact visual comparison
+HELP.ci-sanitize := CI job: make check under AddressSanitizer and UBSan
+HELP.ci-modules := CI job: the library with each module off alone
+HELP.ci-demos := CI job: the example with each demo off alone
+HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
+HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
+HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
+HELP.ci-wasm := CI job: WebAssembly build (needs emcc)
+HELP.ci-mcu := CI job: core symbol check with arm-none-eabi-gcc
+
+PROFILE_HELP.default := Library and example, from .config
+PROFILE_HELP.test := Unit tests, with every module on
+PROFILE_HELP.bench := Benchmarks, without validation tracking
+PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
+
+PRESETS := tiny desktop wasm headless
+PRESET_HELP.tiny := Microcontroller capacities, no printf
+PRESET_HELP.desktop := SDL2 with roomy capacities
+PRESET_HELP.wasm := WebAssembly build (needs emcc)
+PRESET_HELP.headless := Memory-only rendering, no display library
+
+.PHONY: help
+help:
+	@echo 'Usage: make [O=dir] [V=1] [PROFILE=name] [goal ...]'
+	@echo
+	@echo 'Goals:'
+	@$(foreach g,$(HELP_GOALS),printf '  %-26s %s\n' '$(g)' '$(HELP.$(g))';)
+	@echo
+	@echo 'Profiles (PROFILE=name, or the profile that owns the goal):'
+	@$(foreach p,$(PROFILES),printf '  %-26s %s\n' '$(p)' '$(PROFILE_HELP.$(p))';)
+	@echo
+	@echo 'Presets (make <name>_defconfig writes .config from configs/<name>_defconfig):'
+	@$(foreach p,$(PRESETS),printf '  %-26s %s\n' '$(p)_defconfig' '$(PRESET_HELP.$(p))';)

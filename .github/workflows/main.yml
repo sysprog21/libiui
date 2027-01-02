@@ -29,6 +29,7 @@ jobs:
               .ci/**
               .github/**
               assets/**
+              docs/**
               configs/**
               include/**
               mk/**
@@ -37,6 +38,7 @@ jobs:
               src/**
               tests/**
               examples/**
+              README.md
               .clang-format
               Makefile
       - name: Set has_code_related_changes
@@ -57,12 +59,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install formatting tools
         run: .ci/install-deps.sh format
-      - name: Check newline at end of files
-        run: .ci/check-newline.sh
-      - name: Check code formatting
-        run: .ci/check-format.sh
-      - name: Check generated files are up to date
-        run: make check-gen
+      - name: Check newlines, formatting and generated files
+        run: make ci-format
 
   static-analysis:
     needs: [detect-code-related-file-changes]
@@ -73,15 +71,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install dependencies
         run: .ci/install-deps.sh analysis
-      - name: Scan for dead code
-        run: make check-dead
-      - name: scan-build
-        run: |
-          make defconfig
-          make clean
-          scan-build-20 --status-bugs \
-            -o /tmp/scan-build-report \
-            make -j$(nproc)
+      - name: Scan for dead code and run scan-build
+        run: make ci-scan-build
       - name: Upload scan-build report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -93,15 +84,7 @@ jobs:
       - name: scan-build (alpha checkers, informational)
         if: always()
         continue-on-error: true
-        run: |
-          make clean
-          scan-build-20 \
-            -enable-checker alpha.deadcode.UnreachableCode \
-            -enable-checker alpha.unix.cstring.OutOfBounds \
-            -o /tmp/scan-build-alpha-report \
-            make -j$(nproc) 2>&1 | tee /tmp/alpha-output.txt
-          WARNINGS=$(grep -c "warning:" /tmp/alpha-output.txt || true)
-          echo "::notice::Alpha checkers found $WARNINGS warnings (informational only)"
+        run: make ci-scan-build-alpha
 
   unit-tests:
     needs: [detect-code-related-file-changes]
@@ -117,13 +100,23 @@ jobs:
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test
-        run: |
-          source .ci/common.sh
-          make defconfig
-          make $PARALLEL
-          make check
-          scripts/check-profiles.sh $PARALLEL
-          scripts/check-install.sh
+        run: make ci-test
+
+  presets:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [tiny, desktop]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        run: .ci/install-deps.sh headless
+      - name: Unit suite on the ${{ matrix.preset }} preset
+        run: make ci-preset PRESET=${{ matrix.preset }}
 
   headless-tests:
     needs: [detect-code-related-file-changes, unit-tests]
@@ -134,13 +127,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install dependencies
         run: .ci/install-deps.sh headless
-      - name: Run headless tests
-        run: |
-          source .ci/common.sh
-          make defconfig
-          make check-headless $PARALLEL
-      - name: Visual regression (exact)
-        run: make check-visual
+      - name: Run headless tests and visual regression (exact)
+        run: make ci-headless
       - name: Save screenshots on failure
         if: failure()
         run: python3 scripts/headless-test.py --lib .build/test/libiui.a -s
@@ -163,36 +151,20 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
-      - name: Build and test with ASan
-        run: make PROFILE=asan check
+      - name: Build and test with ASan and UBSan
+        run: make ci-sanitize
 
-  build-matrix:
+  module-matrix:
     needs: [detect-code-related-file-changes]
     if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - config: "minimal"
-            modules: ""
-          - config: "basic"
-            modules: "CONFIG_MODULE_BASIC=y"
-          - config: "full"
-            modules: "CONFIG_MODULE_BASIC=y CONFIG_MODULE_INPUT=y CONFIG_MODULE_CONTAINER=y"
     steps:
       - uses: actions/checkout@v6
       - name: Install dependencies
-        run: .ci/install-deps.sh sdl2
-      - name: Build ${{ matrix.config }}
-        run: |
-          source .ci/common.sh
-          make defconfig
-          for mod in ${{ matrix.modules }}; do echo "$mod" >> .config; done
-          make libiui.a $PARALLEL
-          size .build/default/libiui.a || true
-          ls -lh .build/default/libiui.a
+        run: .ci/install-deps.sh headless
+      - name: Build the library with each module disabled alone
+        run: make ci-modules
 
   demo-matrix:
     needs: [detect-code-related-file-changes]
@@ -204,9 +176,19 @@ jobs:
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build with all demos, then with each demo disabled alone
-        run: |
-          source .ci/common.sh
-          scripts/check-demo-matrix.sh $PARALLEL
+        run: make ci-demos
+
+  mcu:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the Cortex-M toolchain
+        run: .ci/install-deps.sh mcu
+      - name: Check the core links without printf, fmod or double helpers
+        run: make ci-mcu
 
   wasm-build:
     needs: [detect-code-related-file-changes]
@@ -226,7 +208,7 @@ jobs:
           version: 4.0.3
           actions-cache-folder: emsdk-cache
       - name: Build WebAssembly
-        run: .ci/build-wasm.sh build
+        run: make ci-wasm
       - name: Prepare deployment
         run: .ci/build-wasm.sh deploy-prep
       - name: Upload WASM artifacts
@@ -250,42 +232,15 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .ci
       - name: Wait for automatic Pages build
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # The automatic pages-build-deployment workflow (Jekyll) runs on
-          # every push and renders README.md. Wait for it to finish so our
-          # WASM deployment is always the final one.
-          #
-          # Filter by commit SHA to wait only for the run from this push.
-          sleep 10
-          WAITED=false
-          for i in $(seq 1 30); do
-            RUNNING=$(gh run list -R "${{ github.repository }}" \
-              --workflow=pages-build-deployment \
-              --commit "${{ github.sha }}" \
-              --json status \
-              --jq '[.[] | select(.status != "completed")] | length' \
-              2>/dev/null) || RUNNING="error"
-            if [ "$RUNNING" = "error" ]; then
-              echo "Could not query pages-build-deployment (may be disabled)"
-              WAITED=true
-              break
-            fi
-            if [ "$RUNNING" = "0" ]; then
-              echo "No competing Pages deployment running for this commit"
-              WAITED=true
-              break
-            fi
-            echo "Waiting for automatic Pages build... (${i}/30)"
-            sleep 5
-          done
-          if [ "$WAITED" = false ]; then
-            echo "::error::Timed out waiting for pages-build-deployment to finish"
-            exit 1
-          fi
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: .ci/wait-pages.sh
       - uses: actions/download-artifact@v6
         with:
           name: wasm-build

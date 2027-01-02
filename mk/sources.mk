@@ -1,33 +1,9 @@
 # mk/sources.mk - Source lists of the library and the example application,
 # selected by the CONFIG_ symbols of the profile being built.
 
-# Core modules (always included)
-# icons.c is shared by nearly every widget module; unused objects are not
-# pulled from the static archive at link time, so it costs nothing to keep.
-# modal.c holds the modal owner stack that the frame hooks in layout.c and
-# every overlay (menus, dialogs, sheets, drawers, pickers) rely on.
-LIB_SRCS-y := \
-    src/core.c \
-    src/event.c \
-    src/layout.c \
-    src/draw.c \
-    src/edit.c \
-    src/font.c \
-    src/icons.c \
-    src/modal.c
-
-# Optional modules based on config
-LIB_SRCS-$(CONFIG_MODULE_BASIC)     += src/basic.c
-LIB_SRCS-$(CONFIG_MODULE_INPUT)     += src/input.c
-LIB_SRCS-$(CONFIG_MODULE_CONTAINER) += src/container.c
-LIB_SRCS-$(CONFIG_MODULE_LIST)      += src/list.c
-# Compound widget modules (functional grouping)
-LIB_SRCS-$(CONFIG_MODULE_NAVIGATION) += src/appbar.c src/tabs.c src/navigation.c
-LIB_SRCS-$(CONFIG_MODULE_OVERLAY)    += src/menu.c src/dialog.c
-LIB_SRCS-$(CONFIG_MODULE_SELECTION)  += src/chips.c
-LIB_SRCS-$(CONFIG_MODULE_PICKER)     += src/pickers.c
-LIB_SRCS-$(CONFIG_MODULE_SEARCH)     += src/searchbar.c
-LIB_SRCS-$(CONFIG_MODULE_ACTION)     += src/fab.c
+# The library sources of the core and of the enabled modules come from the
+# module table (mk/modules.mk).
+LIB_SRCS-y := $(CORE_SRCS) $(call module-files,SRCS)
 
 # Backend selection
 LIB_CFLAGS :=

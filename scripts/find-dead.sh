@@ -176,7 +176,7 @@ while IFS= read -r v; do
 	grep -qE "(^|[^A-Za-z0-9_.-])$esc([^A-Za-z0-9_-]|\$)" "$tmp/mk-uses" && continue
 	case $v in
 	*.*)
-		fam=$(printf '%s' "${v%.*}" | sed 's/[.]/[.]/g')
+		fam=$(printf '%s' "${v%%.*}" | sed 's/[.]/[.]/g')
 		grep -qE "(^|[^A-Za-z0-9_.-])$fam[.]\\$[({]" "$tmp/mk-uses" && continue
 		;;
 	esac

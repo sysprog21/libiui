@@ -17,12 +17,12 @@ list="$root/scripts/claims.txt"
 
 fail=0
 while IFS= read -r phrase; do
-    [ -n "$phrase" ] || continue
-    if grep -qiF -- "$phrase" "$readme" && ! grep -qiF -- "$phrase" "$status"; then
-        echo "check-claim: no row in docs/claim-status.md for: $phrase" >&2
-        fail=1
-    fi
-done < "$list"
+	[ -n "$phrase" ] || continue
+	if grep -qiF -- "$phrase" "$readme" && ! grep -qiF -- "$phrase" "$status"; then
+		echo "check-claim: no row in docs/claim-status.md for: $phrase" >&2
+		fail=1
+	fi
+done <"$list"
 
 [ "$fail" -eq 0 ] && echo "check-claim: OK"
 exit "$fail"

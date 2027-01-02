@@ -24,7 +24,9 @@ ifneq ($(V),1)
 endif
 
 include mk/profiles.mk
+include mk/help.mk
 include mk/kconfig.mk
+include mk/ci.mk
 
 ifneq ($(PROFILE),)
 ifeq ($(filter $(PROFILE),$(PROFILES)),)
@@ -34,9 +36,10 @@ endif
 
 # Goals handled in this file; every other goal is a build goal
 MD3_GENERATED := src/md3-flags-gen.inc src/md3-validate-gen.inc tests/test-md3-gen.inc
+PRESET_GOALS := $(addsuffix _defconfig,$(PRESETS))
 LOCAL_GOALS := $(MD3_GENERATED) config defconfig oldconfig savedefconfig clean distclean \
-               clean-build indent gen-md3 check-gen
-CONFIG_GOALS := config defconfig oldconfig
+               clean-build indent gen-md3 check-gen help $(CI_GOALS) $(PRESET_GOALS)
+CONFIG_GOALS := config defconfig oldconfig $(PRESET_GOALS)
 
 GOALS := $(or $(MAKECMDGOALS),all)
 BUILD_GOALS := $(filter-out $(LOCAL_GOALS),$(GOALS))
@@ -73,9 +76,26 @@ config: $(KCONFIG_DIR)/menuconfig.py
 	@python3 $(KCONFIG_DIR)/menuconfig.py $(KCONFIG)
 	@echo "Configuration saved to .config"
 
+# 'make defconfig' picks a preset from the toolchain: wasm when CC is emcc,
+# else the SDL2 default when SDL2 is installed, else headless. 'make
+# <name>_defconfig' writes .config from configs/<name>_defconfig.
+DEFCONFIG_FILE = $(if $(findstring emcc,$(notdir $(firstword $(CC)))),configs/wasm_defconfig,$(if \
+    $(shell pkg-config --exists sdl2 2>/dev/null && echo y),configs/defconfig,configs/headless_defconfig))
+
 defconfig: $(KCONFIG_DIR)/defconfig.py
-	@python3 $(KCONFIG_DIR)/defconfig.py --kconfig $(KCONFIG) configs/defconfig
-	@echo "Default configuration applied (SDL2, all features)"
+	@python3 $(KCONFIG_DIR)/defconfig.py --kconfig $(KCONFIG) $(DEFCONFIG_FILE)
+	@echo "Default configuration applied: $(DEFCONFIG_FILE)"
+
+define preset-rule
+$(1)_defconfig: $$(KCONFIG_DIR)/defconfig.py
+	@KCONFIG_CONFIG=.config.preset python3 $$(KCONFIG_DIR)/defconfig.py --kconfig $$(KCONFIG) configs/$(1)_defconfig
+	@grep '^CONFIG_[A-Z0-9_]*=y$$$$' configs/$(1)_defconfig | while read -r line; do \
+		grep -qx "$$$$line" .config.preset || { echo "$(1)_defconfig: $$$${line%=y} is not available here" >&2; rm -f .config.preset; exit 1; }; \
+	done
+	@mv -f .config.preset .config
+	@echo "Preset $(1) applied: configs/$(1)_defconfig"
+endef
+$(foreach p,$(PRESETS),$(eval $(call preset-rule,$(p))))
 
 oldconfig: $(KCONFIG_DIR)/oldconfig.py
 	@python3 $(KCONFIG_DIR)/oldconfig.py $(KCONFIG)
@@ -150,4 +170,4 @@ distclean: clean
 	rm -f .config .config.old src/iui_config.h libiui.a libiui_example libiui_test
 
 .PHONY: config defconfig oldconfig savedefconfig indent clean distclean \
-        clean-build gen-md3 check-gen
+        clean-build gen-md3 check-gen $(PRESET_GOALS)
