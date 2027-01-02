@@ -193,3 +193,36 @@ The software port (`ports/port-sw.h`, used by `headless.c`, `sdl2.c` and
 Tests: `test_path_overflow_flag` (the flag), `test_sw_surface_path_overflow`
 (the surface callbacks) and `test_path_overflow_reaches_status` (the headless
 port through the core to `IUI_DETAIL_PATH_POINTS`).
+
+## Presenting ports: framebuffer memory
+
+`sdl2.c` and `wasm.c` draw into one framebuffer, an `iui_sw_surface_t` in
+physical pixels, and upload it as it is. Its size is
+
+    pitch * height_px,  pitch = width_px * bytes per pixel, rounded up to
+                        IUI_PORT_ROW_ALIGN (4 bytes by default)
+
+with `width_px = width * scale` (the HiDPI factor or, in a browser, the device
+pixel ratio). A 4-byte pixel is ARGB8888; building with
+`-DIUI_PORT_SURFACE_FORMAT=IUI_PIXEL_RGB565` makes it 2 bytes, which halves the
+framebuffer. The uploads use the pitch and the format of the surface, not its
+width: SDL2 passes the pitch to `SDL_UpdateTexture` for a texture of the same
+format, and the browser glue (`IuiCanvas.present`) reads only the `width`
+pixels of each padded row.
+
+For the 800x600 example window the framebuffer is 1.83 MiB at scale 1, 7.32 MiB
+at scale 2 and 16.48 MiB at scale 3 in ARGB8888, and half of that in RGB565.
+
+The browser holds a second copy, the `ImageData` the glue converts into
+(always 4 bytes per pixel, outside WebAssembly memory). Whether the 32 MiB of
+initial linear memory the WebAssembly build requests is the right budget is not
+measured: it needs an Emscripten build, and the library's own state comes on top
+of the framebuffer. At a device pixel ratio of 3 an 800x600 ARGB8888
+framebuffer alone is 16.5 MiB, and at 4 it is 29.3 MiB; memory growth is
+enabled.
+
+When the WebAssembly framebuffer cannot be allocated (a larger ratio, a zoom),
+the previous framebuffer and canvas are kept and the allocation is tried again
+on the next frame. SDL2 instead draws nothing until `begin_frame` has made the
+framebuffer and texture again, which it tries on every frame; the same holds
+when an upload or copy fails.

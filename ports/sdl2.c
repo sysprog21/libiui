@@ -7,9 +7,11 @@
  * Architecture:
  *   SDL2 only creates the window, collects events and presents pixels. All
  *   drawing is done by the software rasterizer of port-sw.h into a plain
- *   ARGB32 framebuffer in physical pixels, which end_frame uploads to a
- *   streaming texture with SDL_UpdateTexture and copies to the window. The
- *   pixels therefore match those of every other port.
+ *   framebuffer in physical pixels (ARGB32, or RGB565 when built with
+ *   IUI_PORT_SURFACE_FORMAT set to IUI_PIXEL_RGB565), which end_frame uploads
+ *   to a streaming texture of the same format with SDL_UpdateTexture, using the
+ *   pitch of the framebuffer, and copies to the window. The pixels therefore
+ *   match those of every other port.
  */
 
 #include <SDL.h>
@@ -30,6 +32,11 @@ struct iui_port_ctx {
      * with the HiDPI scale factor
      */
     iui_sw_surface_t surface;
+
+    /* The framebuffer or texture could not be sized to the window: end_frame
+     * draws nothing until begin_frame has made them again
+     */
+    bool resize_failed;
 
     /* Timing */
     Uint64 last_frame_ticks;
@@ -68,8 +75,15 @@ static iui_port_ctx *sdl2_init(int width, int height, const char *title)
         return NULL;
     }
 
+    /* Only the upload and the copy to the window are left to the renderer, so
+     * a software one (a display without acceleration) is as good
+     */
     SDL_Renderer *renderer = SDL_CreateRenderer(
         window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer)
+        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer)
+        renderer = SDL_CreateRenderer(window, -1, 0);
     if (!renderer) {
         SDL_Log("SDL_CreateRenderer failed: %s", SDL_GetError());
         SDL_DestroyWindow(window);
@@ -121,7 +135,7 @@ static void sdl2_shutdown(iui_port_ctx *ctx)
  * Returns false when no framebuffer or texture could be made, so nothing is
  * drawn until a later call succeeds.
  */
-static bool sdl2_update_scale(iui_port_ctx *ctx)
+static bool sdl2_update_scale_once(iui_port_ctx *ctx)
 {
     float scale = 1.f;
     int window_w, render_w, render_h;
@@ -131,17 +145,23 @@ static bool sdl2_update_scale(iui_port_ctx *ctx)
     if (window_w > 0 && render_w > 0)
         scale = (float) render_w / (float) window_w;
 
-    if (!iui_sw_surface_resize(&ctx->surface, render_w, render_h, scale))
+    if (!iui_sw_surface_resize_format(&ctx->surface, render_w, render_h, scale,
+                                      IUI_PORT_SURFACE_FORMAT))
         return false;
 
+    Uint32 tex_format = SDL_PIXELFORMAT_ARGB8888;
+    if (iui_sw_surface_format(&ctx->surface) == IUI_PIXEL_RGB565)
+        tex_format = SDL_PIXELFORMAT_RGB565;
+    Uint32 cur_format = 0;
     int tex_w = 0, tex_h = 0;
     if (ctx->texture)
-        SDL_QueryTexture(ctx->texture, NULL, NULL, &tex_w, &tex_h);
-    if (tex_w != render_w || tex_h != render_h) {
+        SDL_QueryTexture(ctx->texture, &cur_format, NULL, &tex_w, &tex_h);
+    if (!ctx->texture || tex_w != render_w || tex_h != render_h ||
+        cur_format != tex_format) {
         if (ctx->texture)
             SDL_DestroyTexture(ctx->texture);
         ctx->texture =
-            SDL_CreateTexture(ctx->renderer, SDL_PIXELFORMAT_ARGB8888,
+            SDL_CreateTexture(ctx->renderer, tex_format,
                               SDL_TEXTUREACCESS_STREAMING, render_w, render_h);
         if (!ctx->texture) {
             SDL_Log("SDL_CreateTexture failed: %s", SDL_GetError());
@@ -149,6 +169,21 @@ static bool sdl2_update_scale(iui_port_ctx *ctx)
         }
     }
     return true;
+}
+
+/* Drop the texture; begin_frame makes it again */
+static void sdl2_drop_texture(iui_port_ctx *ctx)
+{
+    if (ctx->texture)
+        SDL_DestroyTexture(ctx->texture);
+    ctx->texture = NULL;
+}
+
+/* sdl2_update_scale_once() that records a failure, for begin_frame to retry */
+static bool sdl2_update_scale(iui_port_ctx *ctx)
+{
+    ctx->resize_failed = !sdl2_update_scale_once(ctx);
+    return !ctx->resize_failed;
 }
 
 static void sdl2_configure(iui_port_ctx *ctx)
@@ -174,6 +209,12 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
         switch (event.type) {
         case SDL_QUIT:
             iui_port_request_exit(&ctx->running, &ctx->exit_requested);
+            break;
+
+        case SDL_RENDER_TARGETS_RESET:
+        case SDL_RENDER_DEVICE_RESET:
+            /* The texture contents are lost: make it again */
+            sdl2_drop_texture(ctx);
             break;
 
         case SDL_WINDOWEVENT:
@@ -275,9 +316,18 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
 
         case SDL_MOUSEWHEEL:
-            /* Accumulate scroll deltas */
-            ctx->queued_input.scroll_x += (float) event.wheel.x * 20.f;
-            ctx->queued_input.scroll_y += (float) event.wheel.y * -20.f;
+            /* Accumulate scroll deltas in IUI_PORT_WHEEL_STEP units per step;
+             * a fractional step (a trackpad) counts as such. SDL has y up.
+             */
+            {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+                float wx = event.wheel.preciseX, wy = event.wheel.preciseY;
+#else
+                float wx = (float) event.wheel.x, wy = (float) event.wheel.y;
+#endif
+                ctx->queued_input.scroll_x += wx * IUI_PORT_WHEEL_STEP;
+                ctx->queued_input.scroll_y -= wy * IUI_PORT_WHEEL_STEP;
+            }
             break;
         }
     }
@@ -322,6 +372,12 @@ static void sdl2_begin_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
+    /* A texture that could not be made (or was lost) is made again, so a
+     * transient failure does not leave the window blank for good
+     */
+    if (ctx->resize_failed || !ctx->texture)
+        sdl2_update_scale(ctx);
+
     /* Clear with dark background */
     iui_sw_surface_begin(&ctx->surface, 0xFF282C34);
 }
@@ -330,16 +386,21 @@ static void sdl2_end_frame(iui_port_ctx *ctx)
 {
     if (!ctx)
         return;
-    if (!ctx->texture || !ctx->surface.pixels)
+    if (ctx->resize_failed || !ctx->texture || !ctx->surface.pixels)
         return;
 
-    /* The pitch is that of the surface, with no padding between rows */
+    /* Rows can be padded: the pitch is that of the surface */
     if (SDL_UpdateTexture(ctx->texture, NULL, ctx->surface.pixels,
                           iui_sw_surface_pitch(&ctx->surface)) != 0) {
         SDL_Log("SDL_UpdateTexture failed: %s", SDL_GetError());
+        sdl2_drop_texture(ctx);
         return;
     }
-    SDL_RenderCopy(ctx->renderer, ctx->texture, NULL, NULL);
+    if (SDL_RenderCopy(ctx->renderer, ctx->texture, NULL, NULL) != 0) {
+        SDL_Log("SDL_RenderCopy failed: %s", SDL_GetError());
+        sdl2_drop_texture(ctx);
+        return;
+    }
     SDL_RenderPresent(ctx->renderer);
 }
 

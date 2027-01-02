@@ -955,6 +955,46 @@ static void test_sw_surface_path_overflow(void)
     PASS();
 }
 
+/* A presenting surface pads its rows and can hold RGB565: the pitch and the
+ * format tell an upload where each pixel is
+ */
+static void test_sw_surface_pitch_format(void)
+{
+    TEST(sw_surface_pitch_format);
+    iui_sw_surface_t surface;
+    memset(&surface, 0, sizeof(surface));
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 0);
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_ARGB8888);
+
+    /* 3 pixels of 2 bytes are 6; rows start 8 bytes apart */
+    ASSERT_TRUE(
+        iui_sw_surface_resize_format(&surface, 3, 2, 1.f, IUI_PIXEL_RGB565));
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 8);
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_RGB565);
+    iui_sw_surface_begin(&surface, 0xFF0000FF);
+    const uint8_t *bytes = (const uint8_t *) surface.pixels;
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 3; x++) {
+            uint16_t p;
+            memcpy(&p, bytes + (size_t) y * 8 + (size_t) x * 2, sizeof(p));
+            ASSERT_EQ(p, iui_rgb565_encode(0xFF0000FF));
+        }
+        /* The padding is not drawn on */
+        ASSERT_EQ(bytes[(size_t) y * 8 + 6], 0);
+        ASSERT_EQ(bytes[(size_t) y * 8 + 7], 0);
+    }
+
+    /* Another format replaces the pixels; a bad size changes nothing */
+    ASSERT_TRUE(iui_sw_surface_resize(&surface, 3, 2, 1.f));
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_ARGB8888);
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 12);
+    ASSERT_FALSE(iui_sw_surface_resize(&surface, 0, 2, 1.f));
+    ASSERT_EQ(surface.width, 3);
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 12);
+    iui_sw_surface_free(&surface);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
@@ -975,6 +1015,7 @@ void run_port_tests(void)
     test_path_overflow_flag();
     test_path_overflow_reaches_status();
     test_sw_surface_path_overflow();
+    test_sw_surface_pitch_format();
     test_port_key_queue();
     test_port_left_edge_positions();
     test_port_press_after_text();

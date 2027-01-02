@@ -35,6 +35,20 @@ typedef enum {
 extern "C" {
 #endif
 
+/* Pixel format of the framebuffer the presenting ports (SDL2, WebAssembly)
+ * draw into and upload. RGB565 halves its memory; the upload follows it.
+ */
+#ifndef IUI_PORT_SURFACE_FORMAT
+#define IUI_PORT_SURFACE_FORMAT IUI_PIXEL_ARGB8888
+#endif
+
+/* Scroll units one wheel step is worth. Every port reports a wheel in these
+ * units, whatever its native ones (SDL steps, browser pixels, lines or pages).
+ */
+#ifndef IUI_PORT_WHEEL_STEP
+#define IUI_PORT_WHEEL_STEP 20.f
+#endif
+
 /* Shared constants for port implementations
  *
  * These eliminate duplication across sdl2.c, wasm.c, etc.

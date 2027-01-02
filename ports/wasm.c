@@ -4,14 +4,18 @@
  * This backend runs in the browser without SDL2, reducing binary size. Key
  * features:
  * - All drawing is done by the software rasterizer of port-sw.h into a plain
- *   ARGB32 framebuffer in physical pixels; the browser only presents it with
- *   putImageData, so the pixels match those of every other port
+ *   framebuffer in physical pixels (ARGB32, or RGB565 when built with
+ *   IUI_PORT_SURFACE_FORMAT set to IUI_PIXEL_RGB565); the browser only presents
+ *   it with putImageData, so the pixels match those of every other port
  * - Browser-native event handling via exported C functions
  * - Single-threaded design (WebAssembly execution model)
  *
  * JavaScript Integration:
  * - IuiCanvas.init(width, height) - Initialize canvas
- * - IuiCanvas.present(memory, pixels, width, height) - Upload the framebuffer
+ * - IuiCanvas.present(memory, pixels, width, height, pitch, format) - Upload
+ *   the framebuffer
+ * - IuiCanvas.pixelSize(), IuiCanvas.resizeBacking() - Follow a change of the
+ *   device pixel ratio
  * - iui_wasm_mouse_*() - Inject mouse events from JS
  * - iui_wasm_key() - Inject keyboard events from JS
  */
@@ -59,6 +63,17 @@ struct iui_port_ctx {
  */
 static iui_port_ctx *g_wasm_ctx = NULL;
 
+/* Size the framebuffer to @a pixel_w x @a pixel_h physical pixels for the
+ * logical width of the port; false if that cannot be done
+ */
+static bool wasm_fit_surface(iui_port_ctx *ctx, int pixel_w, int pixel_h)
+{
+    return ctx->width > 0 &&
+           iui_sw_surface_resize_format(&ctx->surface, pixel_w, pixel_h,
+                                        (float) pixel_w / (float) ctx->width,
+                                        IUI_PORT_SURFACE_FORMAT);
+}
+
 /* Port Interface Implementation (iui_port_t) */
 
 static iui_port_ctx *wasm_init(int width, int height, const char *title)
@@ -82,7 +97,12 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
      * IuiCanvas is defined in assets/web/iui-wasm.js which must be loaded
      * before the WASM module. This avoids complex EM_ASM with object literals.
      */
-    EM_ASM({ IuiCanvas.init($0, $1); }, width, height);
+    EM_ASM(
+        {
+            IuiCanvas.init($0, $1);
+            IuiCanvas.wheelStep = $2;
+        },
+        width, height, (double) IUI_PORT_WHEEL_STEP);
 
     /* The canvas is as many physical pixels as the device pixel ratio makes of
      * the logical size: the framebuffer has the same size, so it is not scaled
@@ -92,8 +112,7 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
         EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.width : 0; });
     int pixel_h =
         EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.height : 0; });
-    if (width <= 0 || !iui_sw_surface_resize(&ctx->surface, pixel_w, pixel_h,
-                                             (float) pixel_w / (float) width)) {
+    if (!wasm_fit_surface(ctx, pixel_w, pixel_h)) {
         EM_ASM({ IuiCanvas.destroy(); });
         free(ctx);
         g_wasm_ctx = NULL;
@@ -144,6 +163,18 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
      */
     g_wasm_ctx = ctx;
 
+    /* A zoom or a move to another display changes the device pixel ratio and
+     * with it the size in physical pixels: follow it. The canvas is resized
+     * only once the framebuffer has the new size, so a failed allocation
+     * leaves both as they were and is tried again next frame.
+     */
+    int pixel_w = EM_ASM_INT({ return IuiCanvas.pixelSize().width; });
+    int pixel_h = EM_ASM_INT({ return IuiCanvas.pixelSize().height; });
+    if (pixel_w > 0 && pixel_h > 0 &&
+        (pixel_w != ctx->surface.width || pixel_h != ctx->surface.height) &&
+        wasm_fit_surface(ctx, pixel_w, pixel_h))
+        EM_ASM({ IuiCanvas.resizeBacking(); });
+
     /* Update delta time */
     double now = emscripten_get_now();
     ctx->delta_time = (float) (now - ctx->last_frame_time) / 1000.f;
@@ -193,10 +224,12 @@ static void wasm_end_frame(iui_port_ctx *ctx)
     if (!ctx || !ctx->surface.pixels)
         return;
 
-    /* Upload the frame: the pitch is the surface width, with no padding */
+    /* Upload the frame with the pitch and the pixel format of the surface */
     EM_ASM(
-        { IuiCanvas.present(HEAPU8.buffer, $0, $1, $2); }, ctx->surface.pixels,
-        ctx->surface.width, ctx->surface.height);
+        { IuiCanvas.present(HEAPU8.buffer, $0, $1, $2, $3, $4); },
+        ctx->surface.pixels, ctx->surface.width, ctx->surface.height,
+        iui_sw_surface_pitch(&ctx->surface),
+        (int) iui_sw_surface_format(&ctx->surface));
 }
 
 static iui_renderer_t wasm_get_renderer_callbacks(iui_port_ctx *ctx)
@@ -322,8 +355,6 @@ void iui_wasm_char(int codepoint)
     iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
                             (uint32_t) codepoint);
 }
-
-
 
 EMSCRIPTEN_KEEPALIVE
 int iui_wasm_get_width(void)

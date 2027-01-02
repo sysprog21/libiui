@@ -14,11 +14,51 @@ const IuiCanvas = {
     image: null, /* ImageData the framebuffer is converted into */
     dpr: 1, /* Device pixel ratio */
 
-    /* Copy the ARGB32 framebuffer at byte offset ptr of the WebAssembly memory
-     * buffer to the canvas. The canvas is width x height physical pixels, so it is
-     * not scaled; putImageData ignores the context transform.
+    /* Convert a framebuffer into RGBA bytes. The rows start pitch bytes apart
+     * at byte offset ptr of memory, and may be padded, so only the width
+     * pixels of each row are read. format is iui_pixel_format_t: 0 for
+     * 0xAARRGGBB words (little-endian, straight alpha), 1 for opaque RGB565
+     * half-words. dst is a Uint32Array of width * height words; its bytes are
+     * R, G, B, A, i.e. the words 0xAABBGGRR.
      */
-    present: function (memory, ptr, width, height) {
+    convert: function (memory, ptr, width, height, pitch, format, dst) {
+        if (format === 1) {
+            const half = pitch >> 1;
+            const src = new Uint16Array(memory, ptr, half * (height - 1) + width);
+            for (let y = 0; y < height; y++) {
+                for (let x = 0, i = y * half, o = y * width; x < width; x++) {
+                    const p = src[i + x];
+                    const r = (p >> 11) & 0x1F;
+                    const g = (p >> 5) & 0x3F;
+                    const b = p & 0x1F;
+                    /* Repeat the top bits into the low ones, as
+                     * iui_rgb565_decode() does.
+                     */
+                    dst[o + x] = 0xFF000000 |
+                        (((b << 3) | (b >> 2)) << 16) |
+                        (((g << 2) | (g >> 4)) << 8) |
+                        ((r << 3) | (r >> 2));
+                }
+            }
+            return;
+        }
+        const words = pitch >> 2;
+        const src = new Uint32Array(memory, ptr, words * (height - 1) + width);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0, i = y * words, o = y * width; x < width; x++) {
+                const p = src[i + x];
+                dst[o + x] = ((p & 0xFF00FF00) | ((p >>> 16) & 0xFF) |
+                              ((p & 0xFF) << 16)) >>> 0;
+            }
+        }
+    },
+
+    /* Copy the framebuffer at byte offset ptr of the WebAssembly memory buffer
+     * to the canvas. The canvas is width x height physical pixels, so it is
+     * not scaled; putImageData ignores the context transform. pitch and
+     * format are as for convert().
+     */
+    present: function (memory, ptr, width, height, pitch, format) {
         if (!this.ctx)
             return;
         if (!this.image || this.image.width !== width ||
@@ -26,17 +66,71 @@ const IuiCanvas = {
             this.image = this.ctx.createImageData(width, height);
 
         /* Memory can grow between frames: the caller passes the current buffer
-         * and it is viewed anew each time. The
-         * framebuffer is little-endian 0xAARRGGBB and ImageData wants the bytes
-         * R, G, B, A, i.e. 0xAABBGGRR: swap red and blue.
+         * and it is viewed anew each time.
          */
-        const src = new Uint32Array(memory, ptr, width * height);
-        const dst = new Uint32Array(this.image.data.buffer);
-        for (let i = 0; i < dst.length; i++) {
-            const p = src[i];
-            dst[i] = (p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16);
-        }
+        this.convert(memory, ptr, width, height, pitch, format,
+                     new Uint32Array(this.image.data.buffer));
         this.ctx.putImageData(this.image, 0, 0);
+    },
+
+    /* Size the canvas in physical pixels from the device pixel ratio, with the
+     * CSS size, in logical pixels, unchanged.
+     */
+    resizeBacking: function () {
+        this.dpr = window.devicePixelRatio || 1;
+        var size = this.pixelSize();
+        this.canvas.width = size.width;
+        this.canvas.height = size.height;
+        this.image = null;
+    },
+
+    /* The canvas size, in physical pixels, the current device pixel ratio
+     * calls for (browser zoom, a window moved to another display change it).
+     * The backend sizes its framebuffer to it, then calls resizeBacking().
+     */
+    pixelSize: function () {
+        var dpr = window.devicePixelRatio || 1;
+        return {
+            width: Math.round(this.width * dpr),
+            height: Math.round(this.height * dpr)
+        };
+    },
+
+    /* Logical position of a mouse event on the canvas, in the units the
+     * backend works in (the size passed to init), whatever the CSS size of the
+     * canvas is on the page.
+     */
+    position: function (e) {
+        if (!this.canvas)
+            return { x: 0, y: 0 };
+        /* The drawable area is inside the border */
+        var rect = this.canvas.getBoundingClientRect();
+        var left = rect.left + (this.canvas.clientLeft || 0);
+        var top = rect.top + (this.canvas.clientTop || 0);
+        var w = this.canvas.clientWidth || rect.width;
+        var h = this.canvas.clientHeight || rect.height;
+        var sx = w > 0 ? this.width / w : 1;
+        var sy = h > 0 ? this.height / h : 1;
+        return {
+            x: Math.floor((e.clientX - left) * sx),
+            y: Math.floor((e.clientY - top) * sy)
+        };
+    },
+
+    /* A wheel event in the units of IUI_PORT_WHEEL_STEP per step (the backend
+     * sets wheelStep from it). Browsers
+     * report pixels (about 100 per step), lines (3 per step) or pages, as
+     * deltaMode says; a page counts as 5 steps.
+     */
+    wheelStep: 20,
+    wheel: function (e) {
+        var k;
+        switch (e.deltaMode) {
+            case 1: k = this.wheelStep / 3; break;
+            case 2: k = this.wheelStep * 5; break;
+            default: k = this.wheelStep / 100; break;
+        }
+        return { x: e.deltaX * k, y: e.deltaY * k };
     },
 
     /* Initialize Canvas context */
@@ -56,21 +150,20 @@ const IuiCanvas = {
 
         this.width = width;
         this.height = height;
-        this.dpr = window.devicePixelRatio || 1;
-
         /* Set canvas size (CSS pixels) */
         this.canvas.style.width = width + "px";
         this.canvas.style.height = height + "px";
 
         /* Set actual canvas size (physical pixels for HiDPI) */
-        this.canvas.width = Math.round(width * this.dpr);
-        this.canvas.height = Math.round(height * this.dpr);
+        this.resizeBacking();
 
         this.ctx = this.canvas.getContext("2d");
-        this.image = null;
 
-        /* Setup event listeners */
-        this.setupEvents();
+        /* Setup event listeners, once: a second init must not double them */
+        if (this.eventsCanvas !== this.canvas) {
+            this.setupEvents();
+            this.eventsCanvas = this.canvas;
+        }
 
         console.log("[IuiCanvas] Canvas initialized: " + width + "x" + height + " (DPR: " + this.dpr + ")");
         return true;
@@ -83,20 +176,15 @@ const IuiCanvas = {
 
         /* Mouse motion - get fresh bounding rect each event for scroll/resize handling */
         canvas.addEventListener("mousemove", function (e) {
-            var rect = canvas.getBoundingClientRect();
-            var x = Math.floor(e.clientX - rect.left);
-            var y = Math.floor(e.clientY - rect.top);
-            var buttons = e.buttons;
-            Module._iui_wasm_mouse_motion(x, y, buttons);
+            var p = self.position(e);
+            Module._iui_wasm_mouse_motion(p.x, p.y, e.buttons);
         });
 
         /* Mouse button down */
         canvas.addEventListener("mousedown", function (e) {
             e.preventDefault();
-            var rect = canvas.getBoundingClientRect();
-            var x = Math.floor(e.clientX - rect.left);
-            var y = Math.floor(e.clientY - rect.top);
-            Module._iui_wasm_mouse_button(x, y, e.button, 1);
+            var p = self.position(e);
+            Module._iui_wasm_mouse_button(p.x, p.y, e.button, 1);
         });
 
         /* Mouse button up, also outside the canvas, so a drag begun on the
@@ -104,15 +192,14 @@ const IuiCanvas = {
          * release of a button not pressed on the canvas.
          */
         window.addEventListener("mouseup", function (e) {
-            var rect = canvas.getBoundingClientRect();
-            var x = Math.floor(e.clientX - rect.left);
-            var y = Math.floor(e.clientY - rect.top);
-            Module._iui_wasm_mouse_button(x, y, e.button, 0);
+            var p = self.position(e);
+            Module._iui_wasm_mouse_button(p.x, p.y, e.button, 0);
         });
 
         /* Mouse wheel */
         canvas.addEventListener("wheel", function (e) {
-            Module._iui_wasm_scroll(e.deltaX, e.deltaY);
+            var d = self.wheel(e);
+            Module._iui_wasm_scroll(d.x, d.y);
             e.preventDefault();
         }, { passive: false });
 
@@ -133,6 +220,18 @@ const IuiCanvas = {
         document.addEventListener("keypress", function (e) {
             if (!e.ctrlKey && !e.metaKey && [...e.key].length === 1) {
                 Module._iui_wasm_char(e.key.codePointAt(0));
+            }
+        });
+
+        /* Text composed by an input method arrives whole, not as keypresses. */
+        document.addEventListener("compositionend", function (e) {
+            var t = e.target;
+            var foreign = t && t !== canvas &&
+                (t.isContentEditable || t.tagName === "INPUT" ||
+                 t.tagName === "TEXTAREA");
+            if (e.data && !foreign) {
+                for (const c of e.data)
+                    Module._iui_wasm_char(c.codePointAt(0));
             }
         });
 
@@ -169,6 +268,10 @@ const IuiCanvas = {
         this.image = null;
     }
 };
+
+/* Let tests load this file in Node */
+if (typeof module !== "undefined" && module.exports)
+    module.exports = { IuiCanvas: IuiCanvas };
 
 /* Emscripten Module configuration */
 var Module = Module || {};

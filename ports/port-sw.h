@@ -1248,16 +1248,23 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 
 /* Framebuffer Surface for Presenting Ports
  *
- * A surface is a plain ARGB32 buffer in physical pixels, with no padding
- * between rows: the pitch is iui_sw_surface_pitch(), the stride of its raster.
- * The renderer and vector callbacks take logical coordinates and scale them by
- * the HiDPI factor, so a port only uploads the pixels (SDL_UpdateTexture,
+ * A surface is a plain framebuffer in physical pixels, ARGB32 by default or
+ * RGB565, whose rows start IUI_PORT_ROW_ALIGN bytes apart at the least: a row
+ * can be padded, so an upload must use iui_sw_surface_pitch(), the stride of
+ * its raster, and iui_sw_surface_format(), never width times pixel size. The
+ * renderer and vector callbacks take logical coordinates and scale them by the
+ * HiDPI factor, so a port only uploads the pixels (SDL_UpdateTexture,
  * putImageData).
  */
+#ifndef IUI_PORT_ROW_ALIGN
+#define IUI_PORT_ROW_ALIGN 4u
+#endif
+
 typedef struct {
-    uint32_t *pixels;
+    void *pixels;      /* height rows of iui_sw_surface_pitch() bytes */
     int width, height; /* physical pixels */
     float scale;       /* physical over logical pixels */
+    iui_pixel_format_t format;
     iui_raster_ctx_t raster;
     iui_path_state_t path; /* in physical pixels */
 } iui_sw_surface_t;
@@ -1268,32 +1275,56 @@ static inline int iui_sw_surface_pitch(const iui_sw_surface_t *s)
     return s->pixels ? (int) s->raster.stride_bytes : 0;
 }
 
-/* Give the surface a size in physical pixels and a scale; a new size drops the
- * pixels. Returns false, leaving the surface as it was, when @a w or @a h is
- * not positive or the buffer cannot be allocated.
- */
-static inline bool iui_sw_surface_resize(iui_sw_surface_t *s,
-                                         int w,
-                                         int h,
-                                         float scale)
+/* Format of the pixels; ARGB8888 while the surface has none */
+static inline iui_pixel_format_t iui_sw_surface_format(
+    const iui_sw_surface_t *s)
 {
-    if (w <= 0 || h <= 0 || w > INT_MAX / (int) sizeof(uint32_t) ||
-        !iui_raster_layout_valid(w, h, (size_t) w * sizeof(uint32_t)))
+    return s->pixels ? s->format : IUI_PIXEL_ARGB8888;
+}
+
+/* Give the surface a size in physical pixels, a scale and a pixel format; a new
+ * size or format drops the pixels. Returns false, leaving the surface as it
+ * was, when @a w or @a h is not positive or the buffer cannot be allocated.
+ */
+static inline bool iui_sw_surface_resize_format(iui_sw_surface_t *s,
+                                                int w,
+                                                int h,
+                                                float scale,
+                                                iui_pixel_format_t format)
+{
+    size_t px = iui_pixel_bytes(format);
+    size_t align = IUI_PORT_ROW_ALIGN > px ? IUI_PORT_ROW_ALIGN : px;
+    if (w <= 0 || h <= 0 || (size_t) w > (SIZE_MAX - align) / px)
         return false;
-    if (!s->pixels || w != s->width || h != s->height) {
-        size_t stride = (size_t) w * sizeof(uint32_t);
-        uint32_t *pixels = (uint32_t *) calloc(1, stride * (size_t) h);
+    size_t stride = ((size_t) w * px + align - 1) / align * align;
+    if (stride % px) /* an alignment that is no multiple of a pixel */
+        stride += px - stride % px;
+    if (stride > (size_t) INT_MAX ||
+        !iui_raster_layout_valid_format(w, h, stride, format))
+        return false;
+    if (!s->pixels || w != s->width || h != s->height || format != s->format) {
+        void *pixels = calloc(1, iui_raster_buffer_bytes(h, stride));
         if (!pixels)
             return false;
         free(s->pixels);
         s->pixels = pixels;
         s->width = w;
         s->height = h;
-        iui_raster_setup(&s->raster, s->pixels, w, h, stride);
+        s->format = format;
+        iui_raster_setup_format(&s->raster, s->pixels, w, h, stride, format);
     }
     s->scale = scale > 0.f ? scale : 1.f;
     iui_path_reset(&s->path);
     return true;
+}
+
+/* iui_sw_surface_resize_format() for ARGB8888 pixels */
+static inline bool iui_sw_surface_resize(iui_sw_surface_t *s,
+                                         int w,
+                                         int h,
+                                         float scale)
+{
+    return iui_sw_surface_resize_format(s, w, h, scale, IUI_PIXEL_ARGB8888);
 }
 
 static inline void iui_sw_surface_free(iui_sw_surface_t *s)
