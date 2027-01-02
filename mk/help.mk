@@ -12,7 +12,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
-              check-parity check-wasm-glue check-wasm wasm-replay check-claim check-syms check-mcu size check-host check-gen \
+              check-parity check-wasm-glue check-wasm wasm-replay check-claim check-syms check-mcu size mcu-replay check-host check-gen \
               check-help check-cc-stamp check-comments \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
@@ -38,7 +38,7 @@ HELP.check-docs := Check the generated docs (API map, config) and the customizat
 HELP.check-md3 := Check docs/md3-coverage.md against the header, the spec, the goldens and the tests
 HELP.check-modules := Check the module table against the tree
 HELP.check-module-matrix := Build the library with each module off alone
-HELP.check-parity := Replay scripted input on each port (SDL2, RGB565, WebAssembly) and compare frames and logs
+HELP.check-parity := Replay scripted input on each port (SDL2, RGB565, WebAssembly, Cortex-M4 in QEMU) and compare frames and logs
 HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
 HELP.check-wasm := Replay the scenes on WebAssembly under node and check the example memory (needs emcc)
 HELP.wasm-replay := Build the replay programs for the WebAssembly port, ARGB8888 and RGB565 (needs emcc)
@@ -46,6 +46,7 @@ HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
 HELP.check-mcu := Run the settings fixture on a Cortex-M4 in QEMU and check its budgets
 HELP.check-host := Build and run the core-only engine host, and compare its frames
+HELP.mcu-replay := Build the Cortex-M4 replay firmware that check-parity runs in QEMU (needs arm-none-eabi-gcc)
 HELP.size := Report flash and RAM of the Cortex-M4 images against tests/size-budget.txt
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
@@ -76,7 +77,7 @@ HELP.ci-build-time := CI job: cold, no-op, one-file and header build times (repo
 HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
 HELP.ci-wasm := CI job: WebAssembly build, replay, memory and parity with headless (needs emcc)
-HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU and size gate
+HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU, size gate and replay parity
 HELP.ci-fuzz := CI job: each fuzz harness for 60 seconds (needs clang)
 
 PROFILE_HELP.default := Library and example, from .config

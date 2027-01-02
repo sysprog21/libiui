@@ -7,6 +7,9 @@
 ifndef _MK_MCU_TOOLCHAIN_INCLUDED
 _MK_MCU_TOOLCHAIN_INCLUDED := 1
 
+# The emulator that runs the images (check-mcu, check-parity)
+QEMU ?= qemu-system-arm
+
 ifneq ($(MCU_TOOLCHAIN_BIN),)
     export PATH := $(MCU_TOOLCHAIN_BIN):$(PATH)
 endif

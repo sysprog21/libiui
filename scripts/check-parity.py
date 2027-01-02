@@ -15,20 +15,27 @@ log line per frame. The headless ARGB8888 port is the reference:
   wasm-rgb565      the same with an RGB565 framebuffer, frames byte-equal to
                    headless-rgb565 (the rounding is the one rule, so no
                    tolerance), logs identical to headless
+  m4               the Cortex-M4 firmware in QEMU (ports/mcu-m4/replay.c): the
+                   packed script read through semihosting, frames byte-equal to
+                   headless-rgb565, logs identical to headless, and the
+                   instructions per frame recorded
 
 A port that cannot run here (no SDL2 development files, no emcc or node for
 WebAssembly) is reported as skipped; --require turns that into a failure, so CI
-can insist on the ports it has ("wasm" stands for both WebAssembly formats).
+can insist on the ports it has ("wasm" stands for both WebAssembly formats;
+"m4" needs qemu-system-arm and arm-none-eabi-gcc).
 
 Usage: scripts/check-parity.py --build-dir .build/test --cflags "..."
 """
 
 import argparse
+import functools
 import importlib.util
 import os
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -72,6 +79,7 @@ PORTS = [
     ("headless-rgb565", "headless", False),
     ("wasm", "headless", True),
     ("wasm-rgb565", "headless-rgb565", True),
+    ("m4", "headless-rgb565", True),
 ]
 # A required port that stands for several
 REQUIRE_ALSO = {"wasm": ["wasm-rgb565"]}
@@ -82,12 +90,18 @@ WASM_PROGRAMS = {"wasm": "replay-argb.js", "wasm-rgb565": "replay-rgb565.js"}
 def rgb565_tolerance():
     """The per-channel tolerance of the RGB565 visual gate, read from
     headless-test.py so that the two never disagree"""
+    return load_script("headless-test").RGB565_TOLERANCE
+
+
+@functools.lru_cache(maxsize=None)
+def load_script(name):
+    """A sibling script of this directory as a module (their names have hyphens)"""
     spec = importlib.util.spec_from_file_location(
-        "headless_test", ROOT / "scripts" / "headless-test.py"
+        name.replace("-", "_"), ROOT / "scripts" / f"{name}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.RGB565_TOLERANCE
+    return module
 
 
 def run(cmd, **kw):
@@ -122,6 +136,20 @@ def wasm_programs(args):
     return found
 
 
+def m4_program(args):
+    """The path of the firmware image, or the reason, as a string, that it
+    cannot run here"""
+    missing = [t for t in (args.qemu, args.m4_cc) if shutil.which(t) is None]
+    if missing:
+        return f"{' and '.join(missing)} not found"
+    if not args.m4_dir:
+        return "no --m4-dir given"
+    path = Path(args.m4_dir).resolve() / "mcu-replay.elf"
+    if not path.exists():
+        sys.exit(f"check-parity: {path} not built (make mcu-replay)")
+    return path
+
+
 def build(args, work):
     """Build the replay programs into work/<name>/replay. Returns {port: path}
     with the reason, as a string, for a port that cannot be built here."""
@@ -151,6 +179,7 @@ def build(args, work):
     )
     exes = {"headless": headless, "headless-rgb565": headless}
     exes.update(wasm_programs(args))
+    exes["m4"] = m4_program(args)
 
     sdl = sdl2_flags()
     if sdl is None:
@@ -185,6 +214,54 @@ def replay(exe, port, script, out_dir):
         command = ["node", str(ROOT / "tests" / "replay-wasm.js")] + command
     done = run(command)
     return done.returncode, (done.stderr or done.stdout).strip()
+
+
+def instruction_stats(text):
+    """(median, p95, max) of the counts, one per line, of an insns.log"""
+    counts = sorted(int(line) for line in text.split())
+    if not counts:
+        return None
+    return (
+        int(statistics.median(counts)),
+        counts[(len(counts) * 95 + 99) // 100 - 1],
+        counts[-1],
+    )
+
+
+@functools.lru_cache(maxsize=None)
+def m4_static_ram(size_tool, elf):
+    """.data plus .bss of the firmware image, in bytes"""
+    sizes = load_script("check-mcu").section_sizes(size_tool, elf)
+    return sizes["data"] + sizes["bss"]
+
+
+def replay_m4(elf, packer, args, script, out_dir):
+    """Run one script on the firmware in QEMU; returns (status, message, stats).
+    The script is packed for it (tests/replay-wire.h) and the run leaves
+    frames.rgba, actions.log and insns.log in out_dir; stats are the
+    instructions per frame."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    packed = run([str(packer), "pack", str(script), str(out_dir)])
+    if packed.returncode:
+        return 1, (packed.stderr or packed.stdout).strip(), None
+    mcu = load_script("check-mcu")
+    values, console, status = mcu.run_qemu(args.qemu, elf, out_dir)
+    if status or values.get("result") != "ok":
+        return (
+            1,
+            f"the firmware failed (exit status {status}):\n{console.strip()}",
+            None,
+        )
+    if "stack_peak" not in values:
+        return 1, "the firmware did not report its peak stack", None
+    used = m4_static_ram(args.size_tool, elf) + int(values["stack_peak"])
+    budget = mcu.header_value("MCU_BUDGET_MEMORY")
+    if used > budget:
+        return 1, f"static RAM and peak stack are {used} B, over {budget} B", None
+    stats = instruction_stats((out_dir / "insns.log").read_text())
+    if stats is None:
+        return 1, "the firmware recorded no instruction counts", None
+    return 0, "", stats
 
 
 def compare_frames(ref, got, exact, tolerance):
@@ -252,6 +329,12 @@ def main(argv=None):
     parser.add_argument(
         "--wasm-dir", help="where make wasm-replay put the WebAssembly programs"
     )
+    parser.add_argument(
+        "--m4-dir", help="where make mcu-replay put the Cortex-M4 firmware"
+    )
+    parser.add_argument("--qemu", default="qemu-system-arm")
+    parser.add_argument("--m4-cc", default="arm-none-eabi-gcc")
+    parser.add_argument("--size-tool", default="arm-none-eabi-size")
     parser.add_argument("--keep", help="leave the recorded frames and logs here")
     args = parser.parse_args(argv)
 
@@ -271,6 +354,7 @@ def main(argv=None):
     work = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp())
     work.mkdir(exist_ok=True)
     failures = []
+    instructions = {}
     try:
         exes = build(args, work)
         skipped = {n: r for n, r in exes.items() if isinstance(r, str)}
@@ -294,7 +378,13 @@ def main(argv=None):
                 if isinstance(exe, str):
                     continue
                 out_dir = work / "out" / script.stem / name
-                status, msg = replay(exe, name, script, out_dir)
+                if name == "m4":
+                    status, msg, stats = replay_m4(
+                        exe, exes["headless"], args, script, out_dir
+                    )
+                    instructions[script.stem] = stats
+                else:
+                    status, msg = replay(exe, name, script, out_dir)
                 if status == UNAVAILABLE:
                     if name in required and name not in skipped:
                         failures.append(f"{script.stem}: {name} unavailable: {msg}")
@@ -318,6 +408,14 @@ def main(argv=None):
                     print(f"{script.stem:10} {name:16} FAIL  {problem}")
                 else:
                     print(f"{script.stem:10} {name:16} ok    {rule}, logs identical")
+        if any(instructions.values()):
+            print("\nCortex-M4 instructions per frame (QEMU -icount, not cycles):")
+            for stem, stats in sorted(instructions.items()):
+                if stats:
+                    print(
+                        f"  {stem:10} median {stats[0]:>9,} p95 {stats[1]:>9,} "
+                        f"max {stats[2]:>9,}"
+                    )
         for name, reason in sorted(skipped.items()):
             print(f"{'-':10} {name:16} skipped: {reason}")
     finally:

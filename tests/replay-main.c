@@ -2,10 +2,13 @@
  * replay: run a script on one port and record what it drew and reported
  *
  *   replay <adapter> <script> <out-dir>
+ *   replay pack <script> <out-dir>
  *
- * writes <out-dir>/frames.rgba (every frame's RGBA bytes, in order) and
- * <out-dir>/actions.log (one line per frame). Exit status 0 on success, 1 on a
- * failure, 2 when the port is not available here (nothing is written).
+ * The first writes <out-dir>/frames.rgba (every frame's RGBA bytes, in order)
+ * and <out-dir>/actions.log (one line per frame). Exit status 0 on success, 1
+ * on a failure, 2 when the port is not available here (nothing is written). The
+ * second writes <out-dir>/script.bin, the script in the wire format of
+ * replay-wire.h, for a target without a parser.
  */
 
 #include <stdlib.h>
@@ -32,8 +35,29 @@ static const replay_adapter *find_adapter(const char *name)
     return NULL;
 }
 
+static int pack(const char *script_path, const char *out_dir)
+{
+    replay_script script;
+    char err[128];
+    if (!replay_script_load(script_path, &script, err, sizeof(err))) {
+        fprintf(stderr, "replay: %s: %s\n", script_path, err);
+        return 1;
+    }
+    char path[512];
+    snprintf(path, sizeof(path), "%s/script.bin", out_dir);
+    FILE *out = fopen(path, "wb");
+    bool ok = out && replay_script_pack(&script, out);
+    ok = (out ? fclose(out) == 0 : false) && ok;
+    replay_script_free(&script);
+    if (!ok)
+        fprintf(stderr, "replay: cannot write %s\n", path);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && !strcmp(argv[1], "pack"))
+        return pack(argv[2], argv[3]);
     if (argc != 4) {
         fprintf(stderr, "usage: %s <adapter> <script> <out-dir>\n", argv[0]);
         return 1;

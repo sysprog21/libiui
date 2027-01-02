@@ -18,12 +18,56 @@ python3 scripts/check-parity.py --keep /tmp/parity --wasm-dir .build/wasm    # k
 |------|------------|------------------------|--------|
 | `headless` (ARGB8888) | `iui_headless_inject_input()`, the frame's input queued with the helpers of `ports/port.h` | reference | runs |
 | `sdl2` | SDL events pushed to the queue `ports/sdl2.c` polls (dummy video driver unless `SDL_VIDEODRIVER` is set); the bytes read are the port's own framebuffer, the ones it uploads | bytes equal | runs when SDL2 is installed |
-| `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs; the Cortex-M4 firmware (`docs/mcu.md`) is not replayed, it draws one fixture frame |
+| `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs |
 | `wasm` (ARGB8888) | DOM events on the page of `tests/wasm-dom.js`, handled by `assets/web/iui-wasm.js` and the exported functions of `ports/wasm.c`; the bytes read are what the glue presented (`ImageData`) | bytes equal | runs when emcc and node are installed |
 | `wasm-rgb565` | as `wasm`, with `IUI_PORT_SURFACE_FORMAT` set to RGB565 | bytes equal to `headless-rgb565` (one rounding, so no tolerance) | as `wasm` |
+| `m4` (RGB565) | the Cortex-M4 firmware in QEMU (`ports/mcu-m4/replay.c`, `docs/mcu.md`): the script packed by `replay pack`, read through semihosting and queued with the helpers of `ports/port.h`; the bytes are what the firmware's bands held, written to a host file | bytes equal to `headless-rgb565` (no tolerance) | runs when `qemu-system-arm` and `arm-none-eabi-gcc` are installed |
 
 The action logs must be identical for every port. Browser presentation is not
 part of this comparison.
+
+`PARITY_REQUIRE` makes a port that cannot run a failure: `sdl2`, `wasm` (both
+WebAssembly formats) and `m4`. CI requires `m4` in its Cortex-M4 job.
+
+## Cortex-M4
+
+The firmware replays all four scripts, and every one of them is compared. The
+scene is 320x360, more than the 320x240 frame of the settings fixture
+(`docs/mcu.md`), but the firmware never holds a frame: it draws 18 bands of 20
+rows into a 12.8 KB buffer, so the height of the scene does not limit it. No
+script is left out.
+
+The firmware has no event source of its own, so the script reaches it as data:
+`replay pack SCRIPT DIR` parses the script with the same parser as every port
+and writes `DIR/script.bin` (the format is in `tests/replay-wire.h`; a `text`
+line becomes one code point per event, as the ports queue it). QEMU runs with
+that directory as its working directory, and the firmware reads `script.bin`
+and writes `frames.rgba`, `actions.log` and `insns.log` there through
+semihosting. Its events go through the same queue helpers as the headless
+adapter, and the frame time is the script's.
+
+The frames equal `headless-rgb565` exactly, and the logs equal headless. A
+run also fails when the firmware exits with an error, drops an event, overflows
+a fixed table or the context reports a status other than OK, or static RAM plus
+peak stack go over 60 KiB (`MCU_BUDGET_MEMORY`).
+
+`insns.log` holds the instructions each frame took, for the UI and the
+rasterizer (the writes of the capture are not counted). The count is QEMU's
+`-icount shift=0` virtual time, 40 instructions per SysTick tick, so it is a
+multiple of 40 and is not a cycle count. `make check-parity` prints the median,
+the 95th percentile and the maximum per script. Measured with the distro
+`arm-none-eabi-gcc` 13.2 (the Arm GNU Toolchain 15.3 in parentheses), in
+millions of instructions:
+
+| Script | Frames | Median | p95 | Max |
+|--------|--------|--------|-----|-----|
+| `clicks` | 19 | 7.93 (8.43) | 9.23 (9.74) | 9.23 (9.74) |
+| `modal` | 29 | 10.55 (11.10) | 11.39 (11.98) | 11.39 (11.98) |
+| `scroll` | 17 | 9.22 (9.72) | 9.46 (9.97) | 9.46 (9.97) |
+| `text` | 30 | 8.77 (9.34) | 8.95 (9.55) | 8.96 (9.56) |
+
+A frame costs more than the settings fixture (4.56 million) because it runs
+the scene once per band. `docs/mcu.md` says how.
 
 ## Script format
 
@@ -81,6 +125,9 @@ coordinates from the scene's picture: render the script once with `--keep`,
 convert a frame to an image, and read positions off it. A port's translation of
 an event should be covered by a script line that reaches it: quick clicks, a drag
 released outside, the wheel, UTF-8 and modal focus are in the current scripts.
+
+`replay pack` and the M4 comparison need no new script: the packer reads the
+same `.rpl` files.
 
 `tests/test-replay.c` runs the parser and the scene on the headless port as
 part of `make check-unit`, so the scripts' assumptions (which frame reports

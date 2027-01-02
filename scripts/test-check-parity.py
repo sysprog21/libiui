@@ -130,6 +130,51 @@ class WasmPrograms(unittest.TestCase):
         self.assertTrue(all("--wasm-dir" in r for r in got.values()))
 
 
+class M4Program(unittest.TestCase):
+    class Args:
+        qemu = "qemu-system-arm"
+        m4_cc = "arm-none-eabi-gcc"
+        m4_dir = None
+
+    def reason(self, tools):
+        which = cp.shutil.which
+        cp.shutil.which = lambda tool: "/bin/" + tool if tool in tools else None
+        try:
+            return cp.m4_program(self.Args)
+        finally:
+            cp.shutil.which = which
+
+    def test_no_qemu_is_a_reason_not_a_path(self):
+        self.assertEqual(
+            self.reason({"arm-none-eabi-gcc"}), "qemu-system-arm not found"
+        )
+
+    def test_no_compiler_is_a_reason(self):
+        self.assertIn("arm-none-eabi-gcc not found", self.reason({"qemu-system-arm"}))
+
+    def test_both_missing_names_both(self):
+        self.assertIn("qemu-system-arm and arm-none-eabi-gcc", self.reason(set()))
+
+    def test_tools_without_a_directory_is_a_reason(self):
+        got = self.reason({"qemu-system-arm", "arm-none-eabi-gcc"})
+        self.assertIn("--m4-dir", got)
+
+
+class Instructions(unittest.TestCase):
+    def test_median_p95_and_max(self):
+        text = "\n".join(str(n) for n in range(100, 0, -1)) + "\n"
+        self.assertEqual(cp.instruction_stats(text), (50, 95, 100))
+
+    def test_median_of_an_even_count_is_the_middle(self):
+        self.assertEqual(cp.instruction_stats("8000000\n10000000\n")[0], 9000000)
+
+    def test_one_frame(self):
+        self.assertEqual(cp.instruction_stats("7\n"), (7, 7, 7))
+
+    def test_no_frames_is_none(self):
+        self.assertIsNone(cp.instruction_stats(""))
+
+
 class Tolerance(unittest.TestCase):
     def test_follows_the_visual_suite(self):
         self.assertGreater(cp.rgb565_tolerance(), 0)

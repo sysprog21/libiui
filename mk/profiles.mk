@@ -64,7 +64,7 @@ PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-parity check-wasm-glue libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
-PROFILE_GOALS.mcu := check-mcu size
+PROFILE_GOALS.mcu := check-mcu size mcu-replay
 PROFILE_GOALS.fuzz := fuzz
 PROFILE_GOALS.host := check-host
 PROFILE_GOALS.wasm := wasm-install check-wasm wasm-replay

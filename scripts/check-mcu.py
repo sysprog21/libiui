@@ -3,7 +3,7 @@
 
   check-mcu.py --build-dir DIR run     run the full image, compare its frame with
                                        the host render and gate the budgets
-  check-mcu.py --build-dir DIR size    section sizes of both images against
+  check-mcu.py --build-dir DIR size    section sizes of the images against
                                        tests/size-budget.txt
 
 The full image renders the settings fixture at 320x240 into RGB565 bands from a
@@ -203,6 +203,7 @@ def measure_images(args):
     return {
         "minimal": section_sizes(args.size_tool, build / "mcu-minimal.elf"),
         "full": section_sizes(args.size_tool, build / "mcu-m4.elf"),
+        "replay": section_sizes(args.size_tool, build / "mcu-replay.elf"),
     }
 
 

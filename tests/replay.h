@@ -18,12 +18,19 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* Before iui.h, so the capacities match the library (see IUI_CONFIG_SIGNATURE)
+ */
+#include <iui_config.h>
+
 #include "../ports/port.h"
 #include "iui.h"
 
 /* The scene is drawn in a window of this size, in logical pixels */
 #define REPLAY_WIDTH 320
 #define REPLAY_HEIGHT 360
+
+/* iui_config_t.font_height of the scene, for every port */
+#define REPLAY_FONT_HEIGHT 18
 
 /* Frame time of a step without a duration, in milliseconds */
 #define REPLAY_DEFAULT_STEP_MS 16u
@@ -83,6 +90,12 @@ bool replay_script_load(const char *path,
                         size_t err_size);
 void replay_script_free(replay_script *script);
 
+/* Write @script in the form of replay-wire.h to @out.
+ *
+ * Returns false if it cannot be written.
+ */
+bool replay_script_pack(const replay_script *script, FILE *out);
+
 /* What a port has to provide to be replayed. The frame itself goes through
  * g_iui_port, so a port only says how an event enters it and how its finished
  * frame is read.
@@ -134,6 +147,13 @@ bool replay_run(const replay_adapter *adapter,
                 const replay_script *script,
                 replay_result *res,
                 const char **reason);
+
+/* The scene's own state: the widget values and counters it keeps from one frame
+ * to the next. A port that draws a frame in several passes, one band at a time,
+ * saves it and the context before the first pass and puts both back before each
+ * later one, so that every pass sees the frame's input once.
+ */
+void *replay_scene_state(size_t *size);
 
 /* The scene and its action log. The scene calls replay_scene_frame() once per
  * frame, between iui_begin_frame() and iui_end_frame(), and the log line of the

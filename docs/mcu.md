@@ -52,9 +52,10 @@ framebuffer), runs the firmware under QEMU and fails when:
   display saw a band out of order;
 - a size in `tests/size-budget.txt` grew.
 
-`make size` prints the section sizes of the full image and of a framebuffer-free
+`make size` prints the section sizes of the full image, of a framebuffer-free
 image (the core and the fixture with a renderer that draws nothing, 8 KiB
-context buffer) and fails on growth over `tests/size-budget.txt`. Both need
+context buffer) and of the replay image (below), and fails on growth over
+`tests/size-budget.txt`. Both need
 `arm-none-eabi-gcc` on the PATH, or in the bin directory named by
 `MCU_TOOLCHAIN_BIN` (searched first); `make check-mcu` also needs
 `qemu-system-arm`. `make ci-mcu` skips them on a machine that lacks a tool and fails in CI.
@@ -86,3 +87,40 @@ command. A port that draws text itself records one command per string instead:
 draws text with `ports/port-font.h`. The cost is the look of the text (a fixed
 5x7 bitmap font, ASCII only) and the text width the layout sees; the host
 reference uses the same font, so the comparison is exact.
+
+## Replay on the firmware
+
+`make check-parity` also runs the replay scripts of [replay.md](replay.md) on
+a third image, `mcu-replay.elf` (`ports/mcu-m4/replay.c`, built by
+`make mcu-replay`), and compares its frames with `headless-rgb565` byte for
+byte and its action logs with headless. The image is separate from the full one,
+so the budgets of the full and minimal images do not move. The differences from
+`main.c`:
+
+- **Vector text.** The replay scene is compared with headless, which draws the
+  vector font, so the firmware does too. The command buffer cannot hold that
+  (3,844 commands for the settings fixture, see above), and a 320x360 RGB565
+  frame is 225 KiB, so neither a frame buffer nor a recording fits in 64 KiB.
+- **One frame, one run per band.** For each of the 18 bands of 20 rows the
+  firmware draws the scene again straight into the band buffer. Before the first
+  pass it saves the context (4,920 bytes) and the scene's state
+  (`replay_scene_state()`), and before every later pass it puts both back, so
+  every pass sees the frame's input once and all passes end in the same state.
+  The last pass's state carries into the next frame. The cost is the instruction
+  count of the frame, about 8 to 12 million instructions for the scenes
+  (`docs/replay.md`); it includes the scene formatting its log line in every
+  pass.
+- **Float printf.** The action log is formatted by the scene itself
+  (`tests/replay-scene.c`), so this image links newlib-nano's float `printf`
+  (`-u _printf_float`) and a 2 KiB heap for it, which the other images do
+  without. The library is unchanged. The system calls stdio links in are stubs
+  in `replay.c`.
+- **Input and output through semihosting.** The script is read from
+  `script.bin`; `frames.rgba`, `actions.log` and `insns.log` are written
+  beside it. The writes are not part of the instruction count.
+
+Sizes (`tests/size-budget.txt`, both toolchains): flash 91,556 B and static RAM
+34,600 B with the distro `arm-none-eabi-gcc` 13.2 (84,788 B with the Arm GNU
+Toolchain 15.3), plus a peak stack of 4,072 B in the replay run: 38,672 B
+against the 60 KiB limit. The 20-row band is 12,800 B, the context and its saved
+copy are 8 KiB each.

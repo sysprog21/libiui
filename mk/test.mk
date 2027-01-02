@@ -87,17 +87,22 @@ check-md3:
 PARITY_REQUIRE ?=
 # WebAssembly is replayed when emcc and node are installed: its programs are
 # built in the wasm profile first (CC, AR and the flags named, so that those given here
-# do not reach it). "wasm" in PARITY_REQUIRE makes their absence a failure.
+# do not reach it). "wasm" in PARITY_REQUIRE makes their absence a failure. The
+# Cortex-M4 firmware is replayed in QEMU when qemu-system-arm and the Arm
+# compiler are installed, built the same way; "m4" makes their absence a failure.
 check-parity: $(T)/libiui.a
 	@if command -v emcc >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then \
 	    $(MAKE) -f mk/profile.mk PROFILE=wasm O=$(O) CC=emcc AR=emar CFLAGS= LDFLAGS= wasm-replay || exit 1; \
+	fi
+	@if command -v '$(QEMU)' >/dev/null 2>&1 && command -v $(MCU_CROSS)gcc >/dev/null 2>&1; then \
+	    $(MAKE) -f mk/profile.mk PROFILE=mcu O=$(O) CC=$(MCU_CROSS)gcc AR=$(MCU_CROSS)ar CFLAGS= LDFLAGS= mcu-replay || exit 1; \
 	fi
 	@echo ""
 	@echo "=== Running replay parity ==="
 	@python3 scripts/test-check-parity.py
 	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
 	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)' \
-	    --wasm-dir $(O)/wasm
+	    --wasm-dir $(O)/wasm --m4-dir $(O)/mcu --qemu '$(QEMU)' --m4-cc $(MCU_CROSS)gcc --size-tool $(MCU_CROSS)size
 
 # The browser glue of assets/web/iui-wasm.js, run under node without a browser.
 # Skipped with a message when node is not installed.

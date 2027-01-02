@@ -11,10 +11,10 @@
 #include <string.h>
 
 #include "common.h"
+#include "replay-wire.h"
 #include "replay.h"
 
 enum {
-    FONT_HEIGHT = 18,
     REPLAY_MAX_EVENTS = 1 << 16,
     REPLAY_MAX_FILE = 1 << 20,
 };
@@ -419,6 +419,61 @@ void replay_script_free(replay_script *script)
     script->count = 0;
 }
 
+/* The wire format */
+
+static bool pack_event(FILE *out, const replay_event *ev)
+{
+    uint8_t rec[REPLAY_WIRE_SIZE];
+    replay_wire_encode(rec, ev);
+    return fwrite(rec, 1, sizeof(rec), out) == sizeof(rec);
+}
+
+/* Code points in a TEXT event, 0 for another event */
+static size_t text_points(const replay_event *ev)
+{
+    size_t n = 0;
+    for (const char *s = ev->type == REPLAY_TEXT ? ev->text : ""; *s; n++) {
+        uint32_t cp;
+        size_t len = replay_utf8_decode(s, &cp);
+        if (!len)
+            return 0;
+        s += len;
+    }
+    return n;
+}
+
+bool replay_script_pack(const replay_script *script, FILE *out)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < script->count; i++)
+        count += script->events[i].type == REPLAY_TEXT
+                     ? text_points(&script->events[i])
+                     : 1;
+    uint8_t header[REPLAY_WIRE_SIZE];
+    replay_wire_header(header, (uint32_t) count);
+    if (fwrite(header, 1, sizeof(header), out) != sizeof(header))
+        return false;
+
+    for (size_t i = 0; i < script->count; i++) {
+        replay_event ev = script->events[i];
+        if (ev.type != REPLAY_TEXT) {
+            if (!pack_event(out, &ev))
+                return false;
+            continue;
+        }
+        ev.type = REPLAY_CHAR;
+        for (const char *s = script->events[i].text; *s;) {
+            size_t len = replay_utf8_decode(s, &ev.codepoint);
+            if (!len)
+                return false; /* the parser rejects this; do not loop on it */
+            s += len;
+            if (!pack_event(out, &ev))
+                return false;
+        }
+    }
+    return true;
+}
+
 /* Frame loop */
 
 #define FNV_BASIS 0xcbf29ce484222325ull
@@ -461,7 +516,7 @@ bool replay_run(const replay_adapter *adapter,
         ui = iui_init(&(iui_config_t) {
             .buffer = buffer,
             .buffer_size = buffer_size,
-            .font_height = FONT_HEIGHT,
+            .font_height = REPLAY_FONT_HEIGHT,
             .renderer = g_iui_port.get_renderer_callbacks(port),
             .vector = g_iui_port.get_vector_callbacks(port),
         });

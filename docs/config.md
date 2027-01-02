@@ -427,3 +427,5 @@ budgets of the Cortex-M4 images (`make size`), below.
 | `minimal.ram` | 8400 |
 | `full.flash` | 46350 |
 | `full.ram` | 34050 |
+| `replay.flash` | 92550 |
+| `replay.ram` | 34950 |

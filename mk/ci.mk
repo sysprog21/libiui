@@ -87,11 +87,14 @@ ci-wasm:
 
 # The core needs no printf, fmod or double helpers (checked with the Cortex-M4
 # compiler, which CI requires), then the settings fixture runs on a Cortex-M4
-# in QEMU against its budgets (needs qemu-system-arm as well)
+# in QEMU against its budgets and the replay scripts run on it, compared with
+# headless (needs qemu-system-arm as well)
 ci-mcu: | $(KCONFIG_DIR)/defconfig.py
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/check-syms.sh
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
 	    $(MAKE) -j$(CI_JOBS) check-mcu size
+	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
+	    $(CI_MAKE) check-parity PARITY_REQUIRE=m4
 
 # Each fuzz harness for 60 seconds; the acceptance run before a release is 600
 ci-fuzz:

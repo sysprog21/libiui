@@ -34,25 +34,6 @@ typedef struct {
     uint32_t display_ticks; /* time spent handing bands to the display */
 } run_t;
 
-static void put_number(const char *key, uint32_t value)
-{
-    char line[48];
-    char digits[11];
-    size_t n = 0, len = 0;
-    do {
-        digits[n++] = (char) ('0' + value % 10);
-        value /= 10;
-    } while (value);
-    while (key[len] && len < 30)
-        line[len] = key[len], len++;
-    line[len++] = '=';
-    while (n)
-        line[len++] = digits[--n];
-    line[len++] = '\n';
-    line[len] = '\0';
-    semihost_puts(line);
-}
-
 static bool band_begin(int y0, int rows, void *user)
 {
     (void) user;
@@ -88,11 +69,11 @@ int main(void)
     uint32_t render_ticks[MCU_FRAMES], display_ticks[MCU_FRAMES];
     int failed = 0;
 
-    put_number("screen_w", MCU_SCREEN_W);
-    put_number("screen_h", MCU_SCREEN_H);
-    put_number("band_rows", BAND_ROWS);
-    put_number("band_bytes", sizeof(band_pixels));
-    put_number("frames", MCU_FRAMES);
+    semihost_put_number("screen_w", MCU_SCREEN_W);
+    semihost_put_number("screen_h", MCU_SCREEN_H);
+    semihost_put_number("band_rows", BAND_ROWS);
+    semihost_put_number("band_bytes", sizeof(band_pixels));
+    semihost_put_number("frames", MCU_FRAMES);
 
     /* The surface draws into the band buffer; its rows are the panel's */
     surface = (iui_sw_surface_t) {.pixels = band_pixels,
@@ -110,8 +91,8 @@ int main(void)
     mcu_bind(&surface, &real);
 
     size_t context_bytes = iui_min_memory_size();
-    put_number("context_bytes", (uint32_t) context_bytes);
-    put_number("context_budget", MCU_BUDGET_CONTEXT);
+    semihost_put_number("context_bytes", (uint32_t) context_bytes);
+    semihost_put_number("context_budget", MCU_BUDGET_CONTEXT);
     if (context_bytes > sizeof(context_memory)) {
         semihost_puts("error: context does not fit its budget\n");
         return 1;
@@ -144,8 +125,9 @@ int main(void)
         iui_cmdbuf_reset(&buf);
         fixture_settings_frame(ctx, MCU_SCREEN_W, MCU_SCREEN_H);
         if (iui_get_status(ctx) != IUI_OK) {
-            put_number("status", (uint32_t) iui_get_status(ctx));
-            put_number("status_detail", (uint32_t) iui_get_status_detail(ctx));
+            semihost_put_number("status", (uint32_t) iui_get_status(ctx));
+            semihost_put_number("status_detail",
+                                (uint32_t) iui_get_status_detail(ctx));
             failed = 1;
         }
 
@@ -165,29 +147,30 @@ int main(void)
     sort_ticks(display_ticks, MCU_FRAMES);
     int p95 = (MCU_FRAMES * 95 + 99) / 100 - 1;
 
-    put_number("cmd_capacity", CMD_CAPACITY);
-    put_number("cmd_peak", buf.cmd_peak);
-    put_number("clip_capacity", CLIP_CAPACITY);
-    put_number("clip_peak", buf.clip_peak);
-    put_number("text_capacity", TEXT_CAPACITY);
-    put_number("text_peak", buf.text_peak);
-    put_number("dropped", buf.dropped_total);
-    put_number("command_bytes",
-               (uint32_t) iui_cmdbuf_bytes(CMD_CAPACITY, CLIP_CAPACITY,
-                                           TEXT_CAPACITY));
-    put_number("command_budget", MCU_BUDGET_COMMANDS);
-    put_number("display_frames", display.frames);
-    put_number("display_bands", display.bands);
-    put_number("display_bad", display.bad);
-    put_number("display_bytes_per_frame",
-               display.frames ? display.bytes / display.frames : 0);
-    put_number("render_ticks_median", render_ticks[MCU_FRAMES / 2]);
-    put_number("render_ticks_p95", render_ticks[p95]);
-    put_number("render_ticks_max", render_ticks[MCU_FRAMES - 1]);
-    put_number("display_ticks_median", display_ticks[MCU_FRAMES / 2]);
-    put_number("stack_peak", (uint32_t) startup_stack_peak_bytes());
-    put_number("stack_free", (uint32_t) startup_stack_free_bytes());
-    put_number("irq_stack", 0); /* no interrupt is enabled: SysTick is polled */
+    semihost_put_number("cmd_capacity", CMD_CAPACITY);
+    semihost_put_number("cmd_peak", buf.cmd_peak);
+    semihost_put_number("clip_capacity", CLIP_CAPACITY);
+    semihost_put_number("clip_peak", buf.clip_peak);
+    semihost_put_number("text_capacity", TEXT_CAPACITY);
+    semihost_put_number("text_peak", buf.text_peak);
+    semihost_put_number("dropped", buf.dropped_total);
+    semihost_put_number("command_bytes",
+                        (uint32_t) iui_cmdbuf_bytes(CMD_CAPACITY, CLIP_CAPACITY,
+                                                    TEXT_CAPACITY));
+    semihost_put_number("command_budget", MCU_BUDGET_COMMANDS);
+    semihost_put_number("display_frames", display.frames);
+    semihost_put_number("display_bands", display.bands);
+    semihost_put_number("display_bad", display.bad);
+    semihost_put_number("display_bytes_per_frame",
+                        display.frames ? display.bytes / display.frames : 0);
+    semihost_put_number("render_ticks_median", render_ticks[MCU_FRAMES / 2]);
+    semihost_put_number("render_ticks_p95", render_ticks[p95]);
+    semihost_put_number("render_ticks_max", render_ticks[MCU_FRAMES - 1]);
+    semihost_put_number("display_ticks_median", display_ticks[MCU_FRAMES / 2]);
+    semihost_put_number("stack_peak", (uint32_t) startup_stack_peak_bytes());
+    semihost_put_number("stack_free", (uint32_t) startup_stack_free_bytes());
+    semihost_put_number("irq_stack",
+                        0); /* no interrupt is enabled: SysTick is polled */
     semihost_puts(failed ? "result=fail\n" : "result=ok\n");
     return failed;
 }

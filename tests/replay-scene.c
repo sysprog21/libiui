@@ -32,6 +32,12 @@ void replay_scene_reset(void)
     strcpy(S.text, "Hi");
 }
 
+void *replay_scene_state(size_t *size)
+{
+    *size = sizeof(S);
+    return &S;
+}
+
 /* Appends formatted text to the log line, as much as fits */
 static void put(char *line, size_t size, const char *fmt, ...)
 {
