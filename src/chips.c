@@ -171,8 +171,9 @@ iui_value_result iui_chip(iui_context *ctx,
             iui_draw_icon(ctx, icon_cx, center_y, icon_size, icon, style.icon);
         content_x += icon_size + gap;
     }
-    iui_internal_draw_text_w(ctx, content_x, center_y - ctx->font_height * 0.5f,
-                             label, text_width, style.text);
+    iui_internal_draw_text_w(ctx, content_x,
+                             center_y - iui_text_line_height(ctx) * 0.5f, label,
+                             text_width, style.text);
     if (has_trailing_icon)
         iui_draw_icon(ctx, trailing_rect.x + icon_size * 0.5f, center_y,
                       icon_size, "close", style.icon);

@@ -35,14 +35,14 @@ check-unit: $(T)/libiui_test $(T)/vtext-scale
 	@$(T)/vtext-scale
 
 # The extent of a recorded vector text with a font scale other than the default
-# (libiui_test checks the default one)
+# (libiui_test checks the default one), built from the library sources
 $(T)/vtext-scale: tests/vtext-scale.c tests/vtext-bound.h ports/port-cmd.h \
-                  src/font.c src/font.h src/glyphs-data.inc src/internal.h \
-                  $(CONFIG_HEADER)
+                  $(filter src/%.c,$(LIB_SRCS-y)) $(wildcard src/*.h) \
+                  src/glyphs-data.inc $(CONFIG_HEADER)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS_BASE) $(PROFILE_CFLAGS.$(PROFILE)) \
 	    -DIUI_FONT_UNITS_PER_EM=32.f $(addprefix -I,$(TEST_INCS) $(T)) \
-	    -o $@ tests/vtext-scale.c src/font.c -lm
+	    -o $@ tests/vtext-scale.c $(filter src/%.c,$(LIB_SRCS-y)) -lm
 
 # The same unit tests in the rgb565 profile, whose tree is built with
 # CONFIG_PORT_SW_RGB565=y (configs/test_rgb565_defconfig)

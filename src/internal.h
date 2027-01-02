@@ -1879,6 +1879,14 @@ static inline bool iui_text_is_raster(const iui_context *ctx)
              ctx->vector);
 }
 
+/* Height of one line of text: the rows from the top of the text box to the
+ * lowest point of a glyph. That is font_height for raster text and for the
+ * vector font at its default scale; the vector font at another scale is
+ * iui_text_height_vec() tall, as the recorder of ports/port-cmd.h and the clip
+ * test of iui_draw_text_w() take it.
+ */
+float iui_text_line_height(const iui_context *ctx);
+
 /* Text width cache (draw.c). Off by default; not part of the public API, and
  * not linkable: the hooks are inline, so libiui.a exports no cache symbol. Call
  * iui_text_cache_clear() after changing the renderer font; it also resets the
@@ -2207,9 +2215,10 @@ static inline void iui_draw_text_centered_w(iui_context *ctx,
                                             float text_w,
                                             uint32_t color)
 {
-    iui_internal_draw_text_w(ctx, rect.x + (rect.width - text_w) * 0.5f,
-                             rect.y + (rect.height - ctx->font_height) * 0.5f,
-                             text, text_w, color);
+    iui_internal_draw_text_w(
+        ctx, rect.x + (rect.width - text_w) * 0.5f,
+        rect.y + (rect.height - iui_text_line_height(ctx)) * 0.5f, text, text_w,
+        color);
 }
 
 /* iui_draw_text_centered_w() measuring @text itself */

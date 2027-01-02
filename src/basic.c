@@ -134,7 +134,8 @@ iui_value_result iui_segmented(iui_context *ctx,
 
             /* Draw text after checkmark */
             float text_x = content_x + icon_size + gap,
-                  text_y = seg_y + (seg_height - ctx->font_height) / 2.f;
+                  text_y =
+                      seg_y + (seg_height - iui_text_line_height(ctx)) / 2.f;
             iui_internal_draw_text_w(ctx, text_x, text_y, entries[i], text_w,
                                      text_color);
         } else {
@@ -439,8 +440,9 @@ static void slider_draw_indicator(iui_context *ctx,
 
     /* Pill in the active track color with the value centered in it */
     iui_emit_box(ctx, bubble, h * 0.5f, color);
-    iui_rect_t text_rect = {bubble.x, bubble.y + (h - ctx->font_height) * 0.5f,
-                            w, ctx->font_height};
+    iui_rect_t text_rect = {bubble.x,
+                            bubble.y + (h - iui_text_line_height(ctx)) * 0.5f,
+                            w, iui_text_line_height(ctx)};
     draw_align_text(ctx, &text_rect, ctx->string_buffer, ctx->colors.on_primary,
                     IUI_ALIGN_CENTER);
 
@@ -938,7 +940,7 @@ bool btn_text(iui_context *ctx,
     /* Label centered in the button before any press animation shrinks it */
     iui_vec2 text_pos = {
         button_rect.x + (button_rect.width - text_width) * .5f,
-        button_rect.y + (button_rect.height - ctx->font_height) * .5f,
+        button_rect.y + (button_rect.height - iui_text_line_height(ctx)) * .5f,
     };
 
     iui_rect_t touch_rect = button_rect;

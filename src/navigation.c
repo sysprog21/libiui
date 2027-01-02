@@ -160,15 +160,16 @@ static bool rail_item(iui_context *ctx,
         if (state->expanded) {
             /* Label starts after the icon column (IUI_NAV_RAIL_WIDTH wide) */
             float label_x = state->x + IUI_NAV_RAIL_WIDTH;
-            float label_y = item_y + (item_height - ctx->font_height) * 0.5f;
+            float label_y =
+                item_y + (item_height - iui_text_line_height(ctx)) * 0.5f;
             iui_internal_draw_text(ctx, label_x, label_y, label, label_color);
         } else {
             /* 4dp gap below the indicator bottom */
             float label_y = indicator_y + IUI_NAV_RAIL_INDICATOR_HEIGHT + 4.f;
-            iui_draw_text_centered(
-                ctx,
-                (iui_rect_t) {state->x, label_y, rail_width, ctx->font_height},
-                label, label_color);
+            iui_draw_text_centered(ctx,
+                                   (iui_rect_t) {state->x, label_y, rail_width,
+                                                 iui_text_line_height(ctx)},
+                                   label, label_color);
         }
     }
 
@@ -283,9 +284,10 @@ static bool bar_item(iui_context *ctx,
                         IUI_NAV_BAR_LABEL_GAP;
         uint32_t label_color =
             selected ? ctx->colors.on_surface : ctx->colors.on_surface_variant;
-        iui_draw_text_centered(
-            ctx, (iui_rect_t) {item_x, label_y, item_width, ctx->font_height},
-            label, label_color);
+        iui_draw_text_centered(ctx,
+                               (iui_rect_t) {item_x, label_y, item_width,
+                                             iui_text_line_height(ctx)},
+                               label, label_color);
     }
 
     state->item_count++;
@@ -440,7 +442,8 @@ static bool drawer_item(iui_context *ctx,
         float label_x = item_x + IUI_NAV_DRAWER_PADDING_H + IUI_LIST_ICON_SIZE +
                         IUI_NAV_DRAWER_ICON_GAP;
         float label_y =
-            item_y + (IUI_NAV_DRAWER_ITEM_HEIGHT - ctx->font_height) * 0.5f;
+            item_y +
+            (IUI_NAV_DRAWER_ITEM_HEIGHT - iui_text_line_height(ctx)) * 0.5f;
         uint32_t label_color = selected ? ctx->colors.on_secondary_container
                                         : ctx->colors.on_surface;
         iui_internal_draw_text(ctx, label_x, label_y, label, label_color);

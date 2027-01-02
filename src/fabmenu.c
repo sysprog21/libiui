@@ -119,7 +119,7 @@ bool btn_fab_menu(iui_context *ctx, const iui_button_options *o)
                           IUI_FAB_ICON_SIZE, icon, ink);
             x += IUI_FAB_ICON_SIZE + IUI_FAB_EXTENDED_GAP;
         }
-        iui_internal_draw_text_w(ctx, x, cy - ctx->font_height * 0.5f,
+        iui_internal_draw_text_w(ctx, x, cy - iui_text_line_height(ctx) * 0.5f,
                                  o->items[i], text_w, ink);
         iui_md3_track(ctx, IUI_MD3_COMP_FAB_MENU_ITEM, r, pill);
 

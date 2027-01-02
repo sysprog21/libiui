@@ -113,6 +113,7 @@ bool iui_top_app_bar(iui_context *ctx,
     bool nav_clicked = appbar_icon_button(ctx, nav_rect, "menu", icon_color);
 
     /* Title positioning */
+    const float lh = iui_text_line_height(ctx);
     float title_x, title_y;
 
     /* Default title_x: inline with nav icon (for Small variant) */
@@ -124,7 +125,7 @@ bool iui_top_app_bar(iui_context *ctx,
         /* Center-aligned: title centered horizontally */
         float text_w = title ? iui_get_text_width(ctx, title) : 0.f;
         title_x = bar_x + (bar_width - text_w) * 0.5f,
-        title_y = bar_y + (bar_height - ctx->font_height) * 0.5f;
+        title_y = bar_y + (bar_height - lh) * 0.5f;
     } else if (size == IUI_APPBAR_MEDIUM || size == IUI_APPBAR_LARGE) {
         /* Medium/Large: title at bottom-left when expanded, inline when
          * collapsed. MD3 spec for Medium/Large top app bar:
@@ -141,13 +142,12 @@ bool iui_top_app_bar(iui_context *ctx,
          * icon)
          */
         float expanded_title_x = bar_x + IUI_APPBAR_PADDING_H;
-        float expanded_title_y =
-            bar_y + bar_height - title_bottom_margin - ctx->font_height;
+        float expanded_title_y = bar_y + bar_height - title_bottom_margin - lh;
 
         /* Collapsed: title inline with nav icon, vertically centered */
         float collapsed_title_x = inline_title_x;
         float collapsed_title_y =
-            bar_y + (IUI_APPBAR_COLLAPSED_HEIGHT - ctx->font_height) * 0.5f;
+            bar_y + (IUI_APPBAR_COLLAPSED_HEIGHT - lh) * 0.5f;
 
         /* Interpolate both x and y based on collapse progress */
         title_x = expanded_title_x +
@@ -157,7 +157,7 @@ bool iui_top_app_bar(iui_context *ctx,
     } else {
         /* Small: title inline with nav icon, vertically centered */
         title_x = inline_title_x;
-        title_y = bar_y + (bar_height - ctx->font_height) * 0.5f;
+        title_y = bar_y + (bar_height - lh) * 0.5f;
     }
 
     /* Draw title */

@@ -171,7 +171,7 @@ bool ov_menu_item(iui_context *ctx,
 
     /* Layout positions */
     float content_x = menu->x + IUI_MENU_PADDING_H,
-          content_y = item_y + (item_h - ctx->font_height) * 0.5f;
+          content_y = item_y + (item_h - iui_text_line_height(ctx)) * 0.5f;
 
     /* An icon and its gap to the text */
     float icon_w = IUI_MENU_ICON_SIZE + IUI_MENU_PADDING_H * 0.5f;

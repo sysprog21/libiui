@@ -296,6 +296,12 @@ float iui_get_codepoint_width(iui_context *ctx, uint32_t cp)
     return iui_codepoint_width_vec(cp, ctx->font_height);
 }
 
+float iui_text_line_height(const iui_context *ctx)
+{
+    return iui_text_is_raster(ctx) ? ctx->font_height
+                                   : iui_text_height_vec(ctx->font_height);
+}
+
 void iui_internal_draw_text_w(iui_context *ctx,
                               float x,
                               float y,
@@ -453,8 +459,8 @@ void iui_text_styled(iui_context *ctx,
     float original_height = ctx->font_height;
     ctx->font_height = size;
     draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+    ctx->layout.y += iui_text_line_height(ctx) * 1.2f;
     ctx->font_height = original_height;
-    ctx->layout.y += size * 1.2f;
 #else
     /* Without the type scale every style is body text, like iui_text() */
     draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);

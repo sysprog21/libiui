@@ -105,7 +105,7 @@ iui_value_result iui_tabs(iui_context *ctx,
             /* Tab with icon + label (stacked vertically) */
             float icon_size = IUI_TAB_ICON_SIZE;
             float total_height =
-                icon_size + IUI_TAB_ICON_LABEL_GAP + ctx->font_height;
+                icon_size + IUI_TAB_ICON_LABEL_GAP + iui_text_line_height(ctx);
             float content_start_y = tabs_y + (tab_height - total_height) * 0.5f;
 
             /* Draw icon */
@@ -117,7 +117,7 @@ iui_value_result iui_tabs(iui_context *ctx,
             /* Draw label below icon */
             iui_rect_t label_rect = {
                 tab_x, content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP,
-                tab_width, ctx->font_height};
+                tab_width, iui_text_line_height(ctx)};
             iui_draw_text_centered_w(ctx, label_rect, labels[i], label_w,
                                      content_color);
         } else {

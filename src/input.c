@@ -173,7 +173,7 @@ static textfield_geom_t textfield_geometry(const iui_context *ctx,
         .trailing = {field.x + field.width - icon_size - pad * 0.5f, icon_y,
                      icon_size, icon_size},
         .text_x = field.x + pad + leading_w,
-        .text_y = field.y + (field.height - ctx->font_height) * 0.5f,
+        .text_y = field.y + (field.height - iui_text_line_height(ctx)) * 0.5f,
         .text_w = field.width - pad * 2.f - leading_w - trailing_w,
         .icon_size = icon_size,
     };
@@ -400,11 +400,11 @@ static void textfield_draw_content(iui_context *ctx,
         if (visible_end > visible_start) {
             uint8_t alpha =
                 has_focus ? IUI_SELECTION_ALPHA : (IUI_SELECTION_ALPHA / 2);
-            iui_emit_box(
-                ctx,
-                (iui_rect_t) {visible_start, g->text_y,
-                              visible_end - visible_start, ctx->font_height},
-                0.f, iui_state_layer(ctx->colors.primary, alpha));
+            iui_emit_box(ctx,
+                         (iui_rect_t) {visible_start, g->text_y,
+                                       visible_end - visible_start,
+                                       iui_text_line_height(ctx)},
+                         0.f, iui_state_layer(ctx->colors.primary, alpha));
         }
     }
 
@@ -429,7 +429,7 @@ static void textfield_draw_content(iui_context *ctx,
             iui_emit_box(
                 ctx,
                 (iui_rect_t) {caret, g->text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
-                              ctx->font_height},
+                              iui_text_line_height(ctx)},
                 0.f, ctx->colors.primary);
         }
     }
@@ -474,9 +474,9 @@ static void textfield_draw_supporting(iui_context *ctx,
     }
     if (note && right > left) {
         /* A pixel of margin above and below keeps the stroke ends of glyphs */
-        bool clipped = iui_push_clip(
-            ctx,
-            (iui_rect_t) {left, y - 1.f, right - left, ctx->font_height + 2.f});
+        bool clipped =
+            iui_push_clip(ctx, (iui_rect_t) {left, y - 1.f, right - left,
+                                             iui_text_line_height(ctx) + 2.f});
         if (clipped) {
             iui_internal_draw_text(ctx, left, y, note, color);
             iui_pop_clip(ctx);
@@ -597,7 +597,7 @@ iui_value_result iui_textfield(iui_context *ctx,
     float advance = g.field.height + ctx->padding;
     if (opts.supporting_text || opts.error_text || opts.counter_max > 0) {
         textfield_draw_supporting(ctx, &opts, g.field, count, error);
-        advance += IUI_TEXTFIELD_SUPPORTING_GAP + ctx->font_height;
+        advance += IUI_TEXTFIELD_SUPPORTING_GAP + iui_text_line_height(ctx);
     }
     ctx->layout.y += advance;
 
@@ -776,7 +776,8 @@ static iui_value_result toggle_base(iui_context *ctx,
         iui_draw_focus_inner(ctx, widget_rect, corner);
 
     float text_x = widget_rect.x + widget_rect.width + ctx->padding;
-    float text_y = hit_rect.y + (hit_rect.height - ctx->font_height) * 0.5f;
+    float text_y =
+        hit_rect.y + (hit_rect.height - iui_text_line_height(ctx)) * 0.5f;
     iui_internal_draw_text(ctx, text_x, text_y, label, ctx->colors.on_surface);
 
     /* The row is as tall as the touch target; iui_newline adds one row height
@@ -912,10 +913,10 @@ iui_value_result iui_switch(iui_context *ctx,
         const char *icon_text = *value ? on_icon : off_icon;
         float icon_width = iui_get_text_width(ctx, icon_text);
 
-        /* Center icon within thumb; use smaller thumb_size and font_height for
-         * vertical centering
+        /* Center icon within thumb; use smaller thumb_size and the line height
+         * for vertical centering
          */
-        float icon_h = fminf(thumb_size, ctx->font_height);
+        float icon_h = fminf(thumb_size, iui_text_line_height(ctx));
         float icon_x = thumb_x + (thumb_size - icon_width) * 0.5f;
         float icon_y = thumb_y + (thumb_size - icon_h) * 0.5f;
         uint32_t icon_color =
@@ -924,7 +925,8 @@ iui_value_result iui_switch(iui_context *ctx,
     }
 
     /* Draw label to the left (centered vertically within row) */
-    float text_y = ctx->layout.y + (ctx->row_height - ctx->font_height) * 0.5f;
+    float text_y =
+        ctx->layout.y + (ctx->row_height - iui_text_line_height(ctx)) * 0.5f;
     iui_internal_draw_text(ctx, ctx->layout.x, text_y, label,
                            ctx->colors.on_surface);
 
@@ -1053,7 +1055,8 @@ static void dropdown_draw_field(iui_context *ctx,
                                disabled  ? iui_dimmed(c->on_surface_variant)
                                : is_open ? c->primary
                                          : c->on_surface_variant);
-    iui_internal_draw_text(ctx, field.x + pad, bottom - pad - ctx->font_height,
+    iui_internal_draw_text(ctx, field.x + pad,
+                           bottom - pad - iui_text_line_height(ctx),
                            options->options[selected],
                            iui_dim_if_disabled(c->on_surface, disabled));
 
@@ -1119,7 +1122,8 @@ static int dropdown_menu(iui_context *ctx,
 
         iui_internal_draw_text(
             ctx, menu.x + ctx->spacing.md,
-            item_y + (item_h - ctx->font_height) * 0.5f, options->options[i],
+            item_y + (item_h - iui_text_line_height(ctx)) * 0.5f,
+            options->options[i],
             i == selected ? ctx->colors.on_secondary_container
                           : ctx->colors.on_surface);
         if (state == IUI_STATE_PRESSED) {
@@ -1219,7 +1223,7 @@ iui_value_result iui_dropdown(iui_context *ctx,
             field_rect.y + field_rect.height + 4.f, options->helper_text,
             iui_dim_if_disabled(ctx->colors.on_surface_variant,
                                 options->disabled));
-        total_h += ctx->font_height + 4.f;
+        total_h += iui_text_line_height(ctx) + 4.f;
     }
 
     if (draw_menu) {

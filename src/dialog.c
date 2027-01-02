@@ -176,12 +176,12 @@ static int ov_dialog_begin_surface(iui_context *ctx,
         clamp_float(IUI_DIALOG_MIN_WIDTH, IUI_DIALOG_MAX_WIDTH, dialog_w);
 
     /* Dialog height: title + message + buttons + spacing */
+    const float lh = iui_text_line_height(ctx);
     float dialog_h = IUI_DIALOG_PADDING; /* top padding */
     if (dialog->title)
-        dialog_h += ctx->font_height * 1.5f +
-                    IUI_DIALOG_CONTENT_SPACING; /* title (larger) */
+        dialog_h += lh * 1.5f + IUI_DIALOG_CONTENT_SPACING; /* title (larger) */
     if (dialog->message)
-        dialog_h += ctx->font_height + IUI_DIALOG_CONTENT_SPACING; /* message */
+        dialog_h += lh + IUI_DIALOG_CONTENT_SPACING; /* message */
     dialog_h += IUI_DIALOG_BUTTON_HEIGHT +
                 IUI_DIALOG_PADDING; /* buttons + bottom padding */
 
@@ -207,7 +207,7 @@ static int ov_dialog_begin_surface(iui_context *ctx,
     if (dialog->title) {
         iui_internal_draw_text(ctx, content_x, content_y, dialog->title,
                                ctx->colors.on_surface);
-        content_y += ctx->font_height * 1.5f + IUI_DIALOG_CONTENT_SPACING;
+        content_y += lh * 1.5f + IUI_DIALOG_CONTENT_SPACING;
     }
     if (dialog->message)
         iui_internal_draw_text(ctx, content_x, content_y, dialog->message,
@@ -403,7 +403,7 @@ bool ov_fullscreen_begin(iui_context *ctx,
     /* Draw title after close icon */
     if (dialog->title) {
         float title_x = padding + IUI_ICON_BUTTON_TOUCH_TARGET + padding * 0.5f;
-        float title_y = (header_h - ctx->font_height) * 0.5f;
+        float title_y = (header_h - iui_text_line_height(ctx)) * 0.5f;
         iui_internal_draw_text(ctx, title_x, title_y, dialog->title,
                                ctx->colors.on_surface);
     }

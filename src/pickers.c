@@ -460,8 +460,8 @@ static void time_picker_header(iui_context *ctx,
                        hour_str, !minute, false, &picker->selecting_minute,
                        false);
     iui_internal_draw_text(ctx, hour_x + box_w,
-                           row.y + (box_h - ctx->font_height) * 0.5f, ":",
-                           ctx->colors.on_surface);
+                           row.y + (box_h - iui_text_line_height(ctx)) * 0.5f,
+                           ":", ctx->colors.on_surface);
     time_picker_toggle(
         ctx, (iui_rect_t) {hour_x + box_w + colon_w, row.y, box_w, box_h},
         minute_str, minute, false, &picker->selecting_minute, true);

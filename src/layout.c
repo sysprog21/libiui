@@ -841,7 +841,7 @@ static iui_rect_t table_cell(iui_context *ctx, const char *text, va_list args)
     }
 
     float text_x = state->current_x + IUI_TABLE_CELL_PADDING;
-    float text_y = state->row_y + (height - ctx->font_height) * 0.5f;
+    float text_y = state->row_y + (height - iui_text_line_height(ctx)) * 0.5f;
     iui_internal_draw_text(
         ctx, text_x, text_y, ctx->string_buffer,
         header ? ctx->colors.on_surface_variant : ctx->colors.on_surface);

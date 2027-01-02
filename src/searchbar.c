@@ -41,7 +41,7 @@ static void search_draw_text(iui_context *ctx,
         iui_emit_box(
             ctx,
             (iui_rect_t) {x + caret_w, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
-                          ctx->font_height},
+                          iui_text_line_height(ctx)},
             0.f, ctx->colors.primary);
     if (clipped)
         iui_pop_clip(ctx);
@@ -197,7 +197,7 @@ iui_value_result iui_search_bar(iui_context *ctx,
 
     /* Text or placeholder, and the caret (kept in the text area) when focused
      */
-    float text_y = bar_rect.y + (bar_height - ctx->font_height) * 0.5f;
+    float text_y = bar_rect.y + (bar_height - iui_text_line_height(ctx)) * 0.5f;
     float text_end = bar_rect.x + bar_rect.width - padding_h;
     if (trail_icon)
         text_end -= icon_size + icon_gap;
@@ -321,7 +321,7 @@ bool ov_search_begin(iui_context *ctx,
 
     /* Calculate text area */
     float text_x = field_x + padding;
-    float text_y = field_y + (field_h - ctx->font_height) * 0.5f;
+    float text_y = field_y + (field_h - iui_text_line_height(ctx)) * 0.5f;
 
     /* Text or placeholder, and the caret */
     bool has_text = (search->query[0] != '\0');
@@ -394,7 +394,7 @@ bool ov_search_item(iui_context *ctx,
     }
 
     /* Draw suggestion text */
-    float text_y = item_y + (item_h - ctx->font_height) * 0.5f;
+    float text_y = item_y + (item_h - iui_text_line_height(ctx)) * 0.5f;
     iui_internal_draw_text(ctx, content_x, text_y, text,
                            ctx->colors.on_surface);
 

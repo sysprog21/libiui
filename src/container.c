@@ -283,7 +283,8 @@ bool ov_snackbar_begin(iui_context *ctx,
     iui_md3_track(ctx, IUI_MD3_COMP_SNACKBAR, bar_rect, corner_radius);
 
     /* Draw message text */
-    float text_y = snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
+    const float lh = iui_text_line_height(ctx);
+    float text_y = snackbar_y + (snackbar_height - lh) * 0.5f;
     iui_internal_draw_text_w(ctx, snackbar_x + padding_h, text_y,
                              snackbar->message, message_width,
                              ctx->colors.inverse_on_surface);
@@ -294,10 +295,9 @@ bool ov_snackbar_begin(iui_context *ctx,
         iui_rect_t action_rect = {
             .x = action_x,
             .y = snackbar_y +
-                 (snackbar_height - ctx->font_height - action_padding * 2.f) *
-                     0.5f,
+                 (snackbar_height - lh - action_padding * 2.f) * 0.5f,
             .width = action_width,
-            .height = ctx->font_height + action_padding * 2.f,
+            .height = lh + action_padding * 2.f,
         };
 
         /* Check for hover/press on action button */
@@ -310,8 +310,7 @@ bool ov_snackbar_begin(iui_context *ctx,
 
         /* Draw action text */
         float action_text_x = action_x + action_padding;
-        float action_text_y =
-            snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
+        float action_text_y = snackbar_y + (snackbar_height - lh) * 0.5f;
         iui_internal_draw_text(ctx, action_text_x, action_text_y,
                                snackbar->action_label,
                                ctx->colors.inverse_primary);
@@ -775,7 +774,7 @@ void iui_tooltip(iui_context *ctx, const char *text)
     float width = clamp_float(IUI_TOOLTIP_MIN_WIDTH, IUI_TOOLTIP_MAX_WIDTH,
                               text_width + IUI_TOOLTIP_PADDING * 2);
     float height = fmaxf(IUI_TOOLTIP_MIN_HEIGHT,
-                         ctx->font_height + IUI_TOOLTIP_PADDING * 2);
+                         iui_text_line_height(ctx) + IUI_TOOLTIP_PADDING * 2);
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
 
     /* Draw tooltip background using inverse colors for contrast */
@@ -828,11 +827,12 @@ bool iui_tooltip_rich(iui_context *ctx,
                               max_text_width + IUI_TOOLTIP_PADDING * 2);
 
     /* Calculate height based on content */
-    float content_height = ctx->font_height; /* body text */
+    const float lh = iui_text_line_height(ctx);
+    float content_height = lh; /* body text */
     if (title)
-        content_height += ctx->font_height + 4.f; /* title + gap */
+        content_height += lh + 4.f; /* title + gap */
     if (action)
-        content_height += ctx->font_height + 8.f; /* action + gap */
+        content_height += lh + 8.f; /* action + gap */
     float height = content_height + IUI_TOOLTIP_PADDING * 2;
 
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
@@ -857,16 +857,16 @@ bool iui_tooltip_rich(iui_context *ctx,
     if (title) {
         iui_internal_draw_text(ctx, x + IUI_TOOLTIP_PADDING, text_y, title,
                                ctx->colors.inverse_on_surface);
-        text_y += ctx->font_height + 4.f;
+        text_y += lh + 4.f;
     }
 
     iui_internal_draw_text(ctx, x + IUI_TOOLTIP_PADDING, text_y, text,
                            ctx->colors.inverse_on_surface);
-    text_y += ctx->font_height + 8.f;
+    text_y += lh + 8.f;
 
     if (action) {
         iui_rect_t action_rect = {x + IUI_TOOLTIP_PADDING, text_y,
-                                  action_width + 8.f, ctx->font_height + 4.f};
+                                  action_width + 8.f, lh + 4.f};
 
         /* Check for action click */
         iui_state_t action_state;
@@ -964,11 +964,11 @@ static bool draw_banner_action(iui_context *ctx,
                                const char *label)
 {
     float label_w = iui_get_text_width(ctx, label), btn_width = label_w + 16.f;
+    const float lh = iui_text_line_height(ctx);
     *x -= btn_width;
 
-    iui_rect_t btn_rect = {
-        *x, banner_y + (banner_height - ctx->font_height - 8.f) * 0.5f,
-        btn_width, ctx->font_height + 8.f};
+    iui_rect_t btn_rect = {*x, banner_y + (banner_height - lh - 8.f) * 0.5f,
+                           btn_width, lh + 8.f};
 
     iui_state_t state;
     bool clicked = iui_release_action(ctx, btn_rect, &state);
@@ -978,9 +978,10 @@ static bool draw_banner_action(iui_context *ctx,
         iui_emit_box(ctx, btn_rect, 4.f, hover);
     }
 
-    iui_draw_text_centered_w(
-        ctx, (iui_rect_t) {*x, btn_rect.y + 4.f, btn_width, ctx->font_height},
-        label, label_w, ctx->colors.primary);
+    iui_draw_text_centered_w(ctx,
+                             (iui_rect_t) {*x, btn_rect.y + 4.f, btn_width,
+                                           iui_text_line_height(ctx)},
+                             label, label_w, ctx->colors.primary);
     return clicked;
 }
 
@@ -992,8 +993,8 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     int result = 0;
 
     /* Calculate banner height based on content */
-    float height = fmaxf(IUI_BANNER_MIN_HEIGHT,
-                         ctx->font_height * 2 + IUI_BANNER_PADDING * 2);
+    float height = fmaxf(IUI_BANNER_MIN_HEIGHT, iui_text_line_height(ctx) * 2 +
+                                                    IUI_BANNER_PADDING * 2);
 
     /* Banner rect at current layout position */
     iui_rect_t banner_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
@@ -1040,7 +1041,7 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
      * space for actions plus padding between message and buttons. Always show
      * message (clipped if necessary) rather than dropping it.
      */
-    float text_y = banner_rect.y + (height - ctx->font_height) * 0.5f;
+    float text_y = banner_rect.y + (height - iui_text_line_height(ctx)) * 0.5f;
     float msg_max_width = banner_rect.width - (content_x - banner_rect.x) -
                           actions_width - IUI_BANNER_PADDING;
 
@@ -1131,7 +1132,7 @@ bool iui_carousel_item(iui_context *ctx,
 
     /* Image placeholder and title lines, centered horizontally */
     iui_rect_t line = {item_x, item_y + state->item_height * 0.4f,
-                       state->item_width, ctx->font_height};
+                       state->item_width, iui_text_line_height(ctx)};
     if (image_label)
         iui_draw_text_centered(ctx, line, image_label,
                                ctx->colors.on_surface_variant);

@@ -151,7 +151,7 @@ static void draw_trailing_element(iui_context *ctx,
         if (item->trailing_text) {
             float text_width = iui_get_text_width(ctx, item->trailing_text);
             iui_internal_draw_text_w(ctx, x - text_width,
-                                     cy - ctx->font_height * 0.5f,
+                                     cy - iui_text_line_height(ctx) * 0.5f,
                                      item->trailing_text, text_width,
                                      ctx->colors.on_surface_variant);
         }
@@ -276,10 +276,11 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
                               &trailing_clicked);
 
     /* Draw text content based on type */
+    float line_h = iui_text_line_height(ctx);
     switch (type) {
     case IUI_LIST_ONE_LINE: {
         /* Single line: headline centered vertically */
-        float text_y = cy - ctx->font_height * 0.5f;
+        float text_y = cy - line_h * 0.5f;
         iui_internal_draw_text(ctx, text_x, text_y, item->headline,
                                headline_color);
         break;
@@ -288,7 +289,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
     case IUI_LIST_TWO_LINE: {
         /* Two lines: headline and supporting */
         float line_gap = 4.f;
-        float total_text_h = ctx->font_height * 2 + line_gap;
+        float total_text_h = line_h * 2 + line_gap;
         float text_start_y = cy - total_text_h * 0.5f;
 
         iui_internal_draw_text(ctx, text_x, text_start_y, item->headline,
@@ -296,7 +297,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
 
         if (item->supporting)
             iui_internal_draw_text(ctx, text_x,
-                                   text_start_y + ctx->font_height + line_gap,
+                                   text_start_y + line_h + line_gap,
                                    item->supporting, supporting_color);
         break;
     }
@@ -307,15 +308,15 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
         float text_start_y;
 
         if (item->overline) {
-            float total_text_h = ctx->font_height * 3 + line_gap * 2;
+            float total_text_h = line_h * 3 + line_gap * 2;
             text_start_y = cy - total_text_h * 0.5f;
 
             /* Draw overline (smaller, label style) */
             iui_internal_draw_text(ctx, text_x, text_start_y, item->overline,
                                    supporting_color);
-            text_start_y += ctx->font_height + line_gap;
+            text_start_y += line_h + line_gap;
         } else {
-            float total_text_h = ctx->font_height * 2 + line_gap;
+            float total_text_h = line_h * 2 + line_gap;
             text_start_y = cy - total_text_h * 0.5f;
         }
 
@@ -323,7 +324,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
                                headline_color);
 
         if (item->supporting) {
-            text_start_y += ctx->font_height + line_gap;
+            text_start_y += line_h + line_gap;
             iui_internal_draw_text(ctx, text_x, text_start_y, item->supporting,
                                    supporting_color);
         }

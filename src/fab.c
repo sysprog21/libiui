@@ -53,8 +53,8 @@ static bool fab_draw(iui_context *ctx,
             content_x += icon_size + IUI_FAB_EXTENDED_GAP;
         }
         iui_internal_draw_text_w(ctx, content_x,
-                                 center_y - ctx->font_height * 0.5f, label,
-                                 label_w, content_color);
+                                 center_y - iui_text_line_height(ctx) * 0.5f,
+                                 label, label_w, content_color);
     } else if (icon) {
         iui_draw_icon(ctx, x + fab_w * 0.5f, center_y, icon_size, icon,
                       content_color);
