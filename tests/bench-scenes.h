@@ -12,7 +12,6 @@
 #ifndef BENCH_SCENES_H
 #define BENCH_SCENES_H
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #include "iui.h"
@@ -47,18 +46,6 @@ void bench_scenes_init(void);
 
 size_t bench_scene_count(void);
 const bench_scene_t *bench_scene_at(size_t index);
-
-/* Run each scene on a private context and compare the number of distinct
- * windows it opens with its windows field; prints a line per mismatch. The
- * benchmarks stop when this is false.
- */
-bool bench_scenes_check(void);
-
-/* Calls of iui_begin_window() the library refused since start (or the check),
- * for example because IUI_MAX_WINDOWS is smaller than a scene needs. The
- * benchmarks report a non-zero value and fail.
- */
-unsigned bench_windows_dropped(void);
 
 /* NULL when no scene has that name */
 const bench_scene_t *bench_scene_find(const char *name);

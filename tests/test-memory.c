@@ -51,10 +51,9 @@ static void test_context_fits_budget(void)
  */
 static void test_signature_covers_every_capacity(void)
 {
-#define SIG(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, ck, st, ss, se, \
-            cf)                                                                \
+#define SIG(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, ck, ps, cf)     \
     IUI_CONFIG_SIGNATURE_OF(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, \
-                            ck, st, ss, se, cf)
+                            ck, ps, cf)
     TEST(signature_covers_every_capacity);
     uint32_t base = IUI_CONFIG_SIGNATURE;
     ASSERT_EQ(
@@ -63,11 +62,11 @@ static void test_signature_covers_every_capacity(void)
             IUI_MAX_LAYOUT_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE,
             IUI_ID_STACK_SIZE, IUI_CLIP_STACK_SIZE, IUI_MAX_INPUT_LAYERS,
             IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,
-            IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE, IUI_TEXT_CACHE_KEY_SIZE,
-            sizeof(iui_table_state), sizeof(iui_search_view_state),
-            sizeof(iui_edit_state), sizeof(iui_config_t)));
+            IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,
+            (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,
+            IUI_STATE_SIGNATURE, sizeof(iui_config_t)));
 
-    enum { N = 18 };
+    enum { N = 16 };
     uint32_t v[N] = {IUI_MAX_WINDOWS,
                      IUI_STRING_BUFFER_SIZE,
                      IUI_MAX_LAYOUT_DEPTH,
@@ -81,26 +80,70 @@ static void test_signature_covers_every_capacity(void)
                      IUI_MAX_FOCUSABLE_WIDGETS,
                      IUI_FRAME_ID_SLOTS,
                      IUI_TEXT_CACHE_SIZE,
-                     IUI_TEXT_CACHE_KEY_SIZE,
-                     (uint32_t) sizeof(iui_table_state),
-                     (uint32_t) sizeof(iui_search_view_state),
-                     (uint32_t) sizeof(iui_edit_state),
+                     (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,
+                     IUI_STATE_SIGNATURE,
                      (uint32_t) sizeof(iui_config_t)};
     for (int i = 0; i < N; i++) {
         uint32_t w[N];
         memcpy(w, v, sizeof(w));
         w[i] += 1;
         ASSERT_TRUE(SIG(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8],
-                        w[9], w[10], w[11], w[12], w[13], w[14], w[15], w[16],
-                        w[17]) != base);
+                        w[9], w[10], w[11], w[12], w[13], w[14],
+                        w[15]) != base);
     }
     /* A client with 8 windows where the library has IUI_MAX_WINDOWS */
     ASSERT_TRUE(IUI_MAX_WINDOWS == 8 ||
                 SIG(8, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9],
-                    v[10], v[11], v[12], v[13], v[14], v[15], v[16],
-                    v[17]) != base);
+                    v[10], v[11], v[12], v[13], v[14], v[15]) != base);
     PASS();
 #undef SIG
+}
+
+/* The size of every caller-owned struct of the signature changes the signature
+ */
+static void test_signature_covers_every_state_struct(void)
+{
+#define STATES(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u) \
+    IUI_STATE_SIGNATURE_OF(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, \
+                           r, s, t, u)
+    TEST(signature_covers_every_state_struct);
+    enum { N = 21 };
+    uint32_t v[N] = {sizeof(iui_edit_state),
+                     sizeof(iui_range_slider_state),
+                     sizeof(iui_snackbar_state),
+                     sizeof(iui_scroll_state),
+                     sizeof(iui_menu_state),
+                     sizeof(iui_dialog_state),
+                     sizeof(iui_date_picker_state),
+                     sizeof(iui_time_picker_state),
+                     sizeof(iui_fullscreen_dialog_state),
+                     sizeof(iui_search_view_state),
+                     sizeof(iui_nav_rail_state),
+                     sizeof(iui_nav_bar_state),
+                     sizeof(iui_nav_drawer_state),
+                     sizeof(iui_side_sheet_state),
+                     sizeof(iui_carousel_state),
+                     sizeof(iui_table_state),
+                     sizeof(iui_bottom_sheet_state),
+                     sizeof(iui_bottom_app_bar_state),
+                     sizeof(iui_toolbar_state),
+                     sizeof(iui_memory_stats_t),
+                     sizeof(iui_theme_t)};
+    ASSERT_EQ(IUI_STATE_SIGNATURE,
+              STATES(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9],
+                     v[10], v[11], v[12], v[13], v[14], v[15], v[16], v[17],
+                     v[18], v[19], v[20]));
+    for (int i = 0; i < N; i++) {
+        uint32_t w[N];
+        memcpy(w, v, sizeof(w));
+        w[i] += 4;
+        ASSERT_TRUE(STATES(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8],
+                           w[9], w[10], w[11], w[12], w[13], w[14], w[15],
+                           w[16], w[17], w[18], w[19],
+                           w[20]) != IUI_STATE_SIGNATURE);
+    }
+    PASS();
+#undef STATES
 }
 
 static void test_init_refuses_signature_mismatch(void)
@@ -478,6 +521,7 @@ void run_memory_tests(void)
     printf("  sizeof(iui_context) = %zu bytes\n", sizeof(iui_context));
     test_context_fits_budget();
     test_signature_covers_every_capacity();
+    test_signature_covers_every_state_struct();
     test_init_refuses_signature_mismatch();
     test_text_width_without_cache();
     test_memory_categories_sum();

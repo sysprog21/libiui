@@ -238,7 +238,8 @@ the library is a bug that would be silent. `IUI_CONFIG_SIGNATURE` in `iui.h`
 folds the windows, string buffer, layout depth and children, table columns,
 search query, ID and clip stacks, input layers, blocking regions, focusable widgets,
 frame ID slots, text cache entries and key size, and the sizes of
-`iui_table_state`, `iui_search_view_state` and `iui_edit_state` into 32 bits.
+`iui_config_t` and of every caller-owned struct (`IUI_STATE_SIGNATURE`: each `iui_*_state`, `iui_memory_stats_t`, `iui_theme_t`) into
+32 bits.
 `iui_init(config)` is a macro over `iui_init_checked(config, IUI_CONFIG_SIGNATURE)`:
 when the client's value differs from the one compiled into the library it
 returns NULL without touching the buffer, and `iui_init_result()` returns
@@ -250,8 +251,16 @@ signature is a 32-bit hash, so it catches mistakes, not deliberate collisions;
 every translation unit must also see the same capacities (include `iui_config.h`
 before `iui.h`, or pass the same `-D` values).
 The exported `iui_init` function still works and does no check: call it as
-`(iui_init)(config)`. Tests: `test_signature_covers_every_capacity` and
+`(iui_init)(config)`. Tests: `test_signature_covers_every_capacity`,
+`test_signature_covers_every_state_struct` and
 `test_init_refuses_signature_mismatch`.
+
+`make check-capacity` (part of `make check`) runs `scripts/check-signature.sh`.
+It fails when an `iui_*_state` struct of `iui.h`, `iui_memory_stats_t` or
+`iui_theme_t` is missing from `IUI_STATE_SIGNATURE`, and it builds a client
+against the library archive: with the library's capacities `iui_init()` must
+succeed, and with one of four other capacities (windows, string buffer, search
+query, input layers) it must return `IUI_INIT_ERR_MISMATCH`.
 
 ## Caller errors
 

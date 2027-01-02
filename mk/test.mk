@@ -74,8 +74,9 @@ check-dead: $(CONFIG_HEADER) $(NYANCAT_DATA)
 	@sh scripts/test-find-dead.sh
 
 # Every capacity macro is in docs/capacity.md and every row has its test
-check-capacity:
+check-capacity: $(T)/libiui.a
 	@python3 scripts/check-capacity.py
+	@CC='$(CC)' CFLAGS='$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' sh scripts/check-signature.sh $(T)
 
 # The public function count stays within tests/api-budget.txt
 check-api:

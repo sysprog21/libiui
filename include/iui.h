@@ -1113,12 +1113,12 @@ typedef enum {
  * any one argument, or swapped, differ. Arguments: windows, string buffer, box
  * depth, box children, table columns, search query, ID stack, clip stack, input
  * layers, blocking regions, focusable widgets, frame ID slots, text cache
- * entries, text cache key, and the sizes of the caller-owned states whose
- * layout follows them (table, search view, edit), and the size of iui_config_t.
+ * entries, text cache key, the folded sizes of the caller-owned structs
+ * (IUI_STATE_SIGNATURE_OF), and the size of iui_config_t.
  */
 #define IUI_CONFIG_TERM_(v, k) ((uint32_t) (v) * k##u)
 #define IUI_CONFIG_SIGNATURE_OF(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, \
-                                ce, ck, st, ss, se, cf)                        \
+                                ce, ck, ps, cf)                                \
     (2166136261u + IUI_CONFIG_TERM_(w, 2654435761) +                           \
      IUI_CONFIG_TERM_(sb, 2246822519) + IUI_CONFIG_TERM_(bd, 3266489917) +     \
      IUI_CONFIG_TERM_(bc, 668265263) + IUI_CONFIG_TERM_(tc, 374761393) +       \
@@ -1126,9 +1126,41 @@ typedef enum {
      IUI_CONFIG_TERM_(cs, 3812015801) + IUI_CONFIG_TERM_(il, 2869860233) +     \
      IUI_CONFIG_TERM_(br, 1103515245) + IUI_CONFIG_TERM_(fw, 2891336453) +     \
      IUI_CONFIG_TERM_(fs, 1540483477) + IUI_CONFIG_TERM_(ce, 3432918353) +     \
-     IUI_CONFIG_TERM_(ck, 461845907) + IUI_CONFIG_TERM_(st, 2711424181) +      \
-     IUI_CONFIG_TERM_(ss, 3039570289) + IUI_CONFIG_TERM_(se, 1911100243) +     \
+     IUI_CONFIG_TERM_(ck, 461845907) + (ps) +                                  \
      IUI_CONFIG_TERM_(cf, 2246822507))
+
+/* Fold the sizes of the caller-owned structs the library reads or writes (every
+ * iui_*_state, the memory statistics and the theme) the same way: one argument
+ * per struct, in the order of IUI_STATE_SIGNATURE. A new state struct is added
+ * to both (scripts/check-signature.py fails when it is not).
+ */
+#define IUI_STATE_SIGNATURE_OF(ed, rs, sn, sc, me, di, dp, tp, fd, sv, nr, nb, \
+                               nd, ss, ca, ta, bs, ba, tb, ms, th)             \
+    (0u + IUI_CONFIG_TERM_(ed, 1165999195) + IUI_CONFIG_TERM_(rs, 318491983) + \
+     IUI_CONFIG_TERM_(sn, 2507474465) + IUI_CONFIG_TERM_(sc, 3429495397) +     \
+     IUI_CONFIG_TERM_(me, 423812103) + IUI_CONFIG_TERM_(di, 947094915) +       \
+     IUI_CONFIG_TERM_(dp, 4189800043) + IUI_CONFIG_TERM_(tp, 1294717809) +     \
+     IUI_CONFIG_TERM_(fd, 340937341) + IUI_CONFIG_TERM_(sv, 504436225) +       \
+     IUI_CONFIG_TERM_(nr, 4045821681) + IUI_CONFIG_TERM_(nb, 3725344521) +     \
+     IUI_CONFIG_TERM_(nd, 3194814293) + IUI_CONFIG_TERM_(ss, 900862315) +      \
+     IUI_CONFIG_TERM_(ca, 3950692953) + IUI_CONFIG_TERM_(ta, 3252481089) +     \
+     IUI_CONFIG_TERM_(bs, 1845944877) + IUI_CONFIG_TERM_(ba, 1298004339) +     \
+     IUI_CONFIG_TERM_(tb, 771504269) + IUI_CONFIG_TERM_(ms, 2418263129) +      \
+     IUI_CONFIG_TERM_(th, 1377446147))
+
+#define IUI_STATE_SIGNATURE                                                 \
+    IUI_STATE_SIGNATURE_OF(                                                 \
+        sizeof(iui_edit_state), sizeof(iui_range_slider_state),             \
+        sizeof(iui_snackbar_state), sizeof(iui_scroll_state),               \
+        sizeof(iui_menu_state), sizeof(iui_dialog_state),                   \
+        sizeof(iui_date_picker_state), sizeof(iui_time_picker_state),       \
+        sizeof(iui_fullscreen_dialog_state), sizeof(iui_search_view_state), \
+        sizeof(iui_nav_rail_state), sizeof(iui_nav_bar_state),              \
+        sizeof(iui_nav_drawer_state), sizeof(iui_side_sheet_state),         \
+        sizeof(iui_carousel_state), sizeof(iui_table_state),                \
+        sizeof(iui_bottom_sheet_state), sizeof(iui_bottom_app_bar_state),   \
+        sizeof(iui_toolbar_state), sizeof(iui_memory_stats_t),              \
+        sizeof(iui_theme_t))
 
 /* The signature of this header's capacities. The library compiles in its own;
  * iui_init() compares the two.
@@ -1141,8 +1173,7 @@ typedef enum {
         IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,                \
         IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,                            \
         (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,              \
-        sizeof(iui_table_state), sizeof(iui_search_view_state),             \
-        sizeof(iui_edit_state), sizeof(iui_config_t))
+        IUI_STATE_SIGNATURE, sizeof(iui_config_t))
 
 /* Initialize with a capacity check: returns NULL, and iui_init_result() reports
  * IUI_INIT_ERR_MISMATCH, when @signature differs from the library's own.

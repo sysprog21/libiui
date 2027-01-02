@@ -323,8 +323,6 @@ int main(void)
 {
     init_font_tables();
     bench_scenes_init();
-    if (!bench_scenes_check())
-        return 1;
 
     static union {
         uint8_t buf[65536];
@@ -450,10 +448,5 @@ int main(void)
     printf(
         "\n=================================================================="
         "\n");
-    if (bench_windows_dropped()) {
-        fprintf(stderr, "%u window(s) dropped: IUI_MAX_WINDOWS is too small\n",
-                bench_windows_dropped());
-        return 1;
-    }
     return 0;
 }

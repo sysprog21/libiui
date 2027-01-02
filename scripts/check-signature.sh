@@ -1,0 +1,128 @@
+#!/bin/sh
+# Check that IUI_CONFIG_SIGNATURE covers what it must (make check-capacity).
+#
+#   1. every iui_*_state struct of include/iui.h, the memory statistics and the
+#      theme have their size in IUI_STATE_SIGNATURE; the same check on a copy of
+#      the header with one size removed must fail
+#   2. a client built with the library's capacities is accepted by iui_init()
+#   3. the same client built with other capacities (a Kconfig symbol each, one at
+#      a time) is refused with IUI_INIT_ERR_MISMATCH
+#
+# Usage: CC=cc CFLAGS="..." scripts/check-signature.sh <build-dir>
+#   <build-dir> holds libiui.a and iui_config.h
+
+set -eu
+
+dir=${1:?usage: check-signature.sh <build-dir>}
+root=$(cd "$(dirname "$0")/.." && pwd)
+header=$root/include/iui.h
+cc=${CC:-cc}
+cflags=${CFLAGS:-}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+fail() {
+	echo "check-signature: $*" >&2
+	exit 1
+}
+
+# 1. Names of the structs whose size must be folded in, then those missing from
+# the IUI_STATE_SIGNATURE block of the header file $1
+structs() {
+	sed -n 's/^[[:space:]]*}[[:space:]]*\(iui_[a-z0-9_]*_state\)[[:space:]]*;.*/\1/p' "$1"
+	echo iui_memory_stats_t
+	echo iui_theme_t
+}
+
+missing() {
+	block=$(awk '/^#define IUI_STATE_SIGNATURE[[:space:]]*\\$/ { on = 1; next }
+		on { print; if ($0 !~ /\\$/) exit }' "$1" |
+		sed 's|/\*.*\*/||g; s|//.*||')
+	[ -n "$block" ] || {
+		echo "IUI_STATE_SIGNATURE is not defined"
+		return
+	}
+	structs "$1" | while read -r name; do
+		printf '%s\n' "$block" | grep -q "sizeof($name)" ||
+			echo "IUI_STATE_SIGNATURE leaves out $name"
+	done
+}
+
+found=$(structs "$header" | wc -l)
+[ "$found" -gt 2 ] || fail "found no iui_*_state struct in include/iui.h"
+out=$(missing "$header")
+[ -z "$out" ] || fail "$out"
+
+# The check must notice a size left out of a copy of the header
+first=$(structs "$header" | head -n 1)
+awk -v name="sizeof($first)" '/^#define IUI_STATE_SIGNATURE[[:space:]]*\\$/ { on = 1 }
+	on { i = index($0, name); if (i) { $0 = substr($0, 1, i - 1) "0" substr($0, i + length(name)); on = 0 } }
+	{ print }' "$header" >"$work/doctored-header"
+cmp -s "$header" "$work/doctored-header" && fail "the self-test did not change the header"
+[ -n "$(missing "$work/doctored-header")" ] ||
+	fail "the state check does not notice a size left out"
+
+# 2, 3. A client that initializes a context, built with the library's capacities
+# (VARY unset) or with one capacity + 1 (VARY=<symbol>)
+for vary in none IUI_MAX_WINDOWS IUI_STRING_BUFFER_SIZE IUI_SEARCH_QUERY_SIZE \
+	IUI_MAX_INPUT_LAYERS; do
+	{
+		echo '#include <iui_config.h>'
+		[ "$vary" = none ] ||
+			printf '#undef %s\n#define %s (CONFIG_%s + 1)\n' "$vary" "$vary" "$vary"
+		cat <<'EOF'
+#include "iui.h"
+#include <stdlib.h>
+#include <string.h>
+
+static void box(iui_rect_t r, float radius, uint32_t c, void *u)
+{
+    (void) r, (void) radius, (void) c, (void) u;
+}
+static void text(float x, float y, const char *t, uint32_t c, void *u)
+{
+    (void) x, (void) y, (void) t, (void) c, (void) u;
+}
+static void clip(uint16_t a, uint16_t b, uint16_t c, uint16_t d, void *u)
+{
+    (void) a, (void) b, (void) c, (void) d, (void) u;
+}
+static float width(const char *t, void *u)
+{
+    (void) u;
+    return 8.f * (float) strlen(t);
+}
+
+int main(void)
+{
+    /* The library's size: a refused call never reads the buffer */
+    void *buffer = malloc(iui_min_memory_size());
+    iui_config_t config = {.buffer = buffer,
+                           .buffer_size = iui_min_memory_size(),
+                           .font_height = 16.f,
+                           .renderer = {.draw_box = box,
+                                        .draw_text = text,
+                                        .set_clip_rect = clip,
+                                        .text_width = width}};
+    iui_context *ctx = iui_init(&config);
+#ifdef EXPECT_MISMATCH
+    int ok = !ctx && iui_init_result() == IUI_INIT_ERR_MISMATCH;
+#else
+    int ok = ctx != NULL;
+#endif
+    free(buffer);
+    return ok ? 0 : 1;
+}
+EOF
+	} >"$work/client-$vary.c"
+	expect=
+	[ "$vary" = none ] || expect=-DEXPECT_MISMATCH
+	# shellcheck disable=SC2086
+	$cc $cflags $expect -I"$root/include" -I"$dir" "$work/client-$vary.c" \
+		"$dir/libiui.a" -lm -o "$work/client-$vary" ||
+		fail "the client ($vary) does not build"
+	"$work/client-$vary" || fail "the client ($vary) was not handled as expected"
+done
+
+echo "check-signature: OK ($found structs folded in, 4 capacities refused)"
