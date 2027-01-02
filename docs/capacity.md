@@ -205,12 +205,38 @@ off (`tiny_defconfig` turns it off):
   `test_progress_clock_phase` compare the formatter with `snprintf()` and pin
   every string the widgets format.
 
+### Cost of `FEATURE_PRINTF` at link time
+
+The per-symbol table in [config.md](config.md) counts only the library's own
+objects, so `FEATURE_PRINTF` shows 12 bytes. The real cost is the C library code
+it links in.
+
+Measured once by hand, not gated by any check: a Cortex-M4F image (the tiny
+preset and the flags of [mcu.md](mcu.md), with the distro arm-none-eabi-gcc
+13.2.1 that CI installs; newlib-nano, `--gc-sections`) that calls
+`iui_text(ctx, IUI_ALIGN_LEFT, "%d items %.1f", n, f)` in one window and
+nothing else. Text plus data:
+
+- 21,224 B with the built-in formatter (`FEATURE_PRINTF` off);
+- 20,928 B with newlib-nano's `vsnprintf()` (296 B smaller), which prints
+  nothing for `%f`, so this is not a like-for-like trade;
+- 36,316 B with `vsnprintf()` and `-u _printf_float`, the same conversions as
+  the built-in formatter (15,092 B, 71%, more).
+
+`mcu-m4.elf` and `mcu-minimal.elf` do not link the C library's formatter: their
+linker script defines no heap, so newlib's `_sbrk` has no `end`.
+
+Keep the default on: on a hosted build the C library's formatter is already
+there and every conversion and any double works. A target that counts flash
+selects a Cortex-M4 preset (`tiny`, `core`), which turns it off (the matrix in
+[config.md](config.md)).
+
 ## Configuration signature
 
 The capacities change struct layout, so a client built with other values than
 the library is a bug that would be silent. `IUI_CONFIG_SIGNATURE` in `iui.h`
-folds the windows, string buffer, box depth and children, table columns, search
-query, ID and clip stacks, input layers, blocking regions, focusable widgets,
+folds the windows, string buffer, layout depth and children, table columns,
+search query, ID and clip stacks, input layers, blocking regions, focusable widgets,
 frame ID slots, text cache entries and key size, and the sizes of
 `iui_table_state`, `iui_search_view_state` and `iui_edit_state` into 32 bits.
 `iui_init(config)` is a macro over `iui_init_checked(config, IUI_CONFIG_SIGNATURE)`:

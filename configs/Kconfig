@@ -314,6 +314,8 @@ config FEATURE_PRINTF
       Disable to use the built-in formatter instead, which handles integers,
       strings, characters and fixed-point %f with integer arithmetic only, so
       the core links without snprintf, fmod or any soft-float double routine.
+      The C library's formatter costs flash that the size-cost table does not
+      count (see docs/capacity.md).
 
 config FEATURE_DYNAMIC_COLOR
     bool "Dynamic color"
