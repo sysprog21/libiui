@@ -1210,7 +1210,8 @@ static void test_scroll_zero_height_viewport(void)
     /* An explicit 0 means the layout height, so take it with a negative size
      * that leaves nothing
      */
-    iui_rect_t vp = iui_scroll_begin(ctx, &scroll, 0.f, -ctx->layout.height);
+    iui_rect_t vp;
+    ASSERT_TRUE(iui_scroll_begin(ctx, &scroll, 0.f, -ctx->layout.height, &vp));
     ASSERT_STATUS_OK(ctx);
     ASSERT_TRUE(vp.width > 0.f);
     ASSERT_EQ(vp.height, 0.f);
@@ -1228,6 +1229,103 @@ static void test_scroll_zero_height_viewport(void)
     PASS();
 }
 
+/* A begin with no width left is not a rejection: true and a viewport of no
+ * width, which tells it from the empty rect of a failed call
+ */
+static void test_scroll_zero_width_viewport(void)
+{
+    TEST(scroll_zero_width_viewport);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    int depth = ctx->clip.depth;
+    iui_rect_t vp = {1, 2, 3, 4};
+
+    ASSERT_TRUE(iui_scroll_begin(ctx, &scroll, -ctx->layout.width, 50.f, &vp));
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_EQ(vp.width, 0.f);
+    ASSERT_EQ(vp.height, 50.f);
+    ASSERT_TRUE(ctx->active_scroll == &scroll);
+    ASSERT_EQ(ctx->clip.depth, depth + 1);
+    iui_scroll_end(ctx, &scroll);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    ASSERT_EQ(ctx->clip.depth, depth);
+
+    /* The output is optional */
+    ASSERT_TRUE(iui_scroll_begin(ctx, &scroll, -ctx->layout.width, 50.f, NULL));
+    iui_scroll_end(ctx, &scroll);
+
+    iui_end_window(ctx);
+    ASSERT_STATUS_OK(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* A full clip stack rejects the begin by itself: false and an empty rect, the
+ * caller's scroll position and the wheel input untouched, whether or not the
+ * frame already holds an error
+ */
+static void test_scroll_clip_stack_full(void)
+{
+    TEST(scroll_clip_stack_full);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    /* An earlier error of the frame: a nested begin */
+    iui_scroll_state outer = {0}, inner = {0};
+    ASSERT_TRUE(iui_scroll_begin(ctx, &outer, 0.f, 100.f, NULL));
+    ASSERT_FALSE(iui_scroll_begin(ctx, &inner, 0.f, 50.f, NULL));
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
+    iui_scroll_end(ctx, &outer);
+
+    int room = IUI_CLIP_STACK_SIZE - ctx->clip.depth;
+    iui_rect_t clip = {10, 10, 100, 100};
+    for (int i = 0; i < room; i++)
+        ASSERT_TRUE(iui_push_clip(ctx, clip));
+
+    /* Far past the end of the content, with the wheel over the viewport */
+    iui_scroll_state scroll = {.content_w = 0.f,
+                               .content_h = 300.f,
+                               .scroll_x = 7.f,
+                               .scroll_y = 9000.f};
+    ctx->mouse_pos = (iui_vec2) {ctx->layout.x + 5.f, ctx->layout.y + 5.f};
+    ctx->scroll_wheel_dx = 3.f;
+    ctx->scroll_wheel_dy = 4.f;
+    float layout_x = ctx->layout.x, layout_y = ctx->layout.y;
+    float layout_w = ctx->layout.width;
+
+    iui_rect_t vp = {1, 2, 3, 4};
+    ASSERT_FALSE(iui_scroll_begin(ctx, &scroll, 0.f, 100.f, &vp));
+    ASSERT_EQ(vp.width, 0.f);
+    ASSERT_EQ(vp.height, 0.f);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    ASSERT_EQ(ctx->clip.depth, IUI_CLIP_STACK_SIZE);
+    ASSERT_EQ(scroll.scroll_x, 7.f);
+    ASSERT_EQ(scroll.scroll_y, 9000.f);
+    ASSERT_EQ(ctx->scroll_wheel_dx, 3.f);
+    ASSERT_EQ(ctx->scroll_wheel_dy, 4.f);
+    ASSERT_EQ(ctx->layout.x, layout_x);
+    ASSERT_EQ(ctx->layout.y, layout_y);
+    ASSERT_EQ(ctx->layout.width, layout_w);
+    ASSERT_EQ(vp.x, 0.f);
+    ASSERT_EQ(vp.y, 0.f);
+
+    /* On a frame with no earlier error the status names the full stack */
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    for (int i = ctx->clip.depth; i < IUI_CLIP_STACK_SIZE; i++)
+        ASSERT_TRUE(iui_push_clip(ctx, clip));
+    ASSERT_FALSE(iui_scroll_begin(ctx, &scroll, 0.f, 100.f, NULL));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_CLIP_STACK);
+    ASSERT_EQ(scroll.scroll_y, 9000.f);
+
+    free(buffer);
+    PASS();
+}
+
 /* Caller errors: a status and no effect, in debug and release alike */
 static void test_misuse_scroll_and_grid(void)
 {
@@ -1237,11 +1335,12 @@ static void test_misuse_scroll_and_grid(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_scroll_state outer = {0}, inner = {0};
-    iui_rect_t vp = iui_scroll_begin(ctx, &outer, 0.f, 100.f);
+    iui_rect_t vp;
+    ASSERT_TRUE(iui_scroll_begin(ctx, &outer, 0.f, 100.f, &vp));
     ASSERT_TRUE(vp.width > 0.f);
     ASSERT_STATUS_OK(ctx);
     int depth = ctx->clip.depth;
-    vp = iui_scroll_begin(ctx, &inner, 0.f, 50.f);
+    ASSERT_FALSE(iui_scroll_begin(ctx, &inner, 0.f, 50.f, &vp));
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
     ASSERT_EQ(vp.width, 0.f);
     ASSERT_TRUE(ctx->active_scroll == &outer);
@@ -1252,7 +1351,8 @@ static void test_misuse_scroll_and_grid(void)
 
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    vp = iui_scroll_begin(ctx, &outer, ctx->layout.width + 100.f, 100.f);
+    ASSERT_FALSE(
+        iui_scroll_begin(ctx, &outer, ctx->layout.width + 100.f, 100.f, &vp));
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
     ASSERT_TRUE(ctx->active_scroll == NULL);
     ASSERT_EQ(vp.width, 0.f);
@@ -1260,7 +1360,7 @@ static void test_misuse_scroll_and_grid(void)
 
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    vp = iui_scroll_begin(ctx, &outer, NAN, 100.f);
+    ASSERT_FALSE(iui_scroll_begin(ctx, &outer, NAN, 100.f, &vp));
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
     ASSERT_TRUE(ctx->active_scroll == NULL);
     iui_end_window(ctx);
@@ -1356,7 +1456,7 @@ static void test_misuse_unbalanced_at_window_and_frame_end(void)
 
     /* Abandoned scroll region */
     iui_scroll_state scroll = {0};
-    iui_scroll_begin(ctx, &scroll, 0.f, 100.f);
+    iui_scroll_begin(ctx, &scroll, 0.f, 100.f, NULL);
     iui_end_window(ctx);
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_SCROLL);
     ASSERT_TRUE(ctx->active_scroll == NULL);
@@ -1444,6 +1544,8 @@ void run_overflow_tests(void)
     test_search_query_limit_is_not_an_error();
     test_search_view_end_reports_leaked_clips();
     test_scroll_zero_height_viewport();
+    test_scroll_zero_width_viewport();
+    test_scroll_clip_stack_full();
     test_misuse_scroll_and_grid();
     test_misuse_nested_grid_and_table();
     test_misuse_unbalanced_at_window_and_frame_end();

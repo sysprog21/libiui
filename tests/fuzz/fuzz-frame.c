@@ -252,12 +252,11 @@ static void op(script_t *s, fz_in *in)
         if (window && !is_open(s, S_SCROLL) && s->depth < MAX_OPEN) {
             int index = fz_u8(in) % MAX_OPEN;
 
-            /* Begun when the library says so, whatever rect it returns: a
-             * viewport of no height is begun and empty
+            /* Begun when the library says so: a viewport of no height is begun
+             * and empty
              */
-            iui_scroll_begin(ctx, &s->scroll[index], fz_float(in),
-                             fz_float(in));
-            if (ctx->active_scroll == &s->scroll[index]) {
+            if (iui_scroll_begin(ctx, &s->scroll[index], fz_float(in),
+                                 fz_float(in), NULL)) {
                 s->scroll_index[s->depth] = index;
                 push(s, S_SCROLL);
             }

@@ -15,7 +15,7 @@ static void lists_draw(const demo_env_t *env)
     iui_newline(ui);
 
     static iui_scroll_state list_scroll = {0};
-    iui_scroll_begin(ui, &list_scroll, 0.f, 380.f);
+    iui_scroll_begin(ui, &list_scroll, 0.f, 380.f, NULL);
 
     if (list_tab == 0) {
         /* Simple one-line lists */

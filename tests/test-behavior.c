@@ -1374,7 +1374,7 @@ static void scroll_frame(iui_context *ctx, scene_t *scene)
     char label[8];
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, SCREEN_W, SCREEN_H, 0);
-    iui_scroll_begin(ctx, &scene->scroll, 0.f, 100.f);
+    iui_scroll_begin(ctx, &scene->scroll, 0.f, 100.f, NULL);
     for (int i = 0; i < 12; i++) {
         snprintf(label, sizeof(label), "%d", i);
         iui_button(ctx, &(iui_button_options) {.label = label,

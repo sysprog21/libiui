@@ -25,7 +25,7 @@ static int cull_list_frame(iui_context *ctx, iui_scroll_state *scroll, int rows)
     reset_counters();
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "List", 10, 10, 260, 460, 0);
-    iui_scroll_begin(ctx, scroll, 0.f, CULL_ROW_VIEW);
+    iui_scroll_begin(ctx, scroll, 0.f, CULL_ROW_VIEW, NULL);
     for (int i = 0; i < rows; i++) {
         char label[24];
         snprintf(label, sizeof(label), "Item %d", i);
@@ -199,7 +199,7 @@ static void cull_frame(iui_port_ctx *port, int frame, bool cull)
             iui_begin_window(ctx, "A", -30, -20, 200, 180, 0);
             iui_text(ctx, IUI_ALIGN_LEFT, "%s", "Title");
             iui_newline(ctx);
-            iui_scroll_begin(ctx, &scroll, 0.f, 90.f);
+            iui_scroll_begin(ctx, &scroll, 0.f, 90.f, NULL);
             for (int i = 0; i < 40; i++) {
                 char label[24];
                 snprintf(label, sizeof(label), "Row %d", i);

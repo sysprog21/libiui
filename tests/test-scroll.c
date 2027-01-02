@@ -69,7 +69,8 @@ static void test_scroll_null_safety(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_rect_t r = iui_scroll_begin(ctx, NULL, 200.f, 150.f);
+    iui_rect_t r = {1, 1, 1, 1};
+    ASSERT_FALSE(iui_scroll_begin(ctx, NULL, 200.f, 150.f, &r));
     ASSERT_NEAR(r.width, 0.f, 0.001f);
     ASSERT_NEAR(r.height, 0.f, 0.001f);
 
@@ -96,7 +97,8 @@ static void test_scroll_begin_end_basic(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_rect_t viewport = iui_scroll_begin(ctx, &scroll, 200.f, 150.f);
+    iui_rect_t viewport;
+    ASSERT_TRUE(iui_scroll_begin(ctx, &scroll, 200.f, 150.f, &viewport));
     ASSERT_NEAR(viewport.width, 200.f, 0.001f);
     ASSERT_NEAR(viewport.height, 150.f, 0.001f);
 
@@ -130,7 +132,7 @@ static void test_scroll_content_measurement(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 100.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL);
 
     for (int i = 0; i < 10; i++)
         iui_newline(ctx);
@@ -161,7 +163,7 @@ static void test_scroll_clamping(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 150.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 150.f, NULL);
 
     float max_scroll = scroll.content_h - 150.f;
     ASSERT_TRUE(scroll.scroll_y <= max_scroll + 0.001f);
@@ -196,7 +198,7 @@ static void test_scroll_update_input(void)
     float viewport_x = layout.x + 100.f, viewport_y = layout.y + 75.f;
     test_mouse_pos(ctx, viewport_x, viewport_y);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 150.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 150.f, NULL);
 
     ASSERT_TRUE(scroll.scroll_y >= 0.f);
 
@@ -222,7 +224,7 @@ static void test_scroll_non_scrollable(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 500.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 500.f, NULL);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Short content");
     iui_newline(ctx);
@@ -255,7 +257,7 @@ static void test_scroll_wheel_interaction(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 100.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL);
     for (int i = 0; i < 30; i++) {
         iui_text(ctx, IUI_ALIGN_LEFT, "Line %d", i);
         iui_newline(ctx);
@@ -302,7 +304,7 @@ static void test_scroll_wheel_sign(void)
                 ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .y = deltas[f]});
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
-        iui_scroll_begin(ctx, &scroll, 200.f, 100.f);
+        iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL);
         for (int i = 0; i < 30; i++) {
             iui_text(ctx, IUI_ALIGN_LEFT, "Line %d", i);
             iui_newline(ctx);
@@ -336,7 +338,7 @@ static void test_scroll_negative_clamping(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_scroll_begin(ctx, &scroll, 200.f, 100.f);
+    iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL);
     for (int i = 0; i < 30; i++) {
         iui_text(ctx, IUI_ALIGN_LEFT, "Line %d", i);
         iui_newline(ctx);
@@ -371,7 +373,7 @@ static void test_scroll_horizontal(void)
 
     test_mouse_pos(ctx, 110.f, 110.f);
 
-    iui_scroll_begin(ctx, &scroll, 100.f, 100.f);
+    iui_scroll_begin(ctx, &scroll, 100.f, 100.f, NULL);
     /* Wide content that should enable horizontal scrolling */
     iui_text(ctx, IUI_ALIGN_LEFT,
              "Very long text content that extends beyond the viewport width");
@@ -478,7 +480,8 @@ static iui_rect_t scroll_rows_frame(iui_context *ctx,
 {
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
-    iui_rect_t view = iui_scroll_begin(ctx, scroll, 200.f, 100.f);
+    iui_rect_t view;
+    iui_scroll_begin(ctx, scroll, 200.f, 100.f, &view);
     for (int i = 0; i < rows; i++)
         iui_newline(ctx);
     iui_scroll_end(ctx, scroll);
@@ -536,7 +539,7 @@ static void test_scroll_thumb_fits_short_track(void)
         reset_counters();
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
-        view = iui_scroll_begin(ctx, &scroll, 200.f, 12.f);
+        iui_scroll_begin(ctx, &scroll, 200.f, 12.f, &view);
         for (int i = 0; i < 10; i++)
             iui_newline(ctx);
         iui_scroll_end(ctx, &scroll);
@@ -574,7 +577,7 @@ static void test_scroll_short_thumb_press_keeps_offset(void)
             test_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 2.f);
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
-        view = iui_scroll_begin(ctx, &scroll, 200.f, 12.f);
+        iui_scroll_begin(ctx, &scroll, 200.f, 12.f, &view);
         for (int i = 0; i < 10; i++)
             iui_newline(ctx);
         iui_scroll_end(ctx, &scroll);
@@ -601,7 +604,7 @@ static void two_regions_frame(iui_context *ctx,
     iui_scroll_state *states[] = {sa, sb};
     iui_rect_t *views[] = {a, b};
     for (int r = 0; r < 2; r++) {
-        *views[r] = iui_scroll_begin(ctx, states[r], 200.f, 80.f);
+        iui_scroll_begin(ctx, states[r], 200.f, 80.f, views[r]);
         for (int i = 0; i < 10; i++)
             iui_newline(ctx);
         iui_scroll_end(ctx, states[r]);

@@ -2278,7 +2278,7 @@ static void test_fullscreen_dialog_inside_scroll(void)
     for (int frame = 0; frame < 2; frame++) {
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "Test", 100, 100, 400, 300, 0);
-        iui_scroll_begin(ctx, &scroll, 0.f, 100.f);
+        iui_scroll_begin(ctx, &scroll, 0.f, 100.f, NULL);
         ASSERT_TRUE(iui_overlay_begin(
             ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
                                         .state = &dialog,
@@ -3183,7 +3183,7 @@ static iui_vec2 drag_window(iui_context *ctx,
 {
     iui_begin_window(ctx, name, x, y, 220, 200, IUI_WINDOW_RESIZABLE);
     iui_rect_t row = iui_get_layout_rect(ctx);
-    iui_scroll_begin(ctx, scroll, DRAG_VIEW_W, DRAG_VIEW_H);
+    iui_scroll_begin(ctx, scroll, DRAG_VIEW_W, DRAG_VIEW_H, NULL);
     for (int i = 0; i < 20; i++)
         iui_newline(ctx);
     iui_scroll_end(ctx, scroll);

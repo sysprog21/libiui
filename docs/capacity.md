@@ -270,8 +270,9 @@ behave the same in both builds.
 
 | Rule | Detail | Early-out | Test |
 |------|--------|-----------|------|
-| No `iui_scroll_begin()` inside a scroll region | `IUI_DETAIL_NESTED_SCROLL` | returns an empty rect, outer region untouched | `test_misuse_scroll_and_grid` |
-| Scroll `view_w` must fit the layout width (NaN does not) | `IUI_DETAIL_SCROLL_WIDTH` | returns an empty rect, no region begun | `test_misuse_scroll_and_grid` |
+| No `iui_scroll_begin()` inside a scroll region | `IUI_DETAIL_NESTED_SCROLL` | returns false, outer region untouched | `test_misuse_scroll_and_grid` |
+| Scroll `view_w` must fit the layout width (NaN does not) | `IUI_DETAIL_SCROLL_WIDTH` | returns false, no region begun | `test_misuse_scroll_and_grid` |
+| The clip stack has room for the scroll region's clip (`IUI_ERR_CAPACITY`) | `IUI_DETAIL_CLIP_STACK` | returns false, scroll state, wheel input and layout untouched | `test_scroll_clip_stack_full` |
 | No grid or table inside an open grid or table | `IUI_DETAIL_NESTED_LAYOUT` | `iui_layout_begin` returns false, the open layout stays open | `test_misuse_nested_grid_and_table` |
 | Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | `iui_layout_begin` returns false, no grid begun | `test_misuse_scroll_and_grid` |
 | No open scroll region at `iui_end_window()` | `IUI_DETAIL_UNBALANCED_SCROLL` | region dropped | `test_misuse_unbalanced_at_window_and_frame_end` |
@@ -279,9 +280,9 @@ behave the same in both builds.
 | Clip pushes and pops balance at the end of a full-screen dialog | `IUI_DETAIL_UNBALANCED_CLIP` | leaked clips dropped, stack back to what it was at the surface begin | `test_misuse_surface_leaked_clip` |
 | Input layers pushed are removed by window end and frame end | `IUI_DETAIL_UNBALANCED_LAYER` | window end drops the window's layer and any leaked above it; frame end empties the stack | `test_misuse_unbalanced_at_window_and_frame_end` |
 
-`iui_scroll_begin()` returns an empty rect when it is rejected. Skip the
-matching `iui_scroll_end()`: a different state is ignored, but the same state
-as the open outer region ends that region.
+`iui_scroll_begin()` returns false, and writes an empty rect, when it is
+rejected. Skip the matching `iui_scroll_end()`: a different state is ignored,
+but the same state as the open outer region ends that region.
 
 ## Port path overflow
 

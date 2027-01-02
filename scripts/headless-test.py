@@ -301,8 +301,7 @@ static int focus_changes = 0;""",
         name="scroll",
         description="Scroll wheel input",
         state_vars="static iui_scroll_state scroll = {0};",
-        code="""iui_rect_t vp = iui_scroll_begin(ctx, &scroll, 200, 80);
-        (void)vp;
+        code="""iui_scroll_begin(ctx, &scroll, 200, 80, NULL);
         for (int i = 0; i < 10; i++) {
             char lbl[32]; snprintf(lbl, sizeof(lbl), "Item %d", i);
             iui_button(ctx, &(iui_button_options) {.label = lbl, .alignment = IUI_ALIGN_LEFT});

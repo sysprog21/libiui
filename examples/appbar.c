@@ -78,7 +78,7 @@ static void appbar_draw(const demo_env_t *env)
 
         iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                         "Scroll content below:");
-        iui_scroll_begin(ui, &appbar_scroll, 0.f, 180.f);
+        iui_scroll_begin(ui, &appbar_scroll, 0.f, 180.f, NULL);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
                      "Scrollable item %d - scroll to collapse", i + 1);
@@ -107,7 +107,7 @@ static void appbar_draw(const demo_env_t *env)
 
         iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                         "Scroll content below:");
-        iui_scroll_begin(ui, &appbar_scroll, 0.f, 150.f);
+        iui_scroll_begin(ui, &appbar_scroll, 0.f, 150.f, NULL);
         for (int i = 0; i < 30; i++) {
             iui_text(ui, IUI_ALIGN_LEFT,
                      "Large bar item %d - scroll to see collapse", i + 1);

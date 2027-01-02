@@ -127,7 +127,8 @@ void replay_scene_frame(iui_context *ui)
         draw_art(ui, iui_get_layout_rect(ui));
         iui_newline(ui);
 
-        iui_scroll_begin(ui, &S.scroll, iui_get_layout_rect(ui).width, 72.f);
+        iui_scroll_begin(ui, &S.scroll, iui_get_layout_rect(ui).width, 72.f,
+                         NULL);
         for (int i = 0; i < ITEM_COUNT; i++) {
             if (iui_list_item(
                     ui, &(iui_list_item_options) {

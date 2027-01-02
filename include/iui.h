@@ -2678,7 +2678,7 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options);
  *
  * Usage:
  *   static iui_scroll_state scroll = {0};
- *   iui_scroll_begin(ctx, &scroll, 200, 300);  // 200x300 viewport
+ *   iui_scroll_begin(ctx, &scroll, 200, 300, NULL);  // 200x300 viewport
  *   for (int i = 0; i < 50; i++) {
  *       iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
  *       iui_newline(ctx);
@@ -2692,21 +2692,26 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options);
 
 /* Begin a scrollable region with the given viewport size
  *
- * Returns the content bounds rect (for drawing scrollbar or other purposes). A
- * nested begin, or a view_w wider than the layout, begins nothing: it returns
- * an empty rect and sets IUI_ERR_MISUSE. A viewport with no height (or no
- * width, when the layout has none left) is not rejected: it begins, returns a
- * rect with that side zero and clips everything, and needs its
- * iui_scroll_end(). Call iui_scroll_end() after every begin that was not
- * rejected (nested, too wide, or a full clip stack; the status is kept for the
- * frame, so test the call's own result): after a rejected nested begin on the
- * same state, iui_scroll_end() ends the outer region (a different state is
- * ignored and returns false).
+ * Returns true if the region began, and writes its viewport (the content
+ * bounds, for drawing a scrollbar or other purposes) to @viewport if that is
+ * not NULL. A viewport with no height (or no width, when the layout has none
+ * left) is not rejected: it begins, returns true with that side zero, clips
+ * everything, and needs its iui_scroll_end().
+ *
+ * A nested begin, a view_w wider than the layout, or a full clip stack begins
+ * nothing: it returns false, writes an empty rect, and leaves the scroll state,
+ * the wheel input and the layout as they were. The first two set
+ * IUI_ERR_MISUSE, the last IUI_ERR_CAPACITY; the status is kept for the frame,
+ * so test the call's own result. Call iui_scroll_end() after every begin that
+ * returned true: after a rejected nested begin on the same state,
+ * iui_scroll_end() ends the outer region (a different state is ignored and
+ * returns false).
  */
-iui_rect_t iui_scroll_begin(iui_context *ctx,
-                            iui_scroll_state *state,
-                            float view_w,
-                            float view_h);
+bool iui_scroll_begin(iui_context *ctx,
+                      iui_scroll_state *state,
+                      float view_w,
+                      float view_h,
+                      iui_rect_t *viewport);
 
 /* End the scrollable region; measures content size and renders optional
  * scrollbar.

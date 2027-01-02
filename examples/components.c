@@ -243,7 +243,7 @@ void components_tab_widgets(iui_context *ui)
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SCROLLABLE");
 
     static iui_scroll_state widget_scroll = {0};
-    iui_scroll_begin(ui, &widget_scroll, 0.f, 60.f);
+    iui_scroll_begin(ui, &widget_scroll, 0.f, 60.f, NULL);
     for (int i = 0; i < 20; i++) {
         iui_text(ui, IUI_ALIGN_LEFT, "Scroll item %d", i + 1);
         iui_newline(ui);

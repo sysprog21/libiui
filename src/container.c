@@ -330,14 +330,16 @@ bool ov_snackbar_begin(iui_context *ctx,
  * scrolling
  */
 
-iui_rect_t iui_scroll_begin(iui_context *ctx,
-                            iui_scroll_state *state,
-                            float view_w,
-                            float view_h)
+bool iui_scroll_begin(iui_context *ctx,
+                      iui_scroll_state *state,
+                      float view_w,
+                      float view_h,
+                      iui_rect_t *viewport_out)
 {
-    iui_rect_t viewport = {0, 0, 0, 0};
+    if (viewport_out)
+        *viewport_out = (iui_rect_t) {0, 0, 0, 0};
     if (!ctx || !state)
-        return viewport;
+        return false;
 
     /* Resolve auto-sizing: 0 or negative means "layout width/height + offset".
      * 0.0f = fill available, -N.0f = fill minus N pixels (e.g. sibling gap).
@@ -350,17 +352,20 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     /* Caller errors: report and leave the state as it is */
     if (ctx->active_scroll) {
         iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
-        return viewport;
+        return false;
     }
     if (!(view_w <= ctx->layout.width + 0.5f)) { /* also rejects NaN */
         iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
-        return viewport;
+        return false;
     }
 
-    viewport.x = ctx->layout.x;
-    viewport.y = ctx->layout.y;
-    viewport.width = view_w;
-    viewport.height = view_h;
+    iui_rect_t viewport = {ctx->layout.x, ctx->layout.y, view_w, view_h};
+
+    /* Push the clip first: a full stack rejects the begin before the caller's
+     * scroll state, the wheel input or the layout are touched
+     */
+    if (!iui_push_clip(ctx, viewport))
+        return false;
 
     ctx->scroll_viewport = viewport;
     ctx->active_scroll = state;
@@ -392,18 +397,13 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
         ctx->scroll_wheel_dy = 0;
     }
 
-    /* Push clip rect for viewport; rollback on overflow */
-    if (!iui_push_clip(ctx, viewport)) {
-        ctx->layout.width = ctx->scroll_content_start_width;
-        ctx->active_scroll = NULL;
-        return (iui_rect_t) {0, 0, 0, 0};
-    }
-
     /* Offset layout by scroll position (content moves opposite to scroll) */
     ctx->layout.x -= state->scroll_x;
     ctx->layout.y -= state->scroll_y;
 
-    return viewport;
+    if (viewport_out)
+        *viewport_out = viewport;
+    return true;
 }
 
 /* Scroll Container */
@@ -413,8 +413,8 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
     if (!ctx || !state)
         return false;
 
-    /* Guard against calls when iui_scroll_begin failed (returned empty rect).
-     * On failure, active_scroll is NULL; proceeding would pop an unrelated clip
+    /* Guard against calls when iui_scroll_begin failed (returned false). On
+     * failure, active_scroll is NULL; proceeding would pop an unrelated clip
      * and corrupt the stack.
      */
     if (ctx->active_scroll != state)
@@ -1086,10 +1086,12 @@ void iui_carousel_begin(iui_context *ctx,
     state->item_count = 0;
     state->item_width = IUI_CAROUSEL_ITEM_WIDTH;
 
-    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative). On
-     * failure the viewport is empty and items are skipped.
+    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative). A
+     * rejected begin writes an empty viewport, so the item height is 0 and
+     * iui_carousel_item() skips the items: no region is active.
      */
-    iui_rect_t viewport = iui_scroll_begin(ctx, &state->scroll, width, height);
+    iui_rect_t viewport;
+    iui_scroll_begin(ctx, &state->scroll, width, height, &viewport);
 
     /* Derive item height from resolved viewport height */
     state->item_height = viewport.height;

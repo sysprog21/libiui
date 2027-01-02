@@ -309,7 +309,7 @@ static void test_remaining_height(void)
 
     /* A 40px scroll viewport does not limit it */
     iui_scroll_state scroll = {0};
-    iui_scroll_begin(ctx, &scroll, 100.f, 40.f);
+    iui_scroll_begin(ctx, &scroll, 100.f, 40.f, NULL);
     ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
     ASSERT_TRUE(iui_get_remaining_height(ctx) > 40.f);
     iui_scroll_end(ctx, &scroll);

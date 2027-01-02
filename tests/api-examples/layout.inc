@@ -76,7 +76,7 @@ static void api_example_layout(iui_context *ctx)
 
     /* example: iui_scroll_begin iui_scroll_end iui_scroll_by iui_scroll_to */
     static iui_scroll_state scroll;
-    iui_scroll_begin(ctx, &scroll, 200.f, 100.f); /* 200x100 viewport */
+    iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
     for (int i = 0; i < 20; i++) {
         iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
         iui_newline(ctx);

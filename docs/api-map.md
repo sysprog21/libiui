@@ -580,12 +580,12 @@ iui_require_content_width(ctx, 240.f); /* an AUTO_WIDTH window grows to fit */
 Begin a scrollable viewport of a given size.
 
 ```c
-iui_rect_t iui_scroll_begin(iui_context *ctx, iui_scroll_state *state, float view_w, float view_h);
+bool iui_scroll_begin(iui_context *ctx, iui_scroll_state *state, float view_w, float view_h, iui_rect_t *viewport);
 ```
 
 ```c
 static iui_scroll_state scroll;
-iui_scroll_begin(ctx, &scroll, 200.f, 100.f); /* 200x100 viewport */
+iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
 for (int i = 0; i < 20; i++) {
     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
     iui_newline(ctx);
@@ -605,7 +605,7 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state);
 
 ```c
 static iui_scroll_state scroll;
-iui_scroll_begin(ctx, &scroll, 200.f, 100.f); /* 200x100 viewport */
+iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
 for (int i = 0; i < 20; i++) {
     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
     iui_newline(ctx);
@@ -625,7 +625,7 @@ void iui_scroll_by(iui_scroll_state *state, float dx, float dy);
 
 ```c
 static iui_scroll_state scroll;
-iui_scroll_begin(ctx, &scroll, 200.f, 100.f); /* 200x100 viewport */
+iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
 for (int i = 0; i < 20; i++) {
     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
     iui_newline(ctx);
@@ -645,7 +645,7 @@ void iui_scroll_to(iui_scroll_state *state, float x, float y);
 
 ```c
 static iui_scroll_state scroll;
-iui_scroll_begin(ctx, &scroll, 200.f, 100.f); /* 200x100 viewport */
+iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
 for (int i = 0; i < 20; i++) {
     iui_text(ctx, IUI_ALIGN_LEFT, "Item %d", i);
     iui_newline(ctx);

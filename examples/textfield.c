@@ -27,7 +27,7 @@ static void textfield_draw(const demo_env_t *env)
     demo_window_begin(env, &demo_textfield);
 
     /* Scrollable content area */
-    iui_scroll_begin(ui, &scroll, 0.f, 360.f);
+    iui_scroll_begin(ui, &scroll, 0.f, 360.f, NULL);
 
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BASIC (FILLED)");
     {

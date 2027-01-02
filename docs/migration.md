@@ -302,3 +302,19 @@ defaults and `iui_init()` refuses it if its signature differs.
 A grid or table begun inside a grid or table used to return false with nothing
 reported. It now also records `IUI_ERR_MISUSE` with `IUI_DETAIL_NESTED_LAYOUT`
 (a new value at the end of `iui_status_detail_t`).
+
+## Scroll begin result
+
+`iui_scroll_begin()` returns `bool` and takes a fifth argument, a nullable
+`iui_rect_t *` for the viewport. It returns true for every begin that needs an
+`iui_scroll_end()`, including a viewport with a zero side, and false for a
+rejected one (nested, too wide, or a full clip stack); a rejected begin also
+leaves the scroll state and the wheel input as they were, and writes an empty
+rect. The old rect result could not tell a zero-sized viewport at the origin
+from a rejection, and the frame status is kept for the whole frame, so it could
+not identify one call.
+
+| Old | New |
+|---|---|
+| `iui_scroll_begin(ctx, &s, w, h);` | `iui_scroll_begin(ctx, &s, w, h, NULL);` |
+| `iui_rect_t vp = iui_scroll_begin(ctx, &s, w, h);` | `iui_rect_t vp; bool ok = iui_scroll_begin(ctx, &s, w, h, &vp);` |
