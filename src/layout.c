@@ -855,4 +855,11 @@ void iui_end_frame(iui_context *ctx)
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);
+
+    /* Last, after the final clip call: a buffering renderer reports here what
+     * it had to drop this frame
+     */
+    if (ctx->renderer_overflowed &&
+        ctx->renderer_overflowed(ctx->renderer.user))
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_COMMAND_BUFFER);
 }

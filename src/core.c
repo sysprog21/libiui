@@ -399,7 +399,8 @@ typedef char
     iui_renderer_ext_layout_check[(offsetof(iui_renderer_ext_t, size) == 0 &&
                                    offsetof(iui_renderer_ext_t, version) == 4 &&
                                    offsetof(iui_renderer_ext_t, caps) == 8 &&
-                                   sizeof(iui_renderer_ext_t) == 16)
+                                   offsetof(iui_renderer_ext_t, overflowed) ==
+                                       16)
                                       ? 1
                                       : -1];
 
@@ -409,6 +410,7 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
         return false;
 
     uint64_t caps = 0;
+    bool (*overflowed)(void *) = NULL;
     if (ext) {
         if (ext->size < offsetof(iui_renderer_ext_t, caps))
             return false;
@@ -417,11 +419,16 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
          */
         if (ext->size >= offsetof(iui_renderer_ext_t, caps) + sizeof(ext->caps))
             caps = ext->caps & IUI_RENDERER_CAP_VECTOR_TEXT;
+        if (ext->version >= 2u &&
+            ext->size >= offsetof(iui_renderer_ext_t, overflowed) +
+                             sizeof(ext->overflowed))
+            overflowed = ext->overflowed;
     }
     /* The text width cache keys on the measuring source (see
      * iui_text_is_raster()), so it needs no flush when the source changes.
      */
     ctx->renderer_caps = caps;
+    ctx->renderer_overflowed = overflowed;
     return true;
 }
 

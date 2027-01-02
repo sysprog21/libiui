@@ -38,6 +38,7 @@ typedef struct {
     const char *title; /* one-line description for table headers */
     bench_scene_fn fn;
     bool needs_vector; /* needs draw_line/circle/arc in the renderer */
+    unsigned windows;  /* distinct windows the scene opens over its frames */
 } bench_scene_t;
 
 /* Format the labels that stay the same between frames. Call once at startup. */

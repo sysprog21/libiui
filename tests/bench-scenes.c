@@ -367,16 +367,17 @@ static void scene_vector(iui_context *ctx, unsigned frame)
 
 static const bench_scene_t g_scenes[] = {
     {"settings", "Settings (16 toggles, 4 radios, labels)", scene_settings,
-     false},
+     false, 1},
     {"dashboard", "Dashboard (6 cards, 6 chips, 4 buttons)", scene_dashboard,
-     false},
-    {"form", "Form (8 sliders, 8 checks, 4 buttons)", scene_form, false},
-    {"dialog", "Dialog (confirm overlay, partial screen)", scene_dialog, false},
-    {"mixed", "Mixed (the four scenes in turn)", scene_mixed, false},
-    {"table", "Table (80 right-aligned values)", scene_table, false},
+     false, 1},
+    {"form", "Form (8 sliders, 8 checks, 4 buttons)", scene_form, false, 1},
+    {"dialog", "Dialog (confirm overlay, partial screen)", scene_dialog, false,
+     1},
+    {"mixed", "Mixed (the four scenes in turn)", scene_mixed, false, 4},
+    {"table", "Table (80 right-aligned values)", scene_table, false, 1},
     {"live", "Live (8 bars, 4 sliders, 4 switches; a subset changes)",
-     scene_live, false},
-    {"vector", "Vector (60 arcs, 60 circles)", scene_vector, true},
+     scene_live, false, 1},
+    {"vector", "Vector (60 arcs, 60 circles)", scene_vector, true, 1},
 };
 
 size_t bench_scene_count(void)

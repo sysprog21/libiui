@@ -797,6 +797,8 @@ typedef struct iui_context iui_context;
  *   the header (the @size and @version fields) is refused.
  * - @version is the layout version the application was built with. A version
  *   above IUI_RENDERER_EXT_VERSION is accepted: only the known fields are read.
+ * - @overflowed (version 2) is the drop report of a buffering renderer, see
+ *   the field.
  * - @caps are IUI_RENDERER_CAP_* bits. By default the library infers what the
  *   renderer supports from its callbacks; a capability bit that is set
  *   overrides that inference, a bit that is clear leaves it alone. Bits the
@@ -806,9 +808,16 @@ typedef struct iui_renderer_ext {
     uint32_t size;
     uint32_t version;
     uint64_t caps;
+    /* Optional: report dropped draw work. A renderer that buffers its commands
+     * in fixed storage returns true, and clears its flag, if it had to drop a
+     * command since the last call. The core calls it at the end of every frame,
+     * with the renderer's @user; a true result sets IUI_DETAIL_COMMAND_BUFFER
+     * (see iui_get_status()). NULL = never reports.
+     */
+    bool (*overflowed)(void *user);
 } iui_renderer_ext_t;
 
-#define IUI_RENDERER_EXT_VERSION 1u
+#define IUI_RENDERER_EXT_VERSION 2u
 
 /* Measure and draw text with the vector font of iui_config_t.vector even though
  * the renderer has raster text callbacks. Without iui_config_t.vector the bit
@@ -858,6 +867,8 @@ typedef enum iui_status_detail {
     IUI_DETAIL_UNBALANCED_SCROLL, /* window ended inside a scroll region */
     IUI_DETAIL_UNBALANCED_CLIP,  /* clip pushes and pops differ at window end */
     IUI_DETAIL_UNBALANCED_LAYER, /* input layer leaked at window/frame end */
+    /* IUI_ERR_CAPACITY, added after the values above were assigned */
+    IUI_DETAIL_COMMAND_BUFFER, /* renderer dropped a command (ext) */
 } iui_status_detail_t;
 
 /* Component state enum for standardized widget interaction

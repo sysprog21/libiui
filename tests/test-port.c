@@ -21,8 +21,12 @@
 #include "common.h"
 #include "headless-shm.h"
 #include "headless.h"
+#include "port-cmd.h"
 #include "port-sw.h"
 #include "port.h"
+
+/* The benchmark scenes, as deterministic frames for the equality tests */
+#include "bench-scenes.c"
 
 #ifndef _WIN32
 /* A per-process SHM name with @tag, with no object left under it */
@@ -995,6 +999,601 @@ static void test_sw_surface_pitch_format(void)
     PASS();
 }
 
+/* Command buffer (ports/port-cmd.h) */
+
+/* A renderer that folds every call into a hash, to compare two call streams */
+typedef struct {
+    uint64_t hash;
+    uint32_t calls;
+} call_log_t;
+
+#define LOG_INIT {UINT64_C(14695981039346656037), 0}
+
+static void log_bytes(call_log_t *log, const void *data, size_t size)
+{
+    const uint8_t *p = (const uint8_t *) data;
+    for (size_t i = 0; i < size; i++)
+        log->hash = (log->hash ^ p[i]) * UINT64_C(1099511628211);
+}
+
+static void log_call(call_log_t *log, int kind, const void *a, size_t size)
+{
+    log->calls++;
+    log_bytes(log, &kind, sizeof(kind));
+    log_bytes(log, a, size);
+}
+
+static void log_box(iui_rect_t r, float radius, uint32_t color, void *user)
+{
+    float v[5] = {r.x, r.y, r.width, r.height, radius};
+    log_call(user, 1, v, sizeof(v));
+    log_call(user, 1, &color, sizeof(color));
+}
+
+static void log_text(float x,
+                     float y,
+                     const char *text,
+                     uint32_t color,
+                     void *user)
+{
+    float v[2] = {x, y};
+    log_call(user, 2, v, sizeof(v));
+    log_call(user, 2, text, strlen(text) + 1);
+    log_call(user, 2, &color, sizeof(color));
+}
+
+static void log_clip(uint16_t a, uint16_t b, uint16_t c, uint16_t d, void *user)
+{
+    uint16_t v[4] = {a, b, c, d};
+    log_call(user, 3, v, sizeof(v));
+}
+
+static float log_text_width(const char *text, void *user)
+{
+    (void) user;
+    return 7.f * (float) strlen(text);
+}
+
+static void log_line(float x0,
+                     float y0,
+                     float x1,
+                     float y1,
+                     float w,
+                     uint32_t color,
+                     void *user)
+{
+    float v[5] = {x0, y0, x1, y1, w};
+    log_call(user, 4, v, sizeof(v));
+    log_call(user, 4, &color, sizeof(color));
+}
+
+static void log_circle(float cx,
+                       float cy,
+                       float r,
+                       uint32_t fill,
+                       uint32_t stroke,
+                       float sw,
+                       void *user)
+{
+    float v[4] = {cx, cy, r, sw};
+    uint32_t c[2] = {fill, stroke};
+    log_call(user, 5, v, sizeof(v));
+    log_call(user, 5, c, sizeof(c));
+}
+
+static void log_arc(float cx,
+                    float cy,
+                    float r,
+                    float a0,
+                    float a1,
+                    float w,
+                    uint32_t color,
+                    void *user)
+{
+    float v[6] = {cx, cy, r, a0, a1, w};
+    log_call(user, 6, v, sizeof(v));
+    log_call(user, 6, &color, sizeof(color));
+}
+
+static void log_move(float x, float y, void *user)
+{
+    float v[2] = {x, y};
+    log_call(user, 7, v, sizeof(v));
+}
+
+static void log_line_to(float x, float y, void *user)
+{
+    float v[2] = {x, y};
+    log_call(user, 10, v, sizeof(v));
+}
+
+static void
+log_curve(float a, float b, float c, float d, float e, float f, void *user)
+{
+    float v[6] = {a, b, c, d, e, f};
+    log_call(user, 8, v, sizeof(v));
+}
+
+static void log_stroke(float w, uint32_t color, void *user)
+{
+    log_call(user, 9, &w, sizeof(w));
+    log_call(user, 9, &color, sizeof(color));
+}
+
+static iui_renderer_t log_renderer(call_log_t *log, bool with_text)
+{
+    iui_renderer_t r = {.draw_box = log_box,
+                        .set_clip_rect = log_clip,
+                        .draw_line = log_line,
+                        .draw_circle = log_circle,
+                        .draw_arc = log_arc,
+                        .user = log};
+    if (with_text) {
+        r.draw_text = log_text;
+        r.text_width = log_text_width;
+    }
+    return r;
+}
+
+static const iui_vector_t g_log_vector = {.path_move = log_move,
+                                          .path_line = log_line_to,
+                                          .path_curve = log_curve,
+                                          .path_stroke = log_stroke};
+
+/* Roomy storage for whole scenes: vector text records every glyph point */
+#define CB_TEST_COMMANDS (1u << 17)
+#define CB_TEST_CLIPS 512u
+#define CB_TEST_TEXT (1u << 16)
+
+typedef struct {
+    iui_cmdbuf_t buf;
+    iui_cmd_t *cmds;
+    iui_cmd_clip_t *clips;
+    char *text;
+} cb_storage_t;
+
+static bool cb_storage_open(cb_storage_t *st,
+                            uint32_t cmds,
+                            uint32_t clips,
+                            uint32_t text)
+{
+    st->cmds = calloc(cmds ? cmds : 1, sizeof(*st->cmds));
+    st->clips = calloc(clips ? clips : 1, sizeof(*st->clips));
+    st->text = calloc(text ? text : 1, 1);
+    if (!st->cmds || !st->clips || !st->text)
+        return false;
+    iui_cmdbuf_init(&st->buf, st->cmds, cmds, st->clips, clips, st->text, text);
+    return true;
+}
+
+static void cb_storage_close(cb_storage_t *st)
+{
+    free(st->cmds);
+    free(st->clips);
+    free(st->text);
+}
+
+static iui_context *cb_make_ctx(void **buffer, const iui_config_t *base)
+{
+    *buffer = malloc(iui_min_memory_size());
+    if (!*buffer)
+        return NULL;
+    iui_config_t cfg = *base;
+    cfg.buffer = *buffer;
+    cfg.buffer_size = iui_min_memory_size();
+    cfg.font_height = 16.f;
+    iui_context *ui = iui_init(&cfg);
+    if (!ui) {
+        free(*buffer);
+        *buffer = NULL;
+    }
+    return ui;
+}
+
+#define CB_FRAMES 3u
+
+/* A frame is clean when nothing was dropped, and the buffered context reports
+ * what the direct one does. A scene that opens more windows than the library
+ * holds (IUI_MAX_WINDOWS) loses the extra ones in both alike, and only that is
+ * expected then.
+ */
+static bool cb_frame_clean(const bench_scene_t *sc,
+                           const iui_context *direct,
+                           const iui_context *buffered)
+{
+    iui_status st = iui_get_status(buffered);
+    iui_status_detail_t detail = iui_get_status_detail(buffered);
+    if (st != iui_get_status(direct) || detail != iui_get_status_detail(direct))
+        return false;
+    return st == IUI_OK || (sc->windows > IUI_MAX_WINDOWS &&
+                            st == IUI_ERR_CAPACITY &&
+                            detail == IUI_DETAIL_WINDOWS);
+}
+
+/* Every scene, vector text on the software rasterizer: the framebuffer of a
+ * frame drawn directly equals the one of the same frame recorded and replayed,
+ * for several frames of one context.
+ */
+static void test_cmdbuf_raster_equality(void)
+{
+    TEST(cmdbuf_raster_equality);
+    bench_scenes_init();
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = bench_scene_at(i);
+        iui_port_ctx *direct =
+            g_iui_port.init(BENCH_SCREEN_W, BENCH_SCREEN_H, "cmdbuf-direct");
+        iui_port_ctx *replay =
+            g_iui_port.init(BENCH_SCREEN_W, BENCH_SCREEN_H, "cmdbuf-replay");
+        ASSERT_NOT_NULL(direct);
+        ASSERT_NOT_NULL(replay);
+        g_iui_port.configure(direct);
+        g_iui_port.configure(replay);
+        iui_renderer_t dr = g_iui_port.get_renderer_callbacks(direct);
+        iui_renderer_t rr = g_iui_port.get_renderer_callbacks(replay);
+        const iui_vector_t *dv = g_iui_port.get_vector_callbacks(direct);
+        const iui_vector_t *rv = g_iui_port.get_vector_callbacks(replay);
+        ASSERT_NOT_NULL(iui_headless_get_framebuffer(direct));
+
+        cb_storage_t st;
+        ASSERT_TRUE(cb_storage_open(&st, CB_TEST_COMMANDS, CB_TEST_CLIPS,
+                                    CB_TEST_TEXT));
+        iui_cmdbuf_wrap(&st.buf, &rr, rv);
+        void *b1, *b2;
+        iui_context *u1 =
+            cb_make_ctx(&b1, &(iui_config_t) {.renderer = dr, .vector = dv});
+        iui_context *u2 =
+            cb_make_ctx(&b2, &(iui_config_t) {.renderer = st.buf.renderer,
+                                              .vector = st.buf.vector_ops});
+        ASSERT_NOT_NULL(u1);
+        ASSERT_NOT_NULL(u2);
+        iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+        ASSERT_TRUE(iui_set_renderer_ext(u2, &ext));
+
+        int width, height;
+        iui_headless_get_framebuffer_size(direct, &width, &height);
+        size_t bytes =
+            iui_headless_get_framebuffer_stride(direct) * (size_t) height;
+        bool same = true, status_ok = true, used = false;
+        for (unsigned frame = 0; frame < CB_FRAMES && same; frame++) {
+            g_iui_port.begin_frame(direct);
+            g_iui_port.begin_frame(replay);
+            sc->fn(u1, frame);
+            iui_cmdbuf_reset(&st.buf);
+            sc->fn(u2, frame);
+            status_ok = status_ok && cb_frame_clean(sc, u1, u2) &&
+                        st.buf.dropped_total == 0;
+            used = used || st.buf.cmd_count > 0;
+            /* Replay after the frame, with the port's own callbacks */
+            iui_cmdbuf_replay(&st.buf, &rr, rv);
+            same = memcmp(iui_headless_get_framebuffer(direct),
+                          iui_headless_get_framebuffer(replay), bytes) == 0;
+        }
+        if (g_verbose)
+            printf("\n    %-9s %6u commands %3u clips %5u text bytes (%zu B)",
+                   sc->name, st.buf.cmd_peak, st.buf.clip_peak,
+                   st.buf.text_peak, iui_cmdbuf_peak_bytes(&st.buf));
+        free(b1);
+        free(b2);
+        cb_storage_close(&st);
+        g_iui_port.shutdown(direct);
+        g_iui_port.shutdown(replay);
+        if (!used || !status_ok || !same) {
+            printf("  [scene %s] used=%d status_ok=%d same=%d\n", sc->name,
+                   used, status_ok, same);
+            FAIL("buffered frame differs from direct frame");
+            return;
+        }
+    }
+    PASS();
+}
+
+/* The same with a renderer that has raster text: the call streams (box, text,
+ * clip, line, circle, arc) are identical, in order and in every argument.
+ */
+static void test_cmdbuf_call_stream_equality(void)
+{
+    TEST(cmdbuf_call_stream_equality);
+    bench_scenes_init();
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = bench_scene_at(i);
+        call_log_t direct_log = LOG_INIT;
+        call_log_t replay_log = direct_log;
+        iui_renderer_t dr = log_renderer(&direct_log, true);
+        iui_renderer_t rr = log_renderer(&replay_log, true);
+        cb_storage_t st;
+        ASSERT_TRUE(cb_storage_open(&st, CB_TEST_COMMANDS, CB_TEST_CLIPS,
+                                    CB_TEST_TEXT));
+        iui_cmdbuf_wrap(&st.buf, &rr, &g_log_vector);
+        void *b1, *b2;
+        iui_context *u1 = cb_make_ctx(
+            &b1, &(iui_config_t) {.renderer = dr, .vector = &g_log_vector});
+        iui_context *u2 =
+            cb_make_ctx(&b2, &(iui_config_t) {.renderer = st.buf.renderer,
+                                              .vector = st.buf.vector_ops});
+        ASSERT_NOT_NULL(u1);
+        ASSERT_NOT_NULL(u2);
+        iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+        ASSERT_TRUE(iui_set_renderer_ext(u2, &ext));
+        bool ok = true, text_seen = false;
+        for (unsigned frame = 0; frame < CB_FRAMES; frame++) {
+            sc->fn(u1, frame);
+            iui_cmdbuf_reset(&st.buf);
+            sc->fn(u2, frame);
+            ok = ok && cb_frame_clean(sc, u1, u2) && st.buf.dropped_total == 0;
+            /* Any frame may hold the text: a dropped window leaves none */
+            for (uint32_t c = 0; c < st.buf.cmd_count; c++)
+                text_seen = text_seen || st.buf.cmds[c].kind == IUI_CMD_TEXT;
+            iui_cmdbuf_replay(&st.buf, &rr, &g_log_vector);
+        }
+        bool same = direct_log.hash == replay_log.hash &&
+                    direct_log.calls == replay_log.calls;
+        free(b1);
+        free(b2);
+        cb_storage_close(&st);
+        if (!ok || !same || direct_log.calls == 0 || !text_seen) {
+            printf("  [scene %s] ok=%d same=%d calls=%u text=%d\n", sc->name,
+                   ok, same, direct_log.calls, text_seen);
+            FAIL("recorded call stream differs from the direct one");
+            return;
+        }
+    }
+    PASS();
+}
+
+/* Replay is repeatable and leaves the buffer as it was, so each band of a frame
+ * sees the same commands
+ */
+static void test_cmdbuf_replay_repeatable(void)
+{
+    TEST(cmdbuf_replay_repeatable);
+    call_log_t first = LOG_INIT;
+    call_log_t second = first;
+    iui_renderer_t r1 = log_renderer(&first, true);
+    iui_renderer_t r2 = log_renderer(&second, true);
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, 64, 8, 256));
+    iui_cmdbuf_wrap(&st.buf, &r1, NULL);
+    ASSERT_TRUE(st.buf.vector_ops == NULL);
+    st.buf.renderer.set_clip_rect(1, 2, 3, 4, &st.buf);
+    st.buf.renderer.draw_box((iui_rect_t) {1, 2, 3, 4}, 2.f, 0x80112233,
+                             &st.buf);
+    st.buf.renderer.draw_text(5.f, 6.f, "hello", 0xFF000000, &st.buf);
+    ASSERT_TRUE(iui_cmdbuf_replay(&st.buf, &r1, NULL));
+    ASSERT_TRUE(iui_cmdbuf_replay(&st.buf, &r2, NULL));
+    ASSERT_EQ(first.calls, second.calls);
+    ASSERT_TRUE(first.hash == second.hash);
+    ASSERT_EQ(st.buf.cmd_count, 3u);
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    cb_storage_close(&st);
+    PASS();
+}
+
+/* Each table has its own limit; an over-full one drops the call, and the drop
+ * is reported once
+ */
+static void test_cmdbuf_table_limits(void)
+{
+    TEST(cmdbuf_table_limits);
+    call_log_t log = LOG_INIT;
+    iui_renderer_t real = log_renderer(&log, true);
+    cb_storage_t st;
+
+    /* Commands: the third call does not fit */
+    ASSERT_TRUE(cb_storage_open(&st, 2, 8, 256));
+    iui_cmdbuf_wrap(&st.buf, &real, NULL);
+    for (int i = 0; i < 3; i++)
+        st.buf.renderer.draw_box((iui_rect_t) {0, 0, 1, 1}, 0.f, 1, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 2u);
+    ASSERT_TRUE(iui_cmdbuf_take_overflow(&st.buf));
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    cb_storage_close(&st);
+
+    /* Clips: a repeated rectangle costs a command but no table entry; a new
+     * one past the limit is dropped
+     */
+    ASSERT_TRUE(cb_storage_open(&st, 16, 2, 256));
+    iui_cmdbuf_wrap(&st.buf, &real, NULL);
+    st.buf.renderer.set_clip_rect(0, 0, 9, 9, &st.buf);
+    st.buf.renderer.set_clip_rect(0, 0, 9, 9, &st.buf);
+    st.buf.renderer.set_clip_rect(1, 1, 9, 9, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 3u);
+    ASSERT_EQ(st.buf.clip_count, 2u);
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    st.buf.renderer.set_clip_rect(2, 2, 9, 9, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 3u);
+    ASSERT_EQ(st.buf.clip_count, 2u);
+    ASSERT_TRUE(iui_cmdbuf_take_overflow(&st.buf));
+    /* a known rectangle is still accepted */
+    st.buf.renderer.set_clip_rect(1, 1, 9, 9, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 4u);
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    cb_storage_close(&st);
+
+    /* Text bytes: "abc" takes 4 with its terminator, so a second does not fit
+     * in 6 and takes no command either
+     */
+    ASSERT_TRUE(cb_storage_open(&st, 16, 8, 6));
+    iui_cmdbuf_wrap(&st.buf, &real, NULL);
+    st.buf.renderer.draw_text(0.f, 0.f, "abc", 1, &st.buf);
+    st.buf.renderer.draw_text(0.f, 0.f, "abc", 1, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 1u);
+    ASSERT_EQ(st.buf.text_len, 4u);
+    ASSERT_TRUE(iui_cmdbuf_take_overflow(&st.buf));
+    st.buf.renderer.draw_text(0.f, 0.f, "a", 1, &st.buf);
+    ASSERT_EQ(st.buf.text_len, 6u);
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    iui_cmdbuf_reset(&st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 0u);
+    ASSERT_EQ(st.buf.text_len, 0u);
+    ASSERT_EQ(st.buf.text_peak, 6u);
+    cb_storage_close(&st);
+
+    /* A path is kept whole or not at all: the command table has room for the
+     * move and the line of the path, not for its stroke
+     */
+    const iui_vector_t *vec = &g_log_vector;
+    ASSERT_TRUE(cb_storage_open(&st, 3, 2, 8));
+    iui_cmdbuf_wrap(&st.buf, &real, vec);
+    st.buf.renderer.draw_box((iui_rect_t) {0, 0, 1, 1}, 0.f, 1, &st.buf);
+    st.buf.vector_ops->path_move(0.f, 0.f, &st.buf);
+    st.buf.vector_ops->path_line(1.f, 1.f, &st.buf);
+    st.buf.vector_ops->path_stroke(1.f, 2, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 1u);
+    ASSERT_TRUE(iui_cmdbuf_take_overflow(&st.buf));
+    /* the next path is recorded whole once there is room */
+    iui_cmdbuf_reset(&st.buf);
+    st.buf.vector_ops->path_move(0.f, 0.f, &st.buf);
+    st.buf.vector_ops->path_line(1.f, 1.f, &st.buf);
+    st.buf.vector_ops->path_stroke(1.f, 2, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 3u);
+    ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+    /* a path that overflows at its second point drops the rest, the stroke
+     * included, and the following path starts clean
+     */
+    iui_cmdbuf_reset(&st.buf);
+    st.buf.renderer.draw_box((iui_rect_t) {0, 0, 1, 1}, 0.f, 1, &st.buf);
+    st.buf.vector_ops->path_move(0.f, 0.f, &st.buf);
+    st.buf.vector_ops->path_line(1.f, 1.f, &st.buf);
+    st.buf.vector_ops->path_line(2.f, 2.f, &st.buf);
+    st.buf.vector_ops->path_stroke(1.f, 2, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 1u);
+    iui_cmdbuf_reset(&st.buf);
+    iui_cmdbuf_take_overflow(&st.buf);
+    st.buf.vector_ops->path_move(0.f, 0.f, &st.buf);
+    st.buf.vector_ops->path_stroke(1.f, 2, &st.buf);
+    ASSERT_EQ(st.buf.cmd_count, 2u);
+    cb_storage_close(&st);
+    ASSERT_EQ(iui_cmdbuf_bytes(UINT32_MAX, UINT32_MAX, UINT32_MAX) >=
+                  (size_t) UINT32_MAX,
+              1);
+
+    /* No storage: everything is dropped, nothing is written */
+    iui_cmdbuf_t none;
+    iui_cmdbuf_init(&none, NULL, 9, NULL, 9, NULL, 9);
+    iui_cmdbuf_wrap(&none, &real, NULL);
+    none.renderer.draw_box((iui_rect_t) {0, 0, 1, 1}, 0.f, 1, &none);
+    none.renderer.set_clip_rect(0, 0, 1, 1, &none);
+    none.renderer.draw_text(0.f, 0.f, "x", 1, &none);
+    ASSERT_EQ(none.cmd_count, 0u);
+    ASSERT_TRUE(iui_cmdbuf_take_overflow(&none));
+    PASS();
+}
+
+/* The recorder offers only what the renderer it wraps offers, so the core
+ * takes the same paths
+ */
+static void test_cmdbuf_mirrors_capabilities(void)
+{
+    TEST(cmdbuf_mirrors_capabilities);
+    iui_cmdbuf_t cb;
+    iui_cmdbuf_init(&cb, NULL, 0, NULL, 0, NULL, 0);
+    iui_renderer_t bare = {.draw_box = log_box, .set_clip_rect = log_clip};
+    iui_cmdbuf_wrap(&cb, &bare, &g_log_vector);
+    ASSERT_NOT_NULL(cb.renderer.draw_box);
+    ASSERT_NOT_NULL(cb.renderer.set_clip_rect);
+    ASSERT_TRUE(cb.renderer.draw_text == NULL);
+    ASSERT_TRUE(cb.renderer.text_width == NULL);
+    ASSERT_TRUE(cb.renderer.draw_line == NULL);
+    ASSERT_TRUE(cb.renderer.draw_circle == NULL);
+    ASSERT_TRUE(cb.renderer.draw_arc == NULL);
+    ASSERT_TRUE(cb.renderer.user == &cb);
+    ASSERT_NOT_NULL(cb.vector_ops);
+    PASS();
+}
+
+/* A frame that does not fit reports through iui_get_status() at the frame's
+ * end, the replay still draws what was kept, and the next frame starts clean
+ */
+static void test_cmdbuf_overflow_reaches_status(void)
+{
+    TEST(cmdbuf_overflow_reaches_status);
+    bench_scenes_init();
+    const bench_scene_t *sc = bench_scene_find("settings");
+    ASSERT_NOT_NULL(sc);
+    call_log_t log = LOG_INIT;
+    iui_renderer_t real = log_renderer(&log, true);
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, 16, 4, 64));
+    iui_cmdbuf_wrap(&st.buf, &real, NULL);
+    void *buffer;
+    iui_context *ui =
+        cb_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer});
+    ASSERT_NOT_NULL(ui);
+    iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+    ASSERT_TRUE(iui_set_renderer_ext(ui, &ext));
+
+    iui_cmdbuf_reset(&st.buf);
+    sc->fn(ui, 0);
+    ASSERT_EQ(iui_get_status(ui), IUI_ERR_CAPACITY);
+    ASSERT_EQ(iui_get_status_detail(ui), IUI_DETAIL_COMMAND_BUFFER);
+    ASSERT_EQ(st.buf.cmd_count, 16u);
+    ASSERT_TRUE(st.buf.dropped_total > 0);
+    iui_cmdbuf_replay(&st.buf, &real, NULL);
+    ASSERT_TRUE(log.calls > 0);
+
+    /* An empty window fits: the flag was taken, so the status is clear */
+    iui_cmdbuf_reset(&st.buf);
+    iui_begin_frame(ui, 0.016f);
+    iui_end_frame(ui);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+
+    /* Without the extension nothing is reported: the buffer is the port's */
+    ASSERT_TRUE(iui_set_renderer_ext(ui, NULL));
+    iui_cmdbuf_reset(&st.buf);
+    sc->fn(ui, 1);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    free(buffer);
+    cb_storage_close(&st);
+    PASS();
+}
+
+/* The default capacities hold a small frame (a dialog over a scrim) and
+ * report nothing, and the storage they need is what iui_cmdbuf_bytes() says
+ */
+static void test_cmdbuf_default_capacities(void)
+{
+    TEST(cmdbuf_default_capacities);
+    bench_scenes_init();
+    const bench_scene_t *sc = bench_scene_find("dialog");
+    ASSERT_NOT_NULL(sc);
+    call_log_t log = LOG_INIT;
+    iui_renderer_t real = log_renderer(&log, true);
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, IUI_CMD_BUF_COMMANDS, IUI_CMD_BUF_CLIPS,
+                                IUI_CMD_BUF_TEXT_BYTES));
+    ASSERT_EQ(iui_cmdbuf_bytes(IUI_CMD_BUF_COMMANDS, IUI_CMD_BUF_CLIPS,
+                               IUI_CMD_BUF_TEXT_BYTES),
+              IUI_CMD_BUF_COMMANDS * sizeof(iui_cmd_t) +
+                  IUI_CMD_BUF_CLIPS * sizeof(iui_cmd_clip_t) +
+                  IUI_CMD_BUF_TEXT_BYTES);
+    iui_cmdbuf_wrap(&st.buf, &real, &g_log_vector);
+    void *buffer;
+    iui_context *ui =
+        cb_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer,
+                                              .vector = st.buf.vector_ops});
+    ASSERT_NOT_NULL(ui);
+    iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+    ASSERT_TRUE(iui_set_renderer_ext(ui, &ext));
+    sc->fn(ui, 0);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    ASSERT_TRUE(st.buf.cmd_count > 0);
+    ASSERT_TRUE(st.buf.cmd_peak <= IUI_CMD_BUF_COMMANDS);
+    free(buffer);
+    cb_storage_close(&st);
+    PASS();
+}
+
+static void run_cmdbuf_tests(void)
+{
+    test_cmdbuf_default_capacities();
+    test_cmdbuf_raster_equality();
+    test_cmdbuf_call_stream_equality();
+    test_cmdbuf_replay_repeatable();
+    test_cmdbuf_table_limits();
+    test_cmdbuf_mirrors_capabilities();
+    test_cmdbuf_overflow_reaches_status();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
@@ -1019,5 +1618,6 @@ void run_port_tests(void)
     test_port_key_queue();
     test_port_left_edge_positions();
     test_port_press_after_text();
+    run_cmdbuf_tests();
     SECTION_END();
 }

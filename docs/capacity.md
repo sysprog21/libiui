@@ -56,6 +56,9 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | `DIALOG_CACHED_WIDTHS` | `src/dialog.c` `ov_dialog_begin` | labels past the eighth are measured again | unchanged | eviction | `test_capacity_dialog_label` |
 | `IUI_SEARCH_QUERY_SIZE` | `iui_search_view_state.query` | typing stops at the buffer end | unchanged: a user input limit, not an application error | eviction | `test_search_query_limit_is_not_an_error` |
 | `IUI_MD3_MAX_TRACKED` | `src/internal.h` MD3 runtime validation (`IUI_MD3_RUNTIME_VALIDATION` builds only) | past it a component is still checked and counted, but its record is not kept | unchanged: a diagnostic table, no UI work is lost | eviction | `test_md3_tracking_limit_is_not_an_error` |
+| `IUI_CMD_BUF_COMMANDS` (default 1024, a port-side size) | `ports/port-cmd.h` command table | the call is dropped, later calls still record | the port reports through `iui_renderer_ext_t.overflowed` (see below): `IUI_DETAIL_COMMAND_BUFFER` | error | `test_cmdbuf_overflow_reaches_status` |
+| `IUI_CMD_BUF_CLIPS` (default 32) | `ports/port-cmd.h` clip table (distinct rectangles) | a new rectangle is dropped with its clip call | same | error | `test_cmdbuf_table_limits` |
+| `IUI_CMD_BUF_TEXT_BYTES` (default 4096) | `ports/port-cmd.h` text table | a text that does not fit is dropped | same | error | `test_cmdbuf_table_limits` |
 | `IUI_PORT_KEY_QUEUE_SIZE` | `ports/port.h` key queue (port side, no context) | `iui_port_key_queue_push()` returns false, the key is dropped | unchanged: the port sees the return value; the core has no hook for it | error | `test_port_key_queue` |
 
 ## Presets and Kconfig capacities
@@ -262,6 +265,42 @@ The software port (`ports/port-sw.h`, used by `headless.c`, `sdl2.c` and
 Tests: `test_path_overflow_flag` (the flag), `test_sw_surface_path_overflow`
 (the surface callbacks) and `test_path_overflow_reaches_status` (the headless
 port through the core to `IUI_DETAIL_PATH_POINTS`).
+
+## Command buffer
+
+`ports/port-cmd.h` is a port-side recorder: it stands in for the renderer and
+the vector font callbacks while a frame is built, and replays the recorded
+calls later into the real ones, as often as needed (once per band, for
+example). The replay draws what direct rendering would have drawn, byte for
+byte; `test_cmdbuf_raster_equality` compares the framebuffers of every benchmark
+scene and `test_cmdbuf_call_stream_equality` the calls of a renderer with raster
+text.
+
+The caller provides the storage and it is not part of the context, so it is
+not in `iui_get_memory_stats()`; `iui_cmdbuf_bytes()` and
+`iui_cmdbuf_peak_bytes()` report it. There are three capacities, each with its
+own behavior when full (the call is dropped, recording goes on, and nothing is
+flushed early, so every replay sees every kept command):
+
+- `IUI_CMD_BUF_COMMANDS` (default 1024), 36 bytes each. A frame with vector
+  text records every glyph point: measured at 480x800 a frame needs 600 to
+  5,000 commands (dialog 614, dashboard 2,280, table 5,034), so give a
+  vector-text port more than the default. A frame of boxes, lines and raster
+  text needs far fewer.
+- `IUI_CMD_BUF_CLIPS` (default 32): distinct clip rectangles; a repeated one
+  costs a command but no entry. Dropping a clip call leaves the earlier clip in
+  force for the calls after it.
+- `IUI_CMD_BUF_TEXT_BYTES` (default 4096): copies of raster-text strings with
+  their terminator. Vector text does not use it.
+
+A port registers the drop report with `iui_set_renderer_ext()` (version 2 of
+`iui_renderer_ext_t`, field `overflowed`, ready made by
+`iui_cmdbuf_renderer_ext()`). The core calls it at the end of every frame and
+records `IUI_ERR_CAPACITY` / `IUI_DETAIL_COMMAND_BUFFER`; without it the
+buffer is the port's own business and nothing is reported. The flag is taken by
+the report, so the next frame starts clean.
+
+Not done here: a pass that merges adjacent boxes, and the bands themselves.
 
 ## Presenting ports: framebuffer memory
 

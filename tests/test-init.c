@@ -320,12 +320,13 @@ static void test_text_width_vec_edge_cases(void)
 static void test_renderer_ext_layout(void)
 {
     TEST(renderer_ext_layout);
-    ASSERT_EQ(sizeof(iui_renderer_ext_t), 16u);
+    ASSERT_TRUE(sizeof(iui_renderer_ext_t) >= 16u + sizeof(void *));
     ASSERT_EQ(_Alignof(iui_renderer_ext_t), _Alignof(uint64_t));
     ASSERT_EQ(offsetof(iui_renderer_ext_t, size), 0u);
     ASSERT_EQ(offsetof(iui_renderer_ext_t, version), 4u);
     ASSERT_EQ(offsetof(iui_renderer_ext_t, caps), 8u);
-    ASSERT_EQ(IUI_RENDERER_EXT_VERSION, 1u);
+    ASSERT_EQ(offsetof(iui_renderer_ext_t, overflowed), 16u);
+    ASSERT_EQ(IUI_RENDERER_EXT_VERSION, 2u);
     PASS();
 }
 
@@ -343,6 +344,12 @@ vec_nop_curve(float a, float b, float c, float d, float e, float f, void *user)
 static void vec_nop_stroke(float width, uint32_t color, void *user)
 {
     (void) width, (void) color, (void) user;
+}
+
+static bool vec_nop_hook(void *user)
+{
+    (void) user;
+    return false;
 }
 
 /* NULL context or extension, a size below the header, unknown bits and a newer
@@ -406,6 +413,22 @@ static void test_renderer_ext_contract(void)
     small.size = sizeof(small);
     ASSERT_TRUE(iui_set_renderer_ext(ctx, &small));
     ASSERT_EQ(ctx->renderer_caps, 0u);
+
+    /* The drop report is read only when it lies whole within the size, and is
+     * cleared by NULL like the capabilities
+     */
+    iui_renderer_ext_t hook = {.size = sizeof(hook),
+                               .version = IUI_RENDERER_EXT_VERSION,
+                               .overflowed = vec_nop_hook};
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &hook));
+    ASSERT_TRUE(ctx->renderer_overflowed == vec_nop_hook);
+    hook.size = offsetof(iui_renderer_ext_t, overflowed);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &hook));
+    ASSERT_TRUE(ctx->renderer_overflowed == NULL);
+    hook.size = sizeof(hook);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &hook));
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
+    ASSERT_TRUE(ctx->renderer_overflowed == NULL);
 
     /* The library keeps a copy, not the pointer */
     iui_renderer_ext_t temp = ext;

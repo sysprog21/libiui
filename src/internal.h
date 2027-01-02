@@ -538,6 +538,7 @@ struct iui_context {
     /* COLD PATH - Typography and Token Systems */
     const iui_vector_t *vector;
     uint64_t renderer_caps; /* IUI_RENDERER_CAP_* set by iui_set_renderer_ext */
+    bool (*renderer_overflowed)(void *user); /* ext drop report, or NULL */
     iui_typography_scale typography;
     iui_shape_tokens shapes;
     iui_spacing_tokens spacing;
