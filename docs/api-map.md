@@ -120,6 +120,23 @@ if (!iui_set_renderer_ext(ctx, &ext))
     puts("extension refused: size below the header");
 ```
 
+### `iui_get_memory_stats`
+
+Context bytes by category and the high-water mark of each fixed table, optionally restarting the marks.
+
+```c
+bool iui_get_memory_stats(iui_context *ctx, iui_memory_stats_t *out, bool reset);
+```
+
+```c
+/* after some frames: how full did the fixed tables get? */
+iui_memory_stats_t stats;
+if (iui_get_memory_stats(ctx, &stats, false))
+    printf("focusable widgets: peak %u of %u\n",
+           (unsigned) stats.focus_widgets.peak,
+           (unsigned) stats.focus_widgets.capacity);
+```
+
 ### `iui_begin_frame`
 
 Start a frame and clear the status.

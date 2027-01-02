@@ -140,6 +140,7 @@ bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
         return false;
     }
 
+    iui_mark(&ctx->marks.box_depth, ctx->box_depth + 1);
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth++];
     e->config = *config;
     e->child_index = 0;

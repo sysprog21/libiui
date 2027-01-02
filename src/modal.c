@@ -124,6 +124,8 @@ static int modal_renew(iui_context *ctx,
         };
     }
     m->stack[slot].renewed = true;
+    /* Every frame an open owner is renewed, so a reset of the marks sees it */
+    iui_mark(&ctx->marks.modal_depth, m->depth);
     return slot;
 }
 

@@ -174,6 +174,296 @@ static void test_text_width_without_cache(void)
     PASS();
 }
 
+/* Each byte of the context is in one category: the listed members do not
+ * overlap, and the categories sum to the context size the application
+ * allocates
+ */
+static void test_memory_categories_sum(void)
+{
+    TEST(memory_categories_sum);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_memory_stats_t stats;
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.core + stats.text_cache + stats.focus_tables +
+                  stats.layer_stacks + stats.windows + stats.other,
+              iui_min_memory_size());
+
+    /* The accounted members are disjoint byte ranges of the context */
+    struct {
+        size_t begin, end;
+    } range[32];
+    size_t n = 0;
+    size_t listed = 0;
+#define RANGE(category, member)                                  \
+    do {                                                         \
+        if (n < sizeof(range) / sizeof(range[0])) {              \
+            range[n].begin = offsetof(iui_context, member);      \
+            range[n].end = range[n].begin + sizeof(ctx->member); \
+        }                                                        \
+        listed += sizeof(ctx->member);                           \
+        n++;                                                     \
+    } while (0);
+    IUI_CONTEXT_ACCOUNTED(RANGE)
+#undef RANGE
+    ASSERT_TRUE(n <= sizeof(range) / sizeof(range[0]));
+    for (size_t i = 0; i < n; i++)
+        for (size_t j = i + 1; j < n; j++)
+            ASSERT_TRUE(range[i].end <= range[j].begin ||
+                        range[j].end <= range[i].begin);
+    ASSERT_EQ(stats.core, sizeof(iui_context) - listed);
+
+    /* What is not in a named category is the core; it is not empty */
+    ASSERT_TRUE(stats.core > 0);
+    ASSERT_TRUE(stats.windows >= IUI_MAX_WINDOWS * sizeof(iui_window));
+    ASSERT_TRUE(stats.other >= IUI_STRING_BUFFER_SIZE);
+#if IUI_TEXT_CACHE_SIZE == 0
+    ASSERT_EQ(stats.text_cache, 0u);
+#else
+    ASSERT_TRUE(stats.text_cache > 0);
+#endif
+
+    ASSERT_FALSE(iui_get_memory_stats(NULL, &stats, false));
+    ASSERT_FALSE(iui_get_memory_stats(ctx, NULL, false));
+    free(buffer);
+    PASS();
+}
+
+/* A known workload reaches exact marks; reset restarts them from zero (not from
+ * the fill in use), and a fresh context starts at zero
+ */
+static void test_memory_high_water_marks(void)
+{
+    TEST(memory_high_water_marks);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_memory_stats_t stats;
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.windows_used.peak, 0u);
+    ASSERT_EQ(stats.box_depth.peak, 0u);
+    ASSERT_EQ(stats.focus_widgets.peak, 0u);
+    ASSERT_EQ(stats.windows_used.capacity, (uint32_t) IUI_MAX_WINDOWS);
+    ASSERT_EQ(stats.box_depth.capacity, (uint32_t) IUI_MAX_BOX_DEPTH);
+    ASSERT_EQ(stats.id_depth.capacity, (uint32_t) IUI_ID_STACK_SIZE);
+
+#define MIN_OF(a, b) ((a) < (b) ? (a) : (b))
+    enum {
+        WINDOWS = MIN_OF(2, IUI_MAX_WINDOWS),
+        BOXES = MIN_OF(2, IUI_MAX_BOX_DEPTH),
+        IDS = MIN_OF(3, IUI_ID_STACK_SIZE),
+        CLIPS = MIN_OF(2, IUI_CLIP_STACK_SIZE - 1),
+        BUTTONS = MIN_OF(3, IUI_MAX_FOCUSABLE_WIDGETS),
+    };
+    /* Two windows, two nested boxes, three nested IDs, two clips, three
+     * buttons in the first frame, one in the next
+     */
+    iui_box_config_t box = {.child_count = 1};
+    for (int frame = 0; frame < 2; frame++) {
+        iui_begin_frame(ctx, 1.f / 60.f);
+        ASSERT_TRUE(iui_begin_window(ctx, "A", 0, 0, 300, 300, 0));
+        if (frame == 0) {
+            for (int i = 0; i < BOXES; i++) {
+                ASSERT_TRUE(iui_box_begin(ctx, &box));
+                iui_box_next(ctx);
+            }
+            for (int i = 0; i < IDS; i++)
+                ASSERT_TRUE(iui_push_id(ctx, &i, sizeof(i)));
+            for (int i = 0; i < IDS; i++)
+                iui_pop_id(ctx);
+            for (int i = 0; i < CLIPS; i++)
+                ASSERT_TRUE(iui_push_clip(
+                    ctx, (iui_rect_t) {0, 0, 50.f - i, 50.f - i}));
+            for (int i = 0; i < CLIPS; i++)
+                iui_pop_clip(ctx);
+            for (int i = 0; i < BOXES; i++)
+                iui_box_end(ctx);
+            for (int i = 0; i < BUTTONS; i++) {
+                char label[8];
+                snprintf(label, sizeof(label), "B%d", i);
+                iui_button(ctx, &(iui_button_options) {.label = label});
+                iui_newline(ctx);
+            }
+        } else {
+            iui_button(ctx, &(iui_button_options) {.label = "B0"});
+        }
+        iui_end_window(ctx);
+        if (frame == 0 && WINDOWS > 1) {
+            ASSERT_TRUE(iui_begin_window(ctx, "B", 0, 0, 100, 100, 0));
+            iui_end_window(ctx);
+        }
+        iui_end_frame(ctx);
+        ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+    }
+
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.windows_used.peak, (uint32_t) WINDOWS);
+    ASSERT_EQ(stats.box_depth.peak, (uint32_t) BOXES);
+    ASSERT_EQ(stats.id_depth.peak, (uint32_t) IDS);
+    ASSERT_EQ(stats.clip_depth.peak,
+              (uint32_t) CLIPS + 1u); /* + the window's */
+    ASSERT_EQ(stats.focus_widgets.peak, (uint32_t) BUTTONS);
+    ASSERT_TRUE(stats.frame_ids.peak >= (uint32_t) BUTTONS);
+
+    /* Reading does not lower the marks; a frame does not either */
+    iui_memory_stats_t again;
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &again, true));
+    ASSERT_EQ(memcmp(&stats, &again, sizeof(stats)), 0);
+
+    /* After the reset the marks restart from zero, except the window table,
+     * which only grows
+     */
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.box_depth.peak, 0u);
+    ASSERT_EQ(stats.id_depth.peak, 0u);
+    ASSERT_EQ(stats.clip_depth.peak, 0u);
+    ASSERT_EQ(stats.focus_widgets.peak, 0u);
+    ASSERT_EQ(stats.windows_used.peak, (uint32_t) WINDOWS);
+
+    /* And they count again from there */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "A", 0, 0, 300, 300, 0));
+    iui_button(ctx, &(iui_button_options) {.label = "B0"});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.focus_widgets.peak, 1u);
+    free(buffer);
+    PASS();
+}
+
+/* A table past its capacity is refused, and its mark stops at the capacity */
+static void test_memory_mark_stops_at_capacity(void)
+{
+    TEST(memory_mark_stops_at_capacity);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ctx, "A", 0, 0, 300, 300, 0));
+    for (int i = 0; i < IUI_ID_STACK_SIZE + 2; i++)
+        iui_push_id(ctx, &i, sizeof(i));
+    iui_memory_stats_t stats;
+    ASSERT_TRUE(iui_get_memory_stats(ctx, &stats, false));
+    ASSERT_EQ(stats.id_depth.peak, stats.id_depth.capacity);
+    ASSERT_EQ(iui_get_status(ctx), IUI_ERR_CAPACITY);
+    for (int i = 0; i < IUI_ID_STACK_SIZE; i++)
+        iui_pop_id(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* Bytes of state that one widget, window or table entry costs. The table in
+ * docs/capacity.md must list (checked for the default capacities only) these
+ * numbers.
+ */
+typedef struct {
+    const char *name;
+    size_t bytes;
+} cost_row;
+
+#define STATE_COST(type) {#type, sizeof(type)}
+#define MEMBER_COST(name, member) {name, sizeof(((iui_context *) 0)->member[0])}
+static const cost_row cost_rows[] = {
+    {"iui_window", sizeof(iui_window)},
+    {"focusable widget", sizeof(((iui_context *) 0)->focus_order[0]) +
+                             sizeof(((iui_context *) 0)->focus_keys[0]) +
+                             sizeof(((iui_context *) 0)->focus_windows[0])},
+    MEMBER_COST("frame ID slot", frame_ids),
+    MEMBER_COST("clip stack entry", clip.stack),
+    MEMBER_COST("ID stack entry", id_stack),
+    MEMBER_COST("box stack entry", box_stack),
+    MEMBER_COST("modal stack entry", modal.stack),
+    STATE_COST(iui_edit_state),
+    STATE_COST(iui_range_slider_state),
+    STATE_COST(iui_snackbar_state),
+    STATE_COST(iui_scroll_state),
+    STATE_COST(iui_menu_state),
+    STATE_COST(iui_dialog_state),
+    STATE_COST(iui_date_picker_state),
+    STATE_COST(iui_time_picker_state),
+    STATE_COST(iui_fullscreen_dialog_state),
+    STATE_COST(iui_search_view_state),
+    STATE_COST(iui_table_state),
+    STATE_COST(iui_nav_rail_state),
+    STATE_COST(iui_nav_bar_state),
+    STATE_COST(iui_nav_drawer_state),
+    STATE_COST(iui_side_sheet_state),
+    STATE_COST(iui_carousel_state),
+    STATE_COST(iui_bottom_sheet_state),
+    STATE_COST(iui_bottom_app_bar_state),
+};
+
+#if defined(CONTEXT_BUDGET) && CONTEXT_BUDGET == 16384u
+/* The rows of the cost table in docs/capacity.md, between its markers: each is
+ * "- `name`: bytes" and must match the row of the same name above
+ */
+static void test_memory_cost_table_matches_doc(void)
+{
+    TEST(memory_cost_table_matches_doc);
+    if (sizeof(void *) != 8) {
+        printf("(the table is for 64-bit pointers) ");
+        PASS();
+        return;
+    }
+    FILE *f = fopen("docs/capacity.md", "r");
+    if (!f) {
+        printf("(docs/capacity.md not found: run from the repository root) ");
+        PASS();
+        return;
+    }
+    size_t rows = sizeof(cost_rows) / sizeof(cost_rows[0]);
+    bool seen[sizeof(cost_rows) / sizeof(cost_rows[0])] = {false};
+    char line[256];
+    bool inside = false;
+    int bad = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "<!-- cost-table -->")) {
+            inside = true;
+            continue;
+        }
+        if (strstr(line, "<!-- /cost-table -->"))
+            break;
+        char name[64];
+        unsigned long bytes;
+        if (!inside || sscanf(line, "- `%63[^`]`: %lu", name, &bytes) != 2)
+            continue;
+        bool found = false;
+        for (size_t i = 0; i < rows; i++) {
+            if (strcmp(cost_rows[i].name, name))
+                continue;
+            found = seen[i] = true;
+            if (cost_rows[i].bytes != bytes) {
+                printf("\n  %s: doc says %lu, sizeof is %zu", name, bytes,
+                       cost_rows[i].bytes);
+                bad++;
+            }
+        }
+        if (!found) {
+            printf("\n  %s: in the doc, not in the test", name);
+            bad++;
+        }
+    }
+    fclose(f);
+    for (size_t i = 0; i < rows; i++)
+        if (!seen[i]) {
+            printf("\n  %s (%zu bytes): missing from the doc",
+                   cost_rows[i].name, cost_rows[i].bytes);
+            bad++;
+        }
+    if (bad) {
+        FAIL("docs/capacity.md cost table is out of date");
+        return;
+    }
+    PASS();
+}
+#endif
+
 void run_memory_tests(void)
 {
     SECTION_BEGIN("Memory Budget & Configuration Signature");
@@ -181,5 +471,11 @@ void run_memory_tests(void)
     test_signature_covers_every_capacity();
     test_init_refuses_signature_mismatch();
     test_text_width_without_cache();
+    test_memory_categories_sum();
+    test_memory_high_water_marks();
+    test_memory_mark_stops_at_capacity();
+#if defined(CONTEXT_BUDGET) && CONTEXT_BUDGET == 16384u
+    test_memory_cost_table_matches_doc();
+#endif
     SECTION_END();
 }

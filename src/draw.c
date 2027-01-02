@@ -189,6 +189,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     int e;
     if (cache->count < IUI_TEXT_CACHE_SIZE) {
         e = cache->count++;
+        iui_mark(&ctx->marks.text_cache_entries, cache->count);
     } else {
         /* Keep the texts this frame uses rather than cycling through them */
         e = text_cache_victim(cache);
@@ -908,6 +909,7 @@ bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
         return false;
     }
 
+    iui_mark(&ctx->marks.clip_depth, ctx->clip.depth + 1);
     ctx->clip.stack[ctx->clip.depth++] = rect;
     iui_apply_clip(ctx);
     return true;

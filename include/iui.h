@@ -994,6 +994,33 @@ iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature);
  */
 iui_init_result_t iui_init_result(void);
 
+/* Memory statistics (see docs/capacity.md)
+ *
+ * Every byte of the context belongs to exactly one category, so the categories
+ * sum to iui_min_memory_size(). A mark is the highest fill a fixed table
+ * reached since the context was created or the marks were last reset, next to
+ * the table's capacity.
+ */
+typedef struct {
+    uint32_t peak;     /* highest number of entries in use at once */
+    uint32_t capacity; /* entries the table holds */
+} iui_memory_mark_t;
+
+typedef struct {
+    /* Context bytes by category */
+    size_t core;       /* rendering, input, layout and widget state, padding */
+    size_t text_cache; /* text width cache (0 when compiled out) */
+    size_t focus_tables; /* focus order, keys, window tags, frame ID set */
+    size_t layer_stacks; /* clip, ID, box, input layer and modal stacks */
+    size_t windows;      /* window table and the full-screen surface */
+    size_t other;        /* string buffer, field tracking, validation state */
+
+    /* Fixed tables */
+    iui_memory_mark_t windows_used, box_depth, focus_widgets, frame_ids,
+        clip_depth, id_depth, input_layers, blocking_regions, modal_depth,
+        text_cache_entries;
+} iui_memory_stats_t;
+
 /* Apply a renderer extension (see iui_renderer_ext_t) to a context
  * @ext: the extension; the library copies what it reads and keeps no pointer,
  *      so it may be a temporary. NULL restores the defaults: every capability
@@ -1014,6 +1041,17 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext);
  * after iui_end_frame(): the next iui_begin_frame() clears it.
  */
 iui_status iui_get_status(const iui_context *ctx);
+
+/* Fill @out with the context's memory categories and the high-water marks of
+ * its fixed tables. Marks are never lowered by a frame: they cover every frame
+ * since the context was created. With @reset set, the marks restart from zero
+ * after being read, so call it between frames. The window table and the text
+ * cache only grow, so their marks are their current fill and a reset does not
+ * change them. Returns false and writes nothing for NULL arguments.
+ */
+bool iui_get_memory_stats(iui_context *ctx,
+                          iui_memory_stats_t *out,
+                          bool reset);
 
 /* Returns what the error from iui_get_status() is about (IUI_DETAIL_NONE if
  * none)

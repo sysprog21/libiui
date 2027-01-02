@@ -73,11 +73,11 @@ Presets are `configs/*_defconfig` files. The context size is measured for the
 shipped layout (`sizeof(iui_context)`, runtime validation off):
 
 - `defconfig` (default): 16 windows, 256 focusable widgets, 2048-byte string
-  buffer, 64 cache entries with 32-byte keys: 15016 bytes (budget 16 KiB).
+  buffer, 64 cache entries with 32-byte keys: 15056 bytes (budget 16 KiB).
 - `tiny_defconfig`: 2 windows, 32 focusable widgets, 64 ID slots, 256-byte string
-  buffer, 8 cache entries: 4960 bytes (budget 8 KiB).
+  buffer, 8 cache entries: 5000 bytes (budget 8 KiB).
 - `desktop_defconfig`: 32 windows, 512 focusable widgets, 4096-byte string
-  buffer, 128 cache entries with 64-byte keys: 30568 bytes (no budget).
+  buffer, 128 cache entries with 64-byte keys: 30608 bytes (no budget).
 
 `tests/test-memory.c` asserts the budget for the default and tiny capacities.
 Load a preset with
@@ -98,6 +98,75 @@ Savings against the previous layout, in bytes of the default context:
 The text cache hooks (`iui_text_cache_enable`, `_clear`, `_stats`, `_frame_end`)
 are `static inline` in `src/internal.h`, so `libiui.a` exports no text cache
 symbol.
+
+## Memory statistics
+
+Every byte of `iui_context` belongs to exactly one category, and the categories
+sum to `iui_min_memory_size()`:
+
+- text cache: the width cache (0 when `IUI_TEXT_CACHE_SIZE` is 0)
+- focus tables: focus order, focus keys, focus window tags, the frame ID set
+- layer stacks: clip, ID, box, input layer and modal stacks
+- windows: the window table and the full-screen surface
+- other: string buffer, field tracking, the mark counters, and the MD3 validation state in test builds
+- core: everything else: rendering, input, layout and widget state, padding
+
+The list is `IUI_CONTEXT_ACCOUNTED` in `src/internal.h`; `core` is the
+remainder, so a new context member is core until it is listed.
+`test_memory_categories_sum` checks that the listed members do not overlap and
+that the sum equals the context size.
+
+```c
+iui_memory_stats_t stats;
+iui_get_memory_stats(ctx, &stats, false);
+printf("focus %u of %u\n", (unsigned) stats.focus_widgets.peak,
+       (unsigned) stats.focus_widgets.capacity);
+```
+
+`iui_get_memory_stats()` also reports the high-water mark (`peak`) and the
+capacity of the windows, box depth, focusable widgets, frame ID set, clip stack,
+ID stack, input layers, blocking regions, modal depth and text cache entries.
+A mark is raised where the entry is stored, so a full table reads exactly its
+capacity (the refused entry is in the status, not in the mark). The frame ID
+capacity is the number of IDs the set stores (three quarters of its slots). Marks cover
+every frame since the context was created; pass `reset` to restart them from
+zero between frames. The window table and the text cache only grow, so their
+marks are their fill and a reset leaves them. `test_memory_high_water_marks`
+pushes a known workload and checks the exact marks.
+
+### Per-entry and per-state cost
+
+Bytes at the default capacities on a 64-bit target (run from the repository root). The test `test_memory_cost_table_matches_doc`
+compares these numbers with `sizeof`, so the table cannot drift. The caller
+owns the `_state` structures (static or stack), not the context.
+
+<!-- cost-table -->
+- `iui_window`: 36
+- `focusable widget`: 10
+- `frame ID slot`: 4
+- `clip stack entry`: 16
+- `ID stack entry`: 4
+- `box stack entry`: 160
+- `modal stack entry`: 32
+- `iui_edit_state`: 56
+- `iui_range_slider_state`: 8
+- `iui_snackbar_state`: 32
+- `iui_scroll_state`: 16
+- `iui_menu_state`: 24
+- `iui_dialog_state`: 40
+- `iui_date_picker_state`: 24
+- `iui_time_picker_state`: 16
+- `iui_fullscreen_dialog_state`: 24
+- `iui_search_view_state`: 280
+- `iui_table_state`: 88
+- `iui_nav_rail_state`: 28
+- `iui_nav_bar_state`: 28
+- `iui_nav_drawer_state`: 36
+- `iui_side_sheet_state`: 48
+- `iui_carousel_state`: 28
+- `iui_bottom_sheet_state`: 36
+- `iui_bottom_app_bar_state`: 20
+<!-- /cost-table -->
 
 ## Freestanding core
 

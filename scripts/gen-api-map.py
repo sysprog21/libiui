@@ -51,6 +51,10 @@ CATEGORIES = [
                 "iui_set_renderer_ext",
                 "Tell the context renderer properties that iui_config_t cannot carry (capability bits); NULL restores the defaults.",
             ),
+            (
+                "iui_get_memory_stats",
+                "Context bytes by category and the high-water mark of each fixed table, optionally restarting the marks.",
+            ),
             ("iui_begin_frame", "Start a frame and clear the status."),
             ("iui_end_frame", "Finish the frame; input edges are cleared."),
             (

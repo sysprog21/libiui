@@ -95,6 +95,15 @@ static void api_example_lifecycle(void)
         puts("extension refused: size below the header");
     /* end */
 
+    /* example: iui_get_memory_stats */
+    /* after some frames: how full did the fixed tables get? */
+    iui_memory_stats_t stats;
+    if (iui_get_memory_stats(ctx, &stats, false))
+        printf("focusable widgets: peak %u of %u\n",
+               (unsigned) stats.focus_widgets.peak,
+               (unsigned) stats.focus_widgets.capacity);
+    /* end */
+
     /* example: iui_begin_frame iui_end_frame iui_begin_window iui_end_window iui_get_status iui_get_status_detail */
     iui_begin_frame(ctx, 1.f / 60.f);
     if (iui_begin_window(ctx, "Settings", 10, 10, 200, 120, IUI_WINDOW_PINNED)) {

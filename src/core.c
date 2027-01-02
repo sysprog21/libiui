@@ -425,6 +425,59 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
     return true;
 }
 
+/* IDs the frame ID set stores: a quarter of its slots stay empty, and at least
+ * one does, so the probe of frame_id_claim() always ends, even for
+ * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
+ */
+static int frame_id_limit(void)
+{
+    enum { SLOTS = IUI_FRAME_ID_SLOTS };
+    int limit = SLOTS - SLOTS / 4;
+    return limit >= SLOTS ? SLOTS - 1 : limit;
+}
+
+bool iui_get_memory_stats(iui_context *ctx, iui_memory_stats_t *out, bool reset)
+{
+    if (!ctx || !out)
+        return false;
+
+    *out = (iui_memory_stats_t) {0};
+    size_t accounted = 0;
+#define ADD(category, member)               \
+    do {                                    \
+        size_t bytes = sizeof(ctx->member); \
+        accounted += bytes;                 \
+        out->category += bytes;             \
+    } while (0);
+    IUI_CONTEXT_ACCOUNTED(ADD)
+#undef ADD
+    out->core = sizeof(*ctx) - accounted;
+
+    const iui_memory_marks *m = &ctx->marks;
+#define MARK(field, peak, capacity) \
+    out->field = (iui_memory_mark_t) {(uint32_t) (peak), (uint32_t) (capacity)}
+    MARK(windows_used, ctx->num_windows, IUI_MAX_WINDOWS);
+    MARK(box_depth, m->box_depth, IUI_MAX_BOX_DEPTH);
+    MARK(focus_widgets, m->focus_widgets, IUI_MAX_FOCUSABLE_WIDGETS);
+    MARK(frame_ids, m->frame_ids, frame_id_limit());
+    MARK(clip_depth, m->clip_depth, IUI_CLIP_STACK_SIZE);
+    MARK(id_depth, m->id_depth, IUI_ID_STACK_SIZE);
+    MARK(input_layers, m->input_layers, IUI_MAX_INPUT_LAYERS);
+    MARK(blocking_regions, m->blocking_regions, IUI_MAX_BLOCKING_REGIONS);
+    MARK(modal_depth, m->modal_depth, IUI_MODAL_STACK_DEPTH);
+#if IUI_TEXT_CACHE_SIZE > 0
+    MARK(text_cache_entries, m->text_cache_entries, IUI_TEXT_CACHE_SIZE);
+#endif
+#undef MARK
+
+    if (reset) {
+        /* The text cache only grows: its mark is its fill, not a peak */
+        uint32_t cache_entries = m->text_cache_entries;
+        ctx->marks = (iui_memory_marks) {.text_cache_entries = cache_entries};
+    }
+    return true;
+}
+
 const iui_theme_t *iui_get_theme(const iui_context *ctx)
 {
     return ctx ? &ctx->colors : NULL;
@@ -476,6 +529,7 @@ bool iui_push_id(iui_context *ctx, const void *data, size_t size)
         return false;
     }
 
+    iui_mark(&ctx->marks.id_depth, ctx->id_stack_index + 1);
     uint32_t key = iui_hash(data, size);
     uint32_t seed = iui_id_seed(ctx);
     ctx->id_stack[ctx->id_stack_index++] =
@@ -513,15 +567,10 @@ static bool frame_id_claim(iui_context *ctx, uint32_t id)
         slot = (slot + 1) % SLOTS;
     }
 
-    /* At least one slot stays empty, so the probe above always ends, even for
-     * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
-     */
-    int limit = SLOTS - SLOTS / 4;
-    if (limit >= SLOTS)
-        limit = SLOTS - 1;
-    if (ctx->frame_id_count < limit) {
+    if (ctx->frame_id_count < frame_id_limit()) {
         ctx->frame_ids[slot] = id;
         ctx->frame_id_count++;
+        iui_mark(&ctx->marks.frame_ids, ctx->frame_id_count);
     } else {
         iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_FRAME_IDS);
     }
@@ -580,6 +629,7 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
     ctx->focus_windows[ctx->focus_count] = window;
     ctx->focus_keys[ctx->focus_count] = key;
     ctx->focus_order[ctx->focus_count++] = id;
+    iui_mark(&ctx->marks.focus_widgets, ctx->focus_count);
 }
 
 uint32_t iui_widget_register(iui_context *ctx,
@@ -1034,6 +1084,7 @@ bool iui_push_layer(iui_context *ctx, int *layer_id)
 
     in->layer_stack[in->layer_depth].id = *layer_id;
     in->layer_stack[in->layer_depth++].modal = ctx->modal.rendering;
+    iui_mark(&ctx->marks.input_layers, in->layer_depth);
     return true;
 }
 
@@ -1083,6 +1134,7 @@ bool iui_register_region(iui_context *ctx, iui_rect_t bounds, bool window)
         return false;
     }
 
+    iui_mark(&ctx->marks.blocking_regions, in->region_count[buf] + 1);
     in->regions[buf][in->region_count[buf]++] = (iui_block_region_t) {
         .bounds = bounds,
         .layer_id = current_layer_id(in),

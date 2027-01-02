@@ -362,6 +362,54 @@ typedef struct {
 } iui_md3_validation_state_t;
 #endif /* IUI_MD3_RUNTIME_VALIDATION */
 
+/* High-water marks of the fixed tables (iui_get_memory_stats). The window table
+ * only grows, so its mark is read from num_windows.
+ */
+typedef struct {
+    uint32_t box_depth, focus_widgets, frame_ids, clip_depth, id_depth,
+        input_layers, blocking_regions, modal_depth, text_cache_entries;
+} iui_memory_marks;
+
+/* Raise @peak to @value */
+static inline void iui_mark(uint32_t *peak, int value)
+{
+    if (value > 0 && (uint32_t) value > *peak)
+        *peak = (uint32_t) value;
+}
+
+/* Memory accounting: the context members that count toward a named category.
+ * Every member not listed belongs to the core category, so each byte of the
+ * context is in exactly one category. X(category, member) names a field of
+ * iui_memory_stats_t and a member of the context.
+ */
+#if IUI_TEXT_CACHE_SIZE > 0
+#define IUI_ACCOUNT_TEXT_CACHE(X) X(text_cache, text_cache)
+#else
+#define IUI_ACCOUNT_TEXT_CACHE(X)
+#endif
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+#define IUI_ACCOUNT_VALIDATION(X) X(other, md3)
+#else
+#define IUI_ACCOUNT_VALIDATION(X)
+#endif
+#define IUI_CONTEXT_ACCOUNTED(X)   \
+    IUI_ACCOUNT_TEXT_CACHE(X)      \
+    X(focus_tables, focus_order)   \
+    X(focus_tables, focus_keys)    \
+    X(focus_tables, focus_windows) \
+    X(focus_tables, frame_ids)     \
+    X(layer_stacks, clip)          \
+    X(layer_stacks, id_stack)      \
+    X(layer_stacks, box_stack)     \
+    X(layer_stacks, input_layer)   \
+    X(layer_stacks, modal)         \
+    X(windows, windows)            \
+    X(windows, surface)            \
+    X(other, string_buffer)        \
+    X(other, field_tracking)       \
+    X(other, marks)                \
+    IUI_ACCOUNT_VALIDATION(X)
+
 /* Full iui_context definition
  *
  * Layout optimized for cache locality based on access frequency analysis.
@@ -542,6 +590,7 @@ struct iui_context {
     iui_text_cache_state text_cache;
 #endif
     iui_field_tracking field_tracking;
+    iui_memory_marks marks;
 
 #ifdef IUI_MD3_RUNTIME_VALIDATION
     /* MD3 runtime validation of this context's frame */
