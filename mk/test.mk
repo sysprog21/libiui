@@ -190,6 +190,7 @@ check-help:
 # Each claim the README makes has a row in docs/claim-status.md
 check-claim:
 	@sh scripts/check-claim.sh
+	@sh scripts/test-check-claim.sh
 
 # The core needs no printf, fmod or soft-float double helpers (tiny preset)
 check-syms:
