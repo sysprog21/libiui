@@ -40,6 +40,12 @@ bool ov_menu_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, menu, menu->open))
         return false;
 
+    /* Escape closes the menu */
+    if (iui_overlay_escape_end(ctx, menu)) {
+        ov_menu_close(menu);
+        return false;
+    }
+
     /* Get menu dimensions from options or use defaults */
     float min_width = (options && options->min_width > 0.f)
                           ? options->min_width

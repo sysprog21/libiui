@@ -1032,6 +1032,17 @@ typedef struct {
     uint32_t inverse_surface;    /* Inverted surface for snackbars, tooltips */
     uint32_t inverse_on_surface; /* Content on inverse surface */
     uint32_t inverse_primary;    /* Primary color for inverse surfaces */
+
+    /* Focus (1). 0 keeps the MD3 focus ring. A color adds a two-pixel outline
+     * just inside the focused widget, over its fill, for high contrast. Pick
+     * one with a contrast ratio of 3:1 or more against the surface and against
+     * the fills of the widgets that take focus (iui_contrast_ratio() checks):
+     * on_surface has it against the surface and the containers but not against
+     * a primary fill (1.3:1 dark, 2.7:1 light), where on_primary has it. The
+     * MD3 ring is clear of the widget and has 3:1 against what is behind it, so
+     * a primary-filled widget keeps a visible indicator either way.
+     */
+    uint32_t focus_ring;
 } iui_theme_t;
 
 /* API */
@@ -1431,9 +1442,10 @@ iui_value_result iui_segmented(iui_context *ctx,
  * Returns an iui_value_result: activated on the frame a press lands on the
  * thumb or the track, changed on each frame the value moves (a track click
  * glides the thumb over several frames), committed once when the drag ends or
- * the thumb reaches the clicked point. A disabled slider reports nothing and
- * lets go of a drag. Nothing happens, and nothing is reported, for a NULL
- * @value or a range with max <= min.
+ * the thumb reaches the clicked point, and at once (with activated) for an
+ * arrow key, Home or End on a focused slider that moves it. A disabled slider
+ * reports nothing and lets go of a drag. Nothing happens, and nothing is
+ * reported, for a NULL @value or a range with max <= min.
  *
  *   if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f,
  *                  &(iui_slider_options) {.start_text = "Volume"}).committed)
@@ -1454,7 +1466,8 @@ iui_value_result iui_slider(iui_context *ctx,
  * @options: optional slider appearance/behavior (NULL for defaults)
  *
  * Returns an iui_value_result with the meanings of iui_slider(): changed when
- * either value moved, committed when a thumb is let go.
+ * either value moved, committed when a thumb is let go or a key moved one. Each
+ * enabled thumb is a Tab stop, low then high, named by options->start_text.
  */
 iui_value_result iui_range_slider(iui_context *ctx,
                                   iui_range_slider_state *state,
@@ -1840,9 +1853,16 @@ bool iui_overlay_dismissed(const iui_context *ctx);
  * Features:
  * - Tab/Shift+Tab navigation between focusable widgets, driven by the
  *   application through iui_focus_next() and iui_focus_prev()
- * - The library does not handle Escape; call iui_clear_focus() or close
- *   the open overlay from the application's key handler
- * - Visual focus indicator: 3dp primary color ring with 2dp offset
+ * - Directional navigation: iui_focus_move() from the arrow keys or a D-pad
+ * - Space activates like Enter; a port delivers it as the character U+0020
+ * - Escape closes the topmost modal overlay: a dialog, full-screen dialog,
+ *   menu, search view, date or time picker, or a modal sheet or drawer (not one
+ *   with another overlay open above it). A standard sheet or drawer closes on
+ *   it only while no modal is open. The key is consumed; the library handles
+ *   it for nothing else, so call iui_clear_focus() from the application's key
+ *   handler. Escape in a text field being edited ends the editing instead
+ * - Visual focus indicator: 3dp primary color ring with 2dp offset, plus the
+ *   theme's focus_ring outline inside the widget when it is set
  * - Focus state layer: 12% opacity
  *
  * Usage:
@@ -1854,10 +1874,18 @@ bool iui_overlay_dismissed(const iui_context *ctx);
  *           iui_focus_next(ui);
  *   }
  *
- * Widgets automatically register for focus and show focus ring when focused. A
- * widget's focus name is its label, looked up in the ID scope (see iui_push_id)
- * that is active where iui_set_focus() or iui_has_focus() is called; call them
- * outside any scope for widgets drawn outside one:
+ * Widgets automatically register for focus and show focus ring when focused.
+ * Buttons, switches, checkboxes, radios, sliders and enabled text fields are in
+ * the Tab order; a range slider has two stops, its low and its high thumb, in
+ * that order. Focus on a slider moves its thumb with the arrow keys, Home and
+ * End (a range slider's thumb never passes the other); Tab onto a text field
+ * starts editing it, and Tab away, iui_clear_focus() or a click elsewhere ends
+ * it. A focused slider and a text field being edited use the arrow keys
+ * themselves: send such a key to iui_input(), or to iui_focus_move(), not both.
+ * A widget's focus name is its label (a slider's start_text, a text field's
+ * placeholder), looked up in the ID scope (see iui_push_id) that is active
+ * where iui_set_focus() or iui_has_focus() is called; call them outside any
+ * scope for widgets drawn outside one:
  *   iui_set_focus(ui, "OK");                 // before or after drawing it
  *   iui_button(ui, &(iui_button_options) {.label = "OK"});  // Enter activates
  *   if (iui_has_focus(ui, "OK")) { ... }
@@ -1882,6 +1910,32 @@ void iui_focus_next(iui_context *ctx);
 
 /* Move focus to the previous focusable widget (Shift+Tab) */
 void iui_focus_prev(iui_context *ctx);
+
+/* Direction for iui_focus_move() */
+typedef enum iui_focus_direction {
+    IUI_FOCUS_UP = 1,
+    IUI_FOCUS_DOWN,
+    IUI_FOCUS_LEFT,
+    IUI_FOCUS_RIGHT,
+} iui_focus_direction;
+
+/* Move focus to the nearest focusable widget in @dir, for arrow keys or a
+ * D-pad. Like iui_focus_next(), it takes effect at the end of the frame, on the
+ * widgets that frame drew, and the last of the two calls in a frame wins. Among
+ * the widgets of the same window whose centers lie that way, it picks the one
+ * with the nearest center, preferring those within about 60 degrees of
+ * @dir: down a grid column stays in the column, and down a list moves to the
+ * next item. With nothing that way, focus wraps to the far side, in the same
+ * row or column if there is one. With nothing focused it goes to the first
+ * widget. Where the focused widget is in a scroll region and is out of its
+ * view, the region scrolls to show it on the next frame; the same goes for
+ * iui_focus_next() and iui_focus_prev(). Widgets with no iui_push_id() scope
+ * are known by their position, which a scroll changes: give the widgets of a
+ * scroll region a scope (or distinct labels), or focus may not follow them.
+ * Positions are kept to 16 bits, so widgets more than 32767 pixels from the
+ * origin cannot be told apart. An invalid @dir does nothing.
+ */
+void iui_focus_move(iui_context *ctx, iui_focus_direction dir);
 
 /* Get the currently focused widget ID (0 if none) */
 uint32_t iui_get_focused_id(const iui_context *ctx);

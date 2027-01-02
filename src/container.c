@@ -511,6 +511,19 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
         iui_emit_box(ctx, thumb_rect, scrollbar_width * 0.5f, thumb_color);
     }
 
+    /* Scroll to the focused widget from the next frame on, with the content and
+     * the scrollbar of this frame drawn alike (see focus_reveal())
+     */
+    if (ctx->reveal_scroll == state) {
+        ctx->reveal_scroll = NULL;
+        state->scroll_x = clamp_float(
+            0.f, fmaxf(0.f, state->content_w - ctx->scroll_viewport.width),
+            state->scroll_x + ctx->reveal_dx);
+        state->scroll_y = clamp_float(
+            0.f, fmaxf(0.f, state->content_h - ctx->scroll_viewport.height),
+            state->scroll_y + ctx->reveal_dy);
+    }
+
     /* Pop after scrollbar draw so the thumb stays bounded by the viewport */
     iui_pop_clip(ctx);
 
@@ -581,6 +594,10 @@ bool ov_bottom_sheet_begin(iui_context *ctx,
     bool drawing = iui_overlay_modal_enter(ctx, state, shown && state->modal);
     if (!shown || (state->modal && !drawing))
         return false;
+
+    /* Escape closes the sheet (it animates out) */
+    if (state->open && iui_surface_escape(ctx, state, state->modal))
+        ov_bottom_sheet_close(state);
 
     /* Interpolate height during animation */
     float current_height = state->height * state->anim_progress;

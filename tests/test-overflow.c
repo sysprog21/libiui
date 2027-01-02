@@ -1070,8 +1070,13 @@ static void test_md3_tracking_limit_is_not_an_error(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = begin_tall(buffer);
     ASSERT_NOT_NULL(ctx);
+
+    /* Disabled sliders: they are tracked but not in the focus order, which a
+     * small preset would overflow (a different, reported, limit)
+     */
+    const iui_slider_options disabled = {.disabled = true};
     for (int i = 0; i < IUI_MD3_MAX_TRACKED + 8; i++) {
-        test_slider_value(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+        test_slider_value(ctx, 50.f, 0.f, 100.f, 1.f, &disabled);
         iui_newline(ctx);
     }
     ASSERT_EQ(ctx->md3.count, IUI_MD3_MAX_TRACKED);

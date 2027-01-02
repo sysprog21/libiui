@@ -1518,8 +1518,9 @@ void iui_focus_next(iui_context *ctx);
 ```
 
 ```c
-iui_focus_next(ctx); /* Tab */
-iui_focus_prev(ctx); /* Shift+Tab */
+iui_focus_next(ctx);                 /* Tab */
+iui_focus_prev(ctx);                 /* Shift+Tab */
+iui_focus_move(ctx, IUI_FOCUS_DOWN); /* arrow key or D-pad */
 ```
 
 ### `iui_focus_prev`
@@ -1531,8 +1532,23 @@ void iui_focus_prev(iui_context *ctx);
 ```
 
 ```c
-iui_focus_next(ctx); /* Tab */
-iui_focus_prev(ctx); /* Shift+Tab */
+iui_focus_next(ctx);                 /* Tab */
+iui_focus_prev(ctx);                 /* Shift+Tab */
+iui_focus_move(ctx, IUI_FOCUS_DOWN); /* arrow key or D-pad */
+```
+
+### `iui_focus_move`
+
+Move focus to the nearest widget up, down, left or right (arrow keys, D-pad).
+
+```c
+void iui_focus_move(iui_context *ctx, iui_focus_direction dir);
+```
+
+```c
+iui_focus_next(ctx);                 /* Tab */
+iui_focus_prev(ctx);                 /* Shift+Tab */
+iui_focus_move(ctx, IUI_FOCUS_DOWN); /* arrow key or D-pad */
 ```
 
 ## Drawing, clipping and motion

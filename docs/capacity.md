@@ -77,11 +77,11 @@ Presets are `configs/*_defconfig` files. The context size is measured for the
 shipped layout (`sizeof(iui_context)`, runtime validation off):
 
 - `defconfig` (default): 16 windows, 256 focusable widgets, 2048-byte string
-  buffer, 64 cache entries with 32-byte keys: 15056 bytes (budget 16 KiB).
+  buffer, 64 cache entries with 32-byte keys: 16112 bytes (budget 16 KiB).
 - `tiny_defconfig`: 2 windows, 32 focusable widgets, 64 ID slots, 256-byte string
-  buffer, 8 cache entries: 5000 bytes (budget 8 KiB).
+  buffer, 8 cache entries: 5160 bytes (budget 8 KiB).
 - `desktop_defconfig`: 32 windows, 512 focusable widgets, 4096-byte string
-  buffer, 128 cache entries with 64-byte keys: 30608 bytes (no budget).
+  buffer, 128 cache entries with 64-byte keys: 32688 bytes (no budget).
 
 `tests/test-memory.c` asserts the budget for the default and tiny capacities.
 Load a preset with
@@ -109,7 +109,8 @@ Every byte of `iui_context` belongs to exactly one category, and the categories
 sum to `iui_min_memory_size()`:
 
 - text cache: the width cache (0 when `IUI_TEXT_CACHE_SIZE` is 0)
-- focus tables: focus order, focus keys, focus window tags, the frame ID set
+- focus tables: focus order, focus keys, focus window tags, focus centers, the
+  frame ID set
 - layer stacks: clip, ID, box, input layer and modal stacks
 - windows: the window table and the full-screen surface
 - other: string buffer, field tracking, the mark counters, and the MD3 validation state in test builds
@@ -146,7 +147,7 @@ owns the `_state` structures (static or stack), not the context.
 
 <!-- cost-table -->
 - `iui_window`: 36
-- `focusable widget`: 10
+- `focusable widget`: 14
 - `frame ID slot`: 4
 - `clip stack entry`: 16
 - `ID stack entry`: 4

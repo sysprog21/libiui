@@ -606,7 +606,42 @@ static uint16_t window_tag(const iui_context *ctx)
     return UINT16_MAX;
 }
 
-static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
+/* Offset that brings [@pos, @pos + @size) into [@lo, @lo + @extent): 0 if it is
+ * inside already, and the start of a span longer than the view
+ */
+static float reveal_delta(float pos, float size, float lo, float extent)
+{
+    if (pos < lo)
+        return pos - lo;
+    if (pos + size > lo + extent)
+        return fminf(pos + size - (lo + extent), pos - lo);
+    return 0.f;
+}
+
+/* Ask the scroll region being drawn, if any, to show the focused widget at @r:
+ * iui_scroll_end() applies the offset, once the content it was laid out in is
+ * measured, so the rest of the frame is drawn consistently
+ */
+static void focus_reveal(iui_context *ctx, iui_rect_t r)
+{
+    if (!ctx->active_scroll)
+        return;
+    iui_rect_t view = ctx->scroll_viewport;
+    ctx->reveal_scroll = ctx->active_scroll;
+    ctx->reveal_dx = reveal_delta(r.x, r.width, view.x, view.width);
+    ctx->reveal_dy = reveal_delta(r.y, r.height, view.y, view.height);
+}
+
+/* A coordinate in the 16-bit focus table */
+static int16_t focus_coord(float v)
+{
+    return (int16_t) clamp_float(-32768.f, 32767.f, roundf(v));
+}
+
+static void register_focusable(iui_context *ctx,
+                               uint32_t id,
+                               uint32_t key,
+                               iui_rect_t rect)
 {
     uint16_t window = window_tag(ctx);
 
@@ -624,6 +659,10 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
         ctx->focus_seen = true;
         ctx->focus_window = window;
         ctx->focus_window_known = true;
+        if (ctx->focus_reveal) {
+            ctx->focus_reveal = false;
+            focus_reveal(ctx, rect);
+        }
     } else if (key == ctx->focused_key &&
                (!ctx->focus_window_known || window == ctx->focus_window)) {
         if (!ctx->focus_key_match)
@@ -643,6 +682,10 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
         ctx->focus_index = ctx->focus_count;
     ctx->focus_windows[ctx->focus_count] = window;
     ctx->focus_keys[ctx->focus_count] = key;
+    ctx->focus_centers[ctx->focus_count][0] =
+        focus_coord(rect.x + rect.width * .5f);
+    ctx->focus_centers[ctx->focus_count][1] =
+        focus_coord(rect.y + rect.height * .5f);
     ctx->focus_order[ctx->focus_count++] = id;
     iui_mark(&ctx->marks.focus_widgets, ctx->focus_count);
 }
@@ -661,7 +704,7 @@ uint32_t iui_widget_register(iui_context *ctx,
             id = 1;
     }
 
-    register_focusable(ctx, id, key);
+    register_focusable(ctx, id, key, rect);
     return id;
 }
 
@@ -672,6 +715,7 @@ void iui_set_focus(iui_context *ctx, const char *id)
         return;
     ctx->focus_index = -1;
     ctx->focus_by_name_pending = false;
+    ctx->focused_edit = NULL; /* a text field gives up editing */
     ctx->focused_key = id ? iui_label_id(ctx, id) : 0;
     ctx->focused_widget_id = ctx->focused_key;
     ctx->focus_window_known = false;
@@ -719,6 +763,7 @@ void iui_focus_next(iui_context *ctx)
         return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = 1;
+    ctx->focus_move = 0;
 }
 
 /* Move focus to the previous focusable widget (Shift+Tab) */
@@ -728,6 +773,16 @@ void iui_focus_prev(iui_context *ctx)
         return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = -1;
+    ctx->focus_move = 0;
+}
+
+/* Move focus to the nearest focusable widget in direction @dir */
+void iui_focus_move(iui_context *ctx, iui_focus_direction dir)
+{
+    if (!ctx || dir < IUI_FOCUS_UP || dir > IUI_FOCUS_RIGHT)
+        return;
+    ctx->focus_move = dir;
+    ctx->focus_navigation_pending = false;
 }
 
 /* Get the currently focused widget ID (0 if none) */
@@ -763,38 +818,129 @@ static void focus_follow_name(iui_context *ctx)
     }
 }
 
+/* Entry of the focus table that focus moves to from entry @cur in direction
+ * @dir: among the entries in the same window that lie that way (their centers
+ * farther along @dir), the one nearest by straight distance, preferring those
+ * within about 60 degrees of @dir over the rest (the first drawn on a tie).
+ * With none that way, the one at the opposite end that is nearest across, so
+ * focus wraps to the far side of a grid row or column. @cur itself if it is
+ * alone.
+ */
+static int focus_scan(const iui_context *ctx, int cur, int dir)
+{
+    const int vertical = dir == IUI_FOCUS_UP || dir == IUI_FOCUS_DOWN;
+    const int sign = dir == IUI_FOCUS_DOWN || dir == IUI_FOCUS_RIGHT ? 1 : -1;
+    const int16_t *c = ctx->focus_centers[cur];
+    const int along = c[vertical], across = c[!vertical];
+
+    /* The cost is a squared distance, past 32 bits for a far entry; entries
+     * outside the cone cost more than any inside it
+     */
+    const long long outside = 1ll << 40;
+    long long best_cost = 0;
+    int best = -1, far = INT_MAX;
+
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (i == cur || ctx->focus_windows[i] != ctx->focus_windows[cur])
+            continue;
+        const int16_t *r = ctx->focus_centers[i];
+        int dist = sign * (r[vertical] - along);
+        int lateral = r[!vertical] - across;
+        if (lateral < 0)
+            lateral = -lateral;
+        long long cost =
+            (long long) dist * dist + (long long) lateral * lateral;
+        if (dist > 0 && 2 * dist < lateral)
+            cost += outside;
+        if (dist > 0 && (best < 0 || cost < best_cost)) {
+            best = i;
+            best_cost = cost;
+        }
+        if (sign * r[vertical] < far)
+            far = sign * r[vertical];
+    }
+    if (best >= 0)
+        return best;
+
+    /* Nothing that way: wrap to the far end (the entry itself competes) */
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (ctx->focus_windows[i] != ctx->focus_windows[cur])
+            continue;
+        const int16_t *r = ctx->focus_centers[i];
+        long long dist = sign * r[vertical] - far;
+        long long lateral = r[!vertical] - across;
+        if (lateral < 0)
+            lateral = -lateral;
+        long long cost = dist + 8 * lateral; /* the same column or row first */
+        if (best < 0 || cost < best_cost) {
+            best = i;
+            best_cost = cost;
+        }
+    }
+    return best < 0 ? cur : best;
+}
+
+/* Give focus to entry @index of the focus table */
+static void focus_entry(iui_context *ctx, int index)
+{
+    ctx->focus_index = index;
+    ctx->focused_widget_id = ctx->focus_order[index];
+    ctx->focused_key = ctx->focus_keys[index];
+    ctx->focus_window = ctx->focus_windows[index];
+    ctx->focus_window_known = true;
+    ctx->focus_by_name_pending = false;
+}
+
+void iui_widget_focus(iui_context *ctx, uint32_t id)
+{
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (ctx->focus_order[i] == id) {
+            focus_entry(ctx, i);
+            return;
+        }
+    }
+}
+
+/* Move focus to entry @index, and the region it is in to show it */
+static void focus_commit(iui_context *ctx, int index)
+{
+    if (ctx->focus_order[index] != ctx->focused_widget_id)
+        ctx->focused_edit = NULL; /* focus leaves the text field it was in */
+    focus_entry(ctx, index);
+    ctx->focus_reveal = true;
+}
+
 void iui_process_focus_navigation(iui_context *ctx)
 {
     focus_follow_name(ctx);
-    if (!ctx->focus_navigation_pending)
-        return;
+    ctx->focus_reveal = false;
+    ctx->reveal_scroll = NULL;
 
+    int move = ctx->focus_move;
+    bool tab = ctx->focus_navigation_pending;
+    ctx->focus_move = 0;
     ctx->focus_navigation_pending = false;
-    if (ctx->focus_count == 0)
+    if (ctx->focus_count == 0 || (!move && !tab))
         return;
 
-    int min_index = 0;
     int max_index = ctx->focus_count - 1;
-
-    /* If no current focus, start from beginning or end of valid range */
-    if (ctx->focus_index < min_index || ctx->focus_index > max_index) {
-        ctx->focus_index =
-            (ctx->focus_navigation_direction > 0) ? min_index : max_index;
-    } else {
+    int index = ctx->focus_index;
+    if (index < 0 || index > max_index) {
+        /* With no current focus, start from the beginning, or from the end for
+         * Shift+Tab
+         */
+        index = tab && ctx->focus_navigation_direction < 0 ? max_index : 0;
+    } else if (tab) {
         /* Move in direction with wrap-around within bounds */
-        ctx->focus_index += ctx->focus_navigation_direction;
-        if (ctx->focus_index > max_index)
-            ctx->focus_index = min_index;
-        else if (ctx->focus_index < min_index)
-            ctx->focus_index = max_index;
+        index += ctx->focus_navigation_direction;
+        if (index > max_index)
+            index = 0;
+        else if (index < 0)
+            index = max_index;
+    } else {
+        index = focus_scan(ctx, index, move);
     }
-
-    /* Update focused widget ID; the index is in range after the wrap above */
-    ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
-    ctx->focused_key = ctx->focus_keys[ctx->focus_index];
-    ctx->focus_window = ctx->focus_windows[ctx->focus_index];
-    ctx->focus_window_known = true;
-    ctx->focus_by_name_pending = false;
+    focus_commit(ctx, index);
 }
 
 #ifdef CONFIG_FEATURE_FOCUS
@@ -823,11 +969,32 @@ void iui_draw_focus_ring(iui_context *ctx,
     iui_draw_round_outline(ctx, ring, corner_radius + offset + stroke, stroke,
                            ctx->colors.primary, behind);
 }
+
+/* The high-contrast variant adds a two-pixel outline just inside the widget,
+ * where it is not lost against a fill of the primary color
+ */
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius)
+{
+    if (ctx->colors.focus_ring)
+        iui_draw_round_outline(ctx, bounds, corner_radius, 2.f,
+                               ctx->colors.focus_ring, 0);
+}
 #else
 /* Stub: Focus ring disabled - draw nothing */
 void iui_draw_focus_ring(iui_context *ctx,
                          iui_rect_t bounds,
                          float corner_radius)
+{
+    (void) ctx;
+    (void) bounds;
+    (void) corner_radius;
+}
+
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius)
 {
     (void) ctx;
     (void) bounds;

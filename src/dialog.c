@@ -106,6 +106,12 @@ int ov_dialog_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, dialog, dialog->open))
         return -1;
 
+    /* Escape dismisses the dialog without choosing a button */
+    if (iui_overlay_escape_end(ctx, dialog)) {
+        ov_dialog_close(dialog);
+        return -1;
+    }
+
     /* Calculate dialog dimensions based on content */
     float title_width = 0.f, message_width = 0.f, buttons_width = 0.f;
 
@@ -321,6 +327,12 @@ bool ov_fullscreen_begin(iui_context *ctx,
      */
     if (!iui_overlay_modal_enter(ctx, dialog, dialog->open))
         return false;
+
+    /* Escape closes the dialog, like its close button */
+    if (iui_overlay_escape_end(ctx, dialog)) {
+        ov_fullscreen_close(dialog);
+        return false;
+    }
 
     /* Reset action count for this frame */
     dialog->action_count = 0;

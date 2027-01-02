@@ -273,6 +273,10 @@ CATEGORIES = [
             ("iui_clear_focus", "Clear keyboard focus."),
             ("iui_focus_next", "Move focus to the next widget (Tab)."),
             ("iui_focus_prev", "Move focus to the previous widget (Shift+Tab)."),
+            (
+                "iui_focus_move",
+                "Move focus to the nearest widget up, down, left or right (arrow keys, D-pad).",
+            ),
         ],
     ),
     (

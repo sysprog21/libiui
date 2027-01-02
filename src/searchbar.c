@@ -264,6 +264,12 @@ bool ov_search_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, search, search->open))
         return false;
 
+    /* Escape closes the view */
+    if (iui_overlay_escape_end(ctx, search)) {
+        ov_search_close(search);
+        return false;
+    }
+
     /* The view covers the screen, not just a window it is begun in: clip to the
      * screen so it shows, and takes input, everywhere.
      */

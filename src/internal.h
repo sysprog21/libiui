@@ -413,6 +413,7 @@ static inline void iui_mark(uint32_t *peak, int value)
     X(focus_tables, focus_order)   \
     X(focus_tables, focus_keys)    \
     X(focus_tables, focus_windows) \
+    X(focus_tables, focus_centers) \
     X(focus_tables, frame_ids)     \
     X(layer_stacks, clip)          \
     X(layer_stacks, id_stack)      \
@@ -501,6 +502,7 @@ struct iui_context {
     uint32_t focus_key_match;
     uint16_t focus_window; /* window tag of the focused widget, if known */
     int focus_count, focus_index, focus_navigation_direction;
+    int focus_move; /* iui_focus_direction asked for this frame, 0 for none */
     int frame_id_count; /* IDs stored in frame_ids */
     /* Primitives drawn so far (wrapping), so a grid tells whether its current
      * cell holds anything
@@ -523,6 +525,16 @@ struct iui_context {
     bool in_grid, focus_navigation_pending, focus_by_name_pending,
         appbar_active;
     bool focus_seen; /* the focused widget's ID was registered this frame */
+    /* Focus moved at the end of the last frame: the widget that took it is
+     * brought into view by the scroll region it is drawn in
+     */
+    bool focus_reveal;
+
+    /* The scroll region that iui_scroll_end() moves by the offset to show the
+     * focused widget
+     */
+    iui_scroll_state *reveal_scroll;
+    float reveal_dx, reveal_dy;
     bool focus_window_known;  /* focus_window is set */
     bool focus_key_ambiguous; /* more than one widget matched focus_key_match */
 
@@ -593,6 +605,9 @@ struct iui_context {
     uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS]; /* name key per entry */
     uint16_t
         focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window tag per entry */
+    /* Center (x, y) per entry in whole pixels, for moving focus by direction */
+    int16_t focus_centers[IUI_MAX_FOCUSABLE_WIDGETS][2];
+
     /* Widget IDs drawn this frame: an open-addressed set (0 = empty slot), so
      * telling a repeated ID apart costs the same however many widgets came
      * before it
@@ -1297,6 +1312,13 @@ void iui_draw_focus_ring(iui_context *ctx,
                          iui_rect_t bounds,
                          float corner_radius);
 
+/* Draw the high-contrast inner outline of the focus ring, if the theme sets
+ * focus_ring. Call it after the widget's own fill, which it lies over.
+ */
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius);
+
 /* Internal drawing helpers with software fallback */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -1596,6 +1618,27 @@ uint32_t iui_widget_register(iui_context *ctx,
                              iui_rect_t rect);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
+
+/* Give keyboard focus to the widget of ID @id drawn this frame, as a click on
+ * it does for a text field (nothing if it was not drawn)
+ */
+void iui_widget_focus(iui_context *ctx, uint32_t id);
+
+/* True, and the key is consumed, if this frame's key activates the focused
+ * widget: Enter, or Space (which a port delivers as the character U+0020)
+ */
+static inline bool iui_activation_key(iui_context *ctx)
+{
+    if (ctx->key_pressed == IUI_KEY_ENTER) {
+        ctx->key_pressed = IUI_KEY_NONE;
+        return true;
+    }
+    if (ctx->char_input == ' ') {
+        ctx->char_input = 0;
+        return true;
+    }
+    return false;
+}
 
 #ifdef CONFIG_FEATURE_DAMAGE
 /* Damage table (damage.c): a table of @cap rectangles, @*count in use, takes
@@ -2089,6 +2132,49 @@ static inline bool iui_overlay_modal_owns(const iui_context *ctx,
                                           const void *owner)
 {
     return iui_overlay_modal_find(ctx, owner) >= 0;
+}
+
+/* True, and the key is consumed, if @owner is the topmost modal and the key
+ * pressed this frame is Escape: the owner should close
+ */
+static inline bool iui_overlay_escape(iui_context *ctx, const void *owner)
+{
+    if (ctx->key_pressed != IUI_KEY_ESCAPE ||
+        iui_overlay_modal_find(ctx, owner) != ctx->modal.depth - 1)
+        return false;
+    ctx->key_pressed = IUI_KEY_NONE;
+    /* A press of this frame was meant for the overlay that is closing */
+    if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
+        iui_consume_left_click(ctx);
+    return true;
+}
+
+/* iui_overlay_escape() for an overlay whose begin returns at once when it
+ * closes: also releases @owner's modal, as its caller would after the close.
+ */
+static inline bool iui_overlay_escape_end(iui_context *ctx, const void *owner)
+{
+    if (!iui_overlay_escape(ctx, owner))
+        return false;
+    iui_overlay_modal_end(ctx, owner, false);
+    return true;
+}
+
+/* Like iui_overlay_escape() for a surface that is a modal when @modal and a
+ * standard one otherwise. A standard surface owns no modal, so it takes the key
+ * only while no modal is open: what is open above it closes first. It has no
+ * press of this frame to hand over, as a surface with a scrim does.
+ */
+static inline bool iui_surface_escape(iui_context *ctx,
+                                      const void *owner,
+                                      bool modal)
+{
+    if (modal)
+        return iui_overlay_escape(ctx, owner);
+    if (ctx->key_pressed != IUI_KEY_ESCAPE || ctx->modal.depth != 0)
+        return false;
+    ctx->key_pressed = IUI_KEY_NONE;
+    return true;
 }
 
 /* @state, of a widget in the content of the overlay drawing now, is a press

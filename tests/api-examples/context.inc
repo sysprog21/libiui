@@ -42,9 +42,10 @@ static void api_example_context(iui_context *ctx)
     iui_clear_focus(ctx);
     /* end */
 
-    /* example: iui_focus_next iui_focus_prev */
-    iui_focus_next(ctx); /* Tab */
-    iui_focus_prev(ctx); /* Shift+Tab */
+    /* example: iui_focus_next iui_focus_prev iui_focus_move */
+    iui_focus_next(ctx);                 /* Tab */
+    iui_focus_prev(ctx);                 /* Shift+Tab */
+    iui_focus_move(ctx, IUI_FOCUS_DOWN); /* arrow key or D-pad */
     /* end */
 
     /* example: iui_push_clip iui_pop_clip */

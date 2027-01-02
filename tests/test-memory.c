@@ -381,7 +381,8 @@ static const cost_row cost_rows[] = {
     {"iui_window", sizeof(iui_window)},
     {"focusable widget", sizeof(((iui_context *) 0)->focus_order[0]) +
                              sizeof(((iui_context *) 0)->focus_keys[0]) +
-                             sizeof(((iui_context *) 0)->focus_windows[0])},
+                             sizeof(((iui_context *) 0)->focus_windows[0]) +
+                             sizeof(((iui_context *) 0)->focus_centers[0])},
     MEMBER_COST("frame ID slot", frame_ids),
     MEMBER_COST("clip stack entry", clip.stack),
     MEMBER_COST("ID stack entry", id_stack),

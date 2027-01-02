@@ -459,9 +459,23 @@ iui_textfield_result iui_textfield(iui_context *ctx,
             clamp_float(0.f, max_scroll, state->scroll_offset);
     }
 
+    /* A field that can be edited is a stop in the Tab order: the keyboard focus
+     * is editing focus, and is named by the placeholder
+     */
+    uint32_t focus_id = 0;
+    if (!opts.disabled) {
+        focus_id = iui_widget_register(ctx, opts.placeholder, g.field);
+        if (iui_widget_is_focused(ctx, focus_id))
+            ctx->focused_edit = buffer;
+    }
+
     bool hovered;
     bool has_focus = textfield_pointer(ctx, buffer, len, state, &opts, &g,
                                        &result, &hovered);
+    /* A click into the field makes it the place Tab starts from */
+    if (has_focus && hovered && (ctx->mouse_pressed & IUI_MOUSE_LEFT) &&
+        !iui_widget_is_focused(ctx, focus_id))
+        iui_widget_focus(ctx, focus_id);
     bool editable = has_focus && !opts.read_only;
 
     if (editable) {
@@ -493,6 +507,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     textfield_colors_t colors =
         textfield_calc_colors(ctx, has_focus, hovered, opts.disabled);
     textfield_draw_background(ctx, g.field, opts.style, &colors);
+    if (has_focus)
+        iui_draw_focus_inner(ctx, g.field, ctx->corner);
     textfield_draw_icons(ctx, &opts, g.leading, g.trailing, g.icon_size,
                          colors.icon);
     textfield_draw_content(ctx, buffer, len, state, &opts, &g, has_focus,
@@ -501,10 +517,15 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     /* Advance past the whole 56dp field, not one text row */
     ctx->layout.y += g.field.height + ctx->padding;
 
-    /* Only clear input if this field consumed it */
+    /* Only clear input if this field consumed it. Escape ends the editing, as a
+     * click elsewhere does, so it does not also close what is drawn later.
+     */
     if (editable) {
+        bool escape = ctx->key_pressed == IUI_KEY_ESCAPE;
         ctx->key_pressed = 0;
         ctx->char_input = 0;
+        if (escape)
+            iui_clear_focus(ctx);
     }
 
     /* MD3 runtime validation: track rendered textfield dimensions */
@@ -600,11 +621,8 @@ static iui_value_result toggle_base(iui_context *ctx,
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
 
     iui_state_t state = iui_get_component_state(ctx, hit_rect, false);
-    bool should_toggle = (state == IUI_STATE_PRESSED);
-    if (is_focused && (ctx->key_pressed == IUI_KEY_ENTER)) {
-        should_toggle = true;
-        ctx->key_pressed = IUI_KEY_NONE;
-    }
+    bool should_toggle =
+        state == IUI_STATE_PRESSED || (is_focused && iui_activation_key(ctx));
 
     iui_value_result result = {.activated = should_toggle};
     bool is_active = false;
@@ -631,6 +649,8 @@ static iui_value_result toggle_base(iui_context *ctx,
         iui_draw_focus_ring(ctx, widget_rect, corner);
 
     draw_fn(ctx, widget_rect, corner, is_focused, is_active, draw_user_data);
+    if (is_focused)
+        iui_draw_focus_inner(ctx, widget_rect, corner);
 
     float text_x = widget_rect.x + widget_rect.width + ctx->padding;
     float text_y = ctx->layout.y + (ctx->row_height - ctx->font_height) * 0.5f;
@@ -701,11 +721,8 @@ iui_value_result iui_switch(iui_context *ctx,
         track_rect.x + track_rect.width - thumb_size - thumb_margin;
 
     /* Toggle on click or keyboard activation */
-    bool should_toggle = (state == IUI_STATE_PRESSED);
-    if (is_focused && (ctx->key_pressed == IUI_KEY_ENTER)) {
-        should_toggle = true;
-        ctx->key_pressed = IUI_KEY_NONE; /* Consume key */
-    }
+    bool should_toggle =
+        state == IUI_STATE_PRESSED || (is_focused && iui_activation_key(ctx));
 
     if (should_toggle) {
         *value = !(*value);
@@ -751,10 +768,11 @@ iui_value_result iui_switch(iui_context *ctx,
     }
 
     /* Draw track (MD3: filled track when on, surface_variant when off) */
-    iui_emit_box(ctx,
-                 (iui_rect_t) {track_rect.x, track_rect.y, track_rect.width,
-                               switch_track_height},
-                 corner, track_color);
+    iui_rect_t track_box = {track_rect.x, track_rect.y, track_rect.width,
+                            switch_track_height};
+    iui_emit_box(ctx, track_box, corner, track_color);
+    if (is_focused)
+        iui_draw_focus_inner(ctx, track_box, corner);
 
     /* Draw thumb (filled circle) */
     float thumb_y = track_rect.y + thumb_margin;

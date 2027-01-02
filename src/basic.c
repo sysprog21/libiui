@@ -271,6 +271,39 @@ static bool slider_differs(float a,
     return fabsf(a - b) > (max - min) / fmaxf(track_w, 1.f) * 0.01f;
 }
 
+/* The value a key moves a focused slider to from @value, which the key is then
+ * consumed for: a step (a hundredth of the range for a continuous slider) on an
+ * arrow key, an end on Home or End. @value if the key is another.
+ */
+static float slider_key_value(iui_context *ctx,
+                              float value,
+                              float min,
+                              float max,
+                              float step)
+{
+    float delta = step > 0.f ? step : (max - min) * .01f;
+    switch (ctx->key_pressed) {
+    case IUI_KEY_LEFT:
+    case IUI_KEY_DOWN:
+        value -= delta;
+        break;
+    case IUI_KEY_RIGHT:
+    case IUI_KEY_UP:
+        value += delta;
+        break;
+    case IUI_KEY_HOME:
+        value = min;
+        break;
+    case IUI_KEY_END:
+        value = max;
+        break;
+    default:
+        return value;
+    }
+    ctx->key_pressed = IUI_KEY_NONE;
+    return clamp_float(min, max, value);
+}
+
 /* Inactive track, then the active part from @from_x to @to_x over it */
 static void slider_draw_track(iui_context *ctx,
                               iui_rect_t track,
@@ -429,6 +462,14 @@ iui_value_result iui_slider(iui_context *ctx,
     iui_state_t thumb_state =
         iui_get_component_state(ctx, touch_rect, disabled);
 
+    /* An enabled slider is a stop in the Tab order, named by its start text */
+    bool focused = false;
+    if (!disabled) {
+        uint32_t focus_id = iui_widget_register(
+            ctx, options ? options->start_text : NULL, track_rect);
+        focused = iui_widget_is_focused(ctx, focus_id);
+    }
+
     if (!disabled) {
         if (thumb_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Start dragging: store ID without animation flag */
@@ -472,6 +513,21 @@ iui_value_result iui_slider(iui_context *ctx,
     /* Value from the thumb position, then the thumb snapped to that value */
     thumb_x = clamp_float(track_rect.x, track_end, thumb_x);
     value = slider_value_at(track_rect, min, max, step, thumb_x);
+
+    /* The arrow keys, Home and End move a focused slider; one key press is one
+     * committed change
+     */
+    if (focused && !is_dragging && ctx->slider.active_id == 0 &&
+        ctx->key_pressed != IUI_KEY_NONE) {
+        float moved = slider_key_value(ctx, value, min, max, step);
+        /* As the next frame will read it from the thumb, so that it holds */
+        moved = slider_value_at(track_rect, min, max, step,
+                                slider_x(track_rect, min, max, moved));
+        if (slider_differs(moved, value, min, max, track_rect.width)) {
+            value = moved;
+            result.activated = result.committed = true;
+        }
+    }
     thumb_x = slider_x(track_rect, min, max, value);
 
     /* MD3 validation uses the final thumb's touch target */
@@ -490,7 +546,12 @@ iui_value_result iui_slider(iui_context *ctx,
                 value, thumb_x, center_y - half_size, colors.active);
     }
 
+    iui_rect_t thumb = slider_thumb_box(thumb_x, center_y, half_size);
+    if (focused)
+        iui_draw_focus_ring(ctx, thumb, half_size);
     slider_draw_thumb(ctx, thumb_x, center_y, half_size, colors.handle);
+    if (focused)
+        iui_draw_focus_inner(ctx, thumb, half_size);
     iui_newline(ctx);
 
     if (!disabled && slider_differs(value, orig, min, max, track_rect.width)) {
@@ -577,6 +638,19 @@ iui_value_result iui_range_slider(iui_context *ctx,
     iui_state_t state_low = iui_get_component_state(ctx, touch_low, disabled);
     iui_state_t state_high = iui_get_component_state(ctx, touch_high, disabled);
 
+    /* Each thumb of an enabled range slider is a stop in the Tab order, low
+     * then high, both named by the start text and placed on the track so a
+     * moving thumb keeps its identity
+     */
+    bool focus_low = false, focus_high = false;
+    if (!disabled) {
+        const char *name = options ? options->start_text : NULL;
+        focus_low = iui_widget_is_focused(
+            ctx, iui_widget_register(ctx, name, track_rect));
+        focus_high = iui_widget_is_focused(
+            ctx, iui_widget_register(ctx, name, track_rect));
+    }
+
     if (!disabled) {
         /* A press starts a drag unless one is already in progress */
         bool idle = !dragging_low && !dragging_high;
@@ -627,6 +701,23 @@ iui_value_result iui_range_slider(iui_context *ctx,
             low = high;
     }
 
+    /* The arrow keys, Home and End move the focused thumb, never past the other
+     * one; one key press is one committed change
+     */
+    if ((focus_low || focus_high) && !dragging_low && !dragging_high &&
+        ctx->slider.active_id == 0 && ctx->key_pressed != IUI_KEY_NONE) {
+        float moved =
+            slider_key_value(ctx, focus_low ? low : high, min, max, step);
+        moved = focus_low ? fminf(moved, high) : fmaxf(moved, low);
+        float *thumb = focus_low ? &low : &high;
+        moved = slider_value_at(track_rect, min, max, step,
+                                slider_x(track_rect, min, max, moved));
+        if (slider_differs(moved, *thumb, min, max, track_rect.width)) {
+            *thumb = moved;
+            result.activated = result.committed = true;
+        }
+    }
+
     /* Snap the thumbs to the quantized values */
     low_x = slider_x(track_rect, min, max, low);
     high_x = slider_x(track_rect, min, max, high);
@@ -644,10 +735,20 @@ iui_value_result iui_range_slider(iui_context *ctx,
     }
 
     float pressed_half = IUI_SLIDER_THUMB_PRESSED * 0.5f;
-    slider_draw_thumb(ctx, low_x, center_y, dragging_low ? pressed_half : half,
-                      colors.handle);
-    slider_draw_thumb(ctx, high_x, center_y,
-                      dragging_high ? pressed_half : half, colors.handle);
+    float half_low = dragging_low ? pressed_half : half;
+    float half_high = dragging_high ? pressed_half : half;
+    iui_rect_t box_low = slider_thumb_box(low_x, center_y, half_low);
+    iui_rect_t box_high = slider_thumb_box(high_x, center_y, half_high);
+    if (focus_low)
+        iui_draw_focus_ring(ctx, box_low, half_low);
+    if (focus_high)
+        iui_draw_focus_ring(ctx, box_high, half_high);
+    slider_draw_thumb(ctx, low_x, center_y, half_low, colors.handle);
+    slider_draw_thumb(ctx, high_x, center_y, half_high, colors.handle);
+    if (focus_low)
+        iui_draw_focus_inner(ctx, box_low, half_low);
+    if (focus_high)
+        iui_draw_focus_inner(ctx, box_high, half_high);
 
     /* MD3 validation uses the final low thumb's touch target */
     touch_low =
@@ -756,15 +857,13 @@ bool btn_text(iui_context *ctx,
     iui_expand_touch_target_h(&touch_rect, IUI_BUTTON_MIN_TOUCH_TARGET);
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
-    /* A click or Enter on the focused button; a new press can restart an
+    /* A click, Enter or Space on the focused button; a new press can restart an
      * animation already in progress.
      */
-    bool enter = is_focused && ctx->key_pressed == IUI_KEY_ENTER;
-    bool clicked = state == IUI_STATE_PRESSED || enter;
+    bool clicked =
+        state == IUI_STATE_PRESSED || (is_focused && iui_activation_key(ctx));
     if (clicked)
         ctx->animation = (iui_animation) {.button_id = widget_id};
-    if (enter)
-        ctx->key_pressed = IUI_KEY_NONE;
 
     button_colors colors = button_resolve_colors(ctx, style);
     uint32_t bg_color = colors.bg;
@@ -808,6 +907,8 @@ bool btn_text(iui_context *ctx,
     if (style == IUI_BUTTON_OUTLINED)
         iui_draw_round_outline(ctx, button_rect, corner, 1.f,
                                ctx->colors.outline, 0);
+    if (is_focused)
+        iui_draw_focus_inner(ctx, button_rect, corner);
 
     iui_internal_draw_text_w(ctx, text_pos.x, text_pos.y, label, text_width,
                              colors.text);

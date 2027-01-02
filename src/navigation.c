@@ -342,6 +342,10 @@ static bool drawer_begin(iui_context *ctx,
     if (!shown || (state->modal && !drawing))
         return false;
 
+    /* Escape closes the drawer (it animates out) */
+    if (state->open && iui_surface_escape(ctx, state, state->modal))
+        ov_nav_drawer_close(state);
+
     state->x = x;
     state->y = y;
     state->height = height;
@@ -599,6 +603,10 @@ bool ov_side_sheet_begin(iui_context *ctx,
         return false;
     if (!shown)
         return false;
+
+    /* Escape closes the sheet (it animates out) */
+    if (state->open && iui_surface_escape(ctx, state, state->modal))
+        ov_side_sheet_close(state);
 
     /* For standard (non-modal) sheets, push an input layer to block clicks to
      * widgets underneath

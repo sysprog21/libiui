@@ -36,6 +36,7 @@ and changes only that context.
 | Outline | `outline`, `outline_variant` |
 | Error | `error`, `on_error`, `error_container`, `on_error_container` |
 | Utility | `shadow`, `scrim`, `inverse_surface`, `inverse_on_surface`, `inverse_primary` |
+| Focus | `focus_ring` |
 
 `iui_theme_validate_contrast()` (with `FEATURE_ACCESSIBILITY`) checks 14
 foreground and background pairs against WCAG AA for normal text (4.5:1) and

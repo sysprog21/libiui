@@ -8,12 +8,12 @@
 
 #include "common.h"
 
-#define THEME_COLORS (sizeof(iui_theme_t) / sizeof(uint32_t))
+#define THEME_COLORS (offsetof(iui_theme_t, focus_ring) / sizeof(uint32_t))
 
 typedef struct {
     uint32_t seed;
     bool dark;
-    uint32_t color[sizeof(iui_theme_t) / sizeof(uint32_t)]; /* field order */
+    uint32_t color[THEME_COLORS]; /* field order */
 } ref_theme_t;
 
 static const ref_theme_t g_ref[] = {
@@ -22,7 +22,7 @@ static const ref_theme_t g_ref[] = {
 
 static void unpack(const iui_theme_t *theme, uint32_t out[THEME_COLORS])
 {
-    memcpy(out, theme, sizeof(*theme));
+    memcpy(out, theme, THEME_COLORS * sizeof(uint32_t));
 }
 
 static int channel_gap(uint32_t a, uint32_t b)

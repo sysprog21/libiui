@@ -275,6 +275,12 @@ bool ov_date_picker_begin(iui_context *ctx,
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
 
+    /* Escape closes the picker without choosing */
+    if (iui_overlay_escape_end(ctx, picker)) {
+        ov_date_picker_close(picker);
+        return false;
+    }
+
     /* Keep the view inside the supported range. This also bounds the month-name
      * lookup if the caller edited the state directly.
      */
@@ -538,6 +544,12 @@ bool ov_time_picker_begin(iui_context *ctx,
     /* Closed via ov_time_picker_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
+
+    /* Escape closes the picker without choosing */
+    if (iui_overlay_escape_end(ctx, picker)) {
+        ov_time_picker_close(picker);
+        return false;
+    }
 
     /* Header, dial and confirmation buttons stacked; in 12H mode the AM/PM
      * toggle sits right of the dial column.

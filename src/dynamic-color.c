@@ -419,6 +419,7 @@ bool iui_theme_from_seed(uint32_t argb, bool dark, iui_theme_t *out)
     out->inverse_surface = AT(neu, 20, 90);
     out->inverse_on_surface = AT(neu, 95, 20);
     out->inverse_primary = AT(pri, 80, 40);
+    out->focus_ring = 0; /* the MD3 focus ring */
 #undef AT
     return true;
 }
