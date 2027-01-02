@@ -7,6 +7,8 @@ Fails when
   - a named spec entry is not a COMPONENT of src/md3-spec.dsl
   - a named golden image or test function does not exist
   - a COMPONENT of the DSL is named by no row
+  - a variant of OUT_OF_SCOPE is missing or not out-of-scope; delete its entry
+    there when the feature ships
 
 A "done" row needs API, spec, golden and test; a "partial" row needs an API and
 lacks at least one of the other three, with the gap said; "planned" and
@@ -22,6 +24,15 @@ import sys
 from pathlib import Path
 
 STATES = ("done", "partial", "planned", "out-of-scope")
+# Variants that are decided to stay out of the toolkit: they may not be "planned"
+OUT_OF_SCOPE = (
+    ("Slider", "vertical"),
+    ("Text field", "floating label"),
+    ("Text field", "multi-line"),
+    ("Menu", "submenu"),
+    ("Date picker", "range, docked, input"),
+    ("Time picker", "input"),
+)
 COLUMNS = ("family", "variant", "state", "api", "spec", "golden", "test", "gap")
 
 
@@ -129,6 +140,13 @@ def main():
             errors.append(f"{key[0]} / {key[1]}: listed twice")
         seen.add(key)
         check_row(row, root, idents, spec, tests, errors)
+
+    states = {(r["family"], r["variant"]): r["state"] for r in rows}
+    for key in OUT_OF_SCOPE:
+        if key not in states:
+            errors.append(f"{key[0]} / {key[1]}: row not found")
+        elif states[key] != "out-of-scope":
+            errors.append(f"{key[0]} / {key[1]}: is {states[key]}, not out-of-scope")
 
     used = {s for r in rows for s in names(r["spec"])}
     for missing in sorted(spec - used):

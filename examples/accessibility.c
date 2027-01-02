@@ -47,7 +47,7 @@ static void accessibility_draw(const demo_env_t *env)
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                     "Press Tab to cycle focus");
 
-    static bool a11y_check = false;
+    static iui_checkbox_state_t a11y_check = IUI_CHECKBOX_UNCHECKED;
     iui_checkbox(ui, "Checkbox (Enter to toggle)", &a11y_check);
 
     static int a11y_radio = 0;
@@ -67,7 +67,8 @@ static void accessibility_draw(const demo_env_t *env)
     iui_a11y_hint cb_hint = {
         .label = "Enable notifications",
         .role = IUI_A11Y_ROLE_CHECKBOX,
-        .state = a11y_check ? IUI_A11Y_STATE_CHECKED : IUI_A11Y_STATE_NONE,
+        .state = a11y_check == IUI_CHECKBOX_CHECKED ? IUI_A11Y_STATE_CHECKED
+                                                    : IUI_A11Y_STATE_NONE,
     };
     iui_a11y_describe(&cb_hint, desc_buf, sizeof(desc_buf));
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "CB: \"%s\"",

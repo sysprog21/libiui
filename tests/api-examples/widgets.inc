@@ -43,7 +43,7 @@ static void api_example_widgets(iui_context *ctx)
     /* end */
 
     /* example: iui_checkbox iui_radio iui_switch */
-    static bool agreed;
+    static iui_checkbox_state_t agreed;
     static int size = 1;
     static bool wifi;
     iui_checkbox(ctx, "I agree", &agreed);

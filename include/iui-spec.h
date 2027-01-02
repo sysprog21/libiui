@@ -83,6 +83,9 @@
 #ifndef IUI_TOOLBAR_ICON_CONTAINER_SIZE
 #define IUI_TOOLBAR_ICON_CONTAINER_SIZE 48.f
 #endif
+#ifndef IUI_TOOLBAR_LABEL_ICON_TOP
+#define IUI_TOOLBAR_LABEL_ICON_TOP 4.f /* labeled action: above the icon */
+#endif
 #ifndef IUI_TOOLBAR_PADDING
 #define IUI_TOOLBAR_PADDING 8.f /* before the first and after the last item */
 #endif
@@ -108,6 +111,12 @@
 #endif
 #ifndef IUI_BUTTON_GROUP_MAX
 #define IUI_BUTTON_GROUP_MAX 5 /* buttons in one group */
+#endif
+#ifndef IUI_BUTTON_GROUP_ICON_WIDTH
+#define IUI_BUTTON_GROUP_ICON_WIDTH 52.f /* an icon-only button */
+#endif
+#ifndef IUI_BUTTON_GROUP_ICON_SIZE
+#define IUI_BUTTON_GROUP_ICON_SIZE 20.f /* glyph of an icon-only button */
 #endif
 #ifndef IUI_BUTTON_GROUP_PADDING
 #define IUI_BUTTON_GROUP_PADDING 16.f /* each side of a label */
@@ -384,6 +393,24 @@
 #define IUI_CHIP_TOUCH_TARGET 48.f
 #endif
 
+/* Checkbox and radio button - https://m3.material.io/components/checkbox/specs
+ */
+#ifndef IUI_CHECKBOX_SIZE
+#define IUI_CHECKBOX_SIZE 18.f
+#endif
+#ifndef IUI_CHECKBOX_CORNER_RADIUS
+#define IUI_CHECKBOX_CORNER_RADIUS 2.f
+#endif
+#ifndef IUI_RADIO_SIZE
+#define IUI_RADIO_SIZE 20.f
+#endif
+#ifndef IUI_SELECTION_TOUCH_TARGET
+#define IUI_SELECTION_TOUCH_TARGET 48.f /* checkbox and radio row height */
+#endif
+#ifndef IUI_SELECTION_OUTLINE_WIDTH
+#define IUI_SELECTION_OUTLINE_WIDTH 2.f /* unchecked box, unchosen circle */
+#endif
+
 /* Switch - https://m3.material.io/components/switch/specs */
 #ifndef IUI_SWITCH_TRACK_WIDTH
 #define IUI_SWITCH_TRACK_WIDTH 52.f
@@ -404,6 +431,12 @@
 /* TextField - https://m3.material.io/components/text-fields/specs */
 #ifndef IUI_TEXTFIELD_HEIGHT
 #define IUI_TEXTFIELD_HEIGHT 56.f
+#endif
+#ifndef IUI_TEXTFIELD_SUPPORTING_PADDING_H
+#define IUI_TEXTFIELD_SUPPORTING_PADDING_H 16.f /* supporting text inset */
+#endif
+#ifndef IUI_TEXTFIELD_SUPPORTING_GAP
+#define IUI_TEXTFIELD_SUPPORTING_GAP 4.f /* field to supporting text */
 #endif
 #ifndef IUI_TEXTFIELD_CORNER_RADIUS
 #define IUI_TEXTFIELD_CORNER_RADIUS 4.f

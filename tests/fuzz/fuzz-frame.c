@@ -97,6 +97,7 @@ typedef struct {
     iui_edit_state edit;
     char text[32];
     bool flag[4];
+    iui_checkbox_state_t check[4];
     int radio;
     bool misuse;
     bool stop; /* a leaked scope ends the script for the frame */
@@ -182,7 +183,7 @@ static void widget(script_t *s, fz_in *in)
                                                .alignment = fz_u8(in) % 3});
         break;
     case 4:
-        iui_checkbox(ctx, label(in), &s->flag[fz_u8(in) % 4]);
+        iui_checkbox(ctx, label(in), &s->check[fz_u8(in) % 4]);
         break;
     case 5:
         iui_switch(ctx, label(in), &s->flag[fz_u8(in) % 4], NULL, NULL);

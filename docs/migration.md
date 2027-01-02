@@ -4,6 +4,31 @@ Changes that need action when moving an existing application or port to this
 version. Rebuild everything that includes `iui.h` or `ports/port.h`: several
 structures changed layout.
 
+## Checkbox state
+
+`iui_checkbox()` binds an `iui_checkbox_state_t` instead of a `bool`:
+`IUI_CHECKBOX_UNCHECKED` (the zero value), `IUI_CHECKBOX_CHECKED` or
+`IUI_CHECKBOX_MIXED`. Change the type of each variable passed to it (a `bool`
+that was false is `IUI_CHECKBOX_UNCHECKED`, and true is `IUI_CHECKBOX_CHECKED`)
+and read `== IUI_CHECKBOX_CHECKED` where the bool was tested. A mixed box is
+drawn filled with a dash, for a parent of partly checked children, which the
+caller sets from its children on each frame; a click or Enter moves it to
+checked, and reports the change. `scripts/migrate-api.py` does not convert this,
+because the variable types are outside the call. The checkbox row is also 48dp
+high (it was one text row), so a column of checkboxes is taller than before.
+
+## Dialog and picker scrim
+
+`iui_dialog_state`, `iui_date_picker_state` and `iui_time_picker_state` each
+gained an internal `scrim` member (the date picker state grows by 4 bytes on
+LP64, and so does the time picker state), so rebuild code that embeds them. The
+scrim of a dialog or picker now fades in over the first frames after
+`iui_overlay_open()`; it is fade-in only. Every scrim, also that of a modal
+drawer, bottom sheet or side sheet, now follows the alpha of
+`iui_theme_t.scrim`: the default themes are opaque there and give the same
+strength as before, a theme with a lower alpha gets a lighter scrim, and one
+with alpha 0 none. A frame with a zero delta time does not advance the fade.
+
 ## Colors and alpha
 
 Colors are straight (non-premultiplied) `0xAARRGGBB`, and a framebuffer may be

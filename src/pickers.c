@@ -159,6 +159,8 @@ void ov_date_picker_open(iui_date_picker_state *picker,
     picker->day = day;
     picker->view_year = year;
     picker->view_month = month;
+    if (!picker->open)
+        picker->scrim = 0.f;
     picker->open = true;
     picker->confirmed = false;
 }
@@ -304,7 +306,7 @@ bool ov_date_picker_begin(iui_context *ctx,
                      padding + PICKER_BUTTON_HEIGHT + padding;
     iui_rect_t dialog =
         iui_modal_surface(ctx, dialog_w, dialog_h, IUI_DIALOG_CORNER_RADIUS,
-                          screen_width, screen_height);
+                          screen_width, screen_height, &picker->scrim);
 
     float nav_y = dialog.y + padding;
     date_picker_nav(ctx, picker,
@@ -361,6 +363,8 @@ void ov_time_picker_open(iui_time_picker_state *picker,
     }
 
     picker->minute = minute;
+    if (!picker->open)
+        picker->scrim = 0.f;
     picker->open = true;
     picker->confirmed = false;
     picker->selecting_minute = false; /* Start with hour selection */
@@ -564,7 +568,7 @@ bool ov_time_picker_begin(iui_context *ctx,
         dialog_w += IUI_TIME_PICKER_AMPM_WIDTH + padding;
     iui_rect_t dialog =
         iui_modal_surface(ctx, dialog_w, dialog_h, IUI_SHAPE_EXTRA_LARGE,
-                          screen_width, screen_height);
+                          screen_width, screen_height, &picker->scrim);
 
     float x = dialog.x + padding, header_y = dialog.y + padding;
     time_picker_header(

@@ -196,12 +196,15 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_TOOLBAR_HEIGHT` | `64.f` |  | Toolbar - https://m3.material.io/components/toolbars/specs A 64dp bar of 48dp action containers holding 24dp ... |
 | `IUI_TOOLBAR_ICON_SIZE` | `24.f` |  |  |
 | `IUI_TOOLBAR_ICON_CONTAINER_SIZE` | `48.f` |  |  |
+| `IUI_TOOLBAR_LABEL_ICON_TOP` | `4.f` |  | labeled action: above the icon |
 | `IUI_TOOLBAR_PADDING` | `8.f` |  | before the first and after the last item |
 | `IUI_TOOLBAR_DOCKED_PADDING` | `16.f` |  | docked: before the first action |
 | `IUI_TOOLBAR_DOCKED_MAX_GAP` | `32.f` |  | docked: between two actions |
 | `IUI_TOOLBAR_ITEM_GAP` | `4.f` |  |  |
 | `IUI_BUTTON_GROUP_HEIGHT` | `40.f` |  | Button group and split button - https://m3.material.io/components/button-groups/specs and ... |
 | `IUI_BUTTON_GROUP_MAX` | `5` |  | buttons in one group |
+| `IUI_BUTTON_GROUP_ICON_WIDTH` | `52.f` |  | an icon-only button |
+| `IUI_BUTTON_GROUP_ICON_SIZE` | `20.f` |  | glyph of an icon-only button |
 | `IUI_BUTTON_GROUP_PADDING` | `16.f` |  | each side of a label |
 | `IUI_BUTTON_GROUP_GAP` | `2.f` |  | connected: between buttons |
 | `IUI_BUTTON_GROUP_STANDARD_GAP` | `8.f` |  | standard: between buttons |
@@ -281,12 +284,19 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_CHIP_PADDING_H_ICON` | `8.f` |  |  |
 | `IUI_CHIP_ICON_LABEL_GAP` | `8.f` |  |  |
 | `IUI_CHIP_TOUCH_TARGET` | `48.f` |  |  |
+| `IUI_CHECKBOX_SIZE` | `18.f` |  | Checkbox and radio button - https://m3.material.io/components/checkbox/specs |
+| `IUI_CHECKBOX_CORNER_RADIUS` | `2.f` |  |  |
+| `IUI_RADIO_SIZE` | `20.f` |  |  |
+| `IUI_SELECTION_TOUCH_TARGET` | `48.f` |  | checkbox and radio row height |
+| `IUI_SELECTION_OUTLINE_WIDTH` | `2.f` |  | unchecked box, unchosen circle |
 | `IUI_SWITCH_TRACK_WIDTH` | `52.f` |  | Switch - https://m3.material.io/components/switch/specs |
 | `IUI_SWITCH_TRACK_HEIGHT` | `32.f` |  |  |
 | `IUI_SWITCH_THUMB_SIZE` | `24.f` |  |  |
 | `IUI_SWITCH_TOUCH_TARGET` | `48.f` |  |  |
 | `IUI_SWITCH_CORNER_RADIUS` | `16.f` |  |  |
 | `IUI_TEXTFIELD_HEIGHT` | `56.f` |  | TextField - https://m3.material.io/components/text-fields/specs |
+| `IUI_TEXTFIELD_SUPPORTING_PADDING_H` | `16.f` |  | supporting text inset |
+| `IUI_TEXTFIELD_SUPPORTING_GAP` | `4.f` |  | field to supporting text |
 | `IUI_TEXTFIELD_CORNER_RADIUS` | `4.f` |  |  |
 | `IUI_TEXTFIELD_CURSOR_WIDTH` | `2.f` |  |  |
 | `IUI_BUTTON_HEIGHT` | `40.f` |  | Button - https://m3.material.io/components/buttons/specs; Same as IUI_SEGMENTED_HEIGHT |
@@ -433,11 +443,11 @@ each module and feature after them.
 
 | Image metric | Limit (bytes) |
 |--------------|---------------|
-| `minimal.flash` | 38500 |
+| `minimal.flash` | 39300 |
 | `minimal.ram` | 8400 |
-| `full.flash` | 47900 |
+| `full.flash` | 48850 |
 | `full.ram` | 34050 |
-| `replay.flash` | 93950 |
+| `replay.flash` | 96500 |
 | `replay.ram` | 34950 |
 
 ### Cost of each module and feature

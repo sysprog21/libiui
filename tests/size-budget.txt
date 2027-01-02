@@ -8,9 +8,9 @@
 # distro arm-none-eabi-gcc 13.2 (the one CI installs) and with the newer Arm GNU
 # toolchain 15.3, plus about 1%; 13.2 produces the bigger image.
 # Raise one only with the change that grows the image, and say why in the commit.
-minimal.flash 38900
+minimal.flash 39300
 minimal.ram 8400
-full.flash 48300
+full.flash 48850
 full.ram 34050
-replay.flash 93950
+replay.flash 96500
 replay.ram 34950

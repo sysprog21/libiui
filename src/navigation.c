@@ -772,8 +772,10 @@ bool iui_nav_item(iui_context *ctx,
         return item->type == IUI_NAV_ITEM_DESTINATION &&
                bottom_bar_action(ctx, nav->state, item->icon);
     case IUI_NAV_TOOLBAR:
+        if (item->type == IUI_NAV_ITEM_OVERFLOW)
+            return iui_toolbar_overflow(ctx, nav->state);
         return item->type == IUI_NAV_ITEM_DESTINATION &&
-               iui_toolbar_action(ctx, nav->state, item->icon);
+               iui_toolbar_action(ctx, nav->state, item->icon, item->label);
     }
     return false;
 }

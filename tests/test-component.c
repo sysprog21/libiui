@@ -43,6 +43,146 @@ static void test_textfield_variants(void)
     PASS();
 }
 
+/* Text drawn by the last textfield frame with its color and position */
+typedef struct {
+    char text[24];
+    float x, y;
+    uint32_t color;
+} note_entry;
+static note_entry g_notes[16];
+static int g_note_count;
+
+static void note_log_text(float x,
+                          float y,
+                          const char *text,
+                          uint32_t color,
+                          void *user)
+{
+    (void) user;
+    if (g_note_count >= 16)
+        return;
+    note_entry *n = &g_notes[g_note_count++];
+    snprintf(n->text, sizeof(n->text), "%s", text);
+    n->x = x;
+    n->y = y;
+    n->color = color;
+}
+
+static const note_entry *find_note(const char *text)
+{
+    for (int i = 0; i < g_note_count; i++)
+        if (!strcmp(g_notes[i].text, text))
+            return &g_notes[i];
+    return NULL;
+}
+
+/* One frame of a field with @opts holding @text; returns the field rect and the
+ * layout advance through *@advance
+ */
+static iui_rect_t note_frame(iui_context *ctx,
+                             const char *text,
+                             const iui_textfield_options *opts,
+                             float *advance)
+{
+    static char buf[64];
+    static iui_edit_state edit;
+    snprintf(buf, sizeof(buf), "%s", text);
+    g_note_count = 0;
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_rect_t field = iui_get_layout_rect(ctx);
+    iui_textfield(ctx, buf, sizeof(buf), &edit, opts);
+    *advance = iui_get_layout_rect(ctx).y - field.y;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return field;
+}
+
+/* Supporting text, error text and the counter sit in one row below the field,
+ * 4dp under it and 16dp in from its sides; the row is added to the layout only
+ * when one of them is set, the error text replaces the supporting text, and an
+ * error or a text over the counter's maximum draws the error color
+ */
+static void test_textfield_supporting_text(void)
+{
+    TEST(textfield_supporting_text);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = note_log_text;
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
+
+    float plain, advance;
+    note_frame(ctx, "abc", &(iui_textfield_options) {0}, &plain);
+
+    /* Supporting text: under the field, the layout grows by its row */
+    iui_rect_t f = note_frame(
+        ctx, "abc", &(iui_textfield_options) {.supporting_text = "Hint"},
+        &advance);
+    const note_entry *n = find_note("Hint");
+    ASSERT_NOT_NULL(n);
+    ASSERT_EQ(md3_check_textfield_supporting_padding_h((int) (n->x - f.x), 1.f),
+              MD3_OK);
+    ASSERT_NEAR(n->y, f.y + IUI_TEXTFIELD_HEIGHT + 4.f, 0.001f);
+    ASSERT_EQ(md3_check_textfield_supporting_padding_v(
+                  (int) (n->y - f.y - IUI_TEXTFIELD_HEIGHT), 1.f),
+              MD3_OK);
+    ASSERT_EQ(n->color, t->on_surface_variant);
+    ASSERT_NEAR(advance - plain, 4.f + ctx->font_height, 0.001f);
+    ASSERT_EQ(test_count_boxes_of(t->error), 0);
+
+    /* Error text replaces it, in the error color, with an error border */
+    note_frame(ctx, "abc",
+               &(iui_textfield_options) {.supporting_text = "Hint",
+                                         .error_text = "Required"},
+               &advance);
+    ASSERT_NULL(find_note("Hint"));
+    n = find_note("Required");
+    ASSERT_NOT_NULL(n);
+    ASSERT_EQ(n->color, t->error);
+    ASSERT_TRUE(test_count_boxes_of(t->error) > 0);
+
+    /* Counter: code points, not bytes; "é" is two bytes and one code point */
+    note_frame(ctx,
+               "a\xC3\xA9"
+               "b",
+               &(iui_textfield_options) {.counter_max = 10}, &advance);
+    n = find_note("3/10");
+    ASSERT_NOT_NULL(n);
+    ASSERT_EQ(n->color, t->on_surface_variant);
+    ASSERT_NEAR(n->x + iui_get_text_width(ctx, "3/10"), f.x + f.width - 16.f,
+                0.001f);
+    ASSERT_EQ(test_count_boxes_of(t->error), 0);
+
+    /* Over the maximum: the counter and the field turn to the error state */
+    note_frame(
+        ctx, "abcdefghijkl",
+        &(iui_textfield_options) {.counter_max = 10, .supporting_text = "Hint"},
+        &advance);
+    n = find_note("12/10");
+    ASSERT_NOT_NULL(n);
+    ASSERT_EQ(n->color, t->error);
+    ASSERT_NOT_NULL(find_note("Hint"));
+    ASSERT_TRUE(test_count_boxes_of(t->error) > 0);
+
+    /* An empty error text is no error, and a disabled field shows none */
+    note_frame(ctx, "abc", &(iui_textfield_options) {.error_text = ""},
+               &advance);
+    ASSERT_NEAR(advance, plain, 0.001f);
+    ASSERT_EQ(test_count_boxes_of(t->error), 0);
+    note_frame(
+        ctx, "abc",
+        &(iui_textfield_options) {.error_text = "Required", .disabled = true},
+        &advance);
+    ASSERT_NOT_NULL(find_note("Required"));
+    ASSERT_EQ(test_count_boxes_of(t->error), 0);
+
+    free(buffer);
+    PASS();
+}
+
 /* Switch Component Tests */
 
 /* Text drawn by one frame of a switch whose icons are "+" (on) and "-" (off) */
@@ -2521,7 +2661,7 @@ static void test_divider_full_width_and_inset(void)
  * @rows receives the three layout rows
  */
 static void selection_frame(iui_context *ctx,
-                            bool *checked,
+                            iui_checkbox_state_t *checked,
                             int *choice,
                             iui_value_result res[3],
                             iui_rect_t rows[3])
@@ -2558,14 +2698,14 @@ static void test_checkbox_and_radio_states(void)
     ctx->renderer.draw_box = test_log_draw_box;
     const iui_theme_t *t = iui_get_theme(ctx);
 
-    bool checked = false;
+    iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;
     int choice = 0;
     iui_value_result res[3];
     iui_rect_t rows[3];
     test_mouse_pos(ctx, 790.f, 590.f);
     g_box_log_count = 0;
     selection_frame(ctx, &checked, &choice, res, rows);
-    ASSERT_FALSE(checked);
+    ASSERT_EQ(checked, IUI_CHECKBOX_UNCHECKED);
     ASSERT_EQ(choice, 0);
 
     /* Only the chosen radio button is primary: the box is unchecked */
@@ -2574,7 +2714,7 @@ static void test_checkbox_and_radio_states(void)
     press_row(ctx, rows, 0);
     selection_frame(ctx, &checked, &choice, res, rows);
     test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    ASSERT_TRUE(checked);
+    ASSERT_EQ(checked, IUI_CHECKBOX_CHECKED);
     ASSERT_TRUE(res[0].changed && res[0].committed && res[0].activated);
     test_mouse_pos(ctx, 790.f, 590.f);
     g_box_log_count = 0;
@@ -2585,7 +2725,7 @@ static void test_checkbox_and_radio_states(void)
     press_row(ctx, rows, 0);
     selection_frame(ctx, &checked, &choice, res, rows);
     test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    ASSERT_FALSE(checked);
+    ASSERT_EQ(checked, IUI_CHECKBOX_UNCHECKED);
     ASSERT_TRUE(res[0].changed);
 
     press_row(ctx, rows, 2);
@@ -2611,12 +2751,127 @@ static void test_checkbox_and_radio_states(void)
     PASS();
 }
 
+/* A mixed checkbox is drawn filled with a dash whatever else; a click checks it
+ * and reports the change, and the two other states still toggle
+ */
+static void test_checkbox_mixed(void)
+{
+    TEST(checkbox_mixed);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
+    int choice = 5; /* neither radio button is chosen */
+    iui_value_result res[3];
+    iui_rect_t rows[3];
+
+    iui_checkbox_state_t state = IUI_CHECKBOX_MIXED;
+    g_box_log_count = 0;
+    selection_frame(ctx, &state, &choice, res, rows);
+    ASSERT_EQ(state, IUI_CHECKBOX_MIXED);
+    ASSERT_FALSE(res[0].changed);
+    /* The primary box, and the dash: a 2dp bar in on_primary, no square */
+    ASSERT_EQ(test_count_boxes_of(t->primary), 1);
+    int dash = 0;
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (g_box_log[i].color != t->on_primary)
+            continue;
+        dash++;
+        ASSERT_NEAR(r.height, IUI_SELECTION_OUTLINE_WIDTH, 0.001f);
+        ASSERT_NEAR(r.y, rows[0].y + (48.f - r.height) * 0.5f, 0.001f);
+        ASSERT_TRUE(r.width > r.height);
+    }
+    ASSERT_EQ(dash, 1);
+
+    /* A click checks it, and the next unchecks it */
+    press_row(ctx, rows, 0);
+    selection_frame(ctx, &state, &choice, res, rows);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    ASSERT_EQ(state, IUI_CHECKBOX_CHECKED);
+    ASSERT_TRUE(res[0].changed && res[0].committed && res[0].activated);
+    press_row(ctx, rows, 0);
+    selection_frame(ctx, &state, &choice, res, rows);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    ASSERT_EQ(state, IUI_CHECKBOX_UNCHECKED);
+
+    /* An out-of-range value draws and toggles as unchecked */
+    state = (iui_checkbox_state_t) 7;
+    press_row(ctx, rows, 0);
+    selection_frame(ctx, &state, &choice, res, rows);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    ASSERT_EQ(state, IUI_CHECKBOX_CHECKED);
+
+    free(buffer);
+    PASS();
+}
+
+/* A checkbox and a radio button are a 48dp row with the 18dp and 20dp controls
+ * of the spec centered in it, and an unchecked box or unchosen circle is an
+ * outline, not a faint fill.
+ */
+static void test_selection_touch_target_and_outline(void)
+{
+    TEST(selection_touch_target_and_outline);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
+
+    iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;
+    int choice = 5; /* neither radio button is chosen */
+    iui_value_result res[3];
+    iui_rect_t rows[3];
+    g_box_log_count = 0;
+    selection_frame(ctx, &checked, &choice, res, rows);
+
+    /* Rows follow each other 48dp apart: the layout row is the touch target */
+    ASSERT_NEAR(rows[1].y - rows[0].y, 48.f, 0.001f);
+    ASSERT_NEAR(rows[2].y - rows[1].y, 48.f, 0.001f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 0);
+    ASSERT_EQ(iui_md3_get_tracked_count(ctx), 3);
+    for (int i = 0; i < 3; i++)
+        ASSERT_NEAR(iui_md3_get_tracked(ctx, i)->bounds.height, 48.f, 0.001f);
+
+    /* The controls are centered in their rows at the spec sizes */
+    bool box = false, circle = false;
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (g_box_log[i].color != t->on_surface_variant)
+            continue;
+        if (r.width == IUI_CHECKBOX_SIZE && r.height == IUI_CHECKBOX_SIZE) {
+            box = true;
+            ASSERT_NEAR(r.y, rows[0].y + (48.f - IUI_CHECKBOX_SIZE) * 0.5f,
+                        0.001f);
+        }
+        if (r.width == IUI_RADIO_SIZE && r.height == IUI_RADIO_SIZE)
+            circle = true;
+    }
+    /* Outline-colored shapes: one box and two circles */
+    ASSERT_TRUE(box);
+    ASSERT_TRUE(circle);
+    ASSERT_EQ(test_count_boxes_of(t->on_surface_variant), 3);
+
+    /* Checked and chosen controls have no outline */
+    checked = IUI_CHECKBOX_CHECKED;
+    choice = 0;
+    g_box_log_count = 0;
+    selection_frame(ctx, &checked, &choice, res, rows);
+    ASSERT_EQ(test_count_boxes_of(t->on_surface_variant), 1);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_new_component_tests(void)
 {
     SECTION_BEGIN("New Component Extensions");
     test_textfield_variants();
+    test_textfield_supporting_text();
     test_switch_component();
     test_card_components();
     test_progress_indicators();
@@ -2665,5 +2920,7 @@ void run_new_component_tests(void)
     test_progress_determinate_fill();
     test_divider_full_width_and_inset();
     test_checkbox_and_radio_states();
+    test_selection_touch_target_and_outline();
+    test_checkbox_mixed();
     SECTION_END();
 }

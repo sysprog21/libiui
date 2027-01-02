@@ -17,7 +17,8 @@
 enum { ITEM_COUNT = 24, TEXT_SIZE = 40 };
 
 static struct {
-    bool checked, wifi, modal_open;
+    iui_checkbox_state_t checked;
+    bool wifi, modal_open;
     float slider;
     char text[TEXT_SIZE];
     iui_edit_state edit;

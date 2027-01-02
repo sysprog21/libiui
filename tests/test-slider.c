@@ -993,7 +993,8 @@ static void test_value_result_toggles(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    bool checked = false, on = false;
+    iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;
+    bool on = false;
     int choice = 0;
     uint32_t segment = 0;
     const char *segments[] = {"A", "B"};

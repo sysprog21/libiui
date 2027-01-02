@@ -161,13 +161,13 @@ TESTS = {
     "checkbox": TestCase(
         name="checkbox",
         description="Checkbox toggle",
-        state_vars="static bool checked = false;",
+        state_vars="static iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;",
         code='iui_checkbox(ctx, "Enable", &checked);',
         inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 50.0f);",
         validate_code="""
         if (frame == 4) {
-            test_passed = checked;
-            printf("checked:%d\\n", checked);
+            test_passed = (checked == IUI_CHECKBOX_CHECKED);
+            printf("checked:%d\\n", (int) checked);
         }""",
     ),
     "switch": TestCase(
@@ -189,7 +189,7 @@ TESTS = {
         code="""iui_radio(ctx, "Option A", &sel, 0);
         iui_radio(ctx, "Option B", &sel, 1);
         iui_radio(ctx, "Option C", &sel, 2);""",
-        inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 70.0f);",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 106.0f);",
         validate_code="""
         if (frame == 4) {
             test_passed = (sel == 1);
@@ -254,7 +254,7 @@ static const char *labels[] = {"One", "Two", "Three"};""",
     "focus": TestCase(
         name="focus",
         description="Tab key navigation",
-        state_vars="""static bool c1 = false, c2 = false;
+        state_vars="""static iui_checkbox_state_t c1 = IUI_CHECKBOX_UNCHECKED, c2 = IUI_CHECKBOX_UNCHECKED;
 static int focus_changes = 0;""",
         code="""iui_checkbox(ctx, "First", &c1);
         iui_checkbox(ctx, "Second", &c2);""",
@@ -343,6 +343,30 @@ static const char *labels[] = {"Save"};""",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
+    "button_group_elevated": TestCase(
+        name="button_group_elevated",
+        description="Elevated button group and split button with shadows",
+        state_vars="""static uint32_t sel = 1;
+static bool open = false;
+static const char *labels[] = {"Day", "Week", "Month"};
+static const char *save[] = {"Save"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_ELEVATED});
+        iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_SPLIT, .labels = save, .style = IUI_BUTTON_ELEVATED, .menu_open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "button_group_styles": TestCase(
+        name="button_group_styles",
+        description="Outlined and text button groups, and an icon-only group",
+        state_vars="""static uint32_t sel = 1, sel_icon = 0;
+static const char *labels[] = {"Day", "Week", "Month"};
+static const char *icons[] = {"edit", "share", "delete"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_OUTLINED});
+        iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_TEXT});
+        iui_button_group(ctx, &(iui_button_group_options) {.icons = icons, .count = 3, .selected = &sel_icon});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
     # === FAB menu (open, two actions above the close button) ===
     "fab_menu": TestCase(
         name="fab_menu",
@@ -392,6 +416,20 @@ static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""
         iui_nav_end(ctx, &nav);""",
         validate_code="test_passed = 1;",
         min_box_calls=2,
+    ),
+    "toolbar_labels": TestCase(
+        name="toolbar_labels",
+        description="Docked toolbar with labels and an overflow action",
+        state_vars="static iui_toolbar_state tb = {0};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 4};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit", .label = "Edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share", .label = "Share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete", .label = "Delete"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_OVERFLOW});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=1,
     ),
     # === Loading indicator (plain, then contained) ===
     "loading": TestCase(
@@ -495,7 +533,8 @@ static const char *opts[] = {"Day", "Week", "Month"};""",
     "selection_controls": TestCase(
         name="selection_controls",
         description="Checkboxes, radio buttons and switches, off and on",
-        state_vars="""static bool c_off = false, c_on = true, s_off = false, s_on = true, s_icon_on = true, s_icon_off = false;
+        state_vars="""static iui_checkbox_state_t c_off = IUI_CHECKBOX_UNCHECKED, c_on = IUI_CHECKBOX_CHECKED;
+static bool s_off = false, s_on = true, s_icon_on = true, s_icon_off = false;
 static int sel = 1;""",
         code="""iui_checkbox(ctx, "Unchecked", &c_off);
         iui_checkbox(ctx, "Checked", &c_on);
@@ -507,6 +546,17 @@ static int sel = 1;""",
         iui_switch(ctx, "Icon off", &s_icon_off, "+", "-");""",
         validate_code="test_passed = 1;",
         min_box_calls=6,
+        height=440,
+    ),
+    "checkbox_mixed": TestCase(
+        name="checkbox_mixed",
+        description="Unchecked, checked and mixed checkboxes",
+        state_vars="""static iui_checkbox_state_t c_off = IUI_CHECKBOX_UNCHECKED, c_on = IUI_CHECKBOX_CHECKED, c_mixed = IUI_CHECKBOX_MIXED;""",
+        code="""iui_checkbox(ctx, "Unchecked", &c_off);
+        iui_checkbox(ctx, "Checked", &c_on);
+        iui_checkbox(ctx, "Mixed", &c_mixed);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
     ),
     "textfields": TestCase(
         name="textfields",
@@ -516,6 +566,17 @@ static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
         code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_FILLED});
         iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED});
         iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .placeholder = "Search", .leading_icon = IUI_TEXTFIELD_ICON_SEARCH, .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "textfield_supporting": TestCase(
+        name="textfield_supporting",
+        description="Text fields with supporting text, error text and a counter",
+        state_vars="""static char b1[64] = "Hello", b2[64] = "bad@", b3[64] = "Too long text";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .supporting_text = "Supporting text", .counter_max = 20});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .error_text = "Enter a valid address", .trailing_icon = IUI_TEXTFIELD_ICON_ERROR});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_FILLED, .supporting_text = "At most 10", .counter_max = 10});""",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
@@ -1110,9 +1171,8 @@ def run_test(name, screenshot=False, verbose=False, png=None):
     source = source.replace("{WIDTH}", str(tc.width)).replace(
         "{HEIGHT}", str(tc.height)
     )
-    begin = (
-        "" if tc.windowless else 'iui_begin_window(ctx, "Test", 10, 10, 380, 280, 0);'
-    )
+    window = f'iui_begin_window(ctx, "Test", 10, 10, 380, {tc.height - 20}, 0);'
+    begin = "" if tc.windowless else window
     source = source.replace("{WINDOW_BEGIN}", begin)
     source = source.replace(
         "{WINDOW_END}", "" if tc.windowless else "iui_end_window(ctx);"
@@ -1406,7 +1466,7 @@ int main(int argc, char **argv) {
         iui_button(ctx, &(iui_button_options) {.label = "Test Button", .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
 
-        static bool checked = false;
+        static iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;
         iui_checkbox(ctx, "Checkbox", &checked);
         iui_newline(ctx);
 

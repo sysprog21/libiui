@@ -212,6 +212,140 @@ static void test_group_corners_and_colors(void)
     PASS();
 }
 
+/* An elevated group or split button is lifted by a shadow under each of its
+ * buttons; the other styles cast none.
+ */
+static void test_group_elevated_shadow(void)
+{
+    TEST(group_elevated_shadow);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    uint32_t shadow = iui_get_theme(ctx)->shadow & 0x00FFFFFFu;
+    bool open = false;
+
+    iui_button_group_options opts = {.labels = g_labels, .count = 3};
+    for (int split = 0; split < 2; split++) {
+        if (split) {
+            opts.kind = IUI_BUTTON_GROUP_SPLIT;
+            opts.menu_open = &open;
+        }
+        iui_button_style_t styles[] = {IUI_BUTTON_TONAL, IUI_BUTTON_ELEVATED};
+        int casts[2];
+        for (int k = 0; k < 2; k++) {
+            opts.style = styles[k];
+            g_box_log_count = 0;
+            group_frame(ctx, &opts, -1.f, 0.f);
+            casts[k] = 0;
+            for (int i = 0; i < g_box_log_count; i++)
+                casts[k] += (g_box_log[i].color & 0x00FFFFFFu) == shadow;
+        }
+        ASSERT_EQ(casts[0], 0);
+        /* At least one box of shadow per button */
+        ASSERT_TRUE(casts[1] >= (split ? 2 : 3));
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* Outlined and text groups rest on the surface: no container, an outline for
+ * the outlined one; a selected outlined button is inverse_surface
+ */
+static void test_group_outlined_and_text(void)
+{
+    TEST(group_outlined_and_text);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
+    uint32_t sel = 1;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &sel};
+
+    opts.style = IUI_BUTTON_OUTLINED;
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(test_count_boxes_of(t->inverse_surface), 1);
+    ASSERT_EQ(test_count_boxes_of(t->secondary_container), 0);
+    ASSERT_TRUE(test_count_boxes_of(t->outline) > 0);
+
+    /* Not selected: outlines only, no container at all */
+    opts.selected = NULL;
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(test_count_boxes_of(t->inverse_surface), 0);
+    ASSERT_TRUE(test_count_boxes_of(t->outline) > 0);
+    int outlined = g_box_log_count;
+
+    opts.style = IUI_BUTTON_TEXT;
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(test_count_boxes_of(t->outline), 0);
+    ASSERT_EQ(test_count_boxes_of(t->secondary_container), 0);
+    ASSERT_TRUE(g_box_log_count < outlined);
+
+    /* A selected text button is the tonal accent */
+    opts.selected = &sel;
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(test_count_boxes_of(t->secondary), 1);
+
+    free(buffer);
+    PASS();
+}
+
+/* An icon-only button is 52dp wide, has no label text and works as a button */
+static void test_group_icon_only(void)
+{
+    TEST(group_icon_only);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx =
+        create_test_context(buffer, true); /* icons are drawn with strokes */
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+    static const char *const icons[] = {"edit", "share", "delete"};
+    uint32_t sel = 0;
+    iui_button_group_options opts = {
+        .icons = icons, .count = 3, .selected = &sel};
+
+    g_text_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    /* only the window title is text */
+    ASSERT_EQ(g_text_log_count, 1);
+    const iui_md3_tracked_t *row = iui_md3_get_tracked(ctx, 0);
+    ASSERT_NOT_NULL(row);
+    ASSERT_NEAR(row->bounds.width,
+                3 * IUI_BUTTON_GROUP_ICON_WIDTH + 2 * IUI_BUTTON_GROUP_GAP,
+                0.001f);
+    ASSERT_EQ(iui_md3_get_violations(ctx), 0);
+
+    /* Pressing the middle button chooses it */
+    float x = g_row.x[0] + IUI_BUTTON_GROUP_ICON_WIDTH + IUI_BUTTON_GROUP_GAP +
+              IUI_BUTTON_GROUP_ICON_WIDTH * 0.5f;
+    group_frame(ctx, &opts, x, g_row.y + IUI_BUTTON_GROUP_HEIGHT * 0.5f);
+    ASSERT_EQ(g_pressed, 1);
+    ASSERT_EQ(sel, 1u);
+
+    /* A label mixed in with icons keeps its text */
+    static const char *const mixed[] = {NULL, "Two", NULL};
+    opts.labels = mixed;
+    g_text_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_NOT_NULL(test_find_logged_text("Two"));
+
+    /* Neither labels nor icons: refused */
+    opts.labels = NULL;
+    opts.icons = NULL;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(g_pressed, -1);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_split_button(void)
 {
     TEST(split_button);
@@ -362,6 +496,9 @@ void run_button_group_tests(void)
     test_group_actions_keep_no_state();
     test_group_corners_and_colors();
     test_split_button();
+    test_group_elevated_shadow();
+    test_group_outlined_and_text();
+    test_group_icon_only();
     test_group_keyboard_activation();
     test_group_squeezes_into_narrow_layout();
     test_group_invalid();

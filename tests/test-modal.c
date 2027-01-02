@@ -1052,6 +1052,124 @@ static void test_dialog_show_close(void)
     PASS();
 }
 
+/* Alpha of the full-screen scrim box of the last frame, or -1 if none */
+static int logged_scrim_alpha(float w, float h)
+{
+    int alpha = -1;
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        if (r.x == 0.f && r.y == 0.f && r.width >= w && r.height >= h &&
+            (g_box_log[i].color & 0x00FFFFFFu) == 0)
+            alpha = (int) (g_box_log[i].color >> 24);
+    }
+    return alpha;
+}
+
+/* One frame of an open dialog or picker over a 400x300 screen; returns the
+ * scrim alpha drawn
+ */
+static int surface_scrim_frame(iui_context *ctx,
+                               iui_overlay_kind_t kind,
+                               void *state)
+{
+    iui_overlay_opts_t o = {.kind = kind,
+                            .state = state,
+                            .screen_w = 400.f,
+                            .screen_h = 300.f,
+                            .title = "T",
+                            .message = "M",
+                            .buttons = "OK"};
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_overlay_begin(ctx, &o);
+    iui_overlay_end(ctx, &o);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return logged_scrim_alpha(400.f, 300.f);
+}
+
+/* The scrim of a dialog and of the pickers fades in from the frame they open
+ * instead of appearing at full strength, and its strength follows the alpha of
+ * the theme's scrim color
+ */
+static void test_modal_surface_scrim_fade_and_theme_alpha(void)
+{
+    TEST(modal_surface_scrim_fade_and_theme_alpha);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    for (int half = 0; half < 2; half++) {
+        if (half) {
+            iui_theme_t theme = *iui_get_theme(ctx);
+            theme.scrim = 0x40000000u; /* alpha 0x40: a quarter */
+            iui_set_theme(ctx, &theme);
+        }
+        int full = IUI_SCRIM_ALPHA * (half ? 0x40 : 0xFF) / 0xFF;
+
+        iui_dialog_state dialog = {0};
+        iui_date_picker_state date = {0};
+        iui_time_picker_state time = {0};
+        iui_overlay_opts_t dlg = {.kind = IUI_OVERLAY_DIALOG,
+                                  .state = &dialog,
+                                  .title = "T",
+                                  .message = "M",
+                                  .buttons = "OK"};
+        iui_overlay_open(ctx, &dlg);
+        iui_overlay_open(ctx,
+                         &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DATE_PICKER,
+                                                .state = &date,
+                                                .year = 2026,
+                                                .month = 6,
+                                                .day = 15});
+        iui_overlay_open(ctx,
+                         &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_TIME_PICKER,
+                                                .state = &time,
+                                                .hour = 10,
+                                                .minute = 30});
+        struct {
+            iui_overlay_kind_t kind;
+            void *state;
+        } surfaces[] = {{IUI_OVERLAY_DIALOG, &dialog},
+                        {IUI_OVERLAY_DATE_PICKER, &date},
+                        {IUI_OVERLAY_TIME_PICKER, &time}};
+        for (int i = 0; i < 3; i++) {
+            int first =
+                surface_scrim_frame(ctx, surfaces[i].kind, surfaces[i].state);
+            ASSERT_TRUE(first > 0 && first < full);
+            int last = first;
+            for (int f = 0; f < 20; f++)
+                last = surface_scrim_frame(ctx, surfaces[i].kind,
+                                           surfaces[i].state);
+            ASSERT_EQ(last, full);
+            /* Opening a visible surface again does not restart the fade */
+            iui_overlay_open(ctx,
+                             &(iui_overlay_opts_t) {.kind = surfaces[i].kind,
+                                                    .state = surfaces[i].state,
+                                                    .year = 2026,
+                                                    .month = 6,
+                                                    .day = 15,
+                                                    .hour = 10,
+                                                    .minute = 30,
+                                                    .title = "T",
+                                                    .message = "M",
+                                                    .buttons = "OK"});
+            ASSERT_EQ(
+                surface_scrim_frame(ctx, surfaces[i].kind, surfaces[i].state),
+                full);
+            /* Close it so that the next surface starts alone */
+            iui_overlay_close(
+                ctx, &(iui_overlay_opts_t) {.kind = surfaces[i].kind,
+                                            .state = surfaces[i].state});
+        }
+    }
+
+    free(buffer);
+    PASS();
+}
+
 static void test_dialog_button_count(void)
 {
     TEST(dialog_button_count);
@@ -4983,6 +5101,7 @@ void run_dialog_tests(void)
     SECTION_BEGIN("Dialog Component");
     test_dialog_show_close();
     test_dialog_button_count();
+    test_modal_surface_scrim_fade_and_theme_alpha();
     test_dialog_null_safety();
     test_dialog_render();
     test_dialog_button_click_index();

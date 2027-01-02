@@ -184,7 +184,10 @@ CATEGORIES = [
                 "iui_button_group",
                 "Draw a connected or standard button group, or a split button.",
             ),
-            ("iui_checkbox", "Draw a checkbox bound to a bool."),
+            (
+                "iui_checkbox",
+                "Draw a checkbox bound to an unchecked, checked or mixed state.",
+            ),
             ("iui_radio", "Draw a radio button bound to a group value."),
             ("iui_switch", "Draw a switch bound to a bool."),
             (

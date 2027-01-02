@@ -1,8 +1,8 @@
 # Golden images
 
 Reference screenshots for the visual regression gate (`make check-visual`).
-Each is a 400x300 RGBA capture (400x560 where noted below) of the headless
-software rasterizer, taken from the last frame rendered before the 10-frame
+Each is a 400x300 RGBA capture (400x560 or 400x440 where noted below) of the
+headless software rasterizer, taken from the last frame rendered before the 10-frame
 limit, in the default (light) theme, inside a 380x280 window titled "Test"
 unless noted below. The scenes are defined in `scripts/headless-test.py`.
 
@@ -24,10 +24,15 @@ unless noted below. The scenes are defined in `scripts/headless-test.py`.
 | `icon_buttons.png`  | Icon buttons in four styles, plain and toggled           |
 | `fab.png`       | Small, standard and large FABs, extended FABs with and without an icon |
 | `segmented.png` | Segmented button with the middle segment chosen              |
+| `button_group_elevated.png` | Elevated button group and split button, with shadows |
+| `button_group_styles.png` | Outlined and text button groups, and an icon-only group |
+| `toolbar_labels.png` | Docked toolbar with labels and an overflow action |
 | `chips.png`     | Assist, filter (off and on), input and suggestion chips      |
 | `selection_controls.png` | Checkboxes, radio buttons and switches, off and on, with and without switch icons |
+| `checkbox_mixed.png` | Unchecked, checked and mixed checkboxes |
 | `textfields.png` | Filled, outlined, and outlined with leading and trailing icons |
 | `textfield_states.png` | Password, read-only and disabled outlined fields      |
+| `textfield_supporting.png` | Outlined fields with supporting text and a counter, and with error text; a filled field over its counter's maximum |
 | `sliders.png`   | Slider held on its thumb with a value indicator and end labels, a custom-colored slider, a range slider |
 | `progress.png`  | Linear and circular progress, determinate and indeterminate  |
 | `tabs_secondary.png` | Three secondary tabs; the second is selected            |
@@ -60,7 +65,8 @@ unless noted below. The scenes are defined in `scripts/headless-test.py`.
 
 A few scenes differ from the rest: the overlay scenes (dialogs, pickers, search
 view) draw in no window, and the date and time pickers render 400x560 so the
-whole picker fits.
+whole picker fits; the selection controls render 400x440, as the 48dp checkbox
+and radio rows need the height.
 
 ## Gate
 

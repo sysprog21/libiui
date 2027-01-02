@@ -230,6 +230,16 @@ static inline md3_violation_t md3_check_textfield_touch(int w, int h, float scal
     return md3_check_touch_target_dp(w, h, scale, 48.0f);
 }
 
+/* Textfield Supporting validator */
+static inline md3_violation_t md3_check_textfield_supporting_padding_h(int px, float scale)
+{
+    return md3_check_padding(px, 16.0f, scale);
+}
+static inline md3_violation_t md3_check_textfield_supporting_padding_v(int px, float scale)
+{
+    return md3_check_padding(px, 4.0f, scale);
+}
+
 /* Icon Button validator */
 static inline md3_violation_t md3_check_icon_button(int size_px, float scale)
 {
@@ -305,6 +315,30 @@ static inline md3_violation_t md3_check_switch_thumb(int size_px, float scale)
 {
     int expected = md3_dp_to_px(scale, 24.0f);
     return (size_px != expected) ? MD3_THUMB_SIZE : MD3_OK;
+}
+
+/* Checkbox validator */
+static inline md3_violation_t md3_check_checkbox(int size_px, float scale)
+{
+    return md3_check_exact(size_px, 18.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_checkbox_corner(int radius_px, float scale)
+{
+    return md3_check_corner_radius(radius_px, 2.0f, scale);
+}
+static inline md3_violation_t md3_check_checkbox_touch(int w, int h, float scale)
+{
+    return md3_check_touch_target_dp(w, h, scale, 48.0f);
+}
+
+/* Radio validator */
+static inline md3_violation_t md3_check_radio(int size_px, float scale)
+{
+    return md3_check_exact(size_px, 20.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_radio_touch(int w, int h, float scale)
+{
+    return md3_check_touch_target_dp(w, h, scale, 48.0f);
 }
 
 /* Tab validator */

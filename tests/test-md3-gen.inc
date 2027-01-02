@@ -213,6 +213,19 @@ static void test_md3_gen_textfield(void)
     ASSERT_EQ(md3_check_textfield_touch(96, 96, 2.f), MD3_OK);
     PASS();
 }
+static void test_md3_gen_textfield_supporting(void)
+{
+    TEST(md3_gen_textfield_supporting);
+    /* Padding horizontal 16dp */
+    ASSERT_EQ(md3_check_textfield_supporting_padding_h(16, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_textfield_supporting_padding_h(17, 1.f) & MD3_PADDING);
+    ASSERT_TRUE(md3_check_textfield_supporting_padding_h(15, 1.f) & MD3_PADDING);
+    /* Padding vertical 4dp */
+    ASSERT_EQ(md3_check_textfield_supporting_padding_v(4, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_textfield_supporting_padding_v(5, 1.f) & MD3_PADDING);
+    ASSERT_TRUE(md3_check_textfield_supporting_padding_v(3, 1.f) & MD3_PADDING);
+    PASS();
+}
 static void test_md3_gen_icon_button(void)
 {
     TEST(md3_gen_icon_button);
@@ -312,6 +325,45 @@ static void test_md3_gen_switch(void)
     ASSERT_EQ(md3_check_switch_thumb(24, 1.f), MD3_OK);
     ASSERT_TRUE(md3_check_switch_thumb(25, 1.f) & MD3_THUMB_SIZE);
     ASSERT_TRUE(md3_check_switch_thumb(23, 1.f) & MD3_THUMB_SIZE);
+    PASS();
+}
+static void test_md3_gen_checkbox(void)
+{
+    TEST(md3_gen_checkbox);
+    /* Exact size 18dp ±0px */
+    ASSERT_EQ(md3_check_checkbox(18, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_checkbox(18, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_checkbox(18, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_checkbox(17, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_checkbox(19, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_checkbox(36, 2.f), MD3_OK);
+    /* Corner radius 2dp */
+    ASSERT_EQ(md3_check_checkbox_corner(2, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_checkbox_corner(3, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_TRUE(md3_check_checkbox_corner(1, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_EQ(md3_check_checkbox_corner(4, 2.f), MD3_OK);
+    /* Touch target 48dp */
+    ASSERT_EQ(md3_check_checkbox_touch(48, 48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_checkbox_touch(47, 48, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_TRUE(md3_check_checkbox_touch(48, 47, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_EQ(md3_check_checkbox_touch(96, 96, 2.f), MD3_OK);
+    PASS();
+}
+static void test_md3_gen_radio(void)
+{
+    TEST(md3_gen_radio);
+    /* Exact size 20dp ±0px */
+    ASSERT_EQ(md3_check_radio(20, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_radio(20, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_radio(20, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_radio(19, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_radio(21, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_radio(40, 2.f), MD3_OK);
+    /* Touch target 48dp */
+    ASSERT_EQ(md3_check_radio_touch(48, 48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_radio_touch(47, 48, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_TRUE(md3_check_radio_touch(48, 47, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_EQ(md3_check_radio_touch(96, 96, 2.f), MD3_OK);
     PASS();
 }
 static void test_md3_gen_tab(void)
@@ -1215,11 +1267,14 @@ static void run_md3_gen_tests(void)
     test_md3_gen_fab_menu_item();
     test_md3_gen_chip();
     test_md3_gen_textfield();
+    test_md3_gen_textfield_supporting();
     test_md3_gen_icon_button();
     test_md3_gen_slider();
     test_md3_gen_slider_tick();
     test_md3_gen_range_slider();
     test_md3_gen_switch();
+    test_md3_gen_checkbox();
+    test_md3_gen_radio();
     test_md3_gen_tab();
     test_md3_gen_search_bar();
     test_md3_gen_menu_item();

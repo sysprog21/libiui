@@ -13,10 +13,12 @@ typedef char group_max_fits_a_mask[IUI_BUTTON_GROUP_MAX <= 32 ? 1 : -1];
 
 typedef struct {
     uint32_t bg, text;
+    uint32_t outline; /* 1dp outline color, or 0 for none */
 } group_colors;
 
 /* Colors of one button: an action uses the style, a toggle is the style's
- * resting color when off and a strong accent when on
+ * resting color when off and a strong accent when on. A bg of 0 draws no
+ * container: the outlined and text styles rest on the surface.
  */
 static group_colors group_resolve_colors(const iui_context *ctx,
                                          iui_button_style_t style,
@@ -24,20 +26,29 @@ static group_colors group_resolve_colors(const iui_context *ctx,
                                          bool on)
 {
     const iui_theme_t *c = &ctx->colors;
-    if (toggle && on)
+    if (toggle && on) {
+        if (style == IUI_BUTTON_OUTLINED)
+            return (group_colors) {c->inverse_surface, c->inverse_on_surface,
+                                   0};
         return style == IUI_BUTTON_FILLED || style == IUI_BUTTON_ELEVATED
-                   ? (group_colors) {c->primary, c->on_primary}
-                   : (group_colors) {c->secondary, c->on_secondary};
+                   ? (group_colors) {c->primary, c->on_primary, 0}
+                   : (group_colors) {c->secondary, c->on_secondary, 0};
+    }
     switch (style) {
     case IUI_BUTTON_FILLED:
         return toggle ? (group_colors) {c->surface_container,
-                                        c->on_surface_variant}
-                      : (group_colors) {c->primary, c->on_primary};
+                                        c->on_surface_variant, 0}
+                      : (group_colors) {c->primary, c->on_primary, 0};
     case IUI_BUTTON_ELEVATED:
-        return (group_colors) {c->surface_container_low, c->primary};
+        return (group_colors) {c->surface_container_low, c->primary, 0};
+    case IUI_BUTTON_OUTLINED:
+        return (group_colors) {0, c->on_surface_variant, c->outline};
+    case IUI_BUTTON_TEXT:
+        return (group_colors) {0, toggle ? c->on_surface_variant : c->primary,
+                               0};
     default:
         return (group_colors) {c->secondary_container,
-                               c->on_secondary_container};
+                               c->on_secondary_container, 0};
     }
 }
 
@@ -67,6 +78,19 @@ static void group_fill(iui_context *ctx,
                      inner, color);
 }
 
+/* Name of button @i: its label, else its icon for an icon-only button */
+static const char *group_name(const iui_button_group_options *o, uint32_t i)
+{
+    return o->labels && o->labels[i] ? o->labels[i]
+                                     : (o->icons ? o->icons[i] : NULL);
+}
+
+/* An icon-only button has an icon and no label */
+static bool group_icon_only(const iui_button_group_options *o, uint32_t i)
+{
+    return !(o->labels && o->labels[i]);
+}
+
 /* Toggle state of button @i */
 static bool group_is_on(const iui_button_group_options *o, uint32_t i)
 {
@@ -77,7 +101,7 @@ static bool group_is_on(const iui_button_group_options *o, uint32_t i)
 
 int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
 {
-    if (!ctx || !ctx->current_window || !o || !o->labels)
+    if (!ctx || !ctx->current_window || !o || (!o->labels && !o->icons))
         return -1;
 
     bool split = o->kind == IUI_BUTTON_GROUP_SPLIT;
@@ -88,7 +112,7 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
         return -1;
     }
     for (uint32_t i = 0; i < (split ? 1u : n); i++)
-        if (!o->labels[i])
+        if (!group_name(o, i))
             return -1;
 
     /* Widths: the label plus padding; the trailing button of a split is fixed
@@ -104,8 +128,13 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
             fixed += width[i];
             continue;
         }
-        text_w[i] = iui_get_text_width(ctx, o->labels[i]);
-        width[i] = text_w[i] + 2.f * IUI_BUTTON_GROUP_PADDING;
+        if (group_icon_only(o, i)) {
+            text_w[i] = 0.f;
+            width[i] = IUI_BUTTON_GROUP_ICON_WIDTH;
+        } else {
+            text_w[i] = iui_get_text_width(ctx, o->labels[i]);
+            width[i] = text_w[i] + 2.f * IUI_BUTTON_GROUP_PADDING;
+        }
         flexible += width[i];
     }
     iui_require_content_width(ctx, flexible + fixed);
@@ -126,6 +155,19 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
     bool toggle = !split && o->selected;
     int pressed = -1;
 
+    /* Elevated buttons cast their shadows first, so that no shadow falls on the
+     * neighbor drawn before it. A shadow is a pill, also under a button whose
+     * inner corners are small.
+     */
+    if (o->style == IUI_BUTTON_ELEVATED) {
+        float sx = x;
+        for (uint32_t i = 0; i < n; i++) {
+            iui_draw_shadow(ctx, (iui_rect_t) {sx, y, width[i], h}, h * 0.5f,
+                            IUI_ELEVATION_1);
+            sx += width[i] + gap;
+        }
+    }
+
     for (uint32_t i = 0; i < n; i++) {
         iui_rect_t rect = {x, y, width[i], h};
         bool open = split && i == 1 && o->menu_open && *o->menu_open;
@@ -134,7 +176,8 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
         iui_rect_t touch = rect;
         iui_expand_touch_target_h(&touch, IUI_BUTTON_MIN_TOUCH_TARGET);
         iui_state_t state = iui_get_component_state(ctx, touch, false);
-        uint32_t id = iui_widget_register(ctx, o->labels[split ? 0 : i], rect);
+        uint32_t id =
+            iui_widget_register(ctx, group_name(o, split ? 0 : i), rect);
         bool focused = iui_widget_is_focused(ctx, id);
         if (state == IUI_STATE_PRESSED || (focused && iui_activation_key(ctx)))
             pressed = (int) i;
@@ -150,19 +193,28 @@ int iui_button_group(iui_context *ctx, const iui_button_group_options *o)
         uint32_t bg = col.bg;
         uint8_t alpha = iui_state_get_alpha(
             focused && state == IUI_STATE_DEFAULT ? IUI_STATE_FOCUSED : state);
-        if (alpha)
-            bg = iui_blend_color(bg, iui_state_layer(col.text, alpha));
+        if (alpha) {
+            uint32_t layer = iui_state_layer(col.text, alpha);
+            bg = bg ? iui_blend_color(bg, layer) : layer;
+        }
 
         if (focused)
             iui_draw_focus_ring(ctx, rect, h * 0.5f);
-        group_fill(ctx, rect, left, right, inner, bg);
+        if (bg)
+            group_fill(ctx, rect, left, right, inner, bg);
+        if (col.outline)
+            iui_draw_round_outline(ctx, rect, left || right ? h * 0.5f : inner,
+                                   1.f, col.outline, 0);
         if (focused)
             iui_draw_focus_inner(ctx, rect, h * 0.5f);
 
+        float cx = rect.x + rect.width * 0.5f, cy = y + h * 0.5f;
         if (split && i == 1)
-            iui_draw_icon(ctx, rect.x + rect.width * 0.5f, y + h * 0.5f,
-                          IUI_SPLIT_BUTTON_ICON_SIZE,
+            iui_draw_icon(ctx, cx, cy, IUI_SPLIT_BUTTON_ICON_SIZE,
                           open ? "expand_less" : "expand_more", col.text);
+        else if (group_icon_only(o, i))
+            iui_draw_icon(ctx, cx, cy, IUI_BUTTON_GROUP_ICON_SIZE, o->icons[i],
+                          col.text);
         else {
             /* A squeezed label is cut at its button */
             bool cut = text_w[i] > width[i] && iui_push_clip(ctx, rect);

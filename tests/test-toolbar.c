@@ -147,6 +147,136 @@ static void test_toolbar_floating(void)
     PASS();
 }
 
+/* One frame of a docked toolbar of @n actions, the last an overflow action when
+ * @overflow; @labels gives the actions a visible label.
+ *
+ * Returns the bit mask of the actions pressed.
+ */
+static int action_frame(iui_context *ctx,
+                        iui_toolbar_state *tb,
+                        int n,
+                        bool labels,
+                        bool overflow,
+                        float x,
+                        float y)
+{
+    static const char *const icons[3] = {"edit", "share", "delete"};
+    static const char *const names[3] = {"Edit", "Share", "Delete"};
+    if (x >= 0.f) {
+        test_mouse_pos(ctx, x, y);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    }
+    iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR,
+                          .state = tb,
+                          .y = 200.f,
+                          .size = 400.f,
+                          .total_items = n};
+    int mask = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_nav_begin(ctx, &nav);
+    for (int i = 0; i < n - (overflow ? 1 : 0); i++)
+        mask |=
+            iui_nav_item(ctx, &nav,
+                         &(iui_nav_item_t) {.icon = icons[i],
+                                            .label = labels ? names[i] : NULL})
+            << i;
+    if (overflow)
+        mask |= iui_nav_item(ctx, &nav,
+                             &(iui_nav_item_t) {.type = IUI_NAV_ITEM_OVERFLOW})
+                << (n - 1);
+    iui_nav_end(ctx, &nav);
+    iui_end_frame(ctx);
+    if (x >= 0.f)
+        test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    return mask;
+}
+
+/* Tab moves the focus through the actions in the order they are declared, named
+ * by their icon; Enter presses the focused one and Space does too
+ */
+static void test_toolbar_focus_and_activation(void)
+{
+    TEST(toolbar_focus_and_activation);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_toolbar_state tb = {0};
+    action_frame(ctx, &tb, 3, false, false, -1.f, 0.f);
+    static const char *const order[3] = {"edit", "share", "delete"};
+    for (int i = 0; i < 3; i++) {
+        iui_focus_next(ctx);
+        action_frame(ctx, &tb, 3, false, false, -1.f, 0.f);
+        ASSERT_TRUE(iui_has_focus(ctx, order[i]));
+    }
+
+    iui_set_focus(ctx, "share");
+    action_frame(ctx, &tb, 3, false, false, -1.f, 0.f);
+    test_key(ctx, IUI_KEY_ENTER);
+    ASSERT_EQ(action_frame(ctx, &tb, 3, false, false, -1.f, 0.f), 2);
+    test_char(ctx, ' ');
+    ASSERT_EQ(action_frame(ctx, &tb, 3, false, false, -1.f, 0.f), 2);
+    /* Nothing presses without a key */
+    ASSERT_EQ(action_frame(ctx, &tb, 3, false, false, -1.f, 0.f), 0);
+
+    /* A label names the action instead of its icon */
+    iui_toolbar_state labeled = {0};
+    action_frame(ctx, &labeled, 3, true, false, -1.f, 0.f);
+    iui_set_focus(ctx, "Delete");
+    action_frame(ctx, &labeled, 3, true, false, -1.f, 0.f);
+    ASSERT_TRUE(iui_has_focus(ctx, "Delete"));
+
+    free(buffer);
+    PASS();
+}
+
+/* A labeled action draws its text in the cell; the overflow action toggles
+ * overflow_open on a press and leaves the menu anchor under its left edge
+ */
+static void test_toolbar_labels_and_overflow(void)
+{
+    TEST(toolbar_labels_and_overflow);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_toolbar_state tb = {0};
+    g_text_log_count = 0;
+    action_frame(ctx, &tb, 3, true, false, -1.f, 0.f);
+    ASSERT_EQ(g_text_log_count, 3);
+    ASSERT_NOT_NULL(test_find_logged_text("Share"));
+    g_text_log_count = 0;
+    action_frame(ctx, &tb, 3, false, false, -1.f, 0.f);
+    ASSERT_EQ(g_text_log_count, 0);
+
+    /* Three cells of 80dp in 400dp; the fourth action is the overflow */
+    iui_toolbar_state ov = {0};
+    float cell = 48.f + IUI_TOOLBAR_DOCKED_MAX_GAP,
+          cy = 200.f + IUI_TOOLBAR_HEIGHT * 0.5f;
+    float left = (400.f - 3.f * cell) * 0.5f;
+    float cx = left + 2.f * cell + 24.f;
+    action_frame(ctx, &ov, 3, false, true, -1.f, 0.f);
+    ASSERT_FALSE(ov.overflow_open);
+    /* the cell is 80dp and its 48dp action is centered in it */
+    ASSERT_NEAR(ov.overflow_x, left + 2.f * cell + cell * 0.5f - 24.f, 0.01f);
+    ASSERT_NEAR(ov.overflow_y, 200.f + IUI_TOOLBAR_HEIGHT * 0.5f + 24.f, 0.01f);
+    ASSERT_EQ(action_frame(ctx, &ov, 3, false, true, cx, cy), 4);
+    ASSERT_TRUE(ov.overflow_open);
+    ASSERT_EQ(action_frame(ctx, &ov, 3, false, true, cx, cy), 4);
+    ASSERT_FALSE(ov.overflow_open);
+
+    /* Enter on the focused overflow action opens it too */
+    iui_set_focus(ctx, "more_vert");
+    action_frame(ctx, &ov, 3, false, true, -1.f, 0.f);
+    test_key(ctx, IUI_KEY_ENTER);
+    ASSERT_EQ(action_frame(ctx, &ov, 3, false, true, -1.f, 0.f), 4);
+    ASSERT_TRUE(ov.overflow_open);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_toolbar_ignores_other_items(void)
 {
     TEST(toolbar_ignores_other_items);
@@ -180,6 +310,8 @@ void run_toolbar_tests(void)
     SECTION_BEGIN("Toolbar");
     test_toolbar_docked();
     test_toolbar_floating();
+    test_toolbar_focus_and_activation();
+    test_toolbar_labels_and_overflow();
     test_toolbar_ignores_other_items();
     SECTION_END();
 }

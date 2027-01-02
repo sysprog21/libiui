@@ -977,14 +977,14 @@ if (part == 0)
 
 ### `iui_checkbox`
 
-Draw a checkbox bound to a bool.
+Draw a checkbox bound to an unchecked, checked or mixed state.
 
 ```c
-iui_value_result iui_checkbox(iui_context *ctx, const char *label, bool *checked);
+iui_value_result iui_checkbox(iui_context *ctx, const char *label, iui_checkbox_state_t *state);
 ```
 
 ```c
-static bool agreed;
+static iui_checkbox_state_t agreed;
 static int size = 1;
 static bool wifi;
 iui_checkbox(ctx, "I agree", &agreed);
@@ -1002,7 +1002,7 @@ iui_value_result iui_radio(iui_context *ctx, const char *label, int *group_value
 ```
 
 ```c
-static bool agreed;
+static iui_checkbox_state_t agreed;
 static int size = 1;
 static bool wifi;
 iui_checkbox(ctx, "I agree", &agreed);
@@ -1020,7 +1020,7 @@ iui_value_result iui_switch(iui_context *ctx, const char *label, bool *value, co
 ```
 
 ```c
-static bool agreed;
+static iui_checkbox_state_t agreed;
 static int size = 1;
 static bool wifi;
 iui_checkbox(ctx, "I agree", &agreed);

@@ -34,7 +34,7 @@ static inline void fixture_settings_frame(iui_context *ctx, float w, float h)
     };
     static const char *const themes[4] = {"Light", "Dark", "System default",
                                           "High contrast"};
-    static bool toggles[16];
+    static iui_checkbox_state_t toggles[16];
     static int radio_val = 1;
 
     iui_begin_frame(ctx, 0.016f);

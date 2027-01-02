@@ -1,3 +1,5 @@
+#include <limits.h>
+
 #include "internal.h"
 
 /* Text Edit Widgets */
@@ -8,15 +10,18 @@ typedef struct {
     float indicator_height;
 } textfield_colors_t;
 
-/* Calculate textfield colors based on state (focus, hover, disabled) */
+/* Calculate textfield colors based on state (focus, hover, disabled, error) */
 static textfield_colors_t textfield_calc_colors(iui_context *ctx,
                                                 bool has_focus,
                                                 bool hovered,
-                                                bool disabled)
+                                                bool disabled,
+                                                bool error)
 {
     textfield_colors_t c = {
         .bg = ctx->colors.surface_container,
-        .border = has_focus ? ctx->colors.primary : ctx->colors.outline,
+        .border = error       ? ctx->colors.error
+                  : has_focus ? ctx->colors.primary
+                              : ctx->colors.outline,
         .text = ctx->colors.on_surface,
         .icon = ctx->colors.on_surface_variant,
         .indicator_height = has_focus ? 2.f : 1.f,
@@ -421,6 +426,55 @@ static void textfield_draw_content(iui_context *ctx,
     }
 }
 
+/* Code points of the @len bytes of @buffer, at most INT_MAX */
+static int textfield_codepoints(const char *buffer, size_t len)
+{
+    int n = 0;
+    for (size_t pos = 0; pos < len && n < INT_MAX;
+         pos = iui_utf8_next(buffer, pos, len))
+        n++;
+    return n;
+}
+
+/* The row below @field: the error text, else the supporting text, at the left
+ * and the "n/max" counter at the right. Drawn in the error color in the error
+ * state, dimmed when disabled.
+ */
+static void textfield_draw_supporting(iui_context *ctx,
+                                      const iui_textfield_options *opts,
+                                      iui_rect_t field,
+                                      int count,
+                                      bool error)
+{
+    const char *note =
+        opts->error_text ? opts->error_text : opts->supporting_text;
+    uint32_t color = error ? ctx->colors.error : ctx->colors.on_surface_variant;
+    color = iui_dim_if_disabled(color, opts->disabled);
+    float pad = IUI_TEXTFIELD_SUPPORTING_PADDING_H;
+    float y = field.y + field.height + IUI_TEXTFIELD_SUPPORTING_GAP;
+    float left = field.x + pad, right = field.x + field.width - pad;
+
+    if (opts->counter_max > 0) {
+        char text[24];
+        iui_format(text, sizeof(text), "%d/%d", count, opts->counter_max);
+        float w = iui_get_text_width(ctx, text);
+        if (w <= right - left) {
+            iui_internal_draw_text(ctx, right - w, y, text, color);
+            right -= w + pad;
+        }
+    }
+    if (note && right > left) {
+        /* A pixel of margin above and below keeps the stroke ends of glyphs */
+        bool clipped = iui_push_clip(
+            ctx,
+            (iui_rect_t) {left, y - 1.f, right - left, ctx->font_height + 2.f});
+        if (clipped) {
+            iui_internal_draw_text(ctx, left, y, note, color);
+            iui_pop_clip(ctx);
+        }
+    }
+}
+
 iui_textfield_result iui_textfield(iui_context *ctx,
                                    char *buffer,
                                    size_t size,
@@ -439,6 +493,8 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     iui_textfield_options opts =
         options ? *options : (iui_textfield_options) {0};
     bool masked = opts.password_mode;
+    if (opts.error_text && !opts.error_text[0])
+        opts.error_text = NULL; /* an empty message is no error */
     iui_edit_clamp(buffer, len, state);
 
     /* Track time since last click for multi-click detection */
@@ -504,8 +560,14 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     if (has_focus)
         textfield_scroll_to_cursor(state, at[0], g.text_w);
 
+    /* The counter counts the text as edited this frame; an error text or a text
+     * over the counter's maximum is the error state
+     */
+    int count = opts.counter_max > 0 ? textfield_codepoints(buffer, len) : 0;
+    bool error =
+        opts.error_text || (opts.counter_max > 0 && count > opts.counter_max);
     textfield_colors_t colors =
-        textfield_calc_colors(ctx, has_focus, hovered, opts.disabled);
+        textfield_calc_colors(ctx, has_focus, hovered, opts.disabled, error);
     textfield_draw_background(ctx, g.field, opts.style, &colors);
     if (has_focus)
         iui_draw_focus_inner(ctx, g.field, ctx->corner);
@@ -514,8 +576,15 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     textfield_draw_content(ctx, buffer, len, state, &opts, &g, has_focus,
                            colors.text, at);
 
-    /* Advance past the whole 56dp field, not one text row */
-    ctx->layout.y += g.field.height + ctx->padding;
+    /* Advance past the whole 56dp field, not one text row, and the row of
+     * supporting text below it if there is one
+     */
+    float advance = g.field.height + ctx->padding;
+    if (opts.supporting_text || opts.error_text || opts.counter_max > 0) {
+        textfield_draw_supporting(ctx, &opts, g.field, count, error);
+        advance += IUI_TEXTFIELD_SUPPORTING_GAP + ctx->font_height;
+    }
+    ctx->layout.y += advance;
 
     /* Only clear input if this field consumed it. Escape ends the editing, as a
      * click elsewhere does, so it does not also close what is drawn later.
@@ -543,6 +612,42 @@ typedef void (*iui_toggle_draw_fn)(iui_context *ctx,
                                    bool is_active,
                                    void *user_data);
 
+/* Outline of an unchecked box or unchosen circle on the window surface, tinted
+ * by the focus layer when focused. With arcs the stroke is centered on the edge
+ * of the shape it draws, so the shape is inset by half the width to keep the
+ * ink inside @rect, where the window clip ends, and the tint is drawn first
+ * because arcs take no fill. Without arcs the outline fills @rect itself.
+ */
+static void selection_outline(iui_context *ctx,
+                              iui_rect_t rect,
+                              float corner,
+                              bool is_focused)
+{
+    uint32_t fill = ctx->colors.surface_container_high;
+    if (is_focused)
+        fill = iui_blend_color(
+            fill, iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA));
+    float width = IUI_SELECTION_OUTLINE_WIDTH;
+    if (ctx->renderer.draw_arc) {
+        if (is_focused)
+            iui_emit_box(ctx, rect, corner, fill);
+        float inset = width * 0.5f;
+        rect.x += inset;
+        rect.y += inset;
+        rect.width -= width;
+        rect.height -= width;
+        corner = fmaxf(corner - inset, 0.f);
+    }
+    iui_draw_round_outline(ctx, rect, corner, width,
+                           ctx->colors.on_surface_variant, fill);
+}
+
+/* A checkbox or radio row is at least as tall as the touch target */
+static float selection_row_height(const iui_context *ctx)
+{
+    return fmaxf(ctx->row_height, IUI_SELECTION_TOUCH_TARGET);
+}
+
 static void checkbox_draw(iui_context *ctx,
                           iui_rect_t widget_rect,
                           float corner,
@@ -550,8 +655,9 @@ static void checkbox_draw(iui_context *ctx,
                           bool is_active,
                           void *user_data)
 {
-    (void) user_data;
-    if (is_active) {
+    /* user_data is the mixed flag: a filled box with a dash */
+    bool dash = *(const bool *) user_data;
+    if (is_active || dash) {
         uint32_t bg_color = ctx->colors.primary;
         if (is_focused) {
             uint32_t focus_layer =
@@ -560,6 +666,16 @@ static void checkbox_draw(iui_context *ctx,
         }
         iui_emit_box(ctx, widget_rect, corner, bg_color);
         float mark_margin = widget_rect.width * 0.25f;
+        if (dash) {
+            float bar = IUI_SELECTION_OUTLINE_WIDTH;
+            iui_emit_box(
+                ctx,
+                (iui_rect_t) {widget_rect.x + mark_margin,
+                              widget_rect.y + (widget_rect.height - bar) * 0.5f,
+                              widget_rect.width - mark_margin * 2, bar},
+                0.f, ctx->colors.on_primary);
+            return;
+        }
         iui_emit_box(ctx,
                      (iui_rect_t) {widget_rect.x + mark_margin,
                                    widget_rect.y + mark_margin,
@@ -567,13 +683,7 @@ static void checkbox_draw(iui_context *ctx,
                                    widget_rect.height - mark_margin * 2},
                      corner * 0.5f, ctx->colors.on_primary);
     } else {
-        uint32_t bg_color = ctx->colors.surface_container;
-        if (is_focused) {
-            uint32_t focus_layer =
-                iui_state_layer(ctx->colors.primary, IUI_STATE_FOCUS_ALPHA);
-            bg_color = iui_blend_color(bg_color, focus_layer);
-        }
-        iui_emit_box(ctx, widget_rect, corner, bg_color);
+        selection_outline(ctx, widget_rect, corner, is_focused);
     }
 }
 
@@ -585,25 +695,23 @@ static void radio_draw(iui_context *ctx,
                        void *user_data)
 {
     (void) user_data;
-    uint32_t bg_color =
-        is_active ? ctx->colors.primary : ctx->colors.surface_container;
-    if (is_focused) {
-        uint32_t focus_layer = iui_state_layer(
-            is_active ? ctx->colors.on_primary : ctx->colors.primary,
-            IUI_STATE_FOCUS_ALPHA);
-        bg_color = iui_blend_color(bg_color, focus_layer);
+    if (!is_active) {
+        selection_outline(ctx, widget_rect, corner, is_focused);
+        return;
     }
+    uint32_t bg_color = ctx->colors.primary;
+    if (is_focused)
+        bg_color = iui_blend_color(
+            bg_color,
+            iui_state_layer(ctx->colors.on_primary, IUI_STATE_FOCUS_ALPHA));
     iui_emit_box(ctx, widget_rect, corner, bg_color);
 
-    if (is_active) {
-        float dot_size = widget_rect.width * 0.5f;
-        float dot_margin = (widget_rect.width - dot_size) * 0.5f;
-        iui_emit_box(
-            ctx,
-            (iui_rect_t) {widget_rect.x + dot_margin,
-                          widget_rect.y + dot_margin, dot_size, dot_size},
-            dot_size * 0.5f, ctx->colors.on_primary);
-    }
+    float dot_size = widget_rect.width * 0.5f;
+    float dot_margin = (widget_rect.width - dot_size) * 0.5f;
+    iui_emit_box(ctx,
+                 (iui_rect_t) {widget_rect.x + dot_margin,
+                               widget_rect.y + dot_margin, dot_size, dot_size},
+                 dot_size * 0.5f, ctx->colors.on_primary);
 }
 
 static iui_value_result toggle_base(iui_context *ctx,
@@ -653,9 +761,12 @@ static iui_value_result toggle_base(iui_context *ctx,
         iui_draw_focus_inner(ctx, widget_rect, corner);
 
     float text_x = widget_rect.x + widget_rect.width + ctx->padding;
-    float text_y = ctx->layout.y + (ctx->row_height - ctx->font_height) * 0.5f;
+    float text_y = hit_rect.y + (hit_rect.height - ctx->font_height) * 0.5f;
     iui_internal_draw_text(ctx, text_x, text_y, label, ctx->colors.on_surface);
 
+    /* The row is as tall as the touch target; iui_newline adds one row height
+     */
+    ctx->layout.y += hit_rect.height - ctx->row_height;
     iui_newline(ctx);
     return result;
 }
@@ -814,16 +925,17 @@ iui_value_result iui_switch(iui_context *ctx,
 
 iui_value_result iui_checkbox(iui_context *ctx,
                               const char *label,
-                              bool *checked)
+                              iui_checkbox_state_t *state)
 {
-    if (!ctx || !ctx->current_window || !label || !checked)
+    if (!ctx || !ctx->current_window || !label || !state)
         return (iui_value_result) {0};
 
-    float box_size = ctx->font_height;
-    float corner = box_size * 0.15f;
+    float row_h = selection_row_height(ctx);
+    float box_size = IUI_CHECKBOX_SIZE;
+    float corner = IUI_CHECKBOX_CORNER_RADIUS;
     iui_rect_t box_rect = {
         .x = ctx->layout.x,
-        .y = ctx->layout.y + (ctx->row_height - box_size) * 0.5f,
+        .y = ctx->layout.y + (row_h - box_size) * 0.5f,
         .width = box_size,
         .height = box_size,
     };
@@ -832,14 +944,23 @@ iui_value_result iui_checkbox(iui_context *ctx,
         .x = ctx->layout.x,
         .y = ctx->layout.y,
         .width = ctx->layout.width,
-        .height = ctx->row_height,
+        .height = row_h,
     };
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_CHECKBOX, hit_rect, corner);
 
-    return toggle_base(ctx, label, box_rect, hit_rect, corner, checked, 0,
-                       false, checkbox_draw, NULL);
+    /* A mixed box is drawn as a dash and a click checks it: toggle from
+     * unchecked, and keep the value true
+     */
+    bool mixed = *state == IUI_CHECKBOX_MIXED;
+    bool value = *state == IUI_CHECKBOX_CHECKED;
+    iui_value_result result =
+        toggle_base(ctx, label, box_rect, hit_rect, corner, &value, 0, false,
+                    checkbox_draw, &mixed);
+    if (result.changed)
+        *state = value ? IUI_CHECKBOX_CHECKED : IUI_CHECKBOX_UNCHECKED;
+    return result;
 }
 
 iui_value_result iui_radio(iui_context *ctx,
@@ -850,11 +971,12 @@ iui_value_result iui_radio(iui_context *ctx,
     if (!ctx || !ctx->current_window || !label || !group_value)
         return (iui_value_result) {0};
 
-    float circle_size = ctx->font_height;
+    float row_h = selection_row_height(ctx);
+    float circle_size = IUI_RADIO_SIZE;
     float corner = circle_size * 0.5f; /* Full circle */
     iui_rect_t circle_rect = {
         .x = ctx->layout.x,
-        .y = ctx->layout.y + (ctx->row_height - circle_size) * 0.5f,
+        .y = ctx->layout.y + (row_h - circle_size) * 0.5f,
         .width = circle_size,
         .height = circle_size,
     };
@@ -863,7 +985,7 @@ iui_value_result iui_radio(iui_context *ctx,
         .x = ctx->layout.x,
         .y = ctx->layout.y,
         .width = ctx->layout.width,
-        .height = ctx->row_height,
+        .height = row_h,
     };
 
     /* Track component for MD3 validation */
@@ -1048,6 +1170,20 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
 
     dropdown_draw_field(ctx, options, field_rect, state, selected, is_open);
 
+    /* The menu covers the space below the field, where the helper text goes:
+     * the text is drawn only while the menu is not, so it cannot show through
+     * the first option.
+     */
+    float total_h = field_rect.height;
+    if (options->helper_text && !draw_menu) {
+        iui_internal_draw_text(
+            ctx, field_rect.x + ctx->spacing.md,
+            field_rect.y + field_rect.height + 4.f, options->helper_text,
+            iui_dim_if_disabled(ctx->colors.on_surface_variant,
+                                options->disabled));
+        total_h += ctx->font_height + 4.f;
+    }
+
     bool selection_changed = false;
     if (draw_menu) {
         iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_rect.height,
@@ -1068,17 +1204,11 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
             is_open = false;
 
         iui_overlay_modal_end(ctx, owner, is_open);
-    }
 
-    /* Helper text below the field */
-    float total_h = field_rect.height;
-    if (options->helper_text) {
-        iui_internal_draw_text(
-            ctx, field_rect.x + ctx->spacing.md,
-            field_rect.y + field_rect.height + 4.f, options->helper_text,
-            iui_dim_if_disabled(ctx->colors.on_surface_variant,
-                                options->disabled));
-        total_h += ctx->font_height + 4.f;
+        /* Widgets are drawn in call order, so a later one would cover the menu:
+         * the menu takes its height in the layout instead.
+         */
+        total_h += menu_h;
     }
     ctx->layout.y += total_h + ctx->padding;
 

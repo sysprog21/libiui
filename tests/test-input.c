@@ -1306,6 +1306,63 @@ static void test_dropdown_label_and_helper_text(void)
     PASS();
 }
 
+/* An open menu takes its height in the layout, so the next field starts below
+ * it, and the helper text below its field is not drawn under the menu
+ */
+static void test_dropdown_open_menu_takes_layout_height(void)
+{
+    TEST(dropdown_open_menu_takes_layout_height);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    int first = 0, second = 0;
+    iui_rect_t field = {0}, next = {0};
+    float closed_y = 0.f;
+    for (int frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            test_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        }
+        g_text_log_count = 0;
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+        field = iui_get_layout_rect(ctx);
+        iui_dropdown_options a = {
+            .options = g_dropdown_items,
+            .option_count = 10,
+            .selected_index = &first,
+            .helper_text = "Helper",
+        };
+        iui_dropdown(ctx, &a);
+        next = iui_get_layout_rect(ctx);
+        iui_dropdown_options b = a;
+        b.selected_index = &second;
+        b.helper_text = NULL;
+        iui_dropdown(ctx, &b);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        if (frame == 0)
+            closed_y = next.y;
+    }
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+
+    /* Open: the second field starts below the menu */
+    float menu_bottom =
+        field.y + IUI_DROPDOWN_HEIGHT +
+        fminf(10 * IUI_DROPDOWN_ITEM_HEIGHT, IUI_DROPDOWN_MENU_MAX_HEIGHT);
+    ASSERT_TRUE(closed_y < menu_bottom);
+    ASSERT_TRUE(next.y >= menu_bottom);
+
+    /* The helper text is not drawn under the menu */
+    ASSERT_NULL(test_find_logged_text("Helper"));
+    ASSERT_NOT_NULL(test_find_logged_text("1"));
+
+    free(buffer);
+    PASS();
+}
+
 /* The menu shows on the frame its field is pressed, not one frame later, and
  * the opening press does not pick the option under it
  */
@@ -2237,6 +2294,7 @@ void run_input_tests(void)
     test_dropdown_draws_arrow();
     test_dropdown_label_and_helper_text();
     test_dropdown_menu_draws_on_open();
+    test_dropdown_open_menu_takes_layout_height();
     test_two_dropdowns_are_independent();
     test_dropdown_hidden_field_closes();
     test_consumed_click_lost_release();

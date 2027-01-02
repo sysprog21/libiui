@@ -108,6 +108,11 @@ COMPONENT textfield {
     corner_radius @shape.extra_small
 }
 
+COMPONENT textfield_supporting {
+    padding_h 16
+    padding_v 4
+}
+
 COMPONENT icon_button {
     size EXACT 40 ±1
     icon_size 24
@@ -139,6 +144,17 @@ COMPONENT switch {
     thumb_size 24
     touch_target 48
     corner_radius @shape.large
+}
+
+COMPONENT checkbox {
+    size EXACT 18
+    corner_radius 2
+    touch_target 48
+}
+
+COMPONENT radio {
+    size EXACT 20
+    touch_target 48
 }
 
 COMPONENT tab {

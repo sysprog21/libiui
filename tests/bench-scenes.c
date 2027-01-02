@@ -104,7 +104,7 @@ static void scene_dashboard(iui_context *ctx, unsigned frame)
 static void scene_form(iui_context *ctx, unsigned frame)
 {
     static float sliders[8] = {0.3f, 0.5f, 0.7f, 0.1f, 0.9f, 0.4f, 0.6f, 0.2f};
-    static bool checks[8];
+    static iui_checkbox_state_t checks[8];
     (void) frame;
 
     iui_begin_frame(ctx, 0.016f);

@@ -217,7 +217,7 @@ void frame(float dt)
         iui_layout_next(ctx, NULL);
         iui_button(ctx, &(iui_button_options) {.label = "General", .alignment = IUI_ALIGN_LEFT});
         iui_layout_next(ctx, NULL);
-        static bool enabled = true;
+        static iui_checkbox_state_t enabled = IUI_CHECKBOX_CHECKED;
         iui_checkbox(ctx, "Enable feature", &enabled);
 
         static float volume = 50.f;

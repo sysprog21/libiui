@@ -63,7 +63,8 @@ typedef struct {
 } results_t;
 
 typedef struct {
-    bool sw_value, check_value;
+    bool sw_value;
+    iui_checkbox_state_t check_value;
     int radio_value;
     char text[16];
     iui_edit_state edit;

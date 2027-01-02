@@ -77,6 +77,8 @@ void ov_dialog_open(iui_dialog_state *dialog,
     dialog->message = message;
     dialog->buttons = buttons;
     dialog->selected_button = -1;
+    if (!dialog->open)
+        dialog->scrim = 0.f;
     dialog->open = true;
     dialog->button_count = dialog_count_buttons(buttons);
 }
@@ -156,8 +158,9 @@ int ov_dialog_begin(iui_context *ctx,
 
     /* Center on screen, then draw scrim, shadow and container */
     float corner = IUI_DIALOG_CORNER_RADIUS;
-    iui_rect_t dialog_bounds = iui_modal_surface(
-        ctx, dialog_w, dialog_h, corner, screen_width, screen_height);
+    iui_rect_t dialog_bounds =
+        iui_modal_surface(ctx, dialog_w, dialog_h, corner, screen_width,
+                          screen_height, &dialog->scrim);
     float dialog_x = dialog_bounds.x, dialog_y = dialog_bounds.y;
 
     /* Track component for MD3 validation */

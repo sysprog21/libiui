@@ -206,6 +206,15 @@ typedef struct {
     bool password_mode; /* show '*' characters instead of text */
     bool read_only;     /* allow selection but not editing */
     bool disabled;      /* gray out and block all interaction */
+    /* Text row below the field, drawn only when one of these is set */
+    const char *supporting_text; /* hint below the field, or NULL */
+    const char *error_text;      /* replaces the hint and puts the field in the
+                                  * error state, or NULL
+                                  */
+    int counter_max; /* > 0: "n/max" at the right of the row, n counted in code
+                      * points; it is display only, and over max it puts the
+                      * field in the error state
+                      */
 } iui_textfield_options;
 
 /* TextField result for multiple simultaneous states */
@@ -424,6 +433,7 @@ typedef struct {
     int selected_button; /* 0-N for clicked button, -1 if dismissed */
     bool open;           /* true when dialog is visible */
     int button_count;    /* parsed button count (internal) */
+    float scrim;         /* scrim fade-in progress 0-1 (internal) */
 } iui_dialog_state;
 
 /* Date picker state structure for calendar date selection
@@ -437,6 +447,7 @@ typedef struct {
     int view_year, view_month; /* currently viewing year/month (1-12) */
     bool open;                 /* true when picker is visible */
     bool confirmed;            /* true when user confirmed selection */
+    float scrim;               /* scrim fade-in progress 0-1 (internal) */
 } iui_date_picker_state;
 
 /* Time picker state structure for clock time selection
@@ -452,6 +463,7 @@ typedef struct {
     bool open;             /* true when picker is visible */
     bool confirmed;        /* true when user confirmed selection */
     bool selecting_minute; /* true when selecting minute */
+    float scrim;           /* scrim fade-in progress 0-1 (internal) */
 } iui_time_picker_state;
 
 /* Full-screen dialog state for immersive tasks
@@ -1524,18 +1536,28 @@ iui_value_result iui_range_slider(iui_context *ctx,
                                   float step,
                                   const iui_slider_options *options);
 
+/* Checkbox state: MIXED is drawn as a dash, for a parent of children that are
+ * partly checked; the caller sets it from its children.
+ */
+typedef enum {
+    IUI_CHECKBOX_UNCHECKED, /* the zero value */
+    IUI_CHECKBOX_CHECKED,
+    IUI_CHECKBOX_MIXED,
+} iui_checkbox_state_t;
+
 /* Displays a checkbox with a label
  * @ctx: current UI context
  * @label: text displayed next to the checkbox
- * @checked: pointer to the boolean state
+ * @state: pointer to the state
  *
- * Returns an iui_value_result: a click, or Enter while focused, flips the state
- * and reports changed, committed and activated together. Draws nothing and
- * reports nothing when @label or @checked is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, moves an
+ * unchecked box to checked and a checked one to unchecked, and a mixed one to
+ * checked, and reports changed, committed and activated together. Draws nothing
+ * and reports nothing when @label or @state is NULL.
  */
 iui_value_result iui_checkbox(iui_context *ctx,
                               const char *label,
-                              bool *checked);
+                              iui_checkbox_state_t *state);
 
 /* Displays a radio button with a label
  * @ctx: current UI context
@@ -2175,9 +2197,11 @@ bool iui_button(iui_context *ctx, const iui_button_options *options);
  * A group with @selected is a set of toggle buttons: with @multi, @selected
  * holds a bit mask of the pressed buttons, else the index of the chosen one (a
  * value of IUI_BUTTON_GROUP_MAX or more chooses none). Without @selected the
- * buttons are plain actions. @style is FILLED, TONAL or ELEVATED; OUTLINED and
- * TEXT are drawn as TONAL. The row starts at the left of the layout and shrinks
- * to fit its width.
+ * buttons are plain actions. @style is FILLED, TONAL, ELEVATED, OUTLINED or
+ * TEXT; an outlined or text group rests on the surface, and a selected outlined
+ * button is inverse_surface. A button with an icon name in @icons and no label
+ * is an icon-only button, 52dp wide. The row starts at the left of the layout
+ * and shrinks to fit its width.
  *
  * Usage:
  *   static uint32_t view = 0;
@@ -2193,12 +2217,18 @@ typedef enum {
 
 typedef struct {
     iui_button_group_kind_t kind;
-    const char *const *labels; /* @count labels; SPLIT uses the first only */
+    const char *const *labels; /* @count labels (a NULL one is icon-only, with
+                                * an icon), or NULL for an all-icon group; SPLIT
+                                * uses the first only
+                                */
     uint32_t count;            /* 2 to IUI_BUTTON_GROUP_MAX; SPLIT ignores it */
-    iui_button_style_t style;  /* FILLED, TONAL (the zero value) or ELEVATED */
+    iui_button_style_t style;  /* any style; TONAL is the zero value */
     uint32_t *selected;        /* toggle state, or NULL for action buttons */
     bool multi;                /* @selected is a bit mask, not an index */
     bool *menu_open;           /* SPLIT: toggled by the trailing button */
+    const char *const *icons;  /* @count icon names for the icon-only buttons,
+                                * or NULL
+                                */
 } iui_button_group_options;
 
 /* Draws the row and returns the index of the button pressed this frame (for
@@ -2750,6 +2780,11 @@ typedef enum {
     IUI_NAV_ITEM_FAB,
     /* A drawer section divider, placed after the items added so far */
     IUI_NAV_ITEM_DIVIDER,
+
+    /* A toolbar's last action: three dots that toggle the state's
+     * @overflow_open, for the caller to show a menu (count it in total_items)
+     */
+    IUI_NAV_ITEM_OVERFLOW,
 } iui_nav_item_type_t;
 
 typedef struct {
@@ -2876,8 +2911,17 @@ typedef struct {
  * Reference: https://m3.material.io/components/toolbars
  *
  * A 64dp bar of action icons, drawn with IUI_NAV_TOOLBAR; destination items are
- * its actions, and a FAB or divider item is ignored. Set @floating before the
- * first frame (or between frames) and keep the structure zeroed otherwise:
+ * its actions, and a FAB or divider item is ignored. Each action takes keyboard
+ * focus in the order it is declared (Tab, Shift+Tab) and is pressed by Enter or
+ * Space; its name in the focus table is its label, else its icon. An item with
+ * a @label shows it under the icon, in the cell of the action: a docked toolbar
+ * with @total_items set has cells of up to 80dp, a floating or packed one (or
+ * many actions) cuts the label at 48 to 52dp. An IUI_NAV_ITEM_OVERFLOW item,
+ * declared last, is a three-dot action that toggles @overflow_open; the library
+ * never clears it. While it is set the caller opens an IUI_OVERLAY_MENU at
+ * (@overflow_x, @overflow_y, set once the item is declared) with the actions
+ * that did not fit, and clears it when the menu closes. Set @floating before
+ * the first frame (or between frames) and keep the structure zeroed otherwise:
  *
  *   DOCKED    the bar spans @size from @x, square cornered and flat; with
  *             @total_items set, the actions sit in equal cells (48 to 80dp
@@ -2900,11 +2944,14 @@ typedef struct {
  */
 typedef struct {
     bool floating; /* a floating toolbar, else a docked one */
+    bool
+        overflow_open; /* toggled by the overflow action; the caller clears it */
 
     /* Set by iui_nav_begin() */
     float x, y, cell; /* first action's cell, and the distance between cells */
     int action_count;
-    bool clipped; /* internal: begin pushed a clip rect */
+    float overflow_x, overflow_y; /* below the overflow action, at its left */
+    bool clipped;                 /* internal: begin pushed a clip rect */
 } iui_toolbar_state;
 
 
@@ -3103,7 +3150,9 @@ typedef struct {
 
 /* Exposed dropdown menu
  *
- * Returns true if selection changed this frame
+ * Returns true if selection changed this frame. An open menu takes its height
+ * in the layout, so the widgets after the dropdown move down while it is open
+ * and none is drawn over it.
  */
 bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
 

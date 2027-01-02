@@ -1364,7 +1364,9 @@ void iui_toolbar_begin(iui_context *ctx,
                        int total_items);
 bool iui_toolbar_action(iui_context *ctx,
                         iui_toolbar_state *state,
-                        const char *icon);
+                        const char *icon,
+                        const char *label);
+bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state);
 void iui_toolbar_end(iui_context *ctx, iui_toolbar_state *state);
 
 /* Event system functions (event.c) */
@@ -1911,10 +1913,14 @@ static inline void iui_md3_track(iui_context *ctx,
     case IUI_MD3_COMP_SWITCH:
     case IUI_MD3_COMP_SLIDER:
     case IUI_MD3_COMP_TAB:
-    case IUI_MD3_COMP_CHECKBOX:
-    case IUI_MD3_COMP_RADIO:
     case IUI_MD3_COMP_SEGMENTED:
         v |= md3_check_touch_target(w, h, scale);
+        break;
+    case IUI_MD3_COMP_CHECKBOX:
+        v |= md3_check_checkbox_touch(w, h, scale);
+        break;
+    case IUI_MD3_COMP_RADIO:
+        v |= md3_check_radio_touch(w, h, scale);
         break;
     case IUI_MD3_COMP_SEARCH_BAR:
         v |= md3_check_search_bar(h, scale);
@@ -2277,20 +2283,24 @@ static inline bool iui_release_action(iui_context *ctx,
 }
 
 /* Scrim behind a modal sheet, drawer, dialog or picker, faded in with its
- * @progress (0-1)
+ * @progress (0-1): the theme's scrim color at IUI_SCRIM_ALPHA, scaled by the
+ * alpha of that color
  */
 static inline void iui_draw_scrim(iui_context *ctx,
                                   iui_rect_t rect,
                                   float progress)
 {
-    iui_emit_box(ctx, rect, 0.f,
-                 iui_state_layer(ctx->colors.scrim,
-                                 (uint8_t) (IUI_SCRIM_ALPHA * progress)));
+    float theme_alpha = (float) (ctx->colors.scrim >> 24) * (1.f / 255.f);
+    iui_emit_box(
+        ctx, rect, 0.f,
+        iui_state_layer(ctx->colors.scrim,
+                        (uint8_t) (IUI_SCRIM_ALPHA * theme_alpha * progress)));
 }
 
 /* Draw a @width x @height modal surface (dialogs, pickers) centered on the
  * screen for the modal owner drawing now: block input behind it, then draw the
- * scrim, elevation shadow and container.
+ * scrim, faded in by the owner's @scrim progress (stepped here, 0 when opened),
+ * elevation shadow and container.
  *
  * Returns the surface rectangle.
  */
@@ -2299,12 +2309,15 @@ static inline iui_rect_t iui_modal_surface(iui_context *ctx,
                                            float height,
                                            float corner,
                                            float screen_width,
-                                           float screen_height)
+                                           float screen_height,
+                                           float *scrim)
 {
+    iui_anim_step(scrim, true, ctx->delta_time);
     iui_rect_t rect = {(screen_width - width) * 0.5f,
                        (screen_height - height) * 0.5f, width, height};
     iui_register_blocking_region(ctx, rect);
-    iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 1.f);
+    iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                   *scrim);
     iui_draw_shadow(ctx, rect, corner, IUI_ELEVATION_3);
     iui_emit_box(ctx, rect, corner, ctx->colors.surface_container_high);
     return rect;

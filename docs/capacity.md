@@ -163,8 +163,8 @@ owns the `_state` structures (static or stack), not the context.
 - `iui_scroll_state`: 16
 - `iui_menu_state`: 24
 - `iui_dialog_state`: 40
-- `iui_date_picker_state`: 24
-- `iui_time_picker_state`: 16
+- `iui_date_picker_state`: 28
+- `iui_time_picker_state`: 20
 - `iui_fullscreen_dialog_state`: 24
 - `iui_search_view_state`: 280
 - `iui_table_state`: 92

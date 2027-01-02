@@ -56,7 +56,9 @@ static void demo_new_widgets(iui_context *ctx)
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "New Widgets", 100, 100, 400, 400, 0);
 
-    static bool check1 = false, check2 = true, check3 = false;
+    static iui_checkbox_state_t check1 = IUI_CHECKBOX_UNCHECKED,
+                                check2 = IUI_CHECKBOX_CHECKED,
+                                check3 = IUI_CHECKBOX_UNCHECKED;
     iui_checkbox(ctx, "Enable feature", &check1);
     iui_checkbox(ctx, "Dark mode", &check2);
     iui_checkbox(ctx, "Notifications", &check3);

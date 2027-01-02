@@ -54,20 +54,91 @@ void iui_toolbar_begin(iui_context *ctx,
     state->clipped = iui_push_clip(ctx, bar);
 }
 
+/* One action of @rect: focusable in declaration order, pressed by a click or by
+ * Enter or Space while focused. A label is drawn under the icon, cut at the
+ * rect. The container is a circle, or a rounded rectangle when it is wider.
+ */
+static bool toolbar_action_at(iui_context *ctx,
+                              iui_rect_t rect,
+                              const char *icon,
+                              const char *label)
+{
+    float corner = fminf(rect.width, rect.height) * 0.5f;
+    iui_state_t state = iui_get_component_state(ctx, rect, false);
+    uint32_t id = iui_widget_register(ctx, label ? label : icon, rect);
+    bool focused = iui_widget_is_focused(ctx, id);
+    bool pressed =
+        state == IUI_STATE_PRESSED || (focused && iui_activation_key(ctx));
+
+    if (focused)
+        iui_draw_focus_ring(ctx, rect, corner);
+    iui_draw_hover_layer(ctx, rect, corner, ctx->colors.on_surface, state);
+    if (focused)
+        iui_draw_focus_inner(ctx, rect, corner);
+
+    float cx = rect.x + rect.width * 0.5f;
+    float icon_y = label ? rect.y + IUI_TOOLBAR_LABEL_ICON_TOP +
+                               IUI_TOOLBAR_ICON_SIZE * 0.5f
+                         : rect.y + rect.height * 0.5f;
+    iui_draw_icon(ctx, cx, icon_y, IUI_TOOLBAR_ICON_SIZE, icon,
+                  ctx->colors.on_surface_variant);
+    /* Without a clip slot the label could spill into the next cell */
+    if (label && iui_push_clip(ctx, rect)) {
+        iui_draw_text_centered(
+            ctx,
+            (iui_rect_t) {
+                rect.x,
+                rect.y + IUI_TOOLBAR_LABEL_ICON_TOP + IUI_TOOLBAR_ICON_SIZE,
+                rect.width,
+                rect.height - IUI_TOOLBAR_LABEL_ICON_TOP -
+                    IUI_TOOLBAR_ICON_SIZE},
+            label, ctx->colors.on_surface_variant);
+        iui_pop_clip(ctx);
+    }
+    return pressed;
+}
+
+/* The rect of the next action: 48dp square, or the whole cell when it has a
+ * label, centered on the same point
+ */
+static iui_rect_t toolbar_next_rect(const iui_toolbar_state *state,
+                                    bool labeled)
+{
+    float box = IUI_TOOLBAR_ICON_CONTAINER_SIZE;
+    float cx =
+        state->x + (float) state->action_count * state->cell + box * 0.5f;
+    float w =
+        labeled ? fmaxf(box, state->cell -
+                                 (state->floating ? IUI_TOOLBAR_ITEM_GAP : 0.f))
+                : box;
+    return (iui_rect_t) {cx - w * 0.5f, state->y, w, box};
+}
+
 bool iui_toolbar_action(iui_context *ctx,
                         iui_toolbar_state *state,
-                        const char *icon)
+                        const char *icon,
+                        const char *label)
 {
     if (!ctx || !state || !icon)
         return false;
-
-    float box = IUI_TOOLBAR_ICON_CONTAINER_SIZE;
-    iui_rect_t rect = {state->x + (float) state->action_count * state->cell,
-                       state->y, box, box};
+    iui_rect_t rect = toolbar_next_rect(state, label != NULL);
     state->action_count++;
-    return iui_icon_action(ctx, rect, icon, IUI_TOOLBAR_ICON_SIZE,
-                           ctx->colors.on_surface,
-                           ctx->colors.on_surface_variant) == IUI_STATE_PRESSED;
+    return toolbar_action_at(ctx, rect, icon, label);
+}
+
+bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state)
+{
+    if (!ctx || !state)
+        return false;
+    iui_rect_t rect = toolbar_next_rect(state, false);
+    state->action_count++;
+    bool pressed = toolbar_action_at(ctx, rect, "more_vert", NULL);
+    if (pressed)
+        state->overflow_open = !state->overflow_open;
+    /* The menu opens under the action, its left edge at the action's */
+    state->overflow_x = rect.x;
+    state->overflow_y = rect.y + rect.height;
+    return pressed;
 }
 
 void iui_toolbar_end(iui_context *ctx, iui_toolbar_state *state)

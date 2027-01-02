@@ -158,7 +158,7 @@ void components_tab_widgets(iui_context *ui)
     const char *seg_opts[] = {"Day", "Week", "Month"};
     iui_segmented(ui, seg_opts, 3, &seg_sel);
 
-    static bool chk1 = true;
+    static iui_checkbox_state_t chk1 = IUI_CHECKBOX_CHECKED;
     iui_checkbox(ui, "Remember me", &chk1);
 
     static int radio_val = 1;

@@ -294,8 +294,9 @@ static void test_widgets_outside_window(void)
     iui_divider(ctx);
 
     static bool b = false;
+    static iui_checkbox_state_t check = IUI_CHECKBOX_UNCHECKED;
     iui_switch(ctx, "Toggle", &b, NULL, NULL);
-    iui_checkbox(ctx, "Check", &b);
+    iui_checkbox(ctx, "Check", &check);
 
     static int r = 0;
     iui_radio(ctx, "Radio", &r, 0);
@@ -361,7 +362,8 @@ static void test_widgets_null_context(void)
     iui_progress_linear(NULL, 1.f, 2.f, false);
     iui_progress_circular(NULL, 1.f, 2.f, 24.f, false);
     ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL).changed);
-    ASSERT_FALSE(iui_checkbox(NULL, "C", &flag).changed);
+    iui_checkbox_state_t state = IUI_CHECKBOX_UNCHECKED;
+    ASSERT_FALSE(iui_checkbox(NULL, "C", &state).changed);
     ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1).activated);
     iui_text(NULL, IUI_ALIGN_LEFT, "t");
     iui_text_styled(NULL, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "t");
