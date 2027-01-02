@@ -102,6 +102,7 @@ check-docs:
 	@python3 scripts/gen-api-map.py --check
 	@python3 scripts/gen-config-doc.py --check
 	@python3 scripts/test-check-size-doc.py
+	@python3 scripts/test-size-cost.py
 	@python3 scripts/check-size-doc.py
 
 # Measure the flash and RAM cost of each module and feature (scripts/size-cost.py)

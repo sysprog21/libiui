@@ -208,7 +208,18 @@ class Measurer:
                 f"O={build}",
                 f"PROFILE={self.profile}",
                 f"{var}={cfg}",
-                *([f"MCU_CROSS={self.prefix}"] if self.profile == "mcu" else []),
+                # CC and AR of the environment beat the profile's defaults,
+                # so the archive is given the Arm tools the probe and the
+                # size tool use
+                *(
+                    [
+                        f"MCU_CROSS={self.prefix}",
+                        f"CC={self.prefix}gcc",
+                        f"AR={self.prefix}ar",
+                    ]
+                    if self.profile == "mcu"
+                    else []
+                ),
                 str(lib),
             ],
             cwd=ROOT,

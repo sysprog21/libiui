@@ -10,8 +10,8 @@ scripts/size-cost.py --combinations), read from a file:
   - that every row appears once, in order
   - the combination rows: one for the core alone ("none"), one per module of
     mk/modules.mk and one for all of them, each with text, data, bss, flash
-    (text + data) and ram (data + bss); in no column is a module smaller than the core
-    or bigger than all modules
+    (text + data) and ram (data + bss); in no column is a module smaller
+    than the core or bigger than all modules
 
 Without a file argument, the checker itself is tested on made-up tables.
 
