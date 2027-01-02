@@ -76,6 +76,13 @@ check-docs:
 	@python3 scripts/gen-api-map.py --check
 	@python3 scripts/gen-config-doc.py --check
 
+# Measure the flash and RAM cost of each module and feature (scripts/size-cost.py)
+# into tests/size-cost.txt, which docs/config.md shows. Not part of check: the
+# numbers depend on the toolchain, and check-docs reads only what this writes.
+# SIZE_COST_ARGS=--toolchain host|arm picks the toolchain (default: arm if found).
+size-cost:
+	@python3 scripts/size-cost.py $(SIZE_COST_ARGS)
+
 # docs/md3-coverage.md agrees with the public header, the spec DSL, the goldens
 # and the tests it names
 check-md3:
@@ -150,4 +157,5 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
-        check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue
+        check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue \
+        size-cost

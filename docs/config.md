@@ -417,9 +417,9 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 
 The RAM of the context follows the capacity symbols (each symbol's help
 text states its bytes per unit; [capacity.md](capacity.md) lists the
-measured context size of each preset). No per-module or per-feature flash
-cost is measured: the only flash and RAM figures are the whole-image
-budgets of the Cortex-M4 images (`make size`), below.
+measured context size of each preset). The whole-image flash and RAM
+budgets of the Cortex-M4 images (`make size`) are below, and the cost of
+each module and feature after them.
 
 | Image metric | Limit (bytes) |
 |--------------|---------------|
@@ -429,3 +429,39 @@ budgets of the Cortex-M4 images (`make size`), below.
 | `full.ram` | 34050 |
 | `replay.flash` | 92550 |
 | `replay.ram` | 34950 |
+
+### Cost of each module and feature
+
+The library built with the `tiny` preset with and without each symbol,
+as the difference of the object sizes of `libiui.a`, measured with
+arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009 (arm toolchain). The archive is not linked, so the
+figures count every function of the objects, not what a linker keeps; the
+whole-image budgets above are what a port has to fit. Flash is text plus
+data; the context column is the growth of `sizeof(iui_context)`, the RAM
+the application allocates. A module is measured together with the modules
+that need it. The numbers depend on the toolchain: `make size-cost`
+measures them into `tests/size-cost.txt`, and `make check-docs` checks
+only that each symbol has a row.
+
+The whole library: text 78441, data 0, bss 1, context 4920 bytes.
+
+| Symbol | In preset | Text | Data | Bss | Context |
+|--------|-----------|------|------|-----|---------|
+| `CONFIG_MODULE_BASIC` | y | 5686 | 0 | 0 | 0 |
+| `CONFIG_MODULE_INPUT` | y | 7219 | 0 | 0 | 0 |
+| `CONFIG_MODULE_CONTAINER` | y | 7880 | 0 | 0 | 0 |
+| `CONFIG_MODULE_LIST` | y | 1739 | 0 | 0 | 0 |
+| `CONFIG_MODULE_NAVIGATION` | y | 7111 | 0 | 0 | 0 |
+| `CONFIG_MODULE_OVERLAY` | y | 4360 | 0 | 0 | 0 |
+| `CONFIG_MODULE_SELECTION` | y | 933 | 0 | 0 | 0 |
+| `CONFIG_MODULE_PICKER` | y | 4164 | 0 | 0 | 0 |
+| `CONFIG_MODULE_SEARCH` | y | 2547 | 0 | 0 | 0 |
+| `CONFIG_MODULE_ACTION` | y | 2652 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_ACCESSIBILITY` | y | 1607 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_ANIMATION` | y | 468 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_SHADOWS` | y | 546 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_TYPOGRAPHY` | y | 92 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_PRINTF` | n | 12 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_DYNAMIC_COLOR` | n | 3246 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_DAMAGE` | n | 1142 | 0 | 0 | 136 |
+| `CONFIG_FEATURE_FOCUS` | y | 80 | 0 | 0 | 0 |

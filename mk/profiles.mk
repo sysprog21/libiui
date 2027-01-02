@@ -33,8 +33,10 @@ TEST_DEFCONFIG ?= configs/test_defconfig
 PROFILE_DEFCONFIG.test := $(TEST_DEFCONFIG)
 PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
-# The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk)
-PROFILE_DEFCONFIG.mcu := configs/tiny_defconfig
+# The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk);
+# scripts/size-cost.py builds the library with other configurations
+MCU_DEFCONFIG ?= configs/tiny_defconfig
+PROFILE_DEFCONFIG.mcu := $(MCU_DEFCONFIG)
 PROFILE_DEFCONFIG.fuzz := configs/test_defconfig
 # The engine host is built with the core preset (mk/host.mk)
 PROFILE_DEFCONFIG.host := configs/core_defconfig
@@ -61,7 +63,7 @@ PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-visual-tolerant golden-update check-dead \
                       check-capacity check-api check-docs check-md3 check-modules \
                       check-module-matrix check-claim check-syms check-help check-cc-stamp \
-                      check-parity check-wasm-glue libiui_test
+                      check-parity check-wasm-glue size-cost libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
 PROFILE_GOALS.mcu := check-mcu size mcu-replay

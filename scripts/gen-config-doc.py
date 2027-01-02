@@ -6,16 +6,21 @@ dependencies and help text, what each preset sets, and every overridable IUI_*
 macro of include/iui.h and include/iui-spec.h with its default. Nothing in it
 is typed by hand.
 
-It also checks docs/customization.md: every color role, type, shape and spacing
+The cost of each module and feature (flash, RAM) comes from tests/size-cost.txt,
+which scripts/size-cost.py measures with the toolchain at hand; the file is
+checked in because the numbers depend on the compiler, and this script checks
+that it has a row for every symbol. It also checks docs/customization.md: every color role, type, shape and spacing
 token, duration, easing, text role and elevation level of the headers must be
 named in it, and every recipe block of tests/api-examples must be shown in it.
 
 Usage:
   scripts/gen-config-doc.py           rewrite docs/config.md
   scripts/gen-config-doc.py --check   exit 1 if docs/config.md is out of date
-                                      or docs/customization.md misses a token
+                                      or docs/customization.md misses a token, or
+                                      tests/size-cost.txt lacks a symbol's row
 """
 
+import functools
 import re
 import sys
 from pathlib import Path
@@ -25,6 +30,7 @@ KCONFIG = ROOT / "configs" / "Kconfig"
 PRESET_DIR = ROOT / "configs"
 HEADERS = [ROOT / "include" / "iui.h", ROOT / "include" / "iui-spec.h"]
 SIZE_BUDGET = ROOT / "tests" / "size-budget.txt"
+COST = ROOT / "tests" / "size-cost.txt"
 OUT = ROOT / "docs" / "config.md"
 CUSTOMIZATION = ROOT / "docs" / "customization.md"
 EXAMPLES = ROOT / "tests" / "api-examples"
@@ -226,6 +232,103 @@ def cell(text):
     return text.replace("|", "\\|")
 
 
+@functools.cache
+def cost_symbols():
+    """The module and feature symbols of configs/Kconfig, in order"""
+    parsed = parse_kconfig(KCONFIG.read_text(encoding="utf-8"))
+    return [s for _, s in parsed if s["name"].startswith(("MODULE_", "FEATURE_"))]
+
+
+@functools.cache
+def parse_cost():
+    """Return ({name: fields}, {label: value}) of tests/size-cost.txt"""
+    rows, meta = {}, {}
+    for line in COST.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"#\s*(toolchain|size tool|base):\s*(.*)", line)
+        if m:
+            meta[m.group(1)] = m.group(2)
+        if line.strip() and not line.startswith("#"):
+            fields = line.split()
+            if fields[0] in rows:
+                meta.setdefault("duplicates", []).append(fields[0])
+            rows[fields[0]] = fields
+    return rows, meta
+
+
+def check_cost():
+    """Problems of tests/size-cost.txt: its structure, not its numbers, which
+    depend on the toolchain that make size-cost measured them with
+    """
+    if not COST.exists():
+        return ["tests/size-cost.txt does not exist; run make size-cost"]
+    rows, meta = parse_cost()
+    errors = [
+        f"tests/size-cost.txt has two rows for {name}"
+        for name in meta.get("duplicates", [])
+    ]
+    for label in ("toolchain", "size tool", "base"):
+        if not meta.get(label):
+            errors.append(f"tests/size-cost.txt has no '{label}:' line")
+    wanted = ["base"] + ["CONFIG_" + s["name"] for s in cost_symbols()]
+    for name in wanted:
+        row = rows.get(name)
+        if row is None:
+            errors.append(f"tests/size-cost.txt has no row for {name}")
+        elif len(row) != 7 or row[1] not in (("-",) if name == "base" else ("y", "n")):
+            errors.append(f"tests/size-cost.txt: malformed row for {name}")
+        elif not all(re.fullmatch(r"-?\d+", v) for v in row[2:6]):
+            errors.append(f"tests/size-cost.txt: non-numeric size for {name}")
+    errors += [
+        f"tests/size-cost.txt has a row for unknown {name}"
+        for name in rows
+        if name not in wanted
+    ]
+    return errors
+
+
+def render_cost(out):
+    """Append the per-symbol cost table of tests/size-cost.txt to @out"""
+    rows, meta = parse_cost()
+    base = rows["base"]
+    kind, _, version = meta["toolchain"].partition(": ")
+    preset = meta["base"].replace("_defconfig", "")
+    together = any(rows["CONFIG_" + s["name"]][6] != "-" for s in cost_symbols())
+    out += [
+        "",
+        "### Cost of each module and feature",
+        "",
+        f"The library built with the `{preset}` preset with and without each symbol,",
+        "as the difference of the object sizes of `libiui.a`, measured with",
+        f"{version} ({kind} toolchain). The archive is not linked, so the",
+        "figures count every function of the objects, not what a linker keeps; the",
+        "whole-image budgets above are what a port has to fit. Flash is text plus",
+        "data; the context column is the growth of `sizeof(iui_context)`, the RAM",
+        "the application allocates. A module is measured together with the modules",
+        "that need it. The numbers depend on the toolchain: `make size-cost`",
+        "measures them into `tests/size-cost.txt`, and `make check-docs` checks",
+        "only that each symbol has a row.",
+        "",
+        f"The whole library: text {base[2]}, data {base[3]}, bss {base[4]}, "
+        f"context {base[5]} bytes.",
+        "",
+        "| Symbol | In preset | Text | Data | Bss | Context |"
+        + (" With |" if together else ""),
+        "|--------|-----------|------|------|-----|---------|"
+        + ("------|" if together else ""),
+    ]
+    for sym in cost_symbols():
+        r = rows["CONFIG_" + sym["name"]]
+        line = (
+            f"| `CONFIG_{sym['name']}` | {r[1]} | {r[2]} | {r[3]} | {r[4]} | {r[5]} |"
+        )
+        if together:
+            with_ = (
+                "" if r[6] == "-" else r[6].replace("CONFIG_", "").replace(",", ", ")
+            )
+            line += f" {with_} |"
+        out.append(line)
+
+
 def render():
     symbols = parse_kconfig(KCONFIG.read_text(encoding="utf-8"))
     pres = presets()
@@ -333,9 +436,9 @@ def render():
     out += [
         "The RAM of the context follows the capacity symbols (each symbol's help",
         "text states its bytes per unit; [capacity.md](capacity.md) lists the",
-        "measured context size of each preset). No per-module or per-feature flash",
-        "cost is measured: the only flash and RAM figures are the whole-image",
-        "budgets of the Cortex-M4 images (`make size`), below.",
+        "measured context size of each preset). The whole-image flash and RAM",
+        "budgets of the Cortex-M4 images (`make size`) are below, and the cost of",
+        "each module and feature after them.",
         "",
         "| Image metric | Limit (bytes) |",
         "|--------------|---------------|",
@@ -344,6 +447,8 @@ def render():
         if line and not line.startswith("#"):
             key, limit = line.split()
             out.append(f"| `{key}` | {limit} |")
+    if not check_cost():
+        render_cost(out)
     return "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -406,10 +511,10 @@ def main(argv):
     if set(argv) - {"--check"}:
         print(__doc__.strip().split("\n\n")[0], file=sys.stderr)
         return 2
-    errors = check_customization()
+    errors = check_customization() + check_cost()
     text = render()
     stale = not OUT.exists() or OUT.read_text(encoding="utf-8") != text
-    if "--check" not in argv and stale:
+    if "--check" not in argv and stale and not errors:
         OUT.write_text(text, encoding="utf-8")
         print("wrote docs/config.md")
         stale = False
