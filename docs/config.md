@@ -215,6 +215,9 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_SLIDER_THUMB_PRESSED` | `28.f` |  |  |
 | `IUI_SLIDER_TOUCH_TARGET` | `48.f` |  |  |
 | `IUI_SLIDER_VALUE_INDICATOR` | `28.f` |  | minimum width |
+| `IUI_SLIDER_TICK_SIZE` | `4.f` |  | Tick marks: a 4dp dot at each step on the track, left out when they would be closer than the minimum gap |
+| `IUI_SLIDER_TICK_MAX` | `256` |  | steps marked at most |
+| `IUI_SLIDER_TICK_MIN_GAP` | `8.f` |  |  |
 | `IUI_SEGMENTED_HEIGHT` | `40.f` |  | Segmented Button - https://m3.material.io/components/segmented-buttons/specs |
 | `IUI_SEGMENTED_MIN_SEGMENTS` | `2` |  |  |
 | `IUI_SEGMENTED_MAX_SEGMENTS` | `5` |  |  |
@@ -432,7 +435,7 @@ each module and feature after them.
 | `minimal.ram` | 8400 |
 | `full.flash` | 47900 |
 | `full.ram` | 34050 |
-| `replay.flash` | 93550 |
+| `replay.flash` | 93950 |
 | `replay.ram` | 34950 |
 
 ### Cost of each module and feature

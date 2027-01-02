@@ -319,6 +319,39 @@ static void slider_draw_track(iui_context *ctx,
             radius, colors->active);
 }
 
+/* A dot at each step of a stepped slider, on the active part of the track up to
+ * @to_x in the color of the text on it and beyond that in the inactive one;
+ * steps closer than the minimum gap are not marked
+ */
+static void slider_draw_ticks(iui_context *ctx,
+                              iui_rect_t track,
+                              float min,
+                              float max,
+                              float step,
+                              float from_x,
+                              float to_x)
+{
+    float n = (max - min) / step;
+    if (!(step > 0.f) || !(n >= 1.f) || n > IUI_SLIDER_TICK_MAX ||
+        track.width / n < IUI_SLIDER_TICK_MIN_GAP)
+        return;
+    float size = IUI_SLIDER_TICK_SIZE, prev = -INFINITY;
+    for (int i = 0, last = (int) (n + 0.5f); i <= last; i++) {
+        float x = slider_x(track, min, max, fminf(min + (float) i * step, max));
+        /* Rounding or the end of the range can put a dot on the one before */
+        if (x - prev < size)
+            continue;
+        prev = x;
+        iui_rect_t dot = {x - size * 0.5f,
+                          track.y + (track.height - size) * .5f, size, size};
+        bool active = x >= from_x && x <= to_x;
+        iui_emit_box(
+            ctx, dot, size * 0.5f,
+            active ? ctx->colors.on_primary : ctx->colors.on_surface_variant);
+        iui_md3_track(ctx, IUI_MD3_COMP_SLIDER_TICK, dot, size * 0.5f);
+    }
+}
+
 /* Square of half-size @half centered at (@x, @center_y): a thumb's box */
 static iui_rect_t slider_thumb_box(float x, float center_y, float half)
 {
@@ -536,6 +569,9 @@ iui_value_result iui_slider(iui_context *ctx,
                   touch_rect.height * .5f);
 
     slider_draw_track(ctx, track_rect, track_rect.x, thumb_x, &colors);
+    if (options && options->show_ticks && !disabled)
+        slider_draw_ticks(ctx, track_rect, min, max, step, track_rect.x,
+                          thumb_x);
     if (!disabled) {
         if (thumb_state == IUI_STATE_HOVERED || is_dragging)
             slider_draw_halo(ctx, thumb_x, center_y, half_size * 2.f,
@@ -723,6 +759,8 @@ iui_value_result iui_range_slider(iui_context *ctx,
     high_x = slider_x(track_rect, min, max, high);
 
     slider_draw_track(ctx, track_rect, low_x, high_x, &colors);
+    if (options && options->show_ticks && !disabled)
+        slider_draw_ticks(ctx, track_rect, min, max, step, low_x, high_x);
 
     /* State layers on hover/drag */
     if (!disabled) {

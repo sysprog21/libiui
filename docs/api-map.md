@@ -1043,7 +1043,10 @@ static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
 /* changed: the value moved this frame; committed: the drag ended */
 if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f, NULL).committed)
     printf("volume %.0f\n", volume);
-if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL).changed)
+/* show_ticks marks each step of a stepped slider with a dot */
+if (iui_range_slider(ctx, &price, 0.f, 100.f, 10.f,
+                     &(iui_slider_options) {.show_ticks = true})
+        .changed)
     printf("range %.0f-%.0f\n", price.value_low, price.value_high);
 ```
 
@@ -1061,7 +1064,10 @@ static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
 /* changed: the value moved this frame; committed: the drag ended */
 if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f, NULL).committed)
     printf("volume %.0f\n", volume);
-if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL).changed)
+/* show_ticks marks each step of a stepped slider with a dot */
+if (iui_range_slider(ctx, &price, 0.f, 100.f, 10.f,
+                     &(iui_slider_options) {.show_ticks = true})
+        .changed)
     printf("range %.0f-%.0f\n", price.value_low, price.value_high);
 ```
 

@@ -264,6 +264,12 @@ static inline md3_violation_t md3_check_slider_thumb(int size_px, int is_pressed
     return (size_px != expected) ? MD3_THUMB_SIZE : MD3_OK;
 }
 
+/* Slider Tick validator */
+static inline md3_violation_t md3_check_slider_tick(int size_px, float scale)
+{
+    return md3_check_exact(size_px, 4.0f, 0, scale);
+}
+
 /* Range Slider validator */
 static inline md3_violation_t md3_check_range_slider_track(int height_px, float scale)
 {

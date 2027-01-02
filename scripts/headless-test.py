@@ -351,6 +351,18 @@ static const char *icons[] = {"share", "edit"};""",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
+    # === Slider tick marks (stepped slider, then a range slider) ===
+    "slider_ticks": TestCase(
+        name="slider_ticks",
+        description="Sliders with a tick mark at each step",
+        state_vars="""static float value = 50.f;
+static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""",
+        code="""iui_slider_options opts = {.show_ticks = true};
+        iui_slider(ctx, &value, 0.f, 100.f, 25.f, &opts);
+        iui_range_slider(ctx, &range, 0.f, 100.f, 10.f, &opts);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+    ),
     # === Toolbars (docked across the window, then floating) ===
     "toolbar_docked": TestCase(
         name="toolbar_docked",

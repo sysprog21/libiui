@@ -360,6 +360,7 @@ typedef enum {
     IUI_MD3_COMP_TOOLBAR_FLOATING,
     IUI_MD3_COMP_SPLIT_BUTTON,
     IUI_MD3_COMP_FAB_MENU_ITEM,
+    IUI_MD3_COMP_SLIDER_TICK,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
 
@@ -2000,6 +2001,10 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_FAB_MENU_ITEM:
         v |= md3_check_fab_menu_item(h, scale);
+        break;
+    case IUI_MD3_COMP_SLIDER_TICK:
+        v |= md3_check_slider_tick(h, scale);
+        v |= md3_check_slider_tick(w, scale);
         break;
     case IUI_MD3_COMP_LOADING_INDICATOR:
         v |= md3_check_loading_indicator(h, scale);

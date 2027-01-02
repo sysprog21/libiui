@@ -107,6 +107,7 @@ void components_tab_progress(iui_context *ui, float delta_time)
         .start_text = "Min",
         .end_text = "Max",
         .show_value_indicator = true,
+        .show_ticks = true,
         .value_format = "%.0f%%",
     };
     iui_slider(ui, &slider_ex1, 0.f, 100.f, 5.f, &opts1);

@@ -162,6 +162,19 @@
 #define IUI_SLIDER_VALUE_INDICATOR 28.f /* minimum width */
 #endif
 
+/* Tick marks: a 4dp dot at each step on the track, left out when they would be
+ * closer than the minimum gap
+ */
+#ifndef IUI_SLIDER_TICK_SIZE
+#define IUI_SLIDER_TICK_SIZE 4.f
+#endif
+#ifndef IUI_SLIDER_TICK_MAX
+#define IUI_SLIDER_TICK_MAX 256 /* steps marked at most */
+#endif
+#ifndef IUI_SLIDER_TICK_MIN_GAP
+#define IUI_SLIDER_TICK_MIN_GAP 8.f
+#endif
+
 /* Segmented Button - https://m3.material.io/components/segmented-buttons/specs
  */
 #ifndef IUI_SEGMENTED_HEIGHT

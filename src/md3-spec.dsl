@@ -122,6 +122,10 @@ COMPONENT slider {
     touch_target 48
 }
 
+COMPONENT slider_tick {
+    size EXACT 4
+}
+
 COMPONENT range_slider {
     track_height 4
     thumb_idle 20

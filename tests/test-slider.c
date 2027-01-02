@@ -104,6 +104,85 @@ static void test_slider_value_indicator(void)
     PASS();
 }
 
+/* Boxes of the tick size drawn by the last frame, in @dots of @cap */
+static int count_ticks(iui_rect_t *dots, int cap)
+{
+    int n = 0;
+    for (int i = 0; i < g_box_log_count; i++)
+        if (g_box_log[i].rect.width == IUI_SLIDER_TICK_SIZE &&
+            g_box_log[i].rect.height == IUI_SLIDER_TICK_SIZE && n < cap)
+            dots[n++] = g_box_log[i].rect;
+    return n;
+}
+
+/* One frame of a slider, or of a range slider when @range, logging boxes;
+ * returns the tick dots drawn
+ */
+static int ticks_frame(iui_context *ctx,
+                       float *value,
+                       float step,
+                       const iui_slider_options *opts,
+                       bool range,
+                       iui_rect_t *dots)
+{
+    iui_range_slider_state rs = {.value_low = 25.f, .value_high = 75.f};
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    if (range)
+        iui_range_slider(ctx, &rs, 0.f, 100.f, step, opts);
+    else
+        iui_slider(ctx, value, 0.f, 100.f, step, opts);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return count_ticks(dots, 16);
+}
+
+static void test_slider_ticks(void)
+{
+    TEST(slider_ticks);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    iui_rect_t dots[16];
+    iui_slider_options ticks = {.show_ticks = true};
+    iui_slider_options off = {.show_ticks = true, .disabled = true};
+    float value = 50.f;
+
+    /* A dot per step; too dense, continuous, unasked and disabled: none */
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &ticks, false, dots), 5);
+    ASSERT_EQ(ticks_frame(ctx, &value, 1.f, &ticks, false, dots), 0);
+    ASSERT_EQ(ticks_frame(ctx, &value, 0.f, &ticks, false, dots), 0);
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, NULL, false, dots), 0);
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &off, false, dots), 0);
+
+    /* The dots are evenly spaced at one height; those up to the thumb (the
+     * third dot, at 50) are in the on-primary color
+     */
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &ticks, false, dots), 5);
+    float gap = dots[1].x - dots[0].x;
+    for (int i = 1; i < 5; i++) {
+        ASSERT_NEAR(dots[i].x - dots[i - 1].x, gap, 0.5f);
+        ASSERT_NEAR(dots[i].y, dots[0].y, 0.01f);
+    }
+    for (int i = 0; i < g_box_log_count; i++) {
+        if (g_box_log[i].rect.width != IUI_SLIDER_TICK_SIZE ||
+            g_box_log[i].rect.height != IUI_SLIDER_TICK_SIZE)
+            continue;
+        bool left = g_box_log[i].rect.x <= dots[2].x + 0.5f;
+        ASSERT_EQ(g_box_log[i].color, left ? ctx->colors.on_primary
+                                           : ctx->colors.on_surface_variant);
+    }
+
+    /* A range slider marks its steps too */
+    ASSERT_EQ(ticks_frame(ctx, &value, 25.f, &ticks, true, dots), 5);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_slider_disabled(void)
 {
     TEST(slider_disabled);
@@ -980,6 +1059,7 @@ void run_slider_tests(void)
     test_slider_custom_colors();
     test_slider_labels();
     test_slider_value_indicator();
+    test_slider_ticks();
     test_slider_disabled();
     test_slider_invalid_bounds();
     test_slider_step_quantization();

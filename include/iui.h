@@ -274,6 +274,7 @@ typedef struct {
     uint32_t inactive_track_color; /* 0 = use theme surface_container_highest */
     uint32_t handle_color;         /* 0 = use theme primary */
     bool disabled;                 /* grayed out, no interaction */
+    bool show_ticks;               /* a dot at each step (needs step > 0) */
 } iui_slider_options;
 
 /* MD3 Range Slider state for two-thumb interaction
@@ -1464,7 +1465,12 @@ iui_value_result iui_segmented(iui_context *ctx,
 
 /* Horizontal MD3 slider
  *
- * Supports custom colors, value indicator bubble, and start/end labels
+ * Supports custom colors, value indicator bubble, start/end labels and tick
+ * marks: with options->show_ticks a dot marks each step of a stepped slider,
+ * unless the steps are closer than IUI_SLIDER_TICK_MIN_GAP dp apart or more
+ * than IUI_SLIDER_TICK_MAX. The dots are in on_primary over the active track
+ * and on_surface_variant over the inactive one, so a custom track color needs a
+ * contrast with them. A disabled slider draws none.
  *
  * Reference: https://m3.material.io/components/sliders/specs
  * @ctx: current UI context

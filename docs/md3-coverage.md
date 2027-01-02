@@ -53,7 +53,8 @@ The table records no per-item size cost or accessibility entry.
 | Switch | with on and off icons | partial | iui_switch | switch | - | test-component.c::switch_component | no golden |
 | Slider | continuous, stepped value | done | iui_slider | slider | slider | test-slider.c::slider_step_quantization | |
 | Slider | value indicator, end labels, custom colors | partial | iui_slider_options | slider | - | test-slider.c::slider_value_indicator | no golden |
-| Slider | tick marks, vertical | planned | - | - | - | - | not implemented |
+| Slider | tick marks | done | iui_slider_options | slider_tick | slider_ticks | test-slider.c::slider_ticks | horizontal only; dots at steps no closer than 8dp, none for a continuous slider |
+| Slider | vertical | planned | - | - | - | - | not implemented |
 | Range slider | two thumbs | partial | iui_range_slider, iui_range_slider_state | range_slider | - | test-slider.c::range_slider_tracks_final_thumb | no golden |
 | Chip | assist, filter, input, suggestion | partial | iui_chip, IUI_CHIP_ASSIST, IUI_CHIP_FILTER, IUI_CHIP_INPUT, IUI_CHIP_SUGGESTION | chip | - | test-chip.c::chip_filter_states | no golden |
 | Tabs | primary | done | iui_tabs, IUI_TAB_PRIMARY | tab | tabs | test-component.c::tabs_with_icons_click | |

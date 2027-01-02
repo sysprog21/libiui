@@ -259,6 +259,18 @@ static void test_md3_gen_slider(void)
     ASSERT_TRUE(md3_check_slider_thumb(20, 1, 1.f) & MD3_THUMB_SIZE);
     PASS();
 }
+static void test_md3_gen_slider_tick(void)
+{
+    TEST(md3_gen_slider_tick);
+    /* Exact size 4dp ±0px */
+    ASSERT_EQ(md3_check_slider_tick(4, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_slider_tick(4, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_slider_tick(4, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_slider_tick(3, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_slider_tick(5, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_slider_tick(8, 2.f), MD3_OK);
+    PASS();
+}
 static void test_md3_gen_range_slider(void)
 {
     TEST(md3_gen_range_slider);
@@ -1205,6 +1217,7 @@ static void run_md3_gen_tests(void)
     test_md3_gen_textfield();
     test_md3_gen_icon_button();
     test_md3_gen_slider();
+    test_md3_gen_slider_tick();
     test_md3_gen_range_slider();
     test_md3_gen_switch();
     test_md3_gen_tab();
