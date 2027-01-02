@@ -21,8 +21,11 @@ static const uint32_t nyancat_palette_colors[14] = {
 static int nyancat_current_frame = 0;
 static float nyancat_frame_time = 0.0f;
 static const float NYANCAT_FRAME_INTERVAL = 0.08f;
-static uint8_t nyancat_all_frames[NYANCAT_TOTAL_FRAMES][4096];
-static bool nyancat_frames_initialized = false;
+
+/* The pixels of the frame being shown: a delta frame is applied to it in place,
+ * so the twelve frames never exist at once
+ */
+static uint8_t nyancat_frame[NYANCAT_PIXEL_COUNT];
 
 static void decompress_baseline_frame(const uint8_t *opcodes,
                                       const uint8_t *data_end,
@@ -54,14 +57,11 @@ static void decompress_baseline_frame(const uint8_t *opcodes,
     }
 }
 
-static void decompress_delta_frame(const uint8_t *prev_frame,
-                                   const uint8_t *opcodes,
+/* Apply a delta frame to the previous frame held in @a output */
+static void decompress_delta_frame(const uint8_t *opcodes,
                                    const uint8_t *data_end,
                                    uint8_t *output)
 {
-    for (int i = 0; i < NYANCAT_PIXEL_COUNT; i++)
-        output[i] = prev_frame[i];
-
     int pos = 0, current_color = 0;
     const uint8_t *p = opcodes;
 
@@ -91,31 +91,28 @@ static void decompress_delta_frame(const uint8_t *prev_frame,
     }
 }
 
+/* Decode frame @a index into nyancat_frame. Frame 0 stands alone; every other
+ * one is a delta from the frame before it, which nyancat_frame holds.
+ */
+static void nyancat_decode(int index)
+{
+    const uint8_t *data =
+        &nyancat_compressed_data[nyancat_frame_offsets[index]];
+    const uint8_t *end =
+        index < NYANCAT_TOTAL_FRAMES - 1
+            ? &nyancat_compressed_data[nyancat_frame_offsets[index + 1]]
+            : &nyancat_compressed_data[sizeof(nyancat_compressed_data)];
+    if (index == 0)
+        decompress_baseline_frame(data, end, nyancat_frame);
+    else
+        decompress_delta_frame(data, end, nyancat_frame);
+}
+
 static void nyancat_init_frames(void)
 {
-    if (nyancat_frames_initialized)
-        return;
-
-    /* Frame 0: baseline decompression */
-    uint16_t offset = nyancat_frame_offsets[0];
-    uint16_t next_offset = nyancat_frame_offsets[1];
-    const uint8_t *frame_data = &nyancat_compressed_data[offset];
-    const uint8_t *data_end = &nyancat_compressed_data[next_offset];
-    decompress_baseline_frame(frame_data, data_end, nyancat_all_frames[0]);
-
-    /* Frames 1-11: delta decompression */
-    for (int i = 1; i < NYANCAT_TOTAL_FRAMES; i++) {
-        offset = nyancat_frame_offsets[i];
-        next_offset = (i < NYANCAT_TOTAL_FRAMES - 1)
-                          ? nyancat_frame_offsets[i + 1]
-                          : sizeof(nyancat_compressed_data);
-        frame_data = &nyancat_compressed_data[offset];
-        data_end = &nyancat_compressed_data[next_offset];
-        decompress_delta_frame(nyancat_all_frames[i - 1], frame_data, data_end,
-                               nyancat_all_frames[i]);
-    }
-
-    nyancat_frames_initialized = true;
+    nyancat_current_frame = 0;
+    nyancat_frame_time = 0.0f;
+    nyancat_decode(0);
 }
 
 static void update_nyancat_animation(float delta_time)
@@ -124,6 +121,7 @@ static void update_nyancat_animation(float delta_time)
     if (nyancat_frame_time >= NYANCAT_FRAME_INTERVAL) {
         nyancat_current_frame =
             (nyancat_current_frame + 1) % NYANCAT_TOTAL_FRAMES;
+        nyancat_decode(nyancat_current_frame);
         nyancat_frame_time = 0.0f;
     }
 }
@@ -147,7 +145,7 @@ static void nyancat_draw(const demo_env_t *env)
         float start_x = area.x + (area.width - total_width) * 0.5f;
         float start_y = area.y + (area.height - total_height) * 0.5f;
 
-        const uint8_t *frame_pixels = nyancat_all_frames[nyancat_current_frame];
+        const uint8_t *frame_pixels = nyancat_frame;
 
         /* Get renderer callbacks for portable rendering */
         iui_renderer_t callbacks = g_iui_port.get_renderer_callbacks(port);
