@@ -246,6 +246,40 @@ static inline size_t iui_pixel_bytes(iui_pixel_format_t format)
     return format == IUI_PIXEL_RGB565 ? sizeof(uint16_t) : sizeof(uint32_t);
 }
 
+/* Span operations: the only loops that write runs of pixels.
+ *
+ * Each function works on n contiguous pixels of one format from dst (n may be
+ * 0, which touches nothing). Pixel i depends only on pixel i of the destination
+ * and of cov, so a run can be cut anywhere and processed in any order or width.
+ * dst is aligned for one pixel and no more (a row can start at any offset); a
+ * version that wants an aligned body splits a head and a tail with
+ * iui_span_head(). dst and cov do not overlap.
+ *
+ * - fill_opaque: store color in every pixel (ARGB8888 keeps its alpha, RGB565
+ *   drops it); the destination is not read.
+ * - fill_alpha: blend color over every pixel with alpha in place of its own.
+ * - blend_coverage: blend color over pixel i with alpha alpha(color) * cov[i] /
+ *   255, rounded down; coverage 0 leaves the pixel, 255 is fill_alpha().
+ *
+ * A port substitutes functions through iui_raster_ctx_t.span_ops (see
+ * docs/span-ops.md); a NULL entry is the scalar function of the format, the
+ * reference to match byte for byte.
+ */
+typedef struct {
+    void (*fill_opaque)(void *restrict dst, int n, uint32_t color);
+    void (*fill_alpha)(void *restrict dst,
+                       int n,
+                       uint32_t color,
+                       uint8_t alpha);
+    void (*blend_coverage)(void *restrict dst,
+                           int n,
+                           uint32_t color,
+                           const uint8_t *restrict cov);
+} iui_span_ops_t;
+
+/* Pixels a primitive hands to blend_coverage() at a time */
+#define IUI_RASTER_SPAN_RUN 64
+
 /* Rasterizer context - minimal state for drawing operations */
 typedef struct {
     /* Pixels of pixel_format, aligned for it: reached through
@@ -276,6 +310,10 @@ typedef struct {
      * strokes write their pixels directly and only add to pixels_drawn.
      */
     uint64_t pixel_calls, span_calls, fill_calls;
+    /* Span functions for pixel_format that replace the scalar ones, or NULL
+     * (set by iui_raster_init(), so set it after setup); see iui_span_ops_t
+     */
+    const iui_span_ops_t *span_ops;
 } iui_raster_ctx_t;
 
 /* Coordinates beyond this many pixels from the origin are clamped or skipped
@@ -416,6 +454,161 @@ static inline void iui_raster_blend_aa(const iui_raster_ctx_t *r,
     }
 }
 
+/* Scalar span functions: the reference of iui_span_ops_t */
+
+static inline void iui_span_fill_opaque_argb8888(void *restrict dst,
+                                                 int n,
+                                                 uint32_t color)
+{
+    uint32_t *d = (uint32_t *) dst;
+    for (int i = 0; i < n; i++)
+        d[i] = color;
+}
+
+static inline void iui_span_fill_alpha_argb8888(void *restrict dst,
+                                                int n,
+                                                uint32_t color,
+                                                uint8_t alpha)
+{
+    uint32_t *d = (uint32_t *) dst;
+    uint32_t src = (color & 0x00FFFFFFu) | ((uint32_t) alpha << 24);
+    for (int i = 0; i < n; i++)
+        d[i] = iui_blend_pixel(d[i], src);
+}
+
+static inline void iui_span_blend_coverage_argb8888(void *restrict dst,
+                                                    int n,
+                                                    uint32_t color,
+                                                    const uint8_t *restrict cov)
+{
+    uint32_t *d = (uint32_t *) dst;
+    uint32_t sa = iui_color_alpha(color), rgb = color & 0x00FFFFFFu;
+    for (int i = 0; i < n; i++) {
+        uint32_t c = cov[i];
+        if (c)
+            d[i] = iui_blend_pixel(
+                d[i], rgb | ((c == 255 ? sa : sa * c / 255u) << 24));
+    }
+}
+
+static inline void iui_span_fill_opaque_rgb565(void *restrict dst,
+                                               int n,
+                                               uint32_t color)
+{
+    uint16_t *d = (uint16_t *) dst;
+    uint16_t solid = iui_rgb565_encode(color);
+    for (int i = 0; i < n; i++)
+        d[i] = solid;
+}
+
+static inline void iui_span_fill_alpha_rgb565(void *restrict dst,
+                                              int n,
+                                              uint32_t color,
+                                              uint8_t alpha)
+{
+    uint16_t *d = (uint16_t *) dst;
+    uint32_t src = (color & 0x00FFFFFFu) | ((uint32_t) alpha << 24);
+    for (int i = 0; i < n; i++)
+        d[i] = iui_blend_pixel_rgb565(d[i], src);
+}
+
+static inline void iui_span_blend_coverage_rgb565(void *restrict dst,
+                                                  int n,
+                                                  uint32_t color,
+                                                  const uint8_t *restrict cov)
+{
+    uint16_t *d = (uint16_t *) dst;
+    uint32_t sa = iui_color_alpha(color), rgb = color & 0x00FFFFFFu;
+    for (int i = 0; i < n; i++) {
+        uint32_t c = cov[i];
+        if (c)
+            d[i] = iui_blend_pixel_rgb565(
+                d[i], rgb | ((c == 255 ? sa : sa * c / 255u) << 24));
+    }
+}
+
+/* The scalar functions of @a format as a table: the reference to compare a
+ * port's table with
+ */
+static inline const iui_span_ops_t *iui_span_ops_scalar(
+    iui_pixel_format_t format)
+{
+    static const iui_span_ops_t argb = {iui_span_fill_opaque_argb8888,
+                                        iui_span_fill_alpha_argb8888,
+                                        iui_span_blend_coverage_argb8888};
+    static const iui_span_ops_t rgb = {iui_span_fill_opaque_rgb565,
+                                       iui_span_fill_alpha_rgb565,
+                                       iui_span_blend_coverage_rgb565};
+    return format == IUI_PIXEL_RGB565 ? &rgb : &argb;
+}
+
+/* Pixels from @a dst to the next @a align_bytes boundary, at most @a n: the
+ * head to handle on its own before an aligned body. @a align_bytes is a power
+ * of two and a multiple of @a pixel_bytes, and @a dst is pixel aligned.
+ */
+static inline int iui_span_head(const void *dst,
+                                size_t align_bytes,
+                                size_t pixel_bytes,
+                                int n)
+{
+    size_t off = (uintptr_t) dst & (align_bytes - 1);
+    size_t head = off ? (align_bytes - off) / pixel_bytes : 0;
+    return head < (size_t) n ? (int) head : n;
+}
+
+/* Run a span function of the context: its own or the scalar one */
+
+static inline void iui_span_fill_opaque(const iui_raster_ctx_t *r,
+                                        void *dst,
+                                        int n,
+                                        uint32_t color)
+{
+    const iui_span_ops_t *o = r->span_ops;
+    if (o && o->fill_opaque)
+        o->fill_opaque(dst, n, color);
+    else if (r->pixel_format == IUI_PIXEL_RGB565)
+        iui_span_fill_opaque_rgb565(dst, n, color);
+    else
+        iui_span_fill_opaque_argb8888(dst, n, color);
+}
+
+static inline void iui_span_fill_alpha(const iui_raster_ctx_t *r,
+                                       void *dst,
+                                       int n,
+                                       uint32_t color,
+                                       uint8_t alpha)
+{
+    const iui_span_ops_t *o = r->span_ops;
+    if (o && o->fill_alpha)
+        o->fill_alpha(dst, n, color, alpha);
+    else if (r->pixel_format == IUI_PIXEL_RGB565)
+        iui_span_fill_alpha_rgb565(dst, n, color, alpha);
+    else
+        iui_span_fill_alpha_argb8888(dst, n, color, alpha);
+}
+
+static inline void iui_span_blend_coverage(const iui_raster_ctx_t *r,
+                                           void *dst,
+                                           int n,
+                                           uint32_t color,
+                                           const uint8_t *cov)
+{
+    const iui_span_ops_t *o = r->span_ops;
+    if (o && o->blend_coverage)
+        o->blend_coverage(dst, n, color, cov);
+    else if (r->pixel_format == IUI_PIXEL_RGB565)
+        iui_span_blend_coverage_rgb565(dst, n, color, cov);
+    else
+        iui_span_blend_coverage_argb8888(dst, n, color, cov);
+}
+
+/* Pixel @a x of row @a y, for the start of a span */
+static inline void *iui_raster_px_ptr(const iui_raster_ctx_t *r, int x, int y)
+{
+    return (uint8_t *) iui_raster_row_ptr(r, y) +
+           (size_t) x * iui_pixel_bytes(r->pixel_format);
+}
+
 /* Initialize raster context with full-screen clipping and packed rows */
 static inline void iui_raster_init(iui_raster_ctx_t *r,
                                    uint32_t *fb,
@@ -436,6 +629,7 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->rows = h;
     r->pixels_drawn = 0;
     r->pixel_calls = r->span_calls = r->fill_calls = 0;
+    r->span_ops = NULL;
 }
 
 /* Like iui_raster_init() for pixels of @a format, with rows @a stride_bytes
@@ -613,26 +807,11 @@ static inline void iui_raster_hline(iui_raster_ctx_t *r,
         return;
 
     int count = end - start + 1;
-    if (r->pixel_format == IUI_PIXEL_RGB565) {
-        uint16_t *row16 = iui_raster_row16(r, y);
-        if (sa == 255) {
-            uint16_t solid = iui_rgb565_encode(color);
-            for (int x = start; x <= end; x++)
-                row16[x] = solid;
-        } else {
-            for (int x = start; x <= end; x++)
-                row16[x] = iui_blend_pixel_rgb565(row16[x], color);
-        }
-    } else {
-        uint32_t *row = iui_raster_row(r, y);
-        if (sa == 255) {
-            for (int x = start; x <= end; x++)
-                row[x] = color;
-        } else {
-            for (int x = start; x <= end; x++)
-                row[x] = iui_blend_pixel(row[x], color);
-        }
-    }
+    void *dst = iui_raster_px_ptr(r, start, y);
+    if (sa == 255)
+        iui_span_fill_opaque(r, dst, count, color);
+    else
+        iui_span_fill_alpha(r, dst, count, color, sa);
     r->pixels_drawn += (uint64_t) count;
     r->span_calls++;
 }
@@ -822,9 +1001,8 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     float fx_x0 = fx_start - x0;
 
 
-    /* For each pixel, compute distance to line segment */
+    /* For each pixel, compute the coverage; the row is blended in runs */
     for (int py = min_y; py < max_y; py++) {
-        void *row_base = iui_raster_row_ptr(r, py);
         float fy = (float) py + 0.5f;
         float fy_y0 = fy - y0;
 
@@ -832,44 +1010,59 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
         float dot_base = fx_x0 * dx_scaled + fy_y0 * dy_scaled;
         float fx = fx_start;
 
-        for (int px = min_x; px < max_x; px++) {
-            /* Project point onto line segment, clamp t to [0,1] */
-            float t;
-            if (inv_len2 == 0.0f) {
-                t = 0.0f;
-            } else {
-                t = dot_base;
-                if (t < 0.0f)
+        for (int run = min_x; run < max_x;) {
+            int n = max_x - run < IUI_RASTER_SPAN_RUN ? max_x - run
+                                                      : IUI_RASTER_SPAN_RUN;
+            uint8_t cov[IUI_RASTER_SPAN_RUN];
+            uint64_t drawn = 0;
+
+            for (int i = 0; i < n; i++) {
+                /* Project point onto line segment, clamp t to [0,1] */
+                float t;
+                if (inv_len2 == 0.0f) {
                     t = 0.0f;
-                else if (t > 1.0f)
-                    t = 1.0f;
+                } else {
+                    t = dot_base;
+                    if (t < 0.0f)
+                        t = 0.0f;
+                    else if (t > 1.0f)
+                        t = 1.0f;
+                }
+
+                /* Closest point on segment */
+                float cx = x0 + t * dx;
+                float cy = y0 + t * dy;
+
+                /* Squared distance from pixel center to closest point */
+                float dist_x = fx - cx;
+                float dist_y = fy - cy;
+                float dist2 = dist_x * dist_x + dist_y * dist_y;
+
+                /* Early-out using squared distance comparisons (avoids sqrtf)
+                 */
+                if (dist2 < inner_r2) {
+                    /* Fully inside solid core */
+                    cov[i] = 255;
+                    drawn++;
+                } else if (dist2 < outer_r2) {
+                    /* In AA band - need sqrtf for accurate coverage */
+                    float coverage =
+                        iui_raster_sdf_coverage(sqrtf(dist2) - radius);
+                    /* Truncated, as iui_aa_color() does */
+                    cov[i] = (uint8_t) (coverage * 255.0f);
+                    drawn++;
+                } else {
+                    cov[i] = 0; /* outside capsule */
+                }
+
+                /* Increment for next pixel */
+                dot_base += dx_scaled;
+                fx += 1.0f;
             }
-
-            /* Closest point on segment */
-            float cx = x0 + t * dx;
-            float cy = y0 + t * dy;
-
-            /* Squared distance from pixel center to closest point */
-            float dist_x = fx - cx;
-            float dist_y = fy - cy;
-            float dist2 = dist_x * dist_x + dist_y * dist_y;
-
-            /* Early-out using squared distance comparisons (avoids sqrtf) */
-            if (dist2 < inner_r2) {
-                /* Fully inside solid core - direct write, no bounds check */
-                iui_raster_blend(r, row_base, px, color);
-                r->pixels_drawn++;
-            } else if (dist2 < outer_r2) {
-                /* In AA band - need sqrtf for accurate coverage */
-                float coverage = iui_raster_sdf_coverage(sqrtf(dist2) - radius);
-                iui_raster_blend_aa(r, row_base, px, color, coverage);
-                r->pixels_drawn++;
-            }
-            /* else: outside capsule, skip */
-
-            /* Increment for next pixel */
-            dot_base += dx_scaled;
-            fx += 1.0f;
+            iui_span_blend_coverage(r, iui_raster_px_ptr(r, run, py), n, color,
+                                    cov);
+            r->pixels_drawn += drawn;
+            run += n;
         }
     }
 }
@@ -1128,20 +1321,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 /* Clear framebuffer to a solid color */
 static inline void iui_raster_clear(iui_raster_ctx_t *r, uint32_t color)
 {
-    if (r->pixel_format == IUI_PIXEL_RGB565) {
-        uint16_t solid = iui_rgb565_encode(color);
-        for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++) {
-            uint16_t *row = iui_raster_row16(r, y);
-            for (int x = 0; x < r->width; x++)
-                row[x] = solid;
-        }
-        return;
-    }
-    for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++) {
-        uint32_t *row = iui_raster_row(r, y);
-        for (int x = 0; x < r->width; x++)
-            row[x] = color;
-    }
+    for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++)
+        iui_span_fill_opaque(r, iui_raster_row_ptr(r, y), r->width, color);
 }
 
 /* Vector Path State and Bezier Tessellation */
