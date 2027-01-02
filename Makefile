@@ -351,4 +351,5 @@ wasm-install: $(target-y)
 all: wasm-install
 endif
 
-.PHONY: all config defconfig oldconfig savedefconfig $(TEST_GOALS) indent clean distclean gen-md3 wasm-install
+.PHONY: all config defconfig oldconfig savedefconfig \
+        $(filter-out libiui_test .build/test/libiui.a,$(TEST_GOALS)) indent clean distclean gen-md3 wasm-install

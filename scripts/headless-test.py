@@ -1367,13 +1367,13 @@ def main(argv=None):
     parser.add_argument(
         "--tolerance",
         type=int,
-        default=2,
+        default=None,
         help="Tolerant mode: max per-channel difference (default: 2)",
     )
     parser.add_argument(
         "--max-diff-percent",
         type=float,
-        default=0.1,
+        default=None,
         help="Tolerant mode: max percent of differing pixels (default: 0.1)",
     )
     parser.add_argument(
@@ -1381,15 +1381,17 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    given = args.tolerance is not None or args.max_diff_percent is not None
+    if given and not args.tolerant:
+        parser.error("--tolerance and --max-diff-percent require --tolerant")
+    if args.tolerance is None:
+        args.tolerance = 2
+    if args.max_diff_percent is None:
+        args.max_diff_percent = 0.1
     if not 0.0 <= args.max_diff_percent <= 100.0:  # also rejects nan
         parser.error("--max-diff-percent must be between 0 and 100")
     if args.tolerance < 0:
         parser.error("--tolerance must be >= 0")
-    if not args.tolerant and (
-        "--tolerance" in (argv if argv is not None else sys.argv)
-        or "--max-diff-percent" in (argv if argv is not None else sys.argv)
-    ):
-        parser.error("--tolerance and --max-diff-percent require --tolerant")
     if args.exact and args.tolerant:
         parser.error("--exact and --tolerant are mutually exclusive")
 
