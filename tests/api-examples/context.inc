@@ -99,6 +99,20 @@ static void api_example_context(iui_context *ctx)
         printf("flush %.0f,%.0f %.0fx%.0f\n", drawn.x, drawn.y, drawn.width, drawn.height);
     /* end */
 
+#ifdef CONFIG_FEATURE_DAMAGE
+    /* example: iui_damage_add iui_damage_get */
+    /* The first frame is full damage; after it, mark what changes. A widget
+     * that moves needs its old and its new extent. */
+    iui_damage_add(ctx, (iui_rect_t) {20.f, 40.f, 100.f, 24.f}); /* old */
+    iui_damage_add(ctx, (iui_rect_t) {60.f, 40.f, 100.f, 24.f}); /* new */
+    iui_rect_t dirty[IUI_MAX_DAMAGE_RECTS];
+    size_t dirty_count = iui_damage_get(ctx, dirty, IUI_MAX_DAMAGE_RECTS);
+    for (size_t i = 0; i < dirty_count && i < IUI_MAX_DAMAGE_RECTS; i++)
+        printf("flush %.0f,%.0f %.0fx%.0f\n", dirty[i].x, dirty[i].y,
+               dirty[i].width, dirty[i].height);
+    /* end */
+#endif
+
     /* example: iui_set_a11y_callbacks iui_announce */
     iui_set_a11y_callbacks(ctx, &(iui_a11y_callbacks) {.announce = NULL});
     iui_announce(ctx, "Saved", IUI_A11Y_LIVE_POLITE); /* ignored without a callback */

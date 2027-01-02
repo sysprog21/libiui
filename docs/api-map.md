@@ -1742,6 +1742,46 @@ if (iui_ink_bounds_get(ctx, &drawn))
     printf("flush %.0f,%.0f %.0fx%.0f\n", drawn.x, drawn.y, drawn.width, drawn.height);
 ```
 
+### `iui_damage_add`
+
+Mark a screen region as changed (needs FEATURE_DAMAGE and iui_config_t.screen_w/h).
+
+```c
+void iui_damage_add(iui_context *ctx, iui_rect_t rect);
+```
+
+```c
+/* The first frame is full damage; after it, mark what changes. A widget
+ * that moves needs its old and its new extent. */
+iui_damage_add(ctx, (iui_rect_t) {20.f, 40.f, 100.f, 24.f}); /* old */
+iui_damage_add(ctx, (iui_rect_t) {60.f, 40.f, 100.f, 24.f}); /* new */
+iui_rect_t dirty[IUI_MAX_DAMAGE_RECTS];
+size_t dirty_count = iui_damage_get(ctx, dirty, IUI_MAX_DAMAGE_RECTS);
+for (size_t i = 0; i < dirty_count && i < IUI_MAX_DAMAGE_RECTS; i++)
+    printf("flush %.0f,%.0f %.0fx%.0f\n", dirty[i].x, dirty[i].y,
+           dirty[i].width, dirty[i].height);
+```
+
+### `iui_damage_get`
+
+Take the marked regions, at most @max; returns the true count.
+
+```c
+size_t iui_damage_get(iui_context *ctx, iui_rect_t *out, size_t max);
+```
+
+```c
+/* The first frame is full damage; after it, mark what changes. A widget
+ * that moves needs its old and its new extent. */
+iui_damage_add(ctx, (iui_rect_t) {20.f, 40.f, 100.f, 24.f}); /* old */
+iui_damage_add(ctx, (iui_rect_t) {60.f, 40.f, 100.f, 24.f}); /* new */
+iui_rect_t dirty[IUI_MAX_DAMAGE_RECTS];
+size_t dirty_count = iui_damage_get(ctx, dirty, IUI_MAX_DAMAGE_RECTS);
+for (size_t i = 0; i < dirty_count && i < IUI_MAX_DAMAGE_RECTS; i++)
+    printf("flush %.0f,%.0f %.0fx%.0f\n", dirty[i].x, dirty[i].y,
+           dirty[i].width, dirty[i].height);
+```
+
 ## Accessibility
 
 ### `iui_set_a11y_callbacks`

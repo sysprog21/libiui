@@ -158,6 +158,29 @@ frame.
 `bench-raster` simulates one- and two-page displays and reports the bytes and
 stale pixels of each policy (`tests/bench-README.md`).
 
+### Damage rectangles
+
+An application that knows what it changed can say so. Built with
+`CONFIG_FEATURE_DAMAGE` and given `screen_w` and `screen_h` in `iui_config_t`,
+the context keeps a list of up to `IUI_MAX_DAMAGE_RECTS` rectangles:
+
+- `iui_damage_add(ctx, rect)` marks a region. It is rounded outward to whole
+  pixels and clipped to the screen. Nothing is detected for you: a widget that
+  moves or goes away needs both its old and its new extent, shadow included,
+  because the library cannot know where it drew before.
+- `iui_damage_get(ctx, out, max)` returns the number of rectangles and copies up
+  to `max` of them; when all were copied the list is empty again. A short buffer
+  returns the true count and keeps the list for a larger one.
+- The list starts as the whole screen, so the first frame is a full flush. When
+  it is full, a new rectangle joins the stored one that grows least, so the list
+  always covers everything added, at the cost of repainting more; with a table
+  of 1 it is one bounding box.
+- With two pages, flush the damage of this frame and of the two before it, as
+  for the ink bounds above.
+
+`bench-raster` copies only these rectangles to the simulated display, checks the
+display against a full redraw byte for byte, and reports the bytes saved.
+
 <!-- example: embed-flush -->
 ```c
 /* A display with @pages framebuffers (1 or 2) shows, when a page is updated,

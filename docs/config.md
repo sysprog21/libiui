@@ -64,6 +64,7 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 | `CONFIG_FEATURE_TYPOGRAPHY` | bool | `y` |  |  | Material 3 type scale with semantic sizing. |
 | `CONFIG_FEATURE_PRINTF` | bool | `y` |  |  | Format iui_text(), table cells and slider values with the C library's vsnprintf(): every conversion, exact for any double. |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | bool | `n` |  |  | iui_theme_from_seed(): a complete theme from one seed color, by the Material color algorithm (HCT, TonalSpot scheme, contrast level 0), computed with single-precision float and libm (powf, atan2f). |
+| `CONFIG_FEATURE_DAMAGE` | bool | `n` |  |  | iui_damage_add() and iui_damage_get(): the screen regions the application marks as changed, in a table of IUI_MAX_DAMAGE_RECTS (default 8) rectangles that merge when it fills. |
 | `CONFIG_FEATURE_FOCUS` | bool | `y` |  |  | Keyboard navigation for accessibility. |
 
 ### Examples
@@ -170,6 +171,7 @@ match between the library and its clients (`IUI_CONFIG_SIGNATURE`).
 | `IUI_FRAME_ID_SLOTS` | `(2 * IUI_MAX_FOCUSABLE_WIDGETS)` | `CONFIG_IUI_FRAME_ID_SLOTS` | Slots of the per-frame widget ID set, kept at most three quarters full |
 | `IUI_TEXT_CACHE_SIZE` | `64` | `CONFIG_IUI_TEXT_CACHE_SIZE` | Text width cache: entries (0 compiles the cache out) and the longest text, terminator included, that is cached |
 | `IUI_TEXT_CACHE_KEY_SIZE` | `32` | `CONFIG_IUI_TEXT_CACHE_KEY_SIZE` |  |
+| `IUI_MAX_DAMAGE_RECTS` | `8` |  | Damage rectangles the context keeps (CONFIG_FEATURE_DAMAGE). When more are added, the one that grows least ... |
 
 Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACITY_CHECK_()`, `IUI_FIXED()`, `IUI_GROW()`, `IUI_PERCENT()`, `IUI_PAD_ALL()`, `IUI_RENDERER_EXT_VERSION`, `IUI_RENDERER_CAP_VECTOR_TEXT`, `IUI_CONFIG_TERM_()`, `IUI_CONFIG_SIGNATURE_OF()`, `IUI_CONFIG_SIGNATURE`.
 

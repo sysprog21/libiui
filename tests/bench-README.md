@@ -82,6 +82,12 @@ the framebuffer: the pixels that differ are stale.
   page holds what was drawn two frames earlier. The second is the union the
   embedding guide describes; the run exits non-zero if it (or `full`) leaves
   a stale pixel in any scene.
+- `damage` and `2pg damage`: the rectangles of the library's damage list
+  (`iui_damage_add()`, `iui_damage_get()`), marked as an application that knows
+  what it changed would: the 16x16 tiles whose pixels differ from the previous
+  frame, and on two pages also those of the frame before. Only these rectangles
+  are copied, and the page that is shown must equal the frame byte for byte, or
+  the run exits non-zero.
 
 `closing` (a dialog that appears and closes) and `shrinking` (a list that loses
 a row per frame) exist only for this simulation; `--scene` takes them, and

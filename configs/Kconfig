@@ -322,6 +322,16 @@ config FEATURE_DYNAMIC_COLOR
       call it when the seed or the mode changes, never per frame.
       See docs/dynamic-color.md.
 
+config FEATURE_DAMAGE
+    bool "Damage rectangles"
+    default n
+    help
+      iui_damage_add() and iui_damage_get(): the screen regions the
+      application marks as changed, in a table of IUI_MAX_DAMAGE_RECTS
+      (default 8) rectangles that merge when it fills. Explicit only: the
+      library finds no damage by itself. It adds about 140 bytes to the
+      context and needs iui_config_t.screen_w and screen_h.
+
 config FEATURE_FOCUS
     bool "Keyboard Focus System"
     default y

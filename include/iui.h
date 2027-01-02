@@ -121,6 +121,14 @@
  */
 #define IUI_TEXT_CACHE_INDEX_SIZE (4 * (IUI_TEXT_CACHE_SIZE))
 
+/* Damage rectangles the context keeps (CONFIG_FEATURE_DAMAGE). When more are
+ * added, the one that grows least takes it, so nothing is lost; a table of 1
+ * keeps one bounding rectangle.
+ */
+#ifndef IUI_MAX_DAMAGE_RECTS
+#define IUI_MAX_DAMAGE_RECTS 8
+#endif
+
 /* Capacity checks that compile as C99 and C++: a negative array size fails */
 #define IUI_CAPACITY_CHECK_(name, cond) \
     typedef char iui_capacity_check_##name[(cond) ? 1 : -1]
@@ -135,6 +143,7 @@ IUI_CAPACITY_CHECK_(text_cache_size,
 IUI_CAPACITY_CHECK_(text_cache_key,
                     (IUI_TEXT_CACHE_SIZE) == 0 ||
                         (IUI_TEXT_CACHE_KEY_SIZE) >= 2);
+IUI_CAPACITY_CHECK_(damage_rects, (IUI_MAX_DAMAGE_RECTS) >= 1);
 IUI_CAPACITY_CHECK_(capacities,
                     (IUI_MAX_WINDOWS) >= 1 && (IUI_MAX_WINDOWS) < 0xFFFF &&
                         (IUI_MAX_FOCUSABLE_WIDGETS) >= 1 &&
@@ -859,6 +868,10 @@ typedef struct {
     float font_height;       /* logical font height in pixels */
     /* Text backend when there is no raster pair (renderer contract above) */
     const iui_vector_t *vector;
+    /* Screen size in pixels, for damage tracking only (iui_damage_add()); 0
+     * leaves damage tracking off
+     */
+    float screen_w, screen_h;
 } iui_config_t;
 
 typedef struct iui_context iui_context;
@@ -1046,11 +1059,11 @@ typedef enum {
  * depth, box children, table columns, search query, ID stack, clip stack, input
  * layers, blocking regions, focusable widgets, frame ID slots, text cache
  * entries, text cache key, and the sizes of the caller-owned states whose
- * layout follows them (table, search view, edit).
+ * layout follows them (table, search view, edit), and the size of iui_config_t.
  */
 #define IUI_CONFIG_TERM_(v, k) ((uint32_t) (v) * k##u)
 #define IUI_CONFIG_SIGNATURE_OF(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, \
-                                ce, ck, st, ss, se)                            \
+                                ce, ck, st, ss, se, cf)                        \
     (2166136261u + IUI_CONFIG_TERM_(w, 2654435761) +                           \
      IUI_CONFIG_TERM_(sb, 2246822519) + IUI_CONFIG_TERM_(bd, 3266489917) +     \
      IUI_CONFIG_TERM_(bc, 668265263) + IUI_CONFIG_TERM_(tc, 374761393) +       \
@@ -1059,7 +1072,8 @@ typedef enum {
      IUI_CONFIG_TERM_(br, 1103515245) + IUI_CONFIG_TERM_(fw, 2891336453) +     \
      IUI_CONFIG_TERM_(fs, 1540483477) + IUI_CONFIG_TERM_(ce, 3432918353) +     \
      IUI_CONFIG_TERM_(ck, 461845907) + IUI_CONFIG_TERM_(st, 2711424181) +      \
-     IUI_CONFIG_TERM_(ss, 3039570289) + IUI_CONFIG_TERM_(se, 1911100243))
+     IUI_CONFIG_TERM_(ss, 3039570289) + IUI_CONFIG_TERM_(se, 1911100243) +     \
+     IUI_CONFIG_TERM_(cf, 2246822507))
 
 /* The signature of this header's capacities. The library compiles in its own;
  * iui_init() compares the two.
@@ -1073,7 +1087,7 @@ typedef enum {
         IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,                         \
         (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,           \
         sizeof(iui_table_state), sizeof(iui_search_view_state),          \
-        sizeof(iui_edit_state))
+        sizeof(iui_edit_state), sizeof(iui_config_t))
 
 /* Initialize with a capacity check: returns NULL, and iui_init_result() reports
  * IUI_INIT_ERR_MISMATCH, when @signature differs from the library's own.
@@ -3316,6 +3330,34 @@ void iui_ink_bounds_enable(iui_context *ctx, bool enable);
  * Returns false if nothing visible was drawn this frame.
  */
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
+
+/* Damage Rectangles
+ *
+ * The list of screen regions the application must flush, kept by the
+ * application's own calls: the library does not find damage by itself. Mark
+ * what changes outside the widgets' own drawing, and for a widget that moves
+ * or goes away mark both its old and its new extent: the library cannot know
+ * where it drew before. Rectangles are rounded outward to whole pixels and
+ * clipped to iui_config_t.screen_w x screen_h; the first frame is full damage
+ * (the table starts with the whole screen). A display with two pages needs the
+ * damage of this frame and of the two before it, as for the ink bounds.
+ *
+ * Available only when the library is built with CONFIG_FEATURE_DAMAGE (off by
+ * default). Nothing here fails: past IUI_MAX_DAMAGE_RECTS rectangles, a new one
+ * joins the stored rectangle that grows least, so the list always covers
+ * everything added. With no screen size in the configuration the calls do
+ * nothing.
+ */
+
+/* Add @rect (pixels; an empty or non-finite one is ignored) to the list */
+void iui_damage_add(iui_context *ctx, iui_rect_t rect);
+
+/* Copy the list to @out (room for @max rectangles) and return how many there
+ * are, even when @max is smaller. When all of them were copied the list is then
+ * empty; otherwise it is kept, so a call with a larger @out gets the whole
+ * list. With @max 0, or @out NULL, it only counts.
+ */
+size_t iui_damage_get(iui_context *ctx, iui_rect_t *out, size_t max);
 
 #ifdef __cplusplus
 }

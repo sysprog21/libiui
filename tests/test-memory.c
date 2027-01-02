@@ -51,9 +51,10 @@ static void test_context_fits_budget(void)
  */
 static void test_signature_covers_every_capacity(void)
 {
-#define SIG(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, ck, st, ss, se) \
+#define SIG(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, ck, st, ss, se, \
+            cf)                                                                \
     IUI_CONFIG_SIGNATURE_OF(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, ce, \
-                            ck, st, ss, se)
+                            ck, st, ss, se, cf)
     TEST(signature_covers_every_capacity);
     uint32_t base = IUI_CONFIG_SIGNATURE;
     ASSERT_EQ(
@@ -64,9 +65,9 @@ static void test_signature_covers_every_capacity(void)
             IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,
             IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE, IUI_TEXT_CACHE_KEY_SIZE,
             sizeof(iui_table_state), sizeof(iui_search_view_state),
-            sizeof(iui_edit_state)));
+            sizeof(iui_edit_state), sizeof(iui_config_t)));
 
-    enum { N = 17 };
+    enum { N = 18 };
     uint32_t v[N] = {IUI_MAX_WINDOWS,
                      IUI_STRING_BUFFER_SIZE,
                      IUI_MAX_BOX_DEPTH,
@@ -83,19 +84,21 @@ static void test_signature_covers_every_capacity(void)
                      IUI_TEXT_CACHE_KEY_SIZE,
                      (uint32_t) sizeof(iui_table_state),
                      (uint32_t) sizeof(iui_search_view_state),
-                     (uint32_t) sizeof(iui_edit_state)};
+                     (uint32_t) sizeof(iui_edit_state),
+                     (uint32_t) sizeof(iui_config_t)};
     for (int i = 0; i < N; i++) {
         uint32_t w[N];
         memcpy(w, v, sizeof(w));
         w[i] += 1;
         ASSERT_TRUE(SIG(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8],
-                        w[9], w[10], w[11], w[12], w[13], w[14], w[15],
-                        w[16]) != base);
+                        w[9], w[10], w[11], w[12], w[13], w[14], w[15], w[16],
+                        w[17]) != base);
     }
     /* A client with 8 windows where the library has IUI_MAX_WINDOWS */
     ASSERT_TRUE(IUI_MAX_WINDOWS == 8 ||
                 SIG(8, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9],
-                    v[10], v[11], v[12], v[13], v[14], v[15], v[16]) != base);
+                    v[10], v[11], v[12], v[13], v[14], v[15], v[16],
+                    v[17]) != base);
     PASS();
 #undef SIG
 }

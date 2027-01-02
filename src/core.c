@@ -382,6 +382,9 @@ iui_context *(iui_init) (const iui_config_t *config)
         .spacing = iui_spacing_tokens_default,
     };
     iui_ink_bounds_clip(ctx, (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
+#ifdef CONFIG_FEATURE_DAMAGE
+    iui_damage_init(ctx, config->screen_w, config->screen_h);
+#endif
 
     /* Measurement and drawing must use the same font. */
     if (!ctx->renderer.draw_text || !ctx->renderer.text_width) {

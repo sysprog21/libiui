@@ -403,6 +403,11 @@ static inline void iui_mark(uint32_t *peak, int value)
 #else
 #define IUI_ACCOUNT_VALIDATION(X)
 #endif
+#ifdef CONFIG_FEATURE_DAMAGE
+#define IUI_ACCOUNT_DAMAGE(X) X(other, damage)
+#else
+#define IUI_ACCOUNT_DAMAGE(X)
+#endif
 #define IUI_CONTEXT_ACCOUNTED(X)   \
     IUI_ACCOUNT_TEXT_CACHE(X)      \
     X(focus_tables, focus_order)   \
@@ -419,6 +424,7 @@ static inline void iui_mark(uint32_t *peak, int value)
     X(other, string_buffer)        \
     X(other, field_tracking)       \
     X(other, marks)                \
+    IUI_ACCOUNT_DAMAGE(X)          \
     IUI_ACCOUNT_VALIDATION(X)
 
 /* Full iui_context definition
@@ -609,6 +615,15 @@ struct iui_context {
 #endif
     iui_field_tracking field_tracking;
     iui_memory_marks marks;
+
+#ifdef CONFIG_FEATURE_DAMAGE
+    /* Damage rectangles: whole pixels on the screen, none covering another */
+    struct {
+        iui_rect_t rect[IUI_MAX_DAMAGE_RECTS];
+        size_t count;
+        float screen_w, screen_h; /* 0: damage is not tracked */
+    } damage;
+#endif
 
 #ifdef IUI_MD3_RUNTIME_VALIDATION
     /* MD3 runtime validation of this context's frame */
@@ -1581,6 +1596,22 @@ uint32_t iui_widget_register(iui_context *ctx,
                              iui_rect_t rect);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
+
+#ifdef CONFIG_FEATURE_DAMAGE
+/* Damage table (damage.c): a table of @cap rectangles, @*count in use, takes
+ * @r, which must be a non-empty rectangle of whole pixels. A rectangle already
+ * covered is dropped, one that adds no more area than @r is merged, and when
+ * the table is full @r joins the rectangle it grows least. The stored
+ * rectangles always cover every rectangle added.
+ */
+void iui_damage_insert(iui_rect_t *tab,
+                       size_t *count,
+                       size_t cap,
+                       iui_rect_t r);
+
+/* Start a context's table with the whole screen damaged */
+void iui_damage_init(iui_context *ctx, float screen_w, float screen_h);
+#endif
 
 /* Ink-bounds tracking - internal functions (draw.c)
  *

@@ -303,6 +303,14 @@ CATEGORIES = [
                 "iui_ink_bounds_get",
                 "The rectangle this frame drew into: a hint for a partial flush, not a safe region.",
             ),
+            (
+                "iui_damage_add",
+                "Mark a screen region as changed (needs FEATURE_DAMAGE and iui_config_t.screen_w/h).",
+            ),
+            (
+                "iui_damage_get",
+                "Take the marked regions, at most @max; returns the true count.",
+            ),
         ],
     ),
     (

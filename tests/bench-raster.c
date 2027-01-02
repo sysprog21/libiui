@@ -27,9 +27,12 @@
  *
  * After the timed runs, a simulated display (one or two pages of pixels and a
  * count of the bytes copied to it) compares flush policies: the whole frame,
- * the ink bounds alone, and the ink bounds joined with those of earlier
- * frames. It reports bytes and stale pixels per scene, including a closing
- * dialog and a shrinking list. Bytes are modeled; no transport is timed.
+ * the ink bounds alone, the ink bounds joined with those of earlier frames, and
+ * the damage rectangles of the library (the 16x16 tiles that changed, marked
+ * with iui_damage_add() as an application that knows what it changed would).
+ * It reports bytes and stale pixels per scene, including a closing dialog and
+ * a shrinking list; a damage-limited flush must equal a full redraw byte for
+ * byte. Bytes are modeled; no transport is timed.
  *
  * Usage: bench-raster [--csv] [--scene NAME] [--frames N] [--list]
  * Build and run with 'make bench'. tests/bench-README.md covers pinning a run
@@ -734,6 +737,12 @@ static void print_csv(const row_t *rows, size_t n)
 #define FLUSH_WARMUP 2 /* frames that fill every page with a full copy */
 #define FLUSH_FRAMES 48
 #define FLUSH_HISTORY_MAX 2
+#define TILE 16 /* side of the tiles the damage policies mark */
+#define TILES_X (BENCH_SCREEN_W / TILE)
+#define TILES_Y (BENCH_SCREEN_H / TILE)
+#define TILES (TILES_X * TILES_Y)
+typedef char tiles_cover_the_screen
+    [(BENCH_SCREEN_W % TILE == 0 && BENCH_SCREEN_H % TILE == 0) ? 1 : -1];
 
 typedef struct {
     int x0, y0, x1, y1; /* [x0, x1) x [y0, y1); empty when x0 >= x1 */
@@ -745,12 +754,18 @@ typedef struct {
     bool full;   /* copy the whole frame */
     int history; /* previous frames whose ink bounds join this frame's */
     bool gated;  /* must never leave a stale pixel: fails the run */
+    bool damage; /* regions from the library's damage list (history: frames
+                  * before this one whose changed tiles are marked again) */
 } flush_policy_t;
 
 static const flush_policy_t g_policies[] = {
-    {"full", 1, true, 0, true},           {"ink", 1, false, 0, false},
-    {"ink+prev", 1, false, 1, false},     {"2pg ink+prev", 2, false, 1, false},
-    {"2pg ink+2prev", 2, false, 2, true},
+    {"full", 1, true, 0, true, false},
+    {"ink", 1, false, 0, false, false},
+    {"ink+prev", 1, false, 1, false, false},
+    {"2pg ink+prev", 2, false, 1, false, false},
+    {"2pg ink+2prev", 2, false, 2, true, false},
+    {"damage", 1, false, 0, true, true},
+    {"2pg damage", 2, false, 1, true, true},
 };
 #define N_POLICIES (sizeof(g_policies) / sizeof(g_policies[0]))
 
@@ -814,10 +829,54 @@ static uint64_t count_stale(const uint32_t *page)
     return n;
 }
 
-/* One frame for every policy; @ink is this frame's ink bounds */
+/* Tiles that differ between the frame and @prev, one flag per tile */
+static void changed_tiles(const uint32_t *prev, uint8_t *changed)
+{
+    for (int ty = 0; ty < TILES_Y; ty++)
+        for (int tx = 0; tx < TILES_X; tx++) {
+            uint8_t *flag = &changed[ty * TILES_X + tx];
+            *flag = 0;
+            for (int y = ty * TILE; y < (ty + 1) * TILE && !*flag; y++) {
+                size_t at = (size_t) y * BENCH_SCREEN_W + (size_t) tx * TILE;
+                *flag = memcmp(g_fb + at, prev + at, TILE * sizeof(*g_fb)) != 0;
+            }
+        }
+}
+
+/* The regions of the library's damage list when the application marks the
+ * tiles of the last @history + 1 frames; @changed[0] is this frame's
+ */
+static size_t damage_regions(iui_context *ctx,
+                             uint8_t changed[][TILES],
+                             int history,
+                             irect_t *out)
+{
+    iui_rect_t r[IUI_MAX_DAMAGE_RECTS];
+    iui_damage_get(ctx, r, IUI_MAX_DAMAGE_RECTS); /* start empty */
+    for (int h = 0; h <= history; h++)
+        for (int t = 0; t < TILES; t++)
+            if (changed[h][t])
+                iui_damage_add(ctx, (iui_rect_t) {(float) (t % TILES_X * TILE),
+                                                  (float) (t / TILES_X * TILE),
+                                                  (float) TILE, (float) TILE});
+    size_t n = iui_damage_get(ctx, r, IUI_MAX_DAMAGE_RECTS);
+    for (size_t i = 0; i < n; i++) {
+        out[i].x0 = (int) r[i].x;
+        out[i].y0 = (int) r[i].y;
+        out[i].x1 = (int) (r[i].x + r[i].width);
+        out[i].y1 = (int) (r[i].y + r[i].height);
+    }
+    return n;
+}
+
+/* One frame for every policy; @ink is this frame's ink bounds, @changed the
+ * tiles that changed in this frame and the ones before it
+ */
 static void flush_frame(flush_state_t *st,
+                        iui_context *ctx,
                         unsigned frame,
                         irect_t ink,
+                        uint8_t changed[][TILES],
                         bool measured,
                         flush_row_t *row)
 {
@@ -826,12 +885,23 @@ static void flush_frame(flush_state_t *st,
         const flush_policy_t *pol = &g_policies[k];
         flush_state_t *s = &st[k];
         irect_t region = ink;
-        for (int h = 0; h < pol->history; h++)
-            region = irect_union(region, s->hist[h]);
-        if (pol->full || frame < FLUSH_WARMUP)
-            region = full;
+        irect_t regions[IUI_MAX_DAMAGE_RECTS];
+        size_t n = 1;
+        if (pol->damage) {
+            n = damage_regions(ctx, changed, pol->history, regions);
+        } else {
+            for (int h = 0; h < pol->history; h++)
+                region = irect_union(region, s->hist[h]);
+            regions[0] = region;
+        }
+        if (pol->full || frame < FLUSH_WARMUP) {
+            regions[0] = full;
+            n = 1;
+        }
         uint32_t *page = s->page[frame % (unsigned) pol->pages];
-        uint64_t bytes = flush_copy(page, region);
+        uint64_t bytes = 0;
+        for (size_t i = 0; i < n; i++)
+            bytes += flush_copy(page, regions[i]);
         for (int h = FLUSH_HISTORY_MAX - 1; h > 0; h--)
             s->hist[h] = s->hist[h - 1];
         s->hist[0] = ink;
@@ -879,21 +949,33 @@ static bool flush_scene(const bench_scene_t *sc, flush_row_t *row)
         .renderer = make_renderer(true, &sink),
         .font_height = 14.f,
         .vector = &g_real_vector,
+        .screen_w = BENCH_SCREEN_W,
+        .screen_h = BENCH_SCREEN_H,
     };
     iui_context *ctx = iui_init(&cfg);
-    if (!ctx) {
+    uint32_t *prev = calloc((size_t) PIXELS, sizeof(*prev));
+    if (!ctx || !prev) {
         fprintf(stderr, "iui_init failed\n");
+        free(prev);
         flush_free(st);
         return false;
     }
     iui_ink_bounds_enable(ctx, true);
 
+    /* Tiles changed in this frame [0] and the ones before [1], [2] */
+    uint8_t changed[FLUSH_HISTORY_MAX + 1][TILES];
+    memset(changed, 0, sizeof(changed));
     for (unsigned i = 0; i < FLUSH_WARMUP + FLUSH_FRAMES; i++) {
         iui_raster_clear(&sink.raster, SETUP_BG);
         iui_raster_reset_clip(&sink.raster);
         sc->fn(ctx, i);
-        flush_frame(st, i, ink_pixels(ctx), i >= FLUSH_WARMUP, row);
+        changed_tiles(prev, changed[0]);
+        flush_frame(st, ctx, i, ink_pixels(ctx), changed, i >= FLUSH_WARMUP,
+                    row);
+        memcpy(prev, g_fb, (size_t) PIXELS * sizeof(*prev));
+        memmove(changed[1], changed[0], sizeof(changed) - sizeof(changed[0]));
     }
+    free(prev);
     for (size_t k = 0; k < N_POLICIES; k++) {
         row->bytes[k] /= FLUSH_FRAMES;
         row->stale_px[k] /= FLUSH_FRAMES;
