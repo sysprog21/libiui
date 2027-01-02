@@ -199,6 +199,7 @@ static void test_replay_text_input(void)
         run_text("move 160 208\nstep\npress\nrelease\nstep\n"
                  "text é世\nstep\nstep\nkey backspace\nstep\nstep\n",
                  IUI_PIXEL_ARGB8888, &res, log));
+
     /* é (two bytes) then 世 (three), one code point a frame; Backspace takes
      * the last whole code point back off
      */
@@ -228,6 +229,7 @@ static void test_replay_modal_blocks(void)
     TEST(replay_modal_blocks);
     static char log[LOG_SIZE];
     replay_result res;
+
     /* Open the modal, click Save through its window (no activation), click
      * outside it (dismissed), then Save works again
      */
@@ -248,6 +250,7 @@ static void test_replay_wheel(void)
     TEST(replay_wheel);
     static char log[LOG_SIZE];
     replay_result res;
+
     /* A step is IUI_PORT_WHEEL_STEP units, and the offset stays in range; a
      * negative step scrolls toward the end of the list
      */
@@ -299,8 +302,9 @@ static void test_replay_formats_agree(void)
         "move 272 139\npress\nrelease\nstep\nstep\n";
     ASSERT_TRUE(run_text(text, IUI_PIXEL_ARGB8888, &a, log_a));
     ASSERT_TRUE(run_text(text, IUI_PIXEL_RGB565, &b, log_b));
-    /* The pixels differ by the rounding of RGB565; what the widgets report
-     * does not
+
+    /* The pixels differ by the rounding of RGB565; what the widgets report does
+     * not
      */
     ASSERT_STR_EQ(log_a, log_b);
     ASSERT_TRUE(a.pixel_digest != b.pixel_digest);

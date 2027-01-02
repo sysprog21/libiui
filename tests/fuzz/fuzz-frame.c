@@ -250,6 +250,7 @@ static void op(script_t *s, fz_in *in)
     case 1:
         if (window && !is_open(s, S_SCROLL) && s->depth < MAX_OPEN) {
             int index = fz_u8(in) % MAX_OPEN;
+
             /* Begun when the library says so, whatever rect it returns: a
              * viewport of no height is begun and empty
              */
@@ -275,11 +276,11 @@ static void op(script_t *s, fz_in *in)
                                      IUI_GROW(fz_float(in)),
                                      IUI_PERCENT(fz_float(in))};
             iui_layout_opts_t box = {.kind = IUI_LAYOUT_BOX,
-                                    .direction = fz_u8(in) & 1,
-                                    .child_count = (int) (fz_u8(in) % 5) - 1,
-                                    .sizes = sizes,
-                                    .cross = fz_float(in),
-                                    .gap = fz_float(in)};
+                                     .direction = fz_u8(in) & 1,
+                                     .child_count = (int) (fz_u8(in) % 5) - 1,
+                                     .sizes = sizes,
+                                     .cross = fz_float(in),
+                                     .gap = fz_float(in)};
             if (box.child_count > 3)
                 box.sizes = NULL;
             if (iui_layout_begin(ctx, &box)) {
@@ -309,6 +310,7 @@ static void op(script_t *s, fz_in *in)
                 close_top(s);
             } else {
                 s->depth--;
+
                 /* A window, modal or scroll region left open ends the script:
                  * what follows would nest it, which is not promised
                  */
@@ -415,6 +417,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
         s->stop = false;
         for (int i = 0; i < MAX_OPS && fz_left(&in) > 0; i++)
             op(s, &in);
+
         /* Close what is still open; a misuse script may forget scopes and the
          * frame then recovers from them
          */
@@ -425,6 +428,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
         check_closed(s->ctx);
         if (!s->misuse && unbalanced(iui_get_status_detail(s->ctx)))
             fail("a well-formed frame reported an unbalanced scope");
+
         /* What the misuse left behind must not reach the next frame: a clean
          * frame after it reports nothing
          */

@@ -33,8 +33,8 @@ static const api_example api_examples[] = {
     {"overlays", api_example_overlays},
 };
 
-/* Each family runs for a few frames in a window of its own; none may misuse
- * the API (nesting, pairing, sizes) or fill a table
+/* Each family runs for a few frames in a window of its own; none may misuse the
+ * API (nesting, pairing, sizes) or fill a table
  */
 static void test_api_examples_run(void)
 {
@@ -94,8 +94,8 @@ static void test_recipe_theme(void)
     g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 320, 200, IUI_WINDOW_PINNED);
-    iui_button(ctx, &(iui_button_options) {.label = "Go",
-                                           .style = IUI_BUTTON_FILLED});
+    iui_button(
+        ctx, &(iui_button_options) {.label = "Go", .style = IUI_BUTTON_FILLED});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_TRUE(test_last_box_of(0xff7fd6a2u).width > 0.f);
@@ -173,7 +173,8 @@ static void test_recipe_restyle(void)
             g_box_log[i].rect.y > track.y &&
             g_box_log[i].rect.height == track.height)
             second_y = g_box_log[i].rect.y;
-    ASSERT_TRUE(second_y > track.y); /* the later slider keeps the theme color */
+    /* the later slider keeps the theme color */
+    ASSERT_TRUE(second_y > track.y);
     free(buffer);
     PASS();
 }

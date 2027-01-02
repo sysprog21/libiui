@@ -1,9 +1,8 @@
 /*
  * examples/pixelwall.c - PixelWall pixel-grid animations
  *
- * Inspired by https://github.com/MusIF-MIAI/PixelWall
- * The designs live in pixelwall-<name>.c; this file holds the grid helpers and
- * the window.
+ * Inspired by https://github.com/MusIF-MIAI/PixelWall The designs live in
+ * pixelwall-<name>.c; this file holds the grid helpers and the window.
  */
 
 #include "pixelwall.h"

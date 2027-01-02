@@ -590,8 +590,8 @@ static void test_null_context_entry_points(void)
     PASS();
 }
 
-/* iui_input() applies each event type to the context; bad arguments and
- * unknown types change nothing
+/* iui_input() applies each event type to the context; bad arguments and unknown
+ * types change nothing
  */
 static void test_input_event_types(void)
 {

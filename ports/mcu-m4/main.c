@@ -100,10 +100,9 @@ int main(void)
                                   .height = MCU_SCREEN_H,
                                   .scale = 1.f,
                                   .format = IUI_PIXEL_RGB565};
-    if (!iui_raster_setup_band_format(&surface.raster, band_pixels,
-                                      MCU_SCREEN_W, MCU_SCREEN_H, BAND_ROWS,
-                                      MCU_SCREEN_W * sizeof(uint16_t),
-                                      IUI_PIXEL_RGB565)) {
+    if (!iui_raster_setup_band_format(
+            &surface.raster, band_pixels, MCU_SCREEN_W, MCU_SCREEN_H, BAND_ROWS,
+            MCU_SCREEN_W * sizeof(uint16_t), IUI_PIXEL_RGB565)) {
         semihost_puts("error: band setup\n");
         return 1;
     }

@@ -157,8 +157,8 @@ static void flat_stroke(const double *p, double s, int n)
     iui_raster_path_stroke(&r, &path, 1.0f, 0xFFFFFFFF);
 }
 
-/* Pixels of the stroke of @a n steps that differ from @a ref, the stroke of
- * 200 steps, by more than 0.1 (26 of 255) in a channel
+/* Pixels of the stroke of @a n steps that differ from @a ref, the stroke of 200
+ * steps, by more than 0.1 (26 of 255) in a channel
  */
 static int flat_pixel_diff(const double *p,
                            double s,
@@ -179,8 +179,8 @@ static int flat_pixel_diff(const double *p,
     return bad;
 }
 
-/* Nanoseconds to pick the segment count and evaluate the points, the same
- * float evaluation for both rules, for the table
+/* Nanoseconds to pick the segment count and evaluate the points, the same float
+ * evaluation for both rules, for the table
  */
 static double flat_cost_ns(const double *p, double s, bool old_rule)
 {

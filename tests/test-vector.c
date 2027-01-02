@@ -152,8 +152,9 @@ static void test_vector_primitives_edge_values(void)
 
 enum { ARC_NOTHING, ARC_RING, ARC_ANY };
 
-/* Draw one arc into a guarded framebuffer. Returns 0 if it behaved as
- * @expect says and the guards are intact.
+/* Draw one arc into a guarded framebuffer.
+ *
+ * Returns 0 if it behaved as @expect says and the guards are intact.
  */
 static int arc_case_run(float start, float end, int expect)
 {

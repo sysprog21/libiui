@@ -3,10 +3,10 @@
 #
 # Usage: scripts/gen-dynamic-ref.sh <material-color-utilities-checkout>
 #
-# The checkout must be at the commit pinned in docs/dynamic-color.md
-# (git clone https://github.com/material-foundation/material-color-utilities;
-# git -C <dir> checkout <commit>). Needs node and a TypeScript compiler (tsc);
-# the reference's own npm dependencies are test-only and are not needed. The
+# The checkout must be at the commit pinned in docs/dynamic-color.md (git clone
+# https://github.com/material-foundation/material-color-utilities; git -C <dir>
+# checkout <commit>). Needs node and a TypeScript compiler (tsc); the
+# reference's own npm dependencies are test-only and are not needed. The
 # reference is compiled into a scratch directory.
 
 set -eu

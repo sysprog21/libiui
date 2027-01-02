@@ -2,12 +2,12 @@
 # Build the example application with every demo disabled on its own.
 #
 # The demos are listed in examples/demo-list.def. For each Kconfig symbol used
-# there (a DEMO_ symbol or the module a demo needs), this script builds configs/defconfig with only that symbol turned off,
-# so a demo cannot silently depend on another one. The first build keeps every
-# demo on.
+# there (a DEMO_ symbol or the module a demo needs), this script builds
+# configs/defconfig with only that symbol turned off, so a demo cannot silently
+# depend on another one. The first build keeps every demo on.
 #
-# Usage: scripts/check-demo-matrix.sh [make-args...]   (for example -j8)
-# It overwrites .config; the build derives its header from it.
+# Usage: scripts/check-demo-matrix.sh [make-args...] (for example -j8) It
+# overwrites .config; the build derives its header from it.
 
 set -eu
 

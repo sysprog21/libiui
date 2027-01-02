@@ -1871,6 +1871,7 @@ static void test_table_layout(void)
         iui_layout_next(ctx, "%d", 40 + i);
         reset_counters();
         iui_layout_next(ctx, "%s@x", i ? "b" : "a");
+
         /* Odd rows get a stripe behind each cell, and the last cell of a row
          * adds the divider below it
          */

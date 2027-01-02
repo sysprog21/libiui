@@ -1,4 +1,5 @@
-/* Dynamic color: a theme from one seed color.
+/*
+ * Dynamic color: a theme from one seed color.
  *
  * The algorithm is that of material-color-utilities (Apache-2.0), scheme
  * TonalSpot at contrast level 0, in single-precision float;
@@ -296,8 +297,8 @@ static void bisect_to_segment(float y,
     }
 }
 
-/* Linear value (0..100) of the boundary between 8-bit channel values i and
- * i + 1
+/* Linear value (0..100) of the boundary between 8-bit channel values i and i +
+ * 1
  */
 static float critical_plane(int i)
 {

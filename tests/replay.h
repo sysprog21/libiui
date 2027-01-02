@@ -56,13 +56,16 @@ typedef struct {
     size_t count;
 } replay_script;
 
-/* Decode the UTF-8 sequence at @s into @cp. Returns its length, or 0 if it is
- * not well-formed (overlong, surrogate, past U+10FFFF or cut short).
+/* Decode the UTF-8 sequence at @s into @cp.
+ *
+ * Returns its length, or 0 if it is not well-formed (overlong, surrogate, past
+ * U+10FFFF or cut short).
  */
 size_t replay_utf8_decode(const char *s, uint32_t *cp);
 
-/* Encode @cp as UTF-8 into @out (4 bytes at most). Returns its length, or 0 if
- * @cp is not a scalar value.
+/* Encode @cp as UTF-8 into @out (4 bytes at most).
+ *
+ * Returns its length, or 0 if @cp is not a scalar value.
  */
 size_t replay_utf8_encode(uint32_t cp, char *out);
 
@@ -86,20 +89,27 @@ void replay_script_free(replay_script *script);
  */
 typedef struct {
     const char *name;
-    /* Open the port for the scene size. Returns NULL if it cannot be opened;
-     * @reason (static text) says why a port is unavailable.
+
+    /* Open the port for the scene size.
+     *
+     * Returns NULL if it cannot be opened; @reason (static text) says why a
+     * port is unavailable.
      */
     iui_port_ctx *(*open)(const char **reason);
     void (*close)(iui_port_ctx *port);
+
     /* Feed one event through the port's own event path. The frame time of a
-     * STEP is not fed: the replay passes it to the library itself. Returns
-     * false if the port dropped the event (a full queue), which fails the run.
+     * STEP is not fed: the replay passes it to the library itself.
+     *
+     * Returns false if the port dropped the event (a full queue), which fails
+     * the run.
      */
     bool (*send)(iui_port_ctx *port, const replay_event *ev);
     /* Hand what was sent to the port, before poll_events() */
     void (*deliver)(iui_port_ctx *port);
-    /* Pixel (x, y) of the finished frame as 0xAARRGGBB: what the port
-     * rendered before it presented.
+
+    /* Pixel (x, y) of the finished frame as 0xAARRGGBB: what the port rendered
+     * before it presented.
      */
     uint32_t (*pixel)(iui_port_ctx *port, int x, int y);
 } replay_adapter;
@@ -115,8 +125,10 @@ typedef struct {
     char last_log[512]; /* the last log line */
 } replay_result;
 
-/* Run @script on @adapter. Returns false if the port could not be opened or
- * a frame misused the API (@reason then says which).
+/* Run @script on @adapter.
+ *
+ * Returns false if the port could not be opened or a frame misused the API
+ * (@reason then says which).
  */
 bool replay_run(const replay_adapter *adapter,
                 const replay_script *script,
@@ -124,8 +136,8 @@ bool replay_run(const replay_adapter *adapter,
                 const char **reason);
 
 /* The scene and its action log. The scene calls replay_scene_frame() once per
- * frame, between iui_begin_frame() and iui_end_frame(), and the log line of
- * the frame is built in @line.
+ * frame, between iui_begin_frame() and iui_end_frame(), and the log line of the
+ * frame is built in @line.
  */
 void replay_scene_reset(void);
 void replay_scene_frame(iui_context *ui,

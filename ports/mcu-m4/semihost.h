@@ -1,9 +1,9 @@
 /*
  * ARM semihosting calls (Cortex-M: bkpt 0xAB)
  *
- * The reference port has no UART driver: QEMU started with
- * -semihosting-config enable=on serves these requests on the host. A part
- * without a debugger attached must not call them.
+ * The reference port has no UART driver: QEMU started with -semihosting-config
+ * enable=on serves these requests on the host. A part without a debugger
+ * attached must not call them.
  */
 
 #ifndef MCU_SEMIHOST_H

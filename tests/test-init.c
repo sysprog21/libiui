@@ -442,8 +442,8 @@ static void test_renderer_ext_contract(void)
     PASS();
 }
 
-/* A set bit overrides the raster-text inference, a clear bit restores it, and
- * a bit with nothing to switch to has no effect
+/* A set bit overrides the raster-text inference, a clear bit restores it, and a
+ * bit with nothing to switch to has no effect
  */
 static void test_renderer_ext_vector_text(void)
 {
@@ -517,9 +517,8 @@ static void count_stroke(float width, uint32_t color, void *user)
     vector_strokes++;
 }
 
-/* Every renderer combination: the result code, and for an accepted one a
- * frame of text and a radio list row that draws without the optional
- * primitives
+/* Every renderer combination: the result code, and for an accepted one a frame
+ * of text and a radio list row that draws without the optional primitives
  */
 static void test_renderer_combinations(void)
 {

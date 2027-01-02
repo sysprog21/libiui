@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check that the core links without printf, fmod or soft-float double helpers.
 #
-# Usage: scripts/check-syms.sh [preset]      (default: tiny)
+# Usage: scripts/check-syms.sh [preset] (default: tiny)
 #
 # Compiles every core source for the preset's configuration (it must leave
 # FEATURE_PRINTF off) and fails if an object needs an undefined symbol from the

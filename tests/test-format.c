@@ -1,9 +1,9 @@
 /*
  * Text formatter tests
  *
- * The built-in formatter (iui_format and friends) must print what printf
- * prints for every format the library and its callers use, and the widgets
- * must draw the same text in both formatting modes.
+ * The built-in formatter (iui_format and friends) must print what printf prints
+ * for every format the library and its callers use, and the widgets must draw
+ * the same text in both formatting modes.
  */
 
 #include "common.h"

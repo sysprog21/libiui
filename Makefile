@@ -39,7 +39,7 @@ endif
 MD3_GENERATED := src/md3-flags-gen.inc src/md3-validate-gen.inc tests/test-md3-gen.inc
 PRESET_GOALS := $(addsuffix _defconfig,$(PRESETS))
 LOCAL_GOALS := $(MD3_GENERATED) config defconfig oldconfig savedefconfig clean distclean \
-               clean-build indent gen-md3 check-gen help $(CI_GOALS) $(PRESET_GOALS)
+               clean-build indent check-comments install-hooks uninstall-hooks gen-md3 check-gen help $(CI_GOALS) $(PRESET_GOALS)
 CONFIG_GOALS := config defconfig oldconfig $(PRESET_GOALS)
 
 GOALS := $(or $(MAKECMDGOALS),all)
@@ -141,7 +141,17 @@ check-gen:
 CLANG_FORMAT ?= $(shell command -v clang-format-20 2>/dev/null || \
 	echo clang-format)
 
+# commentflow reflows C, header and shell comments (.clang-format sets
+# ReflowComments: Never, so clang-format leaves them alone)
+COMMENTFLOW ?= commentflow
+
+# Comment blocks are wrapped to the column limit; run 'make indent' to fix
+check-comments:
+	@COMMENTFLOW=$(COMMENTFLOW) .ci/check-commentflow.sh
+
 indent:
+	@echo "Reflowing comments..."
+	@COMMENTFLOW=$(COMMENTFLOW) .ci/check-commentflow.sh --write
 	@echo "Formatting C source files..."
 	@$(CLANG_FORMAT) -i include/*.h
 	@$(CLANG_FORMAT) -i src/*.c src/*.h
@@ -156,13 +166,21 @@ indent:
 	@black -q $$(git ls-files '*.py')
 	@echo "Done."
 
+# Link scripts/git-pre-commit.sh as the pre-commit hook, or remove that link
+install-hooks:
+	@scripts/install-git-hooks.sh
+
+uninstall-hooks:
+	@scripts/install-git-hooks.sh --uninstall
+
 # Remove the build tree of the default profile
 clean-build:
 	rm -rf $(O)/default
 
 # Remove every profile's tree; the directory O itself may hold other things
 clean: clean-build
-	rm -rf $(addprefix $(O)/,$(filter-out default,$(PROFILES))) $(O)/headless
+	rm -rf $(addprefix $(O)/,$(filter-out default,$(PROFILES))) $(O)/headless \
+	    $(O)/preset-* $(O)/syms-*
 	-rmdir $(O) 2>/dev/null
 
 # Also remove what earlier layouts left in the source tree
@@ -170,5 +188,5 @@ distclean: clean
 	rm -rf $(KCONFIG_DIR)
 	rm -f .config .config.old src/iui_config.h libiui.a libiui_example libiui_test
 
-.PHONY: config defconfig oldconfig savedefconfig indent clean distclean \
-        clean-build gen-md3 check-gen $(PRESET_GOALS)
+.PHONY: config defconfig oldconfig savedefconfig indent check-comments \
+        install-hooks uninstall-hooks clean distclean clean-build gen-md3 check-gen $(PRESET_GOALS)

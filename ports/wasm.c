@@ -143,8 +143,8 @@ static void wasm_configure(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-    /* Renderer and vector callbacks draw on the surface, which is the user
-     * data of both
+    /* Renderer and vector callbacks draw on the surface, which is the user data
+     * of both
      */
     iui_sw_surface_bind(&ctx->surface, &ctx->render_ops, &ctx->vector_ops);
 }
@@ -165,8 +165,8 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
 
     /* A zoom or a move to another display changes the device pixel ratio and
      * with it the size in physical pixels: follow it. The canvas is resized
-     * only once the framebuffer has the new size, so a failed allocation
-     * leaves both as they were and is tried again next frame.
+     * only once the framebuffer has the new size, so a failed allocation leaves
+     * both as they were and is tried again next frame.
      */
     int pixel_w = EM_ASM_INT({ return IuiCanvas.pixelSize().width; });
     int pixel_h = EM_ASM_INT({ return IuiCanvas.pixelSize().height; });

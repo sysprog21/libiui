@@ -3,9 +3,9 @@
  *
  * A renderer that records the draw callbacks of one frame instead of drawing
  * them, and replays them later into any other renderer. Replaying the frame
- * draws exactly what calling that renderer directly would have drawn, so a
- * port can render a frame once and then draw it in parts (bands, tiles) or
- * hand it to another thread.
+ * draws exactly what calling that renderer directly would have drawn, so a port
+ * can render a frame once and then draw it in parts (bands, tiles) or hand it
+ * to another thread.
  *
  * The buffer is header-only and lives on the port side: the core sees a
  * recorder as an ordinary iui_renderer_t and iui_vector_t. All storage is
@@ -37,8 +37,8 @@
  * bytes) has its own limit. A command that does not fit is dropped and the
  * buffer remembers it; iui_end_frame() then reports IUI_ERR_CAPACITY with
  * IUI_DETAIL_COMMAND_BUFFER through the renderer extension. Recording never
- * flushes early: a replay only ever sees whole frames, so every band of a
- * frame gets every command that was kept.
+ * flushes early: a replay only ever sees whole frames, so every band of a frame
+ * gets every command that was kept.
  *
  * Text: text_width is forwarded to the wrapped renderer (layout needs the
  * answer while recording). A vector-text frame records the glyph path
@@ -136,6 +136,7 @@ typedef struct {
     uint32_t cmd_peak, clip_peak, text_peak;
     uint32_t dropped; /* commands dropped since the flag was last taken */
     uint32_t dropped_total;
+
     /* The path being recorded: a path is kept whole or not at all, so a replay
      * never leaves half a glyph in the target's path buffer
      */
@@ -459,8 +460,8 @@ static inline float iui_cmdbuf_text_width(const char *text, void *user)
 /* Make buf->renderer and buf->vector_ops record. @renderer is the renderer a
  * replay will draw into; the recorder supports the callbacks it has, so the
  * core takes the same drawing paths as it would with @renderer itself. Its
- * text_width is used while recording. @vector is the vector font a replay
- * will draw into (NULL = none). Neither is kept by pointer.
+ * text_width is used while recording. @vector is the vector font a replay will
+ * draw into (NULL = none). Neither is kept by pointer.
  */
 static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
                                    const iui_renderer_t *renderer,
@@ -492,14 +493,14 @@ static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
     }
 }
 
-/* Draw the recorded frame into @renderer (and @vector for vector text),
- * calling its callbacks in recorded order with @renderer->user. May be called
- * any number of times, for example once per band; it does not change the
- * buffer. The recorded clip calls are replayed as they are, so a target that
- * draws in bands must intersect them with its band itself (a clip set on the
- * target before the replay is replaced by the first recorded one;
- * iui_cmdbuf_replay_bands() replays once per band). A callback
- * the target lacks is skipped.
+/* Draw the recorded frame into @renderer (and @vector for vector text), calling
+ * its callbacks in recorded order with @renderer->user. May be called any
+ * number of times, for example once per band; it does not change the buffer.
+ * The recorded clip calls are replayed as they are, so a target that draws in
+ * bands must intersect them with its band itself (a clip set on the target
+ * before the replay is replaced by the first recorded one;
+ * iui_cmdbuf_replay_bands() replays once per band). A callback the target lacks
+ * is skipped.
  *
  * Returns false if @vector->path_overflowed reported dropped points (the
  * target's path buffer was full); the drawing is the same as a direct draw
@@ -579,16 +580,18 @@ static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
 
 /* Called around the replay of each band of iui_cmdbuf_replay_bands(): @y0 is
  * the first screen row of the band and @rows its height (less than the
- * requested one for the last band). Return false to stop.
+ * requested one for the last band).
+ *
+ * Return false to stop.
  */
 typedef bool (*iui_cmdbuf_band_fn)(int y0, int rows, void *user);
 
 /* Replay the frame once per band of @band_rows rows over a screen @height rows
  * high, top to bottom. @begin prepares the target for the band (select it, for
  * example iui_sw_surface_set_band(), and clear it); @done hands the drawn band
- * on (send it to the display); either may be NULL. The frame is recorded
- * once, before the call: running the UI again per band would advance its
- * animations and consume its input twice.
+ * on (send it to the display); either may be NULL. The frame is recorded once,
+ * before the call: running the UI again per band would advance its animations
+ * and consume its input twice.
  *
  * Every recorded clip reaches the target unchanged, so the target must cut it
  * to its band, as iui_raster_set_clip() does; a target that does not draws
@@ -597,8 +600,8 @@ typedef bool (*iui_cmdbuf_band_fn)(int y0, int rows, void *user);
  * clip.
  *
  * Returns false when a band was refused by @begin or @done, or when a replay
- * reported a path overflow (see iui_cmdbuf_replay()); bands after a refused
- * one are not drawn.
+ * reported a path overflow (see iui_cmdbuf_replay()); bands after a refused one
+ * are not drawn.
  */
 static inline bool iui_cmdbuf_replay_bands(const iui_cmdbuf_t *cb,
                                            const iui_renderer_t *renderer,

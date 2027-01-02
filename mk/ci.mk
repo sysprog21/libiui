@@ -21,10 +21,11 @@ SCAN = sh scripts/ci-run.sh $(SCAN_BUILD)
 ALPHA_CHECKERS = -enable-checker alpha.deadcode.UnreachableCode \
                  -enable-checker alpha.unix.cstring.OutOfBounds
 
-# Formatting and the generated files
+# Formatting, comment reflow and the generated files
 ci-format:
 	./.ci/check-newline.sh
 	./.ci/check-format.sh
+	$(MAKE) check-comments
 	$(MAKE) check-gen
 
 # Build the default profile and run every check on it
@@ -65,8 +66,8 @@ ci-build-time:
 
 # The clang static analyzer; it fails on any finding
 ci-scan-build:
-	$(CI_MAKE) check-dead
 	@$(CI_CONFIG)
+	$(CI_MAKE) check-dead
 	$(SCAN) scan-build $(MAKE) clean
 	$(SCAN) scan-build $(SCAN_BUILD) --status-bugs -o $(SCAN_BUILD_OUT) $(CI_MAKE) all
 
@@ -74,7 +75,7 @@ ci-scan-build:
 ci-scan-build-alpha:
 	@$(CI_CONFIG)
 	$(SCAN) scan-build-alpha $(MAKE) clean
-	$(SCAN) scan-build-alpha sh -c '$(SCAN_BUILD) $(ALPHA_CHECKERS) -o $(SCAN_BUILD_ALPHA_OUT) $(CI_MAKE) all 2>&1 | tee $(SCAN_BUILD_ALPHA_OUT).log'
+	$(SCAN) scan-build-alpha sh -c '$(SCAN_BUILD) $(ALPHA_CHECKERS) -o $(SCAN_BUILD_ALPHA_OUT) $(CI_MAKE) all >$(SCAN_BUILD_ALPHA_OUT).log 2>&1; rc=$$?; cat $(SCAN_BUILD_ALPHA_OUT).log; exit $$rc'
 	@test ! -f $(SCAN_BUILD_ALPHA_OUT).log || echo "::notice::Alpha checkers found $$(grep -c 'warning:' $(SCAN_BUILD_ALPHA_OUT).log) warnings (informational only)"
 
 # WebAssembly build of the example application

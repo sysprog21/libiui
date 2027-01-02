@@ -5,14 +5,14 @@
  * the context, a render target, an input queue and a time source. There is no
  * window library and no libiui port: the library sees four renderer callbacks
  * and iui_input() events. The program allocates nothing (examples/engine/
- * trap-alloc.c aborts on any call of the C allocator) and links only the C
- * and math libraries.
+ * trap-alloc.c aborts on any call of the C allocator) and links only the C and
+ * math libraries.
  *
  * The render target here is a stream of commands written to a file, the way an
- * engine queues draw calls for its own renderer; tests/host-compare.c draws
- * the stream with the shared rasterizer and compares it with a direct render.
- * The screen is in scene.h: one settings form in three presentations, swapped
- * while the user types, with every edit and action checked at the end.
+ * engine queues draw calls for its own renderer; tests/host-compare.c draws the
+ * stream with the shared rasterizer and compares it with a direct render. The
+ * screen is in scene.h: one settings form in three presentations, swapped while
+ * the user types, with every edit and action checked at the end.
  *
  * Usage: engine-host [--dump <file>]
  */

@@ -3,8 +3,8 @@
  *
  * The core and the settings fixture with a renderer that draws nothing: what a
  * part pays for the library alone, without a rasterizer, a band buffer, a
- * command buffer or a font. It runs one frame and exits. `make size` reports
- * it next to the full image.
+ * command buffer or a font. It runs one frame and exits. `make size` reports it
+ * next to the full image.
  */
 
 #include "fixture-settings.h"

@@ -278,8 +278,8 @@ static void test_scroll_wheel_interaction(void)
     PASS();
 }
 
-/* A wheel turned down (a negative delta) scrolls toward the end of the
- * content, and one turned up scrolls back; the sign iui.h documents for
+/* A wheel turned down (a negative delta) scrolls toward the end of the content,
+ * and one turned up scrolls back; the sign iui.h documents for
  * IUI_INPUT_SCROLL, which every port reports
  */
 static void test_scroll_wheel_sign(void)

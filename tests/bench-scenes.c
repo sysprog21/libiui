@@ -155,8 +155,8 @@ static void scene_form(iui_context *ctx, unsigned frame)
 }
 
 /* Dialog - small overlay window (partial-screen update). This is the primary
- * use-case for ink-bounds: only the dialog region (roughly 60% x 30% of
- * screen) needs to be blitted to the display.
+ * use-case for ink-bounds: only the dialog region (roughly 60% x 30% of screen)
+ * needs to be blitted to the display.
  */
 static void scene_dialog(iui_context *ctx, unsigned frame)
 {
@@ -186,8 +186,8 @@ static void scene_dialog(iui_context *ctx, unsigned frame)
     iui_end_frame(ctx);
 }
 
-/* Table - a file list whose right-aligned size column has more distinct
- * strings than the text cache holds, as a long list or table screen does.
+/* Table - a file list whose right-aligned size column has more distinct strings
+ * than the text cache holds, as a long list or table screen does.
  */
 static void scene_table(iui_context *ctx, unsigned frame)
 {

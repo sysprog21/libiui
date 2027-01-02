@@ -420,6 +420,7 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
     if (ext) {
         if (ext->size < offsetof(iui_renderer_ext_t, caps))
             return false;
+
         /* Only a field that lies whole within @size counts: a partial one is
          * missing, not half read
          */
@@ -430,6 +431,7 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
                              sizeof(ext->overflowed))
             overflowed = ext->overflowed;
     }
+
     /* The text width cache keys on the measuring source (see
      * iui_text_is_raster()), so it needs no flush when the source changes.
      */

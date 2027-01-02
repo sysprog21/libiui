@@ -47,8 +47,8 @@ static void check_clip(const iui_raster_ctx_t *r)
         fail("clip rectangle outside the band");
 }
 
-/* Every byte of the storage that is not a pixel inside @a box (columns
- * [x0, x1), screen rows [y0, y1)) is unchanged since @a before
+/* Every byte of the storage that is not a pixel inside @a box (columns [x0,
+ * x1), screen rows [y0, y1)) is unchanged since @a before
  */
 static void check_outside(const iui_raster_ctx_t *r,
                           const uint8_t *before,

@@ -76,10 +76,10 @@
 extern "C" {
 #endif
 
-/* Curve flattening: a cubic Bezier is cut into equal steps of the parameter,
- * as many as keep the polyline within IUI_FLATTEN_TOLERANCE pixels of the
- * curve, and never more than IUI_FLATTEN_MAX_SEGMENTS (or the room the path
- * buffer has left). See iui_path_curve_segments().
+/* Curve flattening: a cubic Bezier is cut into equal steps of the parameter, as
+ * many as keep the polyline within IUI_FLATTEN_TOLERANCE pixels of the curve,
+ * and never more than IUI_FLATTEN_MAX_SEGMENTS (or the room the path buffer has
+ * left). See iui_path_curve_segments().
  */
 #ifndef IUI_FLATTEN_TOLERANCE
 #define IUI_FLATTEN_TOLERANCE 0.25f
@@ -122,19 +122,19 @@ static inline uint32_t iui_make_color(uint8_t r,
 /* Alpha Blending: blend src over dst with Porter-Duff "over".
  *
  * Contract: every 0xAARRGGBB color, in the public API and in the framebuffer,
- * is straight (non-premultiplied) alpha. The framebuffer need not be opaque:
- * a headless port can clear to a translucent color and export RGBA, so the
+ * is straight (non-premultiplied) alpha. The framebuffer need not be opaque: a
+ * headless port can clear to a translucent color and export RGBA, so the
  * destination alpha takes part in the blend:
  *
  *     ao = sa + da * (1 - sa)
  *     co = (cs * sa + cd * da * (1 - sa)) / ao      (co = 0 when ao = 0)
  *
  * Fast paths: sa == 0 returns dst unchanged (dst RGB is kept even when da is
- * 0), sa == 255 returns src, and an opaque dst (da == 255) uses
- * (cs * sa + cd * (255 - sa)) / 255 truncated, which matches the reference
- * within 1 LSB. Any other dst uses round-to-nearest, so a translucent result
- * is within 1 LSB per channel as well. ao == 0 needs sa == 0 and da == 0; the
- * result is then dst, whose RGB is ignored wherever alpha is 0.
+ * 0), sa == 255 returns src, and an opaque dst (da == 255) uses (cs * sa + cd *
+ * (255 - sa)) / 255 truncated, which matches the reference within 1 LSB. Any
+ * other dst uses round-to-nearest, so a translucent result is within 1 LSB per
+ * channel as well. ao == 0 needs sa == 0 and da == 0; the result is then dst,
+ * whose RGB is ignored wherever alpha is 0.
  */
 static inline uint32_t iui_blend_pixel(uint32_t dst, uint32_t src)
 {
@@ -187,8 +187,8 @@ static inline uint32_t iui_blend_aa(uint32_t dst,
     return iui_blend_pixel(dst, iui_aa_color(color, brightness));
 }
 
-/* RGB565 pixels (uint16_t, bits 15..11 red, 10..5 green, 4..0
- * blue). The destination is always opaque.
+/* RGB565 pixels (uint16_t, bits 15..11 red, 10..5 green, 4..0 blue). The
+ * destination is always opaque.
  */
 
 /* The 0xAARRGGBB @a c as RGB565: each channel rounded to nearest; the alpha is
@@ -283,11 +283,12 @@ typedef struct {
 
 /* Rasterizer context - minimal state for drawing operations */
 typedef struct {
-    /* Pixels of pixel_format, aligned for it: reached through
-     * iui_raster_row() for ARGB8888 and iui_raster_row16() for RGB565
+    /* Pixels of pixel_format, aligned for it: reached through iui_raster_row()
+     * for ARGB8888 and iui_raster_row16() for RGB565
      */
     void *framebuffer;
     int width, height;
+
     /* Bytes between the starts of two rows: at least width pixels and a
      * multiple of the pixel size, or 0 for packed rows. Bytes of a row past its
      * width pixels are padding and are never written.
@@ -297,13 +298,14 @@ typedef struct {
     int clip_min_x, clip_min_y;
     int clip_max_x, clip_max_y;
     uint64_t pixels_drawn; /* Optional counter for profiling */
-    /* Band: the rows [band_y0, band_y1) of the width by height screen that
-     * the storage holds, in rows [0, band_y1 - band_y0); drawing is clipped to
+    /* Band: the rows [band_y0, band_y1) of the width by height screen that the
+     * storage holds, in rows [0, band_y1 - band_y0); drawing is clipped to
      * them. A band_y1 of 0 (a context filled in by hand) means the whole
      * height. @a rows is the storage capacity in rows (set by setup).
      */
     int band_y0, band_y1;
     int rows;
+
     /* Draw calls by kind, for profiling: single pixels (iui_raster_pixel and
      * iui_raster_pixel_aa calls that pass the clip), horizontal spans
      * (iui_raster_hline, including the rows of a fill) and rectangle fills
@@ -311,6 +313,7 @@ typedef struct {
      * strokes write their pixels directly and only add to pixels_drawn.
      */
     uint64_t pixel_calls, span_calls, fill_calls;
+
     /* Span functions for pixel_format that replace the scalar ones, or NULL
      * (set by iui_raster_init(), so set it after setup); see iui_span_ops_t
      */
@@ -351,9 +354,9 @@ static inline bool iui_raster_span(float a,
     return *lo < *hi;
 }
 
-/* Whether a framebuffer of @a w by @a h pixels of @a format with rows
- * @a stride_bytes apart is a valid layout: a positive size, a stride that holds
- * a row and keeps every pixel aligned, and a total size that fits in size_t.
+/* Whether a framebuffer of @a w by @a h pixels of @a format with rows @a
+ * stride_bytes apart is a valid layout: a positive size, a stride that holds a
+ * row and keeps every pixel aligned, and a total size that fits in size_t.
  */
 static inline bool iui_raster_layout_valid_format(int w,
                                                   int h,
@@ -670,8 +673,8 @@ static inline bool iui_raster_setup(iui_raster_ctx_t *r,
                                    IUI_PIXEL_ARGB8888);
 }
 
-/* Set clipping rectangle, in screen coordinates; the part outside the band
- * (the framebuffer when none is set) is cut off. An empty or inverted rectangle
+/* Set clipping rectangle, in screen coordinates; the part outside the band (the
+ * framebuffer when none is set) is cut off. An empty or inverted rectangle
  * becomes an empty one on its minimum edge, so the clip always lies inside the
  * band with min <= max, and the distances drawing takes to its edges cannot
  * overflow.
@@ -726,9 +729,9 @@ static inline bool iui_raster_ctx_set_band(iui_raster_ctx_t *r,
 /* Like iui_raster_setup_format() for a screen of @a w by @a screen_h pixels
  * whose storage holds @a band_rows rows only: one band at a time is drawn into
  * it with iui_raster_ctx_set_band(). Geometry, clips and pixel reads stay in
- * screen coordinates. The band starts as the first band_rows rows (fewer if
- * the screen is shorter). The buffer must hold iui_raster_buffer_bytes() of
- * @a band_rows.
+ * screen coordinates. The band starts as the first band_rows rows (fewer if the
+ * screen is shorter). The buffer must hold iui_raster_buffer_bytes() of @a
+ * band_rows.
  *
  * Returns false, leaving @a r as it was, as iui_raster_setup_format() does, or
  * when @a screen_h or @a band_rows is not positive.
@@ -828,6 +831,7 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
     r->fill_calls++;
     if (w <= 0 || h <= 0)
         return;
+
     /* The far edges are summed in 64 bits: the int sums overflow for extreme
      * sizes
      */
@@ -1246,8 +1250,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
         return;
     }
 
-    /* Reduce once so the caps use the same angles as the stroke test;
-     * sinf/cosf of a huge raw angle would put the caps elsewhere.
+    /* Reduce once so the caps use the same angles as the stroke test; sinf/cosf
+     * of a huge raw angle would put the caps elsewhere.
      */
     start_angle = iui_normalize_angle(start_angle);
     end_angle = iui_normalize_angle(end_angle);
@@ -1288,8 +1292,9 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
             /* Calculate angle of this pixel relative to center */
             float pixel_angle = atan2f(fy, fx);
 
-            /* Check if within arc angular range */
-            /* atan2f returns [-pi, pi]: one add normalizes it */
+            /* Check if within arc angular range atan2f returns [-pi, pi]: one
+             * add normalizes it
+             */
             if (pixel_angle < 0.0f)
                 pixel_angle += (float) IUI_PORT_PI * 2.0f;
             int in_arc =
@@ -1399,9 +1404,9 @@ static inline void iui_path_line_to(iui_path_state_t *p, float x, float y)
  * IUI_FLATTEN_TOLERANCE: a polyline of n equal parameter steps stays within
  * 3/4 * M / n^2 of the curve, M being the larger second difference of the
  * control points (M = 0, so n = 1, for a straight curve with evenly spaced
- * control points). Capped at
- * IUI_FLATTEN_MAX_SEGMENTS and at @a room points of the path buffer, and at
- * least 1; a curve with a NaN control point gives 1, an infinite one the cap.
+ * control points). Capped at IUI_FLATTEN_MAX_SEGMENTS and at @a room points of
+ * the path buffer, and at least 1; a curve with a NaN control point gives 1, an
+ * infinite one the cap.
  */
 static inline int iui_path_curve_segments(float p0x,
                                           float p0y,
@@ -1508,8 +1513,8 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
                       x3 * scale, y3 * scale);
 }
 
-/* Stroke path with round caps: each segment is a capsule (see the
- * anti-aliasing rule in the header comment), which also rounds the joins
+/* Stroke path with round caps: each segment is a capsule (see the anti-aliasing
+ * rule in the header comment), which also rounds the joins
  */
 static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
                                           iui_path_state_t *p,
@@ -1553,7 +1558,8 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 
 typedef struct {
     void *pixels;      /* height rows of iui_sw_surface_pitch() bytes (a band
-                        * surface: only the rows of one band) */
+                        * surface: only the rows of one band)
+                        */
     int width, height; /* physical pixels */
     float scale;       /* physical over logical pixels */
     iui_pixel_format_t format;
@@ -1577,10 +1583,11 @@ static inline iui_pixel_format_t iui_sw_surface_format(
 /* Give the surface a size in physical pixels, a scale and a pixel format; a new
  * size or format drops the pixels. With @a rows below @a h only @a rows rows of
  * pixels are kept and the surface draws one band of them at a time, see
- * iui_sw_surface_set_band(); iui_sw_surface_resize_format() keeps all @a h.
- * The band is reset to the first one. Returns false, leaving the surface as it
- * was, when @a w, @a h or @a rows is not positive, @a rows is above @a h or the
- * buffer cannot be allocated.
+ * iui_sw_surface_set_band(); iui_sw_surface_resize_format() keeps all @a h. The
+ * band is reset to the first one.
+ *
+ * Returns false, leaving the surface as it was, when @a w, @a h or @a rows is
+ * not positive, @a rows is above @a h or the buffer cannot be allocated.
  */
 static inline bool iui_sw_surface_resize_band_format(iui_sw_surface_t *s,
                                                      int w,
@@ -1792,8 +1799,8 @@ static inline bool iui_sw_path_overflowed(void *user)
     return iui_path_take_overflow(&((iui_sw_surface_t *) user)->path);
 }
 
-/* Fill in the callbacks that draw on @a s; the text callbacks stay NULL, so
- * the vector font is used
+/* Fill in the callbacks that draw on @a s; the text callbacks stay NULL, so the
+ * vector font is used
  */
 static inline void iui_sw_surface_bind(iui_sw_surface_t *s,
                                        iui_renderer_t *render_ops,

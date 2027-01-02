@@ -4,9 +4,9 @@
  * Deterministic UI workloads shared by bench-render (simulated backend) and
  * bench-raster (software rasterizer), so both measure identical frames. Every
  * scene is a pure function of the frame index: no input, no clock, no
- * randomness. Text is followed by iui_newline(), since iui_text() does not
- * move the layout on. iui_text() also takes a printf format, so a string with
- * a '%' in it goes through "%s".
+ * randomness. Text is followed by iui_newline(), since iui_text() does not move
+ * the layout on. iui_text() also takes a printf format, so a string with a '%'
+ * in it goes through "%s".
  */
 
 #ifndef BENCH_SCENES_H

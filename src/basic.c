@@ -96,8 +96,8 @@ iui_value_result iui_segmented(iui_context *ctx,
         /* Handle hover state layer for unselected segments */
         if (!is_selected) {
             float edge = (i == 0 || i == num_entries - 1) ? pill_radius : 0.f;
-            iui_draw_hover_layer(ctx, button_rect, edge,
-                                 ctx->colors.on_surface, seg_state);
+            iui_draw_hover_layer(ctx, button_rect, edge, ctx->colors.on_surface,
+                                 seg_state);
         }
 
         /* Handle selection change */

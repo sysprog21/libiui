@@ -83,7 +83,7 @@ cat $other_files >"$tmp/other"
 
 : >"$tmp/found"
 
-# ---- unused statics from the compiler --------------------------------------
+# unused statics from the compiler
 cc=${CC:-cc}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 # shellcheck disable=SC2016
@@ -101,8 +101,9 @@ if grep -q ': error: compile failed' "$tmp/warn"; then
 	grep ': error: compile failed' "$tmp/warn" | head -n 5 | sed 's/:0:0:.*//; s/^/find-dead: cannot compile /' >&2
 	exit 2
 fi
-# GCC names the symbol; clang's unused-macro warning does not, so read the
-# name from the #define on the reported line.
+
+# GCC names the symbol; clang's unused-macro warning does not, so read the name
+# from the #define on the reported line.
 while IFS= read -r w; do
 	file=${w%%:*}
 	rest=${w#*:}
@@ -113,7 +114,7 @@ while IFS= read -r w; do
 	echo "warn:$file:${name:-line$line}"
 done <"$tmp/warn" >>"$tmp/found"
 
-# ---- macros -----------------------------------------------------------------
+# macros
 # References: every IUI_* token outside the '#define|#ifndef|#undef NAME' head.
 sed -E 's/^[[:space:]]*#[[:space:]]*(define|ifndef|undef)[[:space:]]+IUI_[A-Za-z0-9_]*//' \
 	"$tmp/code" "$tmp/other" |
@@ -127,7 +128,7 @@ done | sort -u >"$tmp/guards"
 comm -23 "$tmp/macro-defs" "$tmp/macro-refs" | comm -23 - "$tmp/guards" |
 	sed 's/^/macro:/' >>"$tmp/found"
 
-# ---- Kconfig symbols --------------------------------------------------------
+# Kconfig symbols
 sed -nE 's/^(menu)?config[[:space:]]+([A-Za-z0-9_]+).*/\2/p' configs/Kconfig |
 	sort -u >"$tmp/kc-defs"
 # Users: CONFIG_<name> outside Kconfig/defconfigs, or the bare name on any
@@ -140,8 +141,8 @@ sed -nE 's/^(menu)?config[[:space:]]+([A-Za-z0-9_]+).*/\2/p' configs/Kconfig |
 } | sort -u >"$tmp/kc-refs"
 comm -23 "$tmp/kc-defs" "$tmp/kc-refs" | sed 's/^/kconfig:/' >>"$tmp/found"
 
-# ---- public functions -------------------------------------------------------
-# Declarations start in column 0 with a type; typedefs and directives do not.
+# public functions Declarations start in column 0 with a type; typedefs and
+# directives do not.
 strip_comments include/iui.h |
 	sed -nE '/^(typedef|#)/d; s/^[A-Za-z_][^(]*[ *](iui_[a-z0-9_]+)\(.*/\1/p' |
 	sort -u >"$tmp/fn-defs"
@@ -152,9 +153,8 @@ strip_comments $(find ports tests $(existing examples) \
 	sort -u >"$tmp/fn-refs"
 comm -23 "$tmp/fn-defs" "$tmp/fn-refs" | sed 's/^/func:/' >>"$tmp/found"
 
-# ---- make variables --------------------------------------------------------
-# Defined in Makefile or mk/*.mk (assignment or define) but named nowhere else
-# in the build files, scripts or CI.
+# make variables Defined in Makefile or mk/*.mk (assignment or define) but named
+# nowhere else in the build files, scripts or CI.
 mkfiles="Makefile $(find mk -name '*.mk' | sort | tr '\n' ' ')"
 # shellcheck disable=SC2086
 cat $mkfiles >"$tmp/mk-all"
@@ -177,7 +177,7 @@ while IFS= read -r v; do
 	case $v in
 	*.*)
 		fam=$(printf '%s' "${v%%.*}" | sed 's/[.]/[.]/g')
-		grep -qE "(^|[^A-Za-z0-9_.-])$fam[.]\\$[({]" "$tmp/mk-uses" && continue
+		grep -qE "(^|[^A-Za-z0-9_.-])$fam[.][\$][({]" "$tmp/mk-uses" && continue
 		;;
 	esac
 	echo "make:$v"
@@ -185,7 +185,7 @@ done <"$tmp/mk-defs" >>"$tmp/found"
 
 sort -u "$tmp/found" -o "$tmp/found"
 
-# ---- allow-list -------------------------------------------------------------
+# allow-list
 status=0
 : >"$tmp/allowed"
 if [ -f "$allow" ]; then

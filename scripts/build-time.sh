@@ -5,9 +5,9 @@
 #
 # Targets on 8 cores: cold 5 s or less, no-op 0.1 s or less.
 #
-# Usage: scripts/build-time.sh [make-args...]   (default: -j<cpus>)
-# The build goes in a scratch directory; ccache is off so that cold is cold,
-# and the source tree is left as it was (the touched files get a new mtime).
+# Usage: scripts/build-time.sh [make-args...] (default: -j<cpus>) The build goes
+# in a scratch directory; ccache is off so that cold is cold, and the source
+# tree is left as it was (the touched files get a new mtime).
 
 set -eu
 
@@ -31,8 +31,8 @@ else
 	now() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 fi
 
-# step <label> <file-to-touch or ""> <make-args...>: touch the file, then
-# build the test profile and print the time
+# step <label> <file-to-touch or ""> <make-args...>: touch the file, then build
+# the test profile and print the time
 step() {
 	label=$1
 	touched=$2

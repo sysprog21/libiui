@@ -306,6 +306,7 @@ void iui_internal_draw_text_w(iui_context *ctx,
                         ? 0.f
                         : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
         float top = y - pad, bottom = y + ctx->font_height + pad;
+
         /* Text runs right from x when the width is not known, so only its left
          * edge counts then
          */
@@ -718,6 +719,7 @@ bool iui_draw_arc(iui_context *ctx,
 {
     if (!ctx)
         return false;
+
     /* An angle with no direction draws nothing, whatever the renderer does. The
      * primitive counts as handled, so callers do not fall back to a box.
      */

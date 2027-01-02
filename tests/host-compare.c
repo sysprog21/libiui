@@ -2,17 +2,17 @@
  * Compare what the engine host drew with a direct render
  *
  * examples/engine/host.c writes the draw calls of every frame of its script to
- * a file. This program draws each frame of that stream with the shared
- * software rasterizer (ports/port-sw.h, the one the headless port uses) and
- * renders the same script directly through the same rasterizer, in a second
- * context. The two framebuffers must be identical after every frame: the host's
- * callbacks saw exactly the calls a port would.
+ * a file. This program draws each frame of that stream with the shared software
+ * rasterizer (ports/port-sw.h, the one the headless port uses) and renders the
+ * same script directly through the same rasterizer, in a second context. The
+ * two framebuffers must be identical after every frame: the host's callbacks
+ * saw exactly the calls a port would.
  *
  * Both sides give the library the same capabilities as the host: a box, text
  * and clip renderer, no vector primitives.
  *
- * Usage: host-compare <stream-file>
- * Exit status: 0 identical, 1 a frame differs, 2 setup error, 3 bad stream.
+ * Usage: host-compare <stream-file> Exit status: 0 identical, 1 a frame
+ * differs, 2 setup error, 3 bad stream.
  */
 
 #include <stdio.h>
@@ -46,8 +46,9 @@ static bool read_float(FILE *in, float *f)
 }
 
 /* Apply the commands of one frame to @surface, up to the next frame marker
- * ('F', left in @kind_next) or the end of the stream (EOF). Returns false on
- * a malformed stream.
+ * ('F', left in @kind_next) or the end of the stream (EOF).
+ *
+ * Returns false on a malformed stream.
  */
 static bool replay_frame(FILE *in, iui_sw_surface_t *surface, int *kind_next)
 {

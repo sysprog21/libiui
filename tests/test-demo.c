@@ -299,6 +299,7 @@ static void demo_theme_switching(iui_context *ctx)
 void run_demo_tests(iui_context *ctx)
 {
     SECTION_BEGIN("Demonstration");
+
     /* Each demo opens its own window; start each on an empty windows table so
      * the demos do not add up to more than IUI_MAX_WINDOWS
      */

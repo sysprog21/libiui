@@ -1,4 +1,8 @@
 BasedOnStyle: Chromium
+# Include order is the author's: iui_config.h (ports/mcu-m4/frame.h) and
+# common.h (tests) must come before the headers that read them, and sorting
+# would move them after.
+SortIncludes: Never
 MaxEmptyLinesToKeep: 3
 # commentflow owns comment reflow; clang-format must not rewrap comments.
 ReflowComments: Never

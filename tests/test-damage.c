@@ -257,8 +257,8 @@ static void test_damage_merge_policy(void)
     PASS();
 }
 
-/* After any sequence of adds the table covers every pixel added, holds at
- * most @cap rectangles, none covering another
+/* After any sequence of adds the table covers every pixel added, holds at most
+ * @cap rectangles, none covering another
  */
 static bool property_run(size_t cap, float *area_out)
 {
@@ -644,10 +644,10 @@ static void test_damage_repaint_touches_only_the_damage(void)
     PASS();
 }
 
-/* Pixels written for the change of one widget, with the repaint limited to
- * its extent (a full frame writes about 40800): recorded with a margin of about
- * a third (40 and 1467 when recorded), so that a change that writes far more
- * is noticed
+/* Pixels written for the change of one widget, with the repaint limited to its
+ * extent (a full frame writes about 40800): recorded with a margin of about a
+ * third (40 and 1467 when recorded), so that a change that writes far more is
+ * noticed
  */
 #define WRITES_PROGRESS_ONE_PERCENT_MAX 56
 #define WRITES_SLIDER_ONE_PIXEL_MAX 2000

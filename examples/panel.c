@@ -1,8 +1,8 @@
 /*
  * examples/panel.c - control panel: demo toggles and action buttons
  *
- * The toggles come from the demo registry, so adding a demo needs no edit
- * here. The window height follows the number of toggles and actions.
+ * The toggles come from the demo registry, so adding a demo needs no edit here.
+ * The window height follows the number of toggles and actions.
  */
 
 #include "demo.h"

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Build the default, test and bench profiles in both goal orders and compare
-# the object files: a profile must not depend on which other profile was built
-# with it.
+# Build the default, test and bench profiles in both goal orders and compare the
+# object files: a profile must not depend on which other profile was built with
+# it.
 #
-# Usage: scripts/check-profiles.sh [make-args...]   (for example -j8)
-# Needs a .config (run 'make defconfig' first). Works in a scratch directory
-# and leaves the source tree alone.
+# Usage: scripts/check-profiles.sh [make-args...] (for example -j8) Needs a
+# .config (run 'make defconfig' first). Works in a scratch directory and leaves
+# the source tree alone.
 
 set -eu
 

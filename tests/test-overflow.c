@@ -923,8 +923,8 @@ static void test_capacity_dialog_actions(void)
     PASS();
 }
 
-/* A full-screen surface ended with a clip still pushed reports it, and the
- * clip stack is back to what it was when the surface began
+/* A full-screen surface ended with a clip still pushed reports it, and the clip
+ * stack is back to what it was when the surface began
  */
 static void test_misuse_surface_leaked_clip(void)
 {

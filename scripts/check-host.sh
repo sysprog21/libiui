@@ -51,8 +51,8 @@ out=$("$host" --dump "$stream" 2>&1) || fail "the host failed: $out"
 # 3. The stream against the direct render
 "$compare" "$stream"
 
-# 4. A wrong stream must fail the comparison (exit status 1, not an error of
-# its own): give the first box another color
+# 4. A wrong stream must fail the comparison (exit status 1, not an error of its
+# own): give the first box another color
 awk '!done && $1 == "B" { $7 = "ff00ff00"; done = 1 } { print }' "$stream" >"$bad"
 if cmp -s "$stream" "$bad"; then
 	fail "could not corrupt the stream"

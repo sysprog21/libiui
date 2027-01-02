@@ -80,11 +80,11 @@ static void run_demo(const demo_t *demo)
 #define STRIDE_PAD 12 /* bytes at the end of each row of the strided port */
 #define STRIDE_CANARY 0xA5u
 
-/* Draw @a demo on two packed and on one padded framebuffer, frame by frame
- * from the same demo state, and require the pixels of the padded one to equal
- * those of the packed ones, with the padding of every row left alone. A demo
- * whose two packed renders differ (it reads the time of day, or draw changes
- * its animation) has no pixels to compare; the padding is still checked.
+/* Draw @a demo on two packed and on one padded framebuffer, frame by frame from
+ * the same demo state, and require the pixels of the padded one to equal those
+ * of the packed ones, with the padding of every row left alone. A demo whose
+ * two packed renders differ (it reads the time of day, or draw changes its
+ * animation) has no pixels to compare; the padding is still checked.
  */
 static void run_demo_stride(const demo_t *demo)
 {
@@ -180,16 +180,16 @@ static void run_demo_stride(const demo_t *demo)
 /* Limit on the largest per-channel difference between a demo rendered into an
  * RGB565 framebuffer and the same demo in ARGB32. A single write is off by at
  * most 4 (rounding to 5 bits) and every blend over an already rounded pixel
- * adds to that; the demos measured at most 9 at first, so this leaves a
- * margin. Scenes that stack many translucent layers have their own, looser
- * limit in test-blend.c. Dithering is out of scope.
+ * adds to that; the demos measured at most 9 at first, so this leaves a margin.
+ * Scenes that stack many translucent layers have their own, looser limit in
+ * test-blend.c. Dithering is out of scope.
  */
 #define Q_LIMIT 12
 
 /* Draw @a demo for a few frames into an ARGB32 and an RGB565 port (and an
  * ARGB32 twin, which tells a demo whose frames are not repeatable), and return
- * the largest per-channel difference of the two formats, or -1 when the
- * scene cannot be compared or the ports cannot be made.
+ * the largest per-channel difference of the two formats, or -1 when the scene
+ * cannot be compared or the ports cannot be made.
  */
 static int quality_measure(const demo_t *demo)
 {

@@ -3,8 +3,8 @@
  *
  * A bytecode Forth interpreter compatible with the Forth Salon dialect
  * (forthsalon.appspot.com). Each pixel (x,y) is evaluated through a Forth
- * program that leaves R, G, B on the stack (each in 0..1). The compiler and
- * the interpreter live in forthsalon-compile.c and forthsalon-vm.c.
+ * program that leaves R, G, B on the stack (each in 0..1). The compiler and the
+ * interpreter live in forthsalon-compile.c and forthsalon-vm.c.
  */
 
 #include "forthsalon.h"

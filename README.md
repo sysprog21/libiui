@@ -166,6 +166,12 @@ Each CI job is one goal, so a developer runs what CI runs: `make ci-format`,
 machine lacks (emcc, the Arm toolchain, QEMU, clang) is skipped with a message
 on a developer machine and fails in CI.
 
+Contributors format with `clang-format`, `black` 26.x, `shfmt` and
+[commentflow](https://github.com/sysprog21/commentflow). `make indent` runs commentflow,
+`clang-format` and `black` (not `shfmt`),
+`make check-comments` verifies comment reflow, and `make install-hooks` links a
+pre-commit hook that checks staged files. CONTRIBUTING.md has the details.
+
 ## Combining Layout and Components
 libiui combines flexible layout with MD3 components in a single immediate-mode API:
 

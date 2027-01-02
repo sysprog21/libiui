@@ -333,8 +333,8 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims);
 void test_simulate_click(iui_context *ctx, float x, float y);
 
 /* Checks, after iui_end_frame(), that the frame broke no call-sequence rule
- * (iui_get_status() != IUI_ERR_MISUSE). A capacity status is not a failure:
- * a scene may legitimately fill a table. On misuse it prints @what and the
+ * (iui_get_status() != IUI_ERR_MISUSE). A capacity status is not a failure: a
+ * scene may legitimately fill a table. On misuse it prints @what and the
  * detail, counts a failure, and returns false.
  */
 bool test_frame_status_ok(const iui_context *ctx, const char *what);

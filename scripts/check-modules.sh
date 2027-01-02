@@ -22,8 +22,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/modules.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
-# Print the table: "srcs <file>", "tests <file>", "module <NAME>",
-# "need <NAME> <NEED>" and "feature <NAME>", one per line
+# Print the table: "srcs <file>", "tests <file>", "module <NAME>", "need <NAME>
+# <NEED>" and "feature <NAME>", one per line
 cat >"$tmp/dump.mk" <<'EOM'
 dump:
 	@$(foreach f,$(CORE_SRCS),echo 'srcs $(f)';)

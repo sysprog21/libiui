@@ -1,16 +1,16 @@
 /*
  * Built-in 5x7 bitmap font for raster text
  *
- * The software port draws text with the vector font by default: every glyph
- * is a handful of path commands, so a frame of text records thousands of
- * commands (see ports/port-cmd.h). A port that records or transfers frames can
- * draw text with these callbacks instead: one call per string, with the string
- * kept in the command buffer.
+ * The software port draws text with the vector font by default: every glyph is
+ * a handful of path commands, so a frame of text records thousands of commands
+ * (see ports/port-cmd.h). A port that records or transfers frames can draw text
+ * with these callbacks instead: one call per string, with the string kept in
+ * the command buffer.
  *
  * The font covers printable ASCII (0x20..0x7E); any other byte draws '?'. Each
- * glyph is 5 columns by 7 rows of dots in a 6 column cell, so the advance is
- * 6 dots. A dot is IUI_FONT5X7_DOT logical pixels wide and high, which makes
- * the glyph height 7 * IUI_FONT5X7_DOT: pass that as iui_config_t.font_height.
+ * glyph is 5 columns by 7 rows of dots in a 6 column cell, so the advance is 6
+ * dots. A dot is IUI_FONT5X7_DOT logical pixels wide and high, which makes the
+ * glyph height 7 * IUI_FONT5X7_DOT: pass that as iui_config_t.font_height.
  *
  * The callbacks take an iui_sw_surface_t as user data, like the rest of
  * ports/port-sw.h, and draw runs of dots as rectangle fills, so they follow the
@@ -169,6 +169,7 @@ static inline void iui_font5x7_draw_text(float x,
     if (!s->pixels || !(fabsf(ox) < IUI_RASTER_COORD_LIMIT) ||
         !(fabsf(oy) < IUI_RASTER_COORD_LIMIT))
         return;
+
     /* A dot edge is the rounded position of its dot index, so neighboring dots
      * meet exactly and the advance is the layout's at any scale
      */

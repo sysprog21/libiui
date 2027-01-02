@@ -127,10 +127,12 @@ static inline iui_input_t scene_click_step(float x, float y, int step)
     return step == 0 ? pos : step == 1 ? press : release;
 }
 
-/* The input that arrives before frame @frame, into @out. Returns how many.
- * The clicks aim at where the previous frame drew the widget: the field's row,
- * the switch's track at the right end of its row and the button's left end.
- * Typing ends before the first click outside the field, which takes its focus.
+/* The input that arrives before frame @frame, into @out.
+ *
+ * Returns how many. The clicks aim at where the previous frame drew the widget:
+ * the field's row, the switch's track at the right end of its row and the
+ * button's left end. Typing ends before the first click outside the field,
+ * which takes its focus.
  */
 static inline unsigned scene_input(const scene_t *s, iui_input_t out[3])
 {

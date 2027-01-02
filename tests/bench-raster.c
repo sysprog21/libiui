@@ -3,8 +3,8 @@
  *
  * Renders the scenes shared with bench-render (bench-scenes.c) through the
  * software rasterizer in ports/port-sw.h into a real 480x800 ARGB framebuffer,
- * as the headless and SDL2 ports do. Where bench-render models a backend,
- * this measures one.
+ * as the headless and SDL2 ports do. Where bench-render models a backend, this
+ * measures one.
  *
  * Each scene is timed per frame (one sample per frame, not an average) for
  * FRAMES frames after WARMUP frames. It runs twice:
@@ -29,14 +29,14 @@
  * count of the bytes copied to it) compares flush policies: the whole frame,
  * the ink bounds alone, the ink bounds joined with those of earlier frames, and
  * the damage rectangles of the library (the 16x16 tiles that changed, marked
- * with iui_damage_add() as an application that knows what it changed would).
- * It reports bytes and stale pixels per scene, including a closing dialog and
- * a shrinking list; a damage-limited flush must equal a full redraw byte for
+ * with iui_damage_add() as an application that knows what it changed would). It
+ * reports bytes and stale pixels per scene, including a closing dialog and a
+ * shrinking list; a damage-limited flush must equal a full redraw byte for
  * byte. Bytes are modeled; no transport is timed.
  *
- * Usage: bench-raster [--csv] [--scene NAME] [--frames N] [--list]
- * Build and run with 'make bench'. tests/bench-README.md covers pinning a run
- * and comparing two CSV files.
+ * Usage: bench-raster [--csv] [--scene NAME] [--frames N] [--list] Build and
+ * run with 'make bench'. tests/bench-README.md covers pinning a run and
+ * comparing two CSV files.
  */
 
 /* clock_gettime() and getrusage() are POSIX, hidden by -std=c99 */
@@ -285,8 +285,8 @@ static void nop_path_stroke(float w, uint32_t c, void *user)
     ((sink_t *) user)->n.stroke++;
 }
 
-/* Both renderers set exactly the same callbacks, text_width and draw_text
- * NULL, so the library measures and lays out text with the vector font.
+/* Both renderers set exactly the same callbacks, text_width and draw_text NULL,
+ * so the library measures and lays out text with the vector font.
  */
 static const iui_vector_t g_real_vector = {
     real_path_move, real_path_line, real_path_curve, real_path_stroke, NULL};
@@ -725,13 +725,13 @@ static void print_csv(const row_t *rows, size_t n)
  *
  * A display that is updated by copying rectangles is modeled by one or two
  * pages of pixels. Each frame is drawn into the framebuffer after the port's
- * clear, as in the timed runs, and every policy copies the region it chooses
- * to the page it is given. The page then shown is compared with the
- * framebuffer: the pixels that differ are stale. Only bytes are modeled; no
- * transport is timed.
+ * clear, as in the timed runs, and every policy copies the region it chooses to
+ * the page it is given. The page then shown is compared with the framebuffer:
+ * the pixels that differ are stale. Only bytes are modeled; no transport is
+ * timed.
  *
- * A page starts out all zero and is filled by a full copy for each of the
- * first frames, so a policy is judged on its steady behavior.
+ * A page starts out all zero and is filled by a full copy for each of the first
+ * frames, so a policy is judged on its steady behavior.
  */
 
 #define FLUSH_WARMUP 2 /* frames that fill every page with a full copy */
@@ -755,7 +755,8 @@ typedef struct {
     int history; /* previous frames whose ink bounds join this frame's */
     bool gated;  /* must never leave a stale pixel: fails the run */
     bool damage; /* regions from the library's damage list (history: frames
-                  * before this one whose changed tiles are marked again) */
+                  * before this one whose changed tiles are marked again)
+                  */
 } flush_policy_t;
 
 static const flush_policy_t g_policies[] = {
@@ -843,8 +844,8 @@ static void changed_tiles(const uint32_t *prev, uint8_t *changed)
         }
 }
 
-/* The regions of the library's damage list when the application marks the
- * tiles of the last @history + 1 frames; @changed[0] is this frame's
+/* The regions of the library's damage list when the application marks the tiles
+ * of the last @history + 1 frames; @changed[0] is this frame's
  */
 static size_t damage_regions(iui_context *ctx,
                              uint8_t changed[][TILES],
@@ -1240,10 +1241,11 @@ int main(int argc, char **argv)
     int bad = 0;
     for (size_t i = 0; i < n; i++)
         bad += !rows[i].counts_match || rows[i].real.checksum_unstable;
+
     /* A full copy, and the documented two-page flush (this frame's ink bounds
-     * and those of the two frames before), must equal a full redraw after
-     * every frame, or the model or the documentation is wrong. The other
-     * policies are measured, not gated.
+     * and those of the two frames before), must equal a full redraw after every
+     * frame, or the model or the documentation is wrong. The other policies are
+     * measured, not gated.
      */
     for (size_t i = 0; i < n_flush; i++)
         for (size_t k = 0; k < N_POLICIES; k++)

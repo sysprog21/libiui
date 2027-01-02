@@ -1,4 +1,5 @@
-/* Damage rectangles: the regions the application marked as changed.
+/*
+ * Damage rectangles: the regions the application marked as changed.
  *
  * The table holds whole-pixel rectangles on the screen. A rectangle that is
  * already covered is dropped, rectangles that a new one swallows are removed,
@@ -81,7 +82,8 @@ void iui_damage_insert(iui_rect_t *tab, size_t *count, size_t cap, iui_rect_t r)
 void iui_damage_init(iui_context *ctx, float screen_w, float screen_h)
 {
     /* Up to 65535 pixels a side keeps every coordinate exact in a float (areas
-     * are not, which only makes a merge choice approximate) */
+     * are not, which only makes a merge choice approximate)
+     */
     if (!(screen_w >= 1.f) || !(screen_h >= 1.f) || !(screen_w <= 65535.f) ||
         !(screen_h <= 65535.f))
         return;

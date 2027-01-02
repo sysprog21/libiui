@@ -3,8 +3,8 @@
 #
 # Each line of scripts/claims.txt is a phrase. When the README contains the
 # phrase, docs/claim-status.md must mention it too. A phrase the README no
-# longer uses is not checked, so removing an overstated claim needs no
-# table edit.
+# longer uses is not checked, so removing an overstated claim needs no table
+# edit.
 #
 # Usage: scripts/check-claim.sh
 

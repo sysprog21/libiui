@@ -333,8 +333,8 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
 
 /* Port Interface Implementation (iui_port_t) */
 
-/* Create a port whose framebuffer has pixels of @a format and rows
- * @a stride_bytes apart (0: packed)
+/* Create a port whose framebuffer has pixels of @a format and rows @a
+ * stride_bytes apart (0: packed)
  */
 static iui_port_ctx *headless_create(int width,
                                      int height,

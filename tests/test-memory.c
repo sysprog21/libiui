@@ -1,8 +1,8 @@
 /*
  * Memory budget and configuration signature tests
  *
- * The context must fit the byte budget of the configured capacity preset, and
- * a client built with other capacities than the library must be refused by
+ * The context must fit the byte budget of the configured capacity preset, and a
+ * client built with other capacities than the library must be refused by
  * iui_init() without touching the buffer.
  */
 
@@ -182,8 +182,7 @@ static void test_text_width_without_cache(void)
 }
 
 /* Each byte of the context is in one category: the listed members do not
- * overlap, and the categories sum to the context size the application
- * allocates
+ * overlap, and the categories sum to the context size the application allocates
  */
 static void test_memory_categories_sum(void)
 {
@@ -265,8 +264,9 @@ static void test_memory_high_water_marks(void)
         CLIPS = MIN_OF(2, IUI_CLIP_STACK_SIZE - 1),
         BUTTONS = MIN_OF(3, IUI_MAX_FOCUSABLE_WIDGETS),
     };
-    /* Two windows, two nested boxes, three nested IDs, two clips, three
-     * buttons in the first frame, one in the next
+
+    /* Two windows, two nested boxes, three nested IDs, two clips, three buttons
+     * in the first frame, one in the next
      */
     iui_layout_opts_t box = {.child_count = 1};
     for (int frame = 0; frame < 2; frame++) {

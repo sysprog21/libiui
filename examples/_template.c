@@ -8,8 +8,9 @@
 
 #include "demo.h"
 
-/* demo.h declares registered demos only; a copy that is listed in
- * demo-list.def can drop this line. */
+/* demo.h declares registered demos only; a copy that is listed in demo-list.def
+ * can drop this line.
+ */
 extern const demo_t demo_template;
 
 /* Per-demo state is static in this file, never in a shared struct */

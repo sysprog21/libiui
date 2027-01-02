@@ -1,16 +1,15 @@
 #!/bin/sh
 # Run the C unit suite against a capacity preset.
 #
-# Usage: scripts/check-preset.sh <preset>     (tiny, desktop, ...)
+# Usage: scripts/check-preset.sh <preset> (tiny, desktop, ...)
 #
 # The preset is configs/<preset>_defconfig. The test profile is built from its
 # capacities and options, plus what the tests need whatever the preset says (the
 # headless port, every module and demo: configs/test_defconfig), in its own
-# tree, $O/preset-<preset> (O defaults to .build), so the library and every
-# test are built with the preset's capacities. The headless and
-# visual suites build their clients with the default capacities, which
-# iui_init() refuses against a library built with other ones, so they are not
-# run here.
+# tree, $O/preset-<preset> (O defaults to .build), so the library and every test
+# are built with the preset's capacities. The headless and visual suites build
+# their clients with the default capacities, which iui_init() refuses against a
+# library built with other ones, so they are not run here.
 
 set -eu
 
@@ -26,10 +25,11 @@ defconfig=configs/${preset}_defconfig
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/preset.XXXXXX")
 trap 'rm -f "$tmp"' EXIT INT TERM
+
 # The lines of the test configuration win over those of the preset, except for
-# the features: a preset that turns a feature off is tested with it off.
-# A line sets or unsets a symbol as 'CONFIG_X=v' or '# CONFIG_X is not set'; a
-# comment that only mentions a name sets nothing.
+# the features: a preset that turns a feature off is tested with it off. A line
+# sets or unsets a symbol as 'CONFIG_X=v' or '# CONFIG_X is not set'; a comment
+# that only mentions a name sets nothing.
 sym='function sym(l) {
     if (match(l, /^CONFIG_[A-Z0-9_]+=/)) return substr(l, RSTART, RLENGTH - 1)
     if (match(l, /^# CONFIG_[A-Z0-9_]+ is not set/)) return substr(l, 3, RLENGTH - 13)

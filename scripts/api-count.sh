@@ -2,16 +2,16 @@
 # Count the public functions declared in include/iui.h and hold the count to a
 # budget.
 #
-# Usage: scripts/api-count.sh            print the count
+# Usage: scripts/api-count.sh print the count
 #        scripts/api-count.sh --list     print the function names, one per line
 #        scripts/api-count.sh --check    fail if the count exceeds the budget
 #                                        in tests/api-budget.txt
 #
 # A function is any iui_* name followed by a parameter list and ';' outside
 # comments and preprocessor lines; macros (such as iui_init) and inline
-# functions with a body are not counted. Lowering the budget file's
-# "budget" value is how consolidation is locked in: growth needs an explicit
-# edit of that file.
+# functions with a body are not counted. Lowering the budget file's "budget"
+# value is how consolidation is locked in: growth needs an explicit edit of that
+# file.
 
 set -eu
 

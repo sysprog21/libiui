@@ -5,7 +5,8 @@
 #
 # With <tool> on the PATH, run the command. Without it, a developer's machine
 # skips the job with a message and succeeds; in CI (CI set and not false or 0,
-# as GitHub Actions sets it) a missing tool fails the job, so a skipped check cannot pass there.
+# as GitHub Actions sets it) a missing tool fails the job, so a skipped check
+# cannot pass there.
 
 set -eu
 

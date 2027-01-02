@@ -61,8 +61,9 @@ static uint32_t blend_rgb(int i)
            (i & 4 ? 0x0000ffu : 0);
 }
 
-/* Count the (dst, src) pairs of the sweep that miss the reference. Returns
- * the first failing pair in @bad_dst and @bad_src.
+/* Count the (dst, src) pairs of the sweep that miss the reference.
+ *
+ * Returns the first failing pair in @bad_dst and @bad_src.
  */
 static int blend_sweep(bool aa, uint32_t *bad_dst, uint32_t *bad_src)
 {
@@ -422,8 +423,8 @@ static void test_rgb565_primitives_match_argb(void)
     PASS();
 }
 
-/* Span fills and single pixels, which the AA primitives above do not pin to
- * the scalar oracle, and clear, equal it write by write
+/* Span fills and single pixels, which the AA primitives above do not pin to the
+ * scalar oracle, and clear, equal it write by write
  */
 static void test_rgb565_spans_equal_oracle(void)
 {
@@ -467,8 +468,8 @@ static void test_rgb565_spans_equal_oracle(void)
 #define SHADOW_LAYERS 9
 #define SHADOW_LIMIT 16
 
-/* A card with a soft shadow, nested translucent rounded rectangles and
- * circles, drawn the same way into either format
+/* A card with a soft shadow, nested translucent rounded rectangles and circles,
+ * drawn the same way into either format
  */
 static void draw_shadow_scene(iui_raster_ctx_t *r)
 {
@@ -574,8 +575,8 @@ static void test_rgb565_layout(void)
     PASS();
 }
 
-/* The headless port: RGB565 framebuffer with padded rows, read back through
- * the ARGB32 accessors
+/* The headless port: RGB565 framebuffer with padded rows, read back through the
+ * ARGB32 accessors
  */
 static void test_rgb565_headless_port(void)
 {

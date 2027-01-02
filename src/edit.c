@@ -243,6 +243,7 @@ bool iui_edit_process(iui_context *ctx,
     }
     if (modified) {
         *text_len = strlen(buffer);
+
         /* Removing bytes can join a lead byte and the bytes after it into one
          * code point: the caret must not stay inside it
          */

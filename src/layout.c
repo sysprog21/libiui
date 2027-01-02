@@ -381,6 +381,7 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     ctx->cursor_blink += fmodf(delta_time, 1.f);
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;
+
     /* A negative or NaN step is no time passing: the cast would be undefined
      * and fminf() turns a NaN into the cap
      */
@@ -1075,6 +1076,7 @@ void iui_end_frame(iui_context *ctx)
     /* Each begin_window/end_window pair must balance its clip push/pop. */
     if (ctx->clip.depth != 0) {
         iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+
         /* Release recovery: reset both logical and renderer clip state so the
          * next frame starts clean rather than with stale clipping applied.
          */

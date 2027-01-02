@@ -535,10 +535,10 @@ static void test_raster_layout_checked(void)
 #define STRIDE_GUARD 64 /* bytes of canary before and after the buffer */
 #define STRIDE_CANARY 0xA5u
 
-/* Draw every primitive, some past the edges, into a framebuffer of @a w by
- * @a h pixels with rows @a stride_bytes apart inside a canary-filled buffer.
- * Copies the packed pixels to @a out and returns 0 if no byte outside the
- * pixels of a row changed.
+/* Draw every primitive, some past the edges, into a framebuffer of @a w by @a h
+ * pixels with rows @a stride_bytes apart inside a canary-filled buffer. Copies
+ * the packed pixels to @a out and returns 0 if no byte outside the pixels of a
+ * row changed.
  */
 static int stride_draw(int w, int h, size_t stride_bytes, uint32_t *out)
 {
@@ -1389,8 +1389,8 @@ static void test_cmdbuf_table_limits(void)
     ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
     cb_storage_close(&st);
 
-    /* Clips: a repeated rectangle costs a command but no table entry; a new
-     * one past the limit is dropped
+    /* Clips: a repeated rectangle costs a command but no table entry; a new one
+     * past the limit is dropped
      */
     ASSERT_TRUE(cb_storage_open(&st, 16, 2, 256));
     iui_cmdbuf_wrap(&st.buf, &real, NULL);
@@ -1448,6 +1448,7 @@ static void test_cmdbuf_table_limits(void)
     st.buf.vector_ops->path_stroke(1.f, 2, &st.buf);
     ASSERT_EQ(st.buf.cmd_count, 3u);
     ASSERT_FALSE(iui_cmdbuf_take_overflow(&st.buf));
+
     /* a path that overflows at its second point drops the rest, the stroke
      * included, and the following path starts clean
      */
@@ -1480,8 +1481,8 @@ static void test_cmdbuf_table_limits(void)
     PASS();
 }
 
-/* The recorder offers only what the renderer it wraps offers, so the core
- * takes the same paths
+/* The recorder offers only what the renderer it wraps offers, so the core takes
+ * the same paths
  */
 static void test_cmdbuf_mirrors_capabilities(void)
 {
@@ -1548,8 +1549,8 @@ static void test_cmdbuf_overflow_reaches_status(void)
     PASS();
 }
 
-/* The default capacities hold a small frame (a dialog over a scrim) and
- * report nothing, and the storage they need is what iui_cmdbuf_bytes() says
+/* The default capacities hold a small frame (a dialog over a scrim) and report
+ * nothing, and the storage they need is what iui_cmdbuf_bytes() says
  */
 static void test_cmdbuf_default_capacities(void)
 {
@@ -1587,8 +1588,8 @@ static void test_cmdbuf_default_capacities(void)
 /* Band rendering (iui_raster_ctx_set_band, iui_cmdbuf_replay_bands) */
 
 /* Band storage rows are addressed by screen row minus the band's first row,
- * drawing and clips stop at the band, a short last band is cut, and a bad
- * band is refused.
+ * drawing and clips stop at the band, a short last band is cut, and a bad band
+ * is refused.
  */
 static void test_raster_band_api(void)
 {
@@ -1687,11 +1688,11 @@ static bool band_done(int y0, int rows, void *user)
 
 #define BAND_FRAMES 2u
 
-/* Every scene in ARGB8888 and RGB565: the frame recorded once and replayed
- * band by band, for band heights that divide the screen, that leave a short
- * last band, that are one row and that cover it all, is the same byte for
- * byte as the frame drawn straight into a full framebuffer. The UI runs once
- * per frame whatever the band height.
+/* Every scene in ARGB8888 and RGB565: the frame recorded once and replayed band
+ * by band, for band heights that divide the screen, that leave a short last
+ * band, that are one row and that cover it all, is the same byte for byte as
+ * the frame drawn straight into a full framebuffer. The UI runs once per frame
+ * whatever the band height.
  */
 static void test_band_raster_equality(void)
 {
@@ -1809,8 +1810,8 @@ static void test_band_replay_stops(void)
 
 /* Bitmap font (ports/port-font.h) */
 
-/* A glyph is 5x7 dots of IUI_FONT5X7_DOT pixels in a 6-dot cell; a byte that
- * is not printable ASCII draws '?'; the text is cut by the clip
+/* A glyph is 5x7 dots of IUI_FONT5X7_DOT pixels in a 6-dot cell; a byte that is
+ * not printable ASCII draws '?'; the text is cut by the clip
  */
 static void test_font5x7_draws_and_measures(void)
 {
@@ -1867,8 +1868,8 @@ static void test_font5x7_draws_and_measures(void)
 
 /* The settings fixture at 320x240 with the bitmap font is a few dozen commands
  * (one per string); with the vector font it is thousands and does not fit the
- * 12 KiB of command storage of the Cortex-M4 port. The context is sized for
- * the test configuration, so only the command counts are checked.
+ * 12 KiB of command storage of the Cortex-M4 port. The context is sized for the
+ * test configuration, so only the command counts are checked.
  */
 static void test_fixture_settings_command_storage(void)
 {
@@ -1963,8 +1964,8 @@ static void test_fuzz_raster_fill_rect_extreme_sizes(void)
     PASS();
 }
 
-/* Found by fuzz-raster: a clip with a maximum below its minimum, or outside
- * the band, was stored as given; a drawing distance to it then overflowed
+/* Found by fuzz-raster: a clip with a maximum below its minimum, or outside the
+ * band, was stored as given; a drawing distance to it then overflowed
  */
 static void test_fuzz_raster_inverted_clip(void)
 {
@@ -1992,8 +1993,8 @@ static void test_fuzz_raster_inverted_clip(void)
         ASSERT_EQ(fb[i], 0u);
 
     /* A band far down a very tall screen: nothing is drawn, and the distances
-     * from a shape above it to the band are taken without overflow (which
-     * UBSan reports; the result itself is the same either way)
+     * from a shape above it to the band are taken without overflow (which UBSan
+     * reports; the result itself is the same either way)
      */
     uint32_t row[16] = {0};
     iui_raster_ctx_t tall;

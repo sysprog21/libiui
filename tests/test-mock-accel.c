@@ -2,15 +2,16 @@
  * Mock accelerator
  *
  * A stand-in for a GPU port that uses only the seams of the tree: it takes the
- * frame as a recorded command stream (ports/port-cmd.h), batches the boxes
- * that share state, and draws every batch through a span table installed on
- * its own rasterizer (iui_raster_ctx_t.span_ops). Nothing here is GPU code;
- * the test shows that a port can take over the drawing through those seams
- * and that the framebuffer it produces is the one a direct render produces,
- * for every benchmark scene, in both pixel formats.
+ * frame as a recorded command stream (ports/port-cmd.h), batches the boxes that
+ * share state, and draws every batch through a span table installed on its own
+ * rasterizer (iui_raster_ctx_t.span_ops). Nothing here is GPU code; the test
+ * shows that a port can take over the drawing through those seams and that the
+ * framebuffer it produces is the one a direct render produces, for every
+ * benchmark scene, in both pixel formats.
  */
 
 #include "common.h"
+
 #include "bench-scenes.h"
 #include "port-cmd.h"
 #include "port-sw.h"
@@ -95,8 +96,9 @@ static bool accel_submit(const iui_cmdbuf_t *cb,
 /* Consume one recorded frame in order. A run of boxes with the same clip and
  * the same blend state is one call; a clip that repeats the current one is not
  * a state change and stays inside the run. Everything else goes through one
- * call per primitive, in its place in the stream. Returns false if the target
- * dropped path points.
+ * call per primitive, in its place in the stream.
+ *
+ * Returns false if the target dropped path points.
  */
 static bool accel_consume(const iui_cmdbuf_t *cb,
                           const iui_renderer_t *renderer,
@@ -187,8 +189,9 @@ static iui_context *accel_make_ctx(void **buffer, const iui_config_t *base)
     return ui;
 }
 
-/* One scene in one format. Returns false, with @why set, on the first
- * difference.
+/* One scene in one format.
+ *
+ * Returns false, with @why set, on the first difference.
  */
 static bool accel_run_scene(const bench_scene_t *sc,
                             iui_pixel_format_t format,
@@ -289,8 +292,9 @@ static void test_mock_accel_matches_direct(void)
         iui_pixel_format_t format = f ? IUI_PIXEL_RGB565 : IUI_PIXEL_ARGB8888;
         for (size_t i = 0; i < bench_scene_count(); i++) {
             const bench_scene_t *sc = bench_scene_at(i);
-            /* A scene that opens more windows than the library holds loses
-             * the extra ones, so the two contexts would not agree on a frame
+
+            /* A scene that opens more windows than the library holds loses the
+             * extra ones, so the two contexts would not agree on a frame
              */
             if (sc->windows > IUI_MAX_WINDOWS)
                 continue;
@@ -303,6 +307,7 @@ static void test_mock_accel_matches_direct(void)
                 FAIL("mock accelerator differs from direct render");
                 return;
             }
+
             /* Batching happened: fewer calls than boxes, and every box was
              * drawn
              */
@@ -333,8 +338,8 @@ static void test_mock_accel_matches_direct(void)
     PASS();
 }
 
-/* Batching is visible: a scene of many boxes in one clip takes few calls, and
- * a clip change or a blend change ends the run
+/* Batching is visible: a scene of many boxes in one clip takes few calls, and a
+ * clip change or a blend change ends the run
  */
 static void test_mock_accel_batches(void)
 {

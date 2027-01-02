@@ -13,8 +13,8 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-claim check-syms check-mcu size check-host check-gen \
-              check-help \
-              config defconfig oldconfig savedefconfig gen-md3 indent \
+              check-help check-comments \
+              config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
               ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
@@ -47,19 +47,22 @@ HELP.check-host := Build and run the core-only engine host, and compare its fram
 HELP.size := Report flash and RAM of the Cortex-M4 images against tests/size-budget.txt
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
+HELP.check-comments := Check C, header and shell comments are reflowed (commentflow)
 HELP.config := Edit .config in menuconfig
 HELP.defconfig := Write .config for this machine (emcc: wasm, SDL2, else headless)
 HELP.oldconfig := Update .config after Kconfig changed
 HELP.savedefconfig := Save .config as configs/defconfig
 HELP.gen-md3 := Regenerate the MD3 validation code from the DSL
-HELP.indent := Format the C and Python sources
+HELP.indent := Reflow comments, then format the C and Python sources
+HELP.install-hooks := Link the pre-commit hook (commentflow on staged files)
+HELP.uninstall-hooks := Remove the pre-commit link made by install-hooks
 HELP.fuzz := Fuzz the rasterizer, text editing and frame API with libFuzzer (clang)
 HELP.libiui_test := Build the unit test binary
 HELP.clean := Remove every build tree
 HELP.clean-build := Remove the default build tree
 HELP.distclean := Remove build trees, .config and the Kconfig clone
 HELP.help := Print this list
-HELP.ci-format := CI job: newlines, code formatting, generated files
+HELP.ci-format := CI job: newlines, code formatting, comment reflow, generated files
 HELP.ci-test := CI job: build, make check, profile and install checks
 HELP.ci-headless := CI job: headless tests and exact visual comparison
 HELP.ci-sanitize := CI job: make check under AddressSanitizer and UBSan

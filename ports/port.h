@@ -35,8 +35,8 @@ typedef enum {
 extern "C" {
 #endif
 
-/* Pixel format of the framebuffer the presenting ports (SDL2, WebAssembly)
- * draw into and upload. RGB565 halves its memory; the upload follows it.
+/* Pixel format of the framebuffer the presenting ports (SDL2, WebAssembly) draw
+ * into and upload. RGB565 halves its memory; the upload follows it.
  */
 #ifndef IUI_PORT_SURFACE_FORMAT
 #define IUI_PORT_SURFACE_FORMAT IUI_PIXEL_ARGB8888

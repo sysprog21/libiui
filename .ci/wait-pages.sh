@@ -6,9 +6,10 @@
 # Usage: REPOSITORY=<owner/name> COMMIT=<sha> GH_TOKEN=<token> .ci/wait-pages.sh
 
 set -euo pipefail
-# The automatic pages-build-deployment workflow (Jekyll) runs on
-# every push and renders README.md. Wait for it to finish so our
-# WASM deployment is always the final one.
+
+# The automatic pages-build-deployment workflow (Jekyll) runs on every push and
+# renders README.md. Wait for it to finish so our WASM deployment is always the
+# final one.
 #
 # Filter by commit SHA to wait only for the run from this push.
 sleep 10

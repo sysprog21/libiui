@@ -78,11 +78,11 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint);
 
 /* Framebuffer Access API */
 
-/* Create a port like g_iui_port.init() whose framebuffer rows are
- * @a stride_bytes apart, 0 for packed rows. A stride must be a multiple of 4
- * and at least width * 4, and the buffer it implies must fit in size_t. Bytes
- * past the width * 4 of a row are never written, and screenshots and shared
- * memory carry packed rows.
+/* Create a port like g_iui_port.init() whose framebuffer rows are @a
+ * stride_bytes apart, 0 for packed rows. A stride must be a multiple of 4 and
+ * at least width * 4, and the buffer it implies must fit in size_t. Bytes past
+ * the width * 4 of a row are never written, and screenshots and shared memory
+ * carry packed rows.
  *
  * Returns NULL when the layout is not valid or memory runs out.
  */
@@ -106,14 +106,14 @@ iui_port_ctx *iui_headless_init_format(int width,
 /* Pixel format of the framebuffer; ARGB8888 without one */
 iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx);
 
-/* Bytes between the starts of two framebuffer rows of the raw pointer below,
- * or 0 if framebuffer not enabled.
+/* Bytes between the starts of two framebuffer rows of the raw pointer below, or
+ * 0 if framebuffer not enabled.
  */
 size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx);
 
 /* Get raw framebuffer pointer (ARGB32 format, or RGB565 uint16_t pixels, see
- * iui_headless_get_pixel_format()), rows
- * iui_headless_get_framebuffer_stride() bytes apart
+ * iui_headless_get_pixel_format()), rows iui_headless_get_framebuffer_stride()
+ * bytes apart
  *
  * Returns NULL if framebuffer not enabled.
  */

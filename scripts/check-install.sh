@@ -2,8 +2,8 @@
 # Install the library into a scratch prefix, then build and run a small program
 # against it through pkg-config.
 #
-# Usage: scripts/check-install.sh [make-args...]
-# Needs a .config (run 'make defconfig' first); leaves the source tree alone.
+# Usage: scripts/check-install.sh [make-args...] Needs a .config (run 'make
+# defconfig' first); leaves the source tree alone.
 
 set -eu
 

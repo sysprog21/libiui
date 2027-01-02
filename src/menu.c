@@ -57,9 +57,9 @@ bool ov_menu_begin(iui_context *ctx,
     menu->content_width = 0.f;
 
     /* The background is drawn before the items are known, so use this menu's
-     * height from the previous frame (ov_menu_open() zeroes it), or estimate
-     * ~4 items on the first frame. Keeping it per menu avoids one menu
-     * inheriting another menu's height when they are switched.
+     * height from the previous frame (ov_menu_open() zeroes it), or estimate ~4
+     * items on the first frame. Keeping it per menu avoids one menu inheriting
+     * another menu's height when they are switched.
      */
     float bg_height =
         (menu->height > 0.f)

@@ -116,8 +116,7 @@
 #endif
 #endif
 
-/* Hash index slots of the cache: four per entry keeps the probe sequences
- * short
+/* Hash index slots of the cache: four per entry keeps the probe sequences short
  */
 #define IUI_TEXT_CACHE_INDEX_SIZE (4 * (IUI_TEXT_CACHE_SIZE))
 
@@ -227,12 +226,14 @@ typedef struct {
      * the frames that hold it still.
      */
     bool changed;
+
     /* The user finished a change: once when a drag ends (released over the
      * widget or outside it) and when a track click has moved the thumb to its
      * target, and at once for a click or a key press, which is a change in one
      * step.
      */
     bool committed;
+
     /* The user pressed or clicked the widget, or pressed Enter on it while it
      * had focus, whether or not that changed the value: a press on a slider's
      * thumb or track, a click on the radio button that is already chosen.
@@ -782,9 +783,9 @@ typedef struct {
  * destination surface is not required to be opaque: a renderer composites
  * source-over, ao = sa + da * (1 - sa) and co = (cs * sa + cd * da * (1 - sa))
  * / ao, with co = 0 when ao = 0. A renderer with an opaque target may skip the
- * destination alpha, which reduces to co = cs * sa + cd * (1 - sa). The
- * bundled software port (ports/port-sw.h) does both and matches the formula
- * within 1 LSB per channel.
+ * destination alpha, which reduces to co = cs * sa + cd * (1 - sa). The bundled
+ * software port (ports/port-sw.h) does both and matches the formula within 1
+ * LSB per channel.
  */
 typedef struct {
     void (*draw_box)(iui_rect_t rect,
@@ -852,11 +853,14 @@ typedef struct {
                        float y3,
                        void *user);
     void (*path_stroke)(float width, uint32_t color, void *user);
-    /* Optional: report a path overflow to the core. Return true, and clear the
-     * flag, if path_move/path_line/path_curve dropped a point (the port's path
-     * buffer, IUI_PORT_MAX_PATH_POINTS, was full) since the last call. The core
-     * calls it after every path_stroke; a true result sets
-     * IUI_DETAIL_PATH_POINTS (see iui_get_status()). NULL = never reports.
+
+    /* Optional: report a path overflow to the core.
+     *
+     * Return true, and clear the flag, if path_move/path_line/path_curve
+     * dropped a point (the port's path buffer, IUI_PORT_MAX_PATH_POINTS, was
+     * full) since the last call. The core calls it after every path_stroke; a
+     * true result sets IUI_DETAIL_PATH_POINTS (see iui_get_status()). NULL =
+     * never reports.
      */
     bool (*path_overflowed)(void *user);
 } iui_vector_t;
@@ -868,6 +872,7 @@ typedef struct {
     float font_height;       /* logical font height in pixels */
     /* Text backend when there is no raster pair (renderer contract above) */
     const iui_vector_t *vector;
+
     /* Screen size in pixels, for damage tracking only (iui_damage_add()); 0
      * leaves damage tracking off
      */
@@ -897,6 +902,7 @@ typedef struct iui_renderer_ext {
     uint32_t size;
     uint32_t version;
     uint64_t caps;
+
     /* Optional: report dropped draw work. A renderer that buffers its commands
      * in fixed storage returns true, and clears its flag, if it had to drop a
      * command since the last call. The core calls it at the end of every frame,
@@ -1047,8 +1053,8 @@ typedef enum {
     IUI_INIT_OK = 0,
     IUI_INIT_ERR_CONFIG,   /* NULL/undersized buffer, bad font height, ... */
     IUI_INIT_ERR_MISMATCH, /* client and library capacities differ */
-    /* The renderer cannot draw the library's output (see the renderer
-     * contract above iui_renderer_t)
+    /* The renderer cannot draw the library's output (see the renderer contract
+     * above iui_renderer_t)
      */
     IUI_INIT_ERR_RENDERER,
 } iui_init_result_t;
@@ -1131,8 +1137,10 @@ typedef struct {
  *      so it may be a temporary. NULL restores the defaults: every capability
  *      is inferred from the callbacks again.
  *
- * Each call replaces the capabilities of the previous one. Returns false, and
- * changes nothing, for a NULL @ctx or an @ext whose size is below the header.
+ * Each call replaces the capabilities of the previous one.
+ *
+ * Returns false, and changes nothing, for a NULL @ctx or an @ext whose size is
+ * below the header.
  */
 bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext);
 
@@ -1152,7 +1160,9 @@ iui_status iui_get_status(const iui_context *ctx);
  * since the context was created. With @reset set, the marks restart from zero
  * after being read, so call it between frames. The window table and the text
  * cache only grow, so their marks are their current fill and a reset does not
- * change them. Returns false and writes nothing for NULL arguments.
+ * change them.
+ *
+ * Returns false and writes nothing for NULL arguments.
  */
 bool iui_get_memory_stats(iui_context *ctx,
                           iui_memory_stats_t *out,
@@ -1175,12 +1185,12 @@ typedef enum {
 
 /* One input event; only the members named for its type are read
  *
- * Scroll sign: IUI_INPUT_SCROLL uses the sign of a wheel that turns up and
- * away from the user, as SDL reports it. A positive y scrolls content toward
- * its start (the view moves up); a negative y, a wheel turned down, scrolls
- * toward its end. A positive x scrolls toward the start horizontally (left).
- * A port that reads a device with the opposite sign, such as a browser's
- * deltaY where positive is down, negates it before it calls iui_input().
+ * Scroll sign: IUI_INPUT_SCROLL uses the sign of a wheel that turns up and away
+ * from the user, as SDL reports it. A positive y scrolls content toward its
+ * start (the view moves up); a negative y, a wheel turned down, scrolls toward
+ * its end. A positive x scrolls toward the start horizontally (left). A port
+ * that reads a device with the opposite sign, such as a browser's deltaY where
+ * positive is down, negates it before it calls iui_input().
  */
 typedef struct {
     iui_input_type_t type;
@@ -1230,8 +1240,9 @@ const iui_theme_t *iui_theme_dark(void);
 /* Builds a theme from a seed color (0xAARRGGBB, alpha ignored) by the Material
  * color algorithm: CAM16 hue of the seed, TonalSpot palettes, contrast level 0;
  * @dark selects the dark tones. Every color of @out is opaque. A gray seed has
- * no hue and yields the scheme of hue 0. Returns false, leaving @out alone, if
- * @out is NULL.
+ * no hue and yields the scheme of hue 0.
+ *
+ * Returns false, leaving @out alone, if @out is NULL.
  *
  * Available only when the library is built with CONFIG_FEATURE_DYNAMIC_COLOR
  * (off by default). It costs a few dozen color solves in single-precision
@@ -1319,9 +1330,9 @@ void iui_pop_id(iui_context *ctx);
  *       iui_layout_end(ctx);
  *   }
  *
- * @text is the cell text of a table and is ignored by a box and a grid, so
- * pass NULL there. An empty rect comes back when nothing is open, a box has no
- * child left, or a table cell has no text.
+ * @text is the cell text of a table and is ignored by a box and a grid, so pass
+ * NULL there. An empty rect comes back when nothing is open, a box has no child
+ * left, or a table cell has no text.
  */
 bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts);
 iui_rect_t iui_layout_next(iui_context *ctx, const char *text, ...);
@@ -1454,9 +1465,9 @@ iui_value_result iui_range_slider(iui_context *ctx,
  * @label: text displayed next to the checkbox
  * @checked: pointer to the boolean state
  *
- * Returns an iui_value_result: a click, or Enter while focused, flips the
- * state and reports changed, committed and activated together. Draws nothing
- * and reports nothing when @label or @checked is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, flips the state
+ * and reports changed, committed and activated together. Draws nothing and
+ * reports nothing when @label or @checked is NULL.
  */
 iui_value_result iui_checkbox(iui_context *ctx,
                               const char *label,
@@ -1755,9 +1766,9 @@ typedef struct {
 void iui_overlay_open(iui_context *ctx, const iui_overlay_opts_t *o);
 
 /* Dismiss the overlay and reset its state. The modal it holds is released by
- * the next begin, or at the end of the next frame if it is no longer drawn.
- * For MODAL, closes the user modal being drawn, or else the topmost user
- * modal, together with any overlay opened inside it.
+ * the next begin, or at the end of the next frame if it is no longer drawn. For
+ * MODAL, closes the user modal being drawn, or else the topmost user modal,
+ * together with any overlay opened inside it.
  */
 void iui_overlay_close(iui_context *ctx, const iui_overlay_opts_t *o);
 
@@ -2213,9 +2224,9 @@ iui_textfield_result iui_textfield(iui_context *ctx,
  *
  * @value: the on/off state, flipped when the switch is toggled
  *
- * Returns an iui_value_result: a click, or Enter while focused, flips the
- * state and reports changed, committed and activated together. Draws nothing
- * and reports nothing when @label or @value is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, flips the state
+ * and reports changed, committed and activated together. Draws nothing and
+ * reports nothing when @label or @value is NULL.
  */
 iui_value_result iui_switch(iui_context *ctx,
                             const char *label,
@@ -2487,8 +2498,8 @@ void iui_list_divider(iui_context *ctx);
  *   IUI_NAV_DRAWER       iui_nav_drawer_state      height
  *   IUI_NAV_BOTTOM_APP_BAR  iui_bottom_app_bar_state  width
  *
- * Reference: https://m3.material.io/components/navigation-rail,
- * navigation-bar, navigation-drawer and bottom-app-bar
+ * Reference: https://m3.material.io/components/navigation-rail, navigation-bar,
+ * navigation-drawer and bottom-app-bar
  *
  * Usage:
  *   static iui_nav_rail_state rail = {0};
@@ -2531,6 +2542,7 @@ typedef enum {
      * bar mark the one whose index is the state's selected item.
      */
     IUI_NAV_ITEM_DESTINATION,
+
     /* A FAB. The rail keeps room for it above the items (16dp + FAB + 16dp)
      * whether or not it is drawn, so the items do not move when a FAB comes or
      * goes; the bottom app bar draws it at the right.
@@ -2544,19 +2556,24 @@ typedef struct {
     iui_nav_item_type_t type;
     const char *icon;        /* icon name (from icon set) */
     const char *label;       /* text label, below the icon or beside it when the
-                              * rail is expanded; unused by the bottom app bar */
+                              * rail is expanded; unused by the bottom app bar
+                              */
     int index;               /* item index for selection tracking */
     iui_fab_size_t fab_size; /* FAB in the bottom app bar */
 } iui_nav_item_t;
 
-/* Begin a navigation component. Returns true if it should be rendered; only a
- * drawer returns false, when it is neither open nor animating. Then skip its
- * items and do not call iui_nav_end().
+/* Begin a navigation component.
+ *
+ * Returns true if it should be rendered; only a drawer returns false, when it
+ * is neither open nor animating. Then skip its items and do not call
+ * iui_nav_end().
  */
 bool iui_nav_begin(iui_context *ctx, const iui_nav_opts_t *nav);
 
-/* Add an item. Returns true if it was clicked; dividers are not interactive.
- * An item type that the kind does not have is ignored and returns false.
+/* Add an item.
+ *
+ * Returns true if it was clicked; dividers are not interactive. An item type
+ * that the kind does not have is ignored and returns false.
  */
 bool iui_nav_item(iui_context *ctx,
                   const iui_nav_opts_t *nav,
@@ -2680,7 +2697,7 @@ typedef struct {
  *                                                   .trailing_text =
  * "Ctrl+N"})) handle_new(); iui_overlay_item(ctx, &o, &(iui_overlay_item_t)
  * {.is_divider = true}); if (iui_overlay_item(ctx, &o, &(iui_overlay_item_t)
- * {.text = "Exit"})) handle_exit(); iui_overlay_end(ctx, &o);  // handles
+ * {.text = "Exit"})) handle_exit(); iui_overlay_end(ctx, &o); // handles
  * outside-click-to-close
  *   }
  */
@@ -2693,10 +2710,10 @@ typedef struct {
  * 280dp to 560dp by default). Uses modal blocking internally and elevation_3
  * shadow
  *
- * Open it with a title, a message and semicolon-separated button labels
- * ("OK", "Yes;No", "Save;Discard;Cancel"). Its begin call returns the clicked
- * button index (0-N), or -1 if no button was clicked yet; close the dialog
- * after handling the click.
+ * Open it with a title, a message and semicolon-separated button labels ("OK",
+ * "Yes;No", "Save;Discard;Cancel"). Its begin call returns the clicked button
+ * index (0-N), or -1 if no button was clicked yet; close the dialog after
+ * handling the click.
  *
  * Usage:
  *   static iui_dialog_state dialog = {0};
@@ -3282,7 +3299,8 @@ typedef enum {
     IUI_A11Y_EVENT_FOCUS, /* keyboard focus moved to widget: bounds */
     IUI_A11Y_EVENT_STATE, /* widget state changed: old_state, new_state */
     IUI_A11Y_EVENT_VALUE, /* slider/progress value changed: old_value,
-                           * new_value */
+                           * new_value
+                           */
 } iui_a11y_event_type_t;
 
 /* One notification; only the members named for its type are read */
@@ -3315,14 +3333,13 @@ int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size);
 /* Ink-Bounds Tracking
  *
  * Tracks the union bounding box of all draw calls within a frame, each limited
- * to the clip rect active when it was issued (so never negative). The box is
- * an estimate of where this frame drew, not a safe region to blit: it does not
- * include pixels that an earlier frame drew and this frame no longer covers
- * (a closed dialog, a shorter list), nor anything the port clears outside it.
+ * to the clip rect active when it was issued (so never negative). The box is an
+ * estimate of where this frame drew, not a safe region to blit: it does not
+ * include pixels that an earlier frame drew and this frame no longer covers (a
+ * closed dialog, a shorter list), nor anything the port clears outside it.
  * Flushing only this box can leave stale pixels on the display. A display with
- * two pages also needs the previous frame's box. Use it as a hint, and keep
- * the union with earlier regions or flush the full frame when exactness
- * matters.
+ * two pages also needs the previous frame's box. Use it as a hint, and keep the
+ * union with earlier regions or flush the full frame when exactness matters.
  */
 void iui_ink_bounds_enable(iui_context *ctx, bool enable);
 
@@ -3335,12 +3352,12 @@ bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
  *
  * The list of screen regions the application must flush, kept by the
  * application's own calls: the library does not find damage by itself. Mark
- * what changes outside the widgets' own drawing, and for a widget that moves
- * or goes away mark both its old and its new extent: the library cannot know
- * where it drew before. Rectangles are rounded outward to whole pixels and
- * clipped to iui_config_t.screen_w x screen_h; the first frame is full damage
- * (the table starts with the whole screen). A display with two pages needs the
- * damage of this frame and of the two before it, as for the ink bounds.
+ * what changes outside the widgets' own drawing, and for a widget that moves or
+ * goes away mark both its old and its new extent: the library cannot know where
+ * it drew before. Rectangles are rounded outward to whole pixels and clipped to
+ * iui_config_t.screen_w x screen_h; the first frame is full damage (the table
+ * starts with the whole screen). A display with two pages needs the damage of
+ * this frame and of the two before it, as for the ink bounds.
  *
  * Available only when the library is built with CONFIG_FEATURE_DAMAGE (off by
  * default). Nothing here fails: past IUI_MAX_DAMAGE_RECTS rectangles, a new one

@@ -15,8 +15,10 @@
 
 #define CULL_ROW_VIEW 400.f /* scroll view height: a few rows of the list */
 
-/* One frame: a window with a scroll region of @a rows list items, at the
- * offset of @a scroll. Returns the callbacks made (boxes plus text).
+/* One frame: a window with a scroll region of @a rows list items, at the offset
+ * of @a scroll.
+ *
+ * Returns the callbacks made (boxes plus text).
  */
 static int cull_list_frame(iui_context *ctx, iui_scroll_state *scroll, int rows)
 {
@@ -157,6 +159,7 @@ static void test_cull_hidden_and_empty_clips(void)
     /* A clip over the drawing keeps it all */
     iui_rect_t shown = {0, 0, 400, 300};
     ASSERT_EQ(cull_clip_calls(shown, true), cull_clip_calls(shown, false));
+
     /* A clip over part of it keeps what touches it: the line and the circle,
      * not the arc beyond it (the counters are those of the last frame)
      */
@@ -171,8 +174,8 @@ static void test_cull_hidden_and_empty_clips(void)
     PASS();
 }
 
-/* One frame of a busy window, part of it outside the screen and a scroll
- * region inside it, drawn into @a port with culling on or off
+/* One frame of a busy window, part of it outside the screen and a scroll region
+ * inside it, drawn into @a port with culling on or off
  */
 static void cull_frame(iui_port_ctx *port, int frame, bool cull)
 {

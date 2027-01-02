@@ -22,12 +22,12 @@
  *   one input that is rejected: the widget does nothing and draws nothing.
  *
  * Oracle. After every call, and for every input: the buffer is terminated
- * inside its size and nothing is written past it (it is a heap block of
- * exactly that size, so AddressSanitizer sees the write); the cursor and the
- * selection satisfy cursor <= len and selection_start <= selection_end <= len,
- * on unit boundaries; a buffer that was valid UTF-8 is still valid; the text
- * changes only when value_changed says so, and never in a read-only or
- * disabled field or when nothing has the focus.
+ * inside its size and nothing is written past it (it is a heap block of exactly
+ * that size, so AddressSanitizer sees the write); the cursor and the selection
+ * satisfy cursor <= len and selection_start <= selection_end <= len, on unit
+ * boundaries; a buffer that was valid UTF-8 is still valid; the text changes
+ * only when value_changed says so, and never in a read-only or disabled field
+ * or when nothing has the focus.
  */
 
 #include <stdio.h>
@@ -190,8 +190,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
     if (!ctx)
         abort();
 
-    /* The caller-owned state starts anywhere: the API lets the caller move
-     * the caret by writing it
+    /* The caller-owned state starts anywhere: the API lets the caller move the
+     * caret by writing it
      */
     iui_edit_state state;
     memset(&state, 0, sizeof(state));
@@ -257,8 +257,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
             iui_end_window(ctx);
 
             bool differs = memcmp(before, buffer, size) != 0;
-            /* A typed character and a Backspace in one frame leave the text
-             * as it was yet report a change, so only this direction holds
+
+            /* A typed character and a Backspace in one frame leave the text as
+             * it was yet report a change, so only this direction holds
              */
             if (differs && !changed)
                 fail("the text changed without value_changed");
@@ -266,6 +267,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
                 ((!search && (read_only || disabled || !has_focus)) ||
                  !terminated))
                 fail("a field that cannot edit changed the text");
+
             /* A search bar snaps the caret it is given only while it edits;
              * before that the caller's value is only clamped for drawing
              */

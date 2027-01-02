@@ -75,8 +75,8 @@ static iui_port_ctx *sdl2_init(int width, int height, const char *title)
         return NULL;
     }
 
-    /* Only the upload and the copy to the window are left to the renderer, so
-     * a software one (a display without acceleration) is as good
+    /* Only the upload and the copy to the window are left to the renderer, so a
+     * software one (a display without acceleration) is as good
      */
     SDL_Renderer *renderer = SDL_CreateRenderer(
         window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -193,8 +193,8 @@ static void sdl2_configure(iui_port_ctx *ctx)
 
     sdl2_update_scale(ctx);
 
-    /* Renderer and vector callbacks draw on the surface, which is the user
-     * data of both
+    /* Renderer and vector callbacks draw on the surface, which is the user data
+     * of both
      */
     iui_sw_surface_bind(&ctx->surface, &ctx->render_ops, &ctx->vector_ops);
 }
@@ -316,8 +316,8 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
 
         case SDL_MOUSEWHEEL:
-            /* Accumulate scroll deltas in IUI_PORT_WHEEL_STEP units per step;
-             * a fractional step (a trackpad) counts as such. SDL's y is the
+            /* Accumulate scroll deltas in IUI_PORT_WHEEL_STEP units per step; a
+             * fractional step (a trackpad) counts as such. SDL's y is the
              * library's sign.
              */
             {
@@ -326,8 +326,9 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
 #else
                 float wx = (float) event.wheel.x, wy = (float) event.wheel.y;
 #endif
-                /* SDL's x is positive to the right, the library's to the
-                 * left; a flipped (natural) device reverses both axes.
+
+                /* SDL's x is positive to the right, the library's to the left;
+                 * a flipped (natural) device reverses both axes.
                  */
                 float dir = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
                                 ? -1.f

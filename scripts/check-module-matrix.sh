@@ -4,10 +4,10 @@
 # archive does not define: a module may call only the core and the modules its
 # entry in mk/modules.mk lists as needs.
 #
-# Disabling a module also disables the modules that need it. Only the library
-# is built: the unit tests exercise every module and need them all.
+# Disabling a module also disables the modules that need it. Only the library is
+# built: the unit tests exercise every module and need them all.
 #
-# Usage: scripts/check-module-matrix.sh [make-args...]   (default: -j<cpus>)
+# Usage: scripts/check-module-matrix.sh [make-args...] (default: -j<cpus>)
 # Builds in a scratch directory and leaves .config and the source tree alone.
 
 set -eu
@@ -56,8 +56,9 @@ build() { # build <label> <module>...: the library without the modules
 	dir=$tmp/build-$(echo "$label" | tr -c 'A-Za-z0-9\n' '-')
 	# shellcheck disable=SC2086
 	make O="$dir" TEST_DEFCONFIG="$tmp/defconfig" $MAKE_ARGS "$dir/test/libiui.a" >/dev/null
-	# External symbols, one "U name" per undefined and "addr T name" per
-	# defined one; Mach-O puts an underscore in front of each name.
+
+	# External symbols, one "U name" per undefined and "addr T name" per defined
+	# one; Mach-O puts an underscore in front of each name.
 	nm -g "$dir/test/libiui.a" >"$tmp/nm"
 	missing=$(sed 's/ _/ /' "$tmp/nm" | awk '
 		NF == 2 && $1 == "U" && $2 ~ /^iui_/ { used[$2] = 1 }

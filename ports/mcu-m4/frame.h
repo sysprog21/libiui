@@ -1,13 +1,14 @@
 /*
- * What the firmware and the host reference both draw: the settings fixture on
- * a 320x240 RGB565 panel with the 5x7 bitmap font. Both render the same number
- * of frames in a fresh context, so the frame they end with is the same.
+ * What the firmware and the host reference both draw: the settings fixture on a
+ * 320x240 RGB565 panel with the 5x7 bitmap font. Both render the same number of
+ * frames in a fresh context, so the frame they end with is the same.
  */
 
 #ifndef MCU_FRAME_H
 #define MCU_FRAME_H
 
 #include "iui_config.h"
+
 #include "iui.h"
 #include "port-font.h"
 #include "port-sw.h"
@@ -15,6 +16,7 @@
 #define MCU_SCREEN_W 320
 #define MCU_SCREEN_H 240
 #define MCU_BG_COLOR 0xFF000000u
+
 /* Frames per run: the first is the cold one (empty text cache), the last is
  * captured. The timing percentiles are taken over all of them.
  */

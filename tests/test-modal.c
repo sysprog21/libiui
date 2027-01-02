@@ -2735,6 +2735,7 @@ static overlay_click overlay_click_at(iui_context *ctx,
                                       bool deferred)
 {
     overlay_click c;
+
     /* Each click is on its own "under" window: forget the earlier ones, so the
      * windows table (IUI_MAX_WINDOWS may be 2) never fills
      */

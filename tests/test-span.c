@@ -391,8 +391,9 @@ static void test_span_capsule_exact(void)
                 ref[y * SPAN_W + x] = iui_blend_aa(0xFF203040, 0xFFE0A030, cov);
         }
     }
-    /* The projection differs in the last bit from the incremental one, so
-     * allow one step in a channel on the edge; the solid core is exact
+
+    /* The projection differs in the last bit from the incremental one, so allow
+     * one step in a channel on the edge; the solid core is exact
      */
     int worst = 0, core = 0;
     for (int i = 0; i < SPAN_W * SPAN_H; i++) {

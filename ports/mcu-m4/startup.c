@@ -28,9 +28,9 @@ static void fault_handler(void)
     semihost_exit(3);
 }
 
-__attribute__((section(".vectors"), used)) static void (*const vectors[16])(
-    void) = {
-    (void (*)(void)) & _estack, /* initial stack pointer */
+__attribute__((section(".vectors"),
+               used)) static void (*const vectors[16])(void) = {
+    (void (*)(void)) &_estack, /* initial stack pointer */
     Reset_Handler,
     fault_handler, /* NMI */
     fault_handler, /* HardFault */

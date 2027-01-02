@@ -3,17 +3,18 @@
  *
  * Linked into the host, these definitions replace the C library's allocator
  * entry points: the first call aborts, so a host that runs to the end never
- * called them (the library and the host use static storage). It does not
- * catch an allocation made some other way, such as by mmap. The program must
- * not use stdio.
+ * called them (the library and the host use static storage). It does not catch
+ * an allocation made some other way, such as by mmap. The program must not use
+ * stdio.
  */
 
 #include <stddef.h>
 #include <stdlib.h>
 #include <unistd.h>
 
-/* The definitions below replace library functions, which the C99 headers do
- * not declare (posix_memalign, aligned_alloc), so they have no prototype. */
+/* The definitions below replace library functions, which the C99 headers do not
+ * declare (posix_memalign, aligned_alloc), so they have no prototype.
+ */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 
 static void trap(void)

@@ -40,8 +40,8 @@ if [ "${#staged[@]}" -gt 0 ]; then
 	1) failed=1 ;;
 	2) echo "note: commentflow unavailable; CI will check it" >&2 ;;
 
-	# Anything else is the checker dying rather than declining, and a signal
-	# is not a verdict on the tree: block instead of waving it on.
+	# Anything else is the checker dying rather than declining, and a signal is
+	# not a verdict on the tree: block instead of waving it on.
 	*)
 		echo "error: commentflow exited with status $status" >&2
 		failed=1

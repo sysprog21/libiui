@@ -3,9 +3,9 @@
  *
  * Every event enters as an SDL event pushed to the queue that sdl2.c polls, so
  * its own translation (buttons, key codes, text input, the wheel) is what runs.
- * The port is included to read its framebuffer before it is uploaded. The
- * dummy video driver is used unless SDL_VIDEODRIVER says otherwise, so no
- * display is needed.
+ * The port is included to read its framebuffer before it is uploaded. The dummy
+ * video driver is used unless SDL_VIDEODRIVER says otherwise, so no display is
+ * needed.
  *
  * Only built with REPLAY_SDL2 (scripts/check-parity.py), which also links SDL:
  * the other builds that compile every test source have no SDL headers.
