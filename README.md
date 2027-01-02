@@ -143,6 +143,7 @@ make help                  # goals, profiles and presets
 make O=/tmp/out all        # build in another directory
 make V=1 all               # show the compiler command lines
 make PROFILE=asan check    # run a goal on another profile
+make PROFILE=tiny all      # the library and example with the tiny preset's capacities
 ```
 
 Each profile builds in its own tree under `O` (default `.build`). Build speed
@@ -348,7 +349,7 @@ make check-md3            # docs/md3-coverage.md agrees with the header, spec, g
 
 To run the tests under AddressSanitizer and UBSan, run
 `make PROFILE=asan check`.
-Each profile (`default`, `test`, `bench`, `asan`, `fuzz`) builds in its own tree,
+Each profile (`default`, `tiny`, `test`, `bench`, `asan`, `fuzz`) builds in its own tree,
 `.build/<profile>`, with its own generated `iui_config.h`. The test profiles use
 an all-modules configuration (`configs/test_defconfig`) and never read or modify
 `.config`; `make check bench` builds both without one affecting the other.

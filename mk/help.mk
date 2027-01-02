@@ -14,7 +14,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-wasm-browser check-wasm wasm-replay \
               wasm-browser check-claim check-syms check-mcu size size-cost mcu-replay check-host check-gen \
-              check-help check-cc-stamp check-comments \
+              check-help check-cc-stamp check-comments check-presets \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
@@ -45,6 +45,7 @@ HELP.check-wasm := Replay the scenes on WebAssembly under node and check the exa
 HELP.check-wasm-browser := Present the WebAssembly port in a headless Chromium and compare the canvas with headless (skipped without emcc, node or Playwright; BROWSER_REQUIRE=1 fails)
 HELP.wasm-browser := Build the programs the browser check loads, the replay program and the example (needs emcc)
 HELP.wasm-replay := Build the replay programs for the WebAssembly port, ARGB8888 and RGB565 (needs emcc)
+HELP.check-presets := Run the unit suite on the tiny and desktop capacity presets (CHECK_PRESETS=... selects others)
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
 HELP.check-mcu := Run the settings fixture on a Cortex-M4 in QEMU and check its budgets
@@ -85,6 +86,7 @@ HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU, size gate and r
 HELP.ci-fuzz := CI job: each fuzz harness for 60 seconds (needs clang)
 
 PROFILE_HELP.default := Library and example, from .config
+PROFILE_HELP.tiny := Library and example with the tiny preset capacities (PROFILE=tiny all)
 PROFILE_HELP.test := Unit tests, with every module on
 PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan

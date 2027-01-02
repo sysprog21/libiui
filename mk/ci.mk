@@ -28,11 +28,12 @@ ci-format:
 	$(MAKE) check-comments
 	$(MAKE) check-gen
 
-# Build the default profile and run every check on it
+# Build the default profile and run every check on it. The presets have a job
+# of their own (ci-preset), so check skips them here.
 ci-test:
 	@$(CI_CONFIG)
 	$(CI_MAKE) all
-	$(CI_MAKE) check
+	$(CI_MAKE) check CHECK_PRESETS=
 	$(CI_MAKE) check-host
 	sh scripts/check-profiles.sh -j$(CI_JOBS)
 	sh scripts/check-install.sh
@@ -45,7 +46,7 @@ ci-headless:
 
 # The same checks under AddressSanitizer and UBSan, with the asan profile
 ci-sanitize:
-	$(CI_MAKE) PROFILE=asan check
+	$(CI_MAKE) PROFILE=asan check CHECK_PRESETS=
 
 # The library with each module off alone and with none
 ci-modules:

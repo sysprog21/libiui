@@ -19,7 +19,7 @@ SYSROOT ?=
 # automatically switch to emcc.
 
 ifeq ($(CONFIG_PORT_WASM),y)
-    ifeq ($(origin CC),default)
+    ifneq ($(filter default undefined,$(origin CC)),)
         # Check if emcc is available
         EMCC_PATH := $(shell which emcc 2>/dev/null)
         ifneq ($(EMCC_PATH),)
@@ -35,10 +35,10 @@ endif
 include mk/mcu-toolchain.mk
 MCU_CROSS ?= arm-none-eabi-
 ifeq ($(KIND),mcu)
-    ifeq ($(origin CC),default)
+    ifneq ($(filter default undefined,$(origin CC)),)
         CC := $(MCU_CROSS)gcc
     endif
-    ifeq ($(origin AR),default)
+    ifneq ($(filter default undefined,$(origin AR)),)
         AR := $(MCU_CROSS)ar
     endif
 endif
@@ -46,11 +46,13 @@ endif
 # Set defaults and apply CROSS_COMPILE prefix if not user-specified.
 # Use ifeq/endif instead of ?= because --no-builtin-variables (set in common.mk)
 # affects recipe execution but not parsing. With ?=, the builtin CC=cc is seen
-# during parsing (so ?= does nothing), but at runtime the builtin is gone.
-ifeq ($(origin CC),default)
+# during parsing (so ?= does nothing), but at runtime the builtin is gone. A make
+# started from a recipe of another make (check-presets) inherits the option and
+# never has the builtin: its origin is then undefined.
+ifneq ($(filter default undefined,$(origin CC)),)
     CC := $(CROSS_COMPILE)cc
 endif
-ifeq ($(origin AR),default)
+ifneq ($(filter default undefined,$(origin AR)),)
     AR := $(CROSS_COMPILE)ar
 endif
 

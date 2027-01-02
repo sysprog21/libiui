@@ -87,7 +87,11 @@ shipped layout (`sizeof(iui_context)`, runtime validation off):
 Load a preset with
 `python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig configs/tiny_defconfig`
 followed by `tools/kconfig/genconfig.py`, and run the unit suite against one
-with `scripts/check-preset.sh tiny` (`make check` itself runs the default).
+with `scripts/check-preset.sh tiny`. `make check` runs it on `tiny` and on
+`desktop` (`make check-presets`; `CHECK_PRESETS=` names others) besides the
+default test profile; only the unit suite, since the headless and visual suites
+build clients with the default capacities. `make check` also runs
+`scripts/check-claim.sh` and `scripts/check-syms.sh`.
 
 Savings against the previous layout, in bytes of the default context:
 

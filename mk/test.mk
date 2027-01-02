@@ -163,10 +163,23 @@ check-syms:
 check-cc-stamp:
 	@sh scripts/check-cc-stamp.sh
 
+# The unit suite on the smallest and on the default-size capacity presets, each
+# in its own tree (scripts/check-preset.sh). The '+' lets each build share the
+# job slots of a parallel make.
+CHECK_PRESETS ?= tiny desktop
+check-preset-targets := $(addprefix check-preset-,$(CHECK_PRESETS))
+check-presets: $(check-preset-targets)
+
+# The per-preset goals belong to check-presets: give that one, not these
+ifneq ($(strip $(CHECK_PRESETS)),)
+$(check-preset-targets): check-preset-%:
+	+@sh scripts/check-preset.sh $*
+endif
+
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs check-md3 \
        check-modules check-claim check-syms check-help check-cc-stamp check-parity \
-       check-wasm-glue
+       check-wasm-glue check-presets
 	@echo ""
 	@echo "=== All tests passed ==="
 
@@ -174,4 +187,4 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
         check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue \
-        size-cost
+        size-cost check-presets $(check-preset-targets)

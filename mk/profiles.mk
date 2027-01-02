@@ -16,9 +16,10 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default test bench asan mcu fuzz host wasm
+PROFILES := default tiny test bench asan mcu fuzz host wasm
 
 PROFILE_KIND.default := lib
+PROFILE_KIND.tiny := lib
 PROFILE_KIND.test := test
 PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
@@ -31,6 +32,9 @@ PROFILE_KIND.wasm := wasm
 # configuration (see scripts/check-preset.sh).
 TEST_DEFCONFIG ?= configs/test_defconfig
 PROFILE_DEFCONFIG.test := $(TEST_DEFCONFIG)
+# The tiny profile is the library and example with the capacities of the tiny
+# preset, for the host compiler: 'make PROFILE=tiny all'
+PROFILE_DEFCONFIG.tiny := configs/tiny_defconfig
 PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
 # The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk);
@@ -46,6 +50,7 @@ PROFILE_DEFCONFIG.wasm := configs/wasm_defconfig
 # The tests track rendered dimensions; the benchmark would time that tracking.
 # IUI_TEST_HOOKS adds switches the tests flip (drawing what the clip hides).
 PROFILE_CFLAGS.default :=
+PROFILE_CFLAGS.tiny :=
 PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS
 PROFILE_CFLAGS.bench :=
 PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS \
@@ -59,10 +64,11 @@ PROFILE_CFLAGS.fuzz :=
 PROFILE_CFLAGS.wasm :=
 
 PROFILE_GOALS.default :=
+PROFILE_GOALS.tiny :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-visual-tolerant golden-update check-dead \
                       check-capacity check-api check-docs check-md3 check-modules \
-                      check-module-matrix check-claim check-syms check-help check-cc-stamp \
+                      check-module-matrix check-claim check-syms check-help check-cc-stamp check-presets \
                       check-parity check-wasm-glue check-wasm-browser size-cost libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
