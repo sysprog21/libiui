@@ -1821,6 +1821,8 @@ static void test_cmdbuf_path_fill_equality(void)
         iui_vector_t dv = {0}, rv = {0};
         iui_sw_surface_bind(&direct, &dr, &dv);
         iui_sw_surface_bind(&replay, &rr, &rv);
+        dv.path_fill = rv.path_fill =
+            iui_sw_path_fill; /* a build may omit it */
         iui_sw_surface_begin(&direct, 0xFF101820u);
         iui_sw_surface_begin(&replay, 0xFF101820u);
 

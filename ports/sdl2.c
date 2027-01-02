@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <iui_config.h>
 #include "iui.h"
 #include "port-sw.h"
 #include "port.h"

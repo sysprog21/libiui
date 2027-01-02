@@ -305,6 +305,16 @@ config FEATURE_TYPOGRAPHY
       Maps to consistent font sizes across the application.
       Draws every role at the default text size when disabled.
 
+config FEATURE_LOADING_CONTOURS
+    bool "Loading indicator contour morph"
+    default y
+    help
+      The loading indicator morphs through the seven contours of the
+      Material 3 catalog, filled as cubic paths, when the renderer's
+      iui_vector_t has path_fill. Disable to draw its lobed-disc forms
+      only, and to drop the table of cubic outlines from flash.
+      The cost is measured in docs/config.md.
+
 config FEATURE_PRINTF
     bool "printf-style text formatting from the C library"
     default y

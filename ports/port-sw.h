@@ -2103,6 +2103,21 @@ static inline bool iui_sw_path_overflowed(void *user)
     return iui_path_take_overflow(&((iui_sw_surface_t *) user)->path);
 }
 
+/* Whether iui_sw_surface_bind() sets path_fill. The only user in the library is
+ * the loading indicator's contour morph, so a build that configures it away
+ * (CONFIG_FEATURE_LOADING_CONTOURS off) links no fill: binding refers to it, so
+ * it would be linked though never called, about 0.8 KB in the Cortex-M4 replay
+ * image. A port may define it. Include iui_config.h first, so the build's
+ * choice is seen.
+ */
+#ifndef IUI_PORT_PATH_FILL
+#if defined(CONFIG_CONFIGURED) && !defined(CONFIG_FEATURE_LOADING_CONTOURS)
+#define IUI_PORT_PATH_FILL 0
+#else
+#define IUI_PORT_PATH_FILL 1
+#endif
+#endif
+
 /* Fill in the callbacks that draw on @a s; the text callbacks stay NULL, so the
  * vector font is used
  */
@@ -2123,7 +2138,11 @@ static inline void iui_sw_surface_bind(iui_sw_surface_t *s,
     vector_ops->path_line = iui_sw_path_line;
     vector_ops->path_curve = iui_sw_path_curve;
     vector_ops->path_stroke = iui_sw_path_stroke;
+#if IUI_PORT_PATH_FILL
     vector_ops->path_fill = iui_sw_path_fill;
+#else
+    vector_ops->path_fill = NULL;
+#endif
     vector_ops->path_overflowed = iui_sw_path_overflowed;
 }
 

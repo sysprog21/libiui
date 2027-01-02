@@ -62,6 +62,7 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 | `CONFIG_FEATURE_ANIMATION` | bool | `y` |  |  | Material 3 motion system implementation. |
 | `CONFIG_FEATURE_SHADOWS` | bool | `y` |  |  | Material 3 elevation system (0-5 levels). |
 | `CONFIG_FEATURE_TYPOGRAPHY` | bool | `y` |  |  | Material 3 type scale with semantic sizing. |
+| `CONFIG_FEATURE_LOADING_CONTOURS` | bool | `y` |  |  | The loading indicator morphs through the seven contours of the Material 3 catalog, filled as cubic paths, when the renderer's iui_vector_t has path_fill. |
 | `CONFIG_FEATURE_PRINTF` | bool | `y` |  |  | Format iui_text(), table cells and slider values with the C library's vsnprintf(): every conversion, exact for any double. |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | bool | `n` |  |  | iui_theme_from_seed(): a complete theme from one seed color, by the Material color algorithm (HCT, TonalSpot scheme, contrast level 0), computed with single-precision float and libm (powf, atan2f). |
 | `CONFIG_FEATURE_DAMAGE` | bool | `n` |  |  | iui_damage_add() and iui_damage_get(): the screen regions the application marks as changed, in a table of IUI_MAX_DAMAGE_RECTS (default 8) rectangles that merge when it fills. |
@@ -129,6 +130,7 @@ a preset and prints `sizeof(iui_context)` of that test build (see
 | `CONFIG_FEATURE_ANIMATION` | `y` | `y` | `y` | `y` | - | - | `n` | - | `y` | - |
 | `CONFIG_FEATURE_SHADOWS` | `y` | `y` | `y` | `y` | - | - | - | `n` | `y` | - |
 | `CONFIG_FEATURE_TYPOGRAPHY` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_FEATURE_LOADING_CONTOURS` | `y` | `y` | `y` | `y` | - | - | - | - | `n` | - |
 | `CONFIG_FEATURE_PRINTF` | `y` | `y` | `n` | `y` | - | - | - | - | `n` | - |
 | `CONFIG_FEATURE_RENDER_BUFFERED` | `n` | - | - | `n` | - | - | - | - | `y` | - |
 | `CONFIG_FEATURE_FOCUS` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
@@ -481,6 +483,7 @@ The whole library: text 78441, data 0, bss 1, context 4920 bytes.
 | `CONFIG_FEATURE_ANIMATION` | y | 468 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_SHADOWS` | y | 546 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_TYPOGRAPHY` | y | 92 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_LOADING_CONTOURS` | n | 6915 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_PRINTF` | n | 12 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | n | 3246 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DAMAGE` | n | 1142 | 0 | 0 | 136 |

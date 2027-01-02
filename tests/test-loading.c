@@ -5,6 +5,7 @@
  */
 
 #include "common.h"
+#include "port-sw.h"
 
 /* Circles drawn by the last frame: the bounds of all of them, and the fill
  * color of the last
@@ -142,6 +143,169 @@ static void test_loading_boxes(void)
     PASS();
 }
 
+#ifdef CONFIG_FEATURE_LOADING_CONTOURS
+/* What the last frame's contour did: the cubics and fills, and how far its
+ * points reach from the center of the cell
+ */
+static struct {
+    int moves, curves, fills, others;
+    uint32_t color;
+    float cx, cy, reach;
+} g_contour;
+
+static void note_point(float x, float y)
+{
+    g_contour.reach =
+        fmaxf(g_contour.reach, hypotf(x - g_contour.cx, y - g_contour.cy));
+}
+
+static void contour_move(float x, float y, void *user)
+{
+    (void) user;
+    g_contour.moves++;
+    note_point(x, y);
+}
+
+static void contour_curve(float x1,
+                          float y1,
+                          float x2,
+                          float y2,
+                          float x3,
+                          float y3,
+                          void *user)
+{
+    (void) user;
+    g_contour.curves++;
+    note_point(x3, y3);
+    (void) x1, (void) y1, (void) x2, (void) y2;
+}
+
+static void contour_fill(uint32_t color, void *user)
+{
+    (void) user;
+    g_contour.fills++;
+    g_contour.color = color;
+}
+
+static void contour_line(float x, float y, void *user)
+{
+    (void) x, (void) y, (void) user;
+    g_contour.others++;
+}
+
+static void contour_stroke(float width, uint32_t color, void *user)
+{
+    (void) width, (void) color, (void) user;
+    g_contour.others++;
+}
+
+/* One frame of @dt seconds with the indicator and a renderer that fills */
+static void contour_frame(iui_context *ctx, float dt, const iui_vector_t *v)
+{
+    memset(&g_contour, 0, sizeof(g_contour));
+    ctx->vector = v;
+    iui_begin_frame(ctx, dt);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    g_contour.cx = ctx->layout.x + ctx->layout.width * 0.5f;
+    g_contour.cy = ctx->layout.y + IUI_LOADING_CONTAINER_SIZE * 0.5f;
+    iui_loading_indicator(ctx, NULL);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+static void test_loading_contour(void)
+{
+    TEST(loading_contour);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_circle = capture_circle;
+    iui_vector_t vec = {.path_move = contour_move,
+                        .path_line = contour_line,
+                        .path_curve = contour_curve,
+                        .path_stroke = contour_stroke,
+                        .path_fill = contour_fill};
+
+    /* One filled contour in the primary color, no discs, inside the 38dp shape
+     * at every step of the cycle and every stage of the morph
+     */
+    float half = IUI_LOADING_INDICATOR_SIZE * 0.5f;
+    int last_curves = 0, changed = 0;
+    for (int i = 0; i < 7 * 20; i++) {
+        memset(&g_loading, 0, sizeof(g_loading));
+        contour_frame(ctx, IUI_LOADING_SHAPE_PERIOD / 20.f, &vec);
+        ASSERT_EQ(g_loading.count, 0);
+        ASSERT_EQ(g_contour.moves, 1);
+        ASSERT_EQ(g_contour.fills, 1);
+        ASSERT_EQ(g_contour.others, 0);
+        ASSERT_EQ(g_contour.color, ctx->colors.primary);
+        ASSERT_TRUE(g_contour.curves >= 4);
+        ASSERT_TRUE(g_contour.reach <= half + 0.01f);
+        ASSERT_TRUE(g_contour.reach > half * 0.5f);
+        ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+        changed += g_contour.curves != last_curves;
+        last_curves = g_contour.curves;
+    }
+    /* The cubic count is that of the step, so it changes from step to step */
+    ASSERT_TRUE(changed >= 6);
+
+    free(buffer);
+    PASS();
+}
+
+/* A renderer without path_fill keeps the lobed discs */
+static void test_loading_contour_fallback(void)
+{
+    TEST(loading_contour_fallback);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_circle = capture_circle;
+    iui_vector_t vec = {.path_move = contour_move,
+                        .path_line = contour_line,
+                        .path_curve = contour_curve,
+                        .path_stroke = contour_stroke};
+    memset(&g_loading, 0, sizeof(g_loading));
+    contour_frame(ctx, 0.01f, &vec);
+    ASSERT_TRUE(g_loading.count > 1);
+    ASSERT_EQ(g_contour.curves, 0);
+    free(buffer);
+    PASS();
+}
+
+/* Drawn on the software rasterizer at the scales a display can have, no path
+ * overflows and the frame reports no error
+ */
+static void test_loading_contour_points(void)
+{
+    TEST(loading_contour_points);
+    static const float scales[] = {1.f, 1.5f, 2.f, 3.f};
+    for (size_t k = 0; k < sizeof(scales) / sizeof(scales[0]); k++) {
+        iui_sw_surface_t surface = {0};
+        ASSERT_TRUE(iui_sw_surface_resize(&surface, 400, 300, scales[k]));
+        iui_renderer_t renderer = {0};
+        iui_vector_t vector = {0};
+        iui_sw_surface_bind(&surface, &renderer, &vector);
+        void *buffer;
+        iui_context *ctx = test_make_ctx(
+            &buffer, &(iui_config_t) {.renderer = renderer, .vector = &vector});
+        ASSERT_NOT_NULL(ctx);
+        for (int i = 0; i < 7 * 24; i++) {
+            iui_sw_surface_begin(&surface, 0xFFFFFFFFu);
+            iui_begin_frame(ctx, IUI_LOADING_SHAPE_PERIOD / 24.f);
+            iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+            iui_loading_indicator(ctx, NULL);
+            iui_end_window(ctx);
+            iui_end_frame(ctx);
+            ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+        }
+        free(buffer);
+        iui_sw_surface_free(&surface);
+    }
+    PASS();
+}
+#endif
+
 static void test_loading_null_and_outside(void)
 {
     TEST(loading_null_and_outside);
@@ -171,6 +335,11 @@ void run_loading_tests(void)
     test_loading_contained();
     test_loading_motion();
     test_loading_boxes();
+#ifdef CONFIG_FEATURE_LOADING_CONTOURS
+    test_loading_contour();
+    test_loading_contour_fallback();
+    test_loading_contour_points();
+#endif
     test_loading_null_and_outside();
     SECTION_END();
 }

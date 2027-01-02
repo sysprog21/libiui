@@ -27,6 +27,7 @@ CONFIG_FEATURE_ACCESSIBILITY    y      1607     0     0       0  -
 CONFIG_FEATURE_ANIMATION        y       468     0     0       0  -
 CONFIG_FEATURE_SHADOWS          y       546     0     0       0  -
 CONFIG_FEATURE_TYPOGRAPHY       y        92     0     0       0  -
+CONFIG_FEATURE_LOADING_CONTOURS n      6915     0     0       0  -
 CONFIG_FEATURE_PRINTF           n        12     0     0       0  -
 CONFIG_FEATURE_DYNAMIC_COLOR    n      3246     0     0       0  -
 CONFIG_FEATURE_DAMAGE           n      1142     0     0     136  -

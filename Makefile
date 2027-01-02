@@ -135,8 +135,9 @@ check-gen:
 	for f in $(MD3_GENERATED); do \
 		diff -u "$$f" "$$tmp/$$f" || rc=1; \
 	done; \
+	python3 scripts/gen-loading-contours.py --check || rc=1; \
 	if [ $$rc -ne 0 ]; then \
-		echo "check-gen: generated files are stale; run 'make gen-md3'" >&2; \
+		echo "check-gen: generated files are stale; run 'make gen-md3' or scripts/gen-loading-contours.py" >&2; \
 		exit 1; \
 	fi; \
 	echo "check-gen: generated files are up to date"
