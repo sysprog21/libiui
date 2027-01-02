@@ -78,16 +78,27 @@ done
 
 awk '$1 == "preset" { print $2 }' "$tmp/table" | sort >"$tmp/presets"
 
-# the rgb565 configuration is the test one plus the RGB565 line
-diff configs/test_defconfig configs/test_rgb565_defconfig |
-	grep '^[<>]' | grep -v -e '^[<>] #' -e '^> CONFIG_PORT_SW_RGB565=y$' |
-	grep -q . && {
-	echo "check-help: configs/test_rgb565_defconfig differs from test_defconfig by more than CONFIG_PORT_SW_RGB565" >&2
-	exit 1
-}
-
 # test_defconfig and test_rgb565_defconfig are the tests' own configurations,
-# not presets
+# not presets; both must exist
+for c in test test_rgb565; do
+	[ -f "configs/${c}_defconfig" ] || fail "configs/${c}_defconfig is missing"
+done
+
+# the rgb565 configuration is the test one plus the RGB565 line
+if [ -f configs/test_defconfig ] && [ -f configs/test_rgb565_defconfig ]; then
+	rc=0
+	diff configs/test_defconfig configs/test_rgb565_defconfig >"$tmp/diff" || rc=$?
+	if [ "$rc" -gt 1 ]; then
+		fail "diff of configs/test_defconfig and configs/test_rgb565_defconfig failed"
+	else
+		grep '^[<>]' "$tmp/diff" |
+			grep -v -e '^[<>] #' -e '^> CONFIG_PORT_SW_RGB565=y$' >"$tmp/diff-extra" || true
+		if [ -s "$tmp/diff-extra" ]; then
+			fail "configs/test_rgb565_defconfig differs from test_defconfig by more than CONFIG_PORT_SW_RGB565"
+		fi
+	fi
+fi
+
 ls configs | sed -n 's/_defconfig$//p' | grep -vx -e test -e test_rgb565 | sort >"$tmp/configs"
 for p in $(comm -23 "$tmp/presets" "$tmp/configs"); do
 	fail "preset $p has no configs/${p}_defconfig"
