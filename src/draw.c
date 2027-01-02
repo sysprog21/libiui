@@ -17,14 +17,16 @@ void iui_ink_bounds_reset(iui_context *ctx)
     ctx->ink_bounds.valid = false;
 }
 
-/* Count the primitive, report whether any of it reaches the clip, and grow the
- * bounds. Reset initializes them to FLT_MAX/-FLT_MAX so the first extend wins
- * all comparisons without a 'valid' branch (cheaper on Arm Cortex-M).
+/* Report whether any of the box reaches the clip, and grow the bounds. Reset
+ * initializes them to FLT_MAX/-FLT_MAX so the first extend wins all comparisons
+ * without a 'valid' branch (cheaper on Arm Cortex-M).
  */
-bool iui_ink_bounds_extend(iui_context *ctx, float x, float y, float w, float h)
+static bool ink_bounds_grow(iui_context *ctx,
+                            float x,
+                            float y,
+                            float w,
+                            float h)
 {
-    /* Every box, line, circle and arc the library draws passes here */
-    ctx->draw_count++;
     float x1 = x + w, y1 = y + h;
     if (iui_clip_misses(ctx, x, y, x1, y1))
         return false;
@@ -73,6 +75,14 @@ bool iui_ink_bounds_extend(iui_context *ctx, float x, float y, float w, float h)
         ctx->ink_bounds.max_y = y1;
     ctx->ink_bounds.valid = true;
     return true;
+}
+
+/* Count the primitive and grow the bounds for it */
+bool iui_ink_bounds_extend(iui_context *ctx, float x, float y, float w, float h)
+{
+    /* Every box, line, circle and arc the library draws passes here */
+    ctx->draw_count++;
+    return ink_bounds_grow(ctx, x, y, w, h);
 }
 
 void iui_ink_bounds_enable(iui_context *ctx, bool enable)
@@ -295,7 +305,7 @@ void iui_internal_draw_text_w(iui_context *ctx,
 {
     if (!text)
         return;
-    ctx->draw_count++; /* see iui_ink_bounds_extend() */
+    ctx->draw_count++; /* once per text, whatever the bounds do */
 
     /* The text box is (x, y) to (x + width, y + font height) for raster text,
      * and as tall as the glyphs (iui_text_height_vec()) for vector text, whose
@@ -331,8 +341,8 @@ void iui_internal_draw_text_w(iui_context *ctx,
                     width = iui_get_text_width(ctx, text);
             }
             if (width >= 0.f)
-                iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
-                                      bottom - top);
+                ink_bounds_grow(ctx, x - pad, top, width + 2.f * pad,
+                                bottom - top);
         }
     }
 
@@ -510,10 +520,16 @@ void iui_draw_round_outline(iui_context *ctx,
     if (ctx->renderer.draw_arc) {
         /* Straight edges between the corners, then one arc per corner. The ink
          * bounds grow by the stroke width so the corner pixels the arcs stroke
-         * outside @rect are covered.
+         * outside @rect are covered, and by the arcs of a corner larger than
+         * half of a side, which reach past the opposite edge. A shape wholly
+         * outside the clip draws none of its parts.
          */
-        iui_ink_bounds_extend(ctx, rect.x - width, rect.y - width,
-                              rect.width + 2 * width, rect.height + 2 * width);
+        float padx = width + fmaxf(0.f, 2 * corner - rect.width);
+        float pady = width + fmaxf(0.f, 2 * corner - rect.height);
+        if (!iui_ink_bounds_extend(ctx, rect.x - padx, rect.y - pady,
+                                   rect.width + 2 * padx,
+                                   rect.height + 2 * pady))
+            return;
         float x0 = rect.x, y0 = rect.y;
         float x1 = rect.x + rect.width, y1 = rect.y + rect.height;
         float inner_w = rect.width - 2 * corner;

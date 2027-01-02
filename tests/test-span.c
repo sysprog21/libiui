@@ -330,7 +330,7 @@ static void test_span_ops_reached(void)
     span_draw(&b);
 
     /* Clear, opaque hline, translucent spans and the capsules all go there */
-    ASSERT_TRUE(calls_opaque >= SPAN_H + 1);
+    ASSERT_TRUE(calls_opaque == 2);
     ASSERT_TRUE(calls_alpha >= 4);
     ASSERT_TRUE(calls_cov >= 4);
     ASSERT_TRUE(memcmp(plain, routed, sizeof(plain)) == 0);
@@ -357,8 +357,7 @@ static void test_span_ops_reached(void)
     calls_opaque = calls_alpha = calls_cov = 0;
     span_draw(&c);
     span_draw(&d);
-    ASSERT_TRUE(calls_opaque >= SPAN_H + 1 && calls_alpha >= 4 &&
-                calls_cov >= 4);
+    ASSERT_TRUE(calls_opaque == 2 && calls_alpha >= 4 && calls_cov >= 4);
     ASSERT_TRUE(memcmp(p16, r16, sizeof(p16)) == 0);
     PASS();
 }
@@ -410,6 +409,119 @@ static void test_span_capsule_exact(void)
     PASS();
 }
 
+/* Rows that follow each other in memory are one call of the table; padded rows
+ * and partial rows are one call each. The pixels are those of the row loop.
+ */
+static void test_span_rows_one_call(void)
+{
+    TEST(span_rows_one_call);
+    static uint32_t fb[SPAN_W * SPAN_H], ref[SPAN_W * SPAN_H];
+    iui_raster_ctx_t r;
+    ASSERT_TRUE(iui_raster_setup(&r, fb, SPAN_W, SPAN_H, 0));
+    iui_span_ops_t ops = {count_fill_opaque, count_fill_alpha,
+                          count_blend_coverage};
+    r.span_ops = &ops;
+
+    calls_opaque = calls_alpha = calls_cov = 0;
+    iui_raster_clear(&r, 0xFF203040);
+    ASSERT_EQ(calls_opaque, 1);
+    iui_raster_fill_rect(&r, -5, 2, SPAN_W + 9, 4, 0xFF102030);
+    ASSERT_EQ(calls_opaque, 2);
+    ASSERT_EQ(calls_alpha, 0);
+    iui_raster_fill_rect(&r, -5, 0, SPAN_W + 9, SPAN_H + 3, 0x80102030);
+    ASSERT_EQ(calls_alpha, 1);
+    ASSERT_EQ(r.span_calls, (uint64_t) 4 + SPAN_H);
+    ASSERT_EQ(r.pixels_drawn, (uint64_t) SPAN_W * (4 + SPAN_H));
+
+    /* A partial row is one call per row */
+    calls_opaque = 0;
+    iui_raster_fill_rect(&r, 3, 1, SPAN_W - 6, 5, 0xFF102030);
+    ASSERT_EQ(calls_opaque, 5);
+
+    /* The same pixels as the rows one at a time */
+    memcpy(ref, fb, sizeof(ref));
+    iui_raster_ctx_t q;
+    ASSERT_TRUE(iui_raster_setup(&q, fb, SPAN_W, SPAN_H, 0));
+    iui_raster_clear(&q, 0xFF203040);
+    for (int y = 2; y < 6; y++)
+        iui_raster_hline(&q, -5, SPAN_W + 3, y, 0xFF102030);
+    for (int y = 0; y < SPAN_H; y++)
+        iui_raster_hline(&q, 0, SPAN_W - 1, y, 0x80102030);
+    for (int y = 1; y < 6; y++)
+        iui_raster_hline(&q, 3, SPAN_W - 4, y, 0xFF102030);
+    ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+
+    /* Padded rows are not contiguous: one call for each */
+    static uint32_t padded[(SPAN_W + 6) * SPAN_H];
+    iui_raster_ctx_t p;
+    ASSERT_TRUE(iui_raster_setup(&p, padded, SPAN_W, SPAN_H,
+                                 (SPAN_W + 6) * sizeof(uint32_t)));
+    p.span_ops = &ops;
+    calls_opaque = 0;
+    iui_raster_clear(&p, 0xFF203040);
+    ASSERT_EQ(calls_opaque, SPAN_H);
+    PASS();
+}
+
+/* Circles put their edge pixels and rings through the table too, and a ring of
+ * an opaque color is the distance field, pixel by pixel
+ */
+static void test_span_circles(void)
+{
+    TEST(span_circles);
+    static uint32_t fb[SPAN_W * SPAN_H], ref[SPAN_W * SPAN_H];
+    iui_raster_ctx_t r;
+    ASSERT_TRUE(iui_raster_setup(&r, fb, SPAN_W, SPAN_H, 0));
+    iui_span_ops_t ops = {count_fill_opaque, count_fill_alpha,
+                          count_blend_coverage};
+    r.span_ops = &ops;
+
+    /* The fill is spans and edge pixels: no pixel is written outside them */
+    iui_raster_clear(&r, 0xFF203040);
+    calls_opaque = calls_alpha = calls_cov = 0;
+    iui_raster_circle_fill(&r, 20.3f, 4.6f, 4.2f, 0xFFE0A030);
+    ASSERT_TRUE(calls_opaque >= 8 && calls_alpha >= 8 && calls_cov == 0);
+
+    calls_opaque = calls_alpha = calls_cov = 0;
+    iui_raster_clear(&r, 0xFF203040);
+    iui_raster_circle_stroke(&r, 45.f, 4.5f, 3.2f, 1.5f, 0xFFE0A030);
+    ASSERT_EQ(calls_cov, SPAN_H);
+
+    float cx = 45.f, cy = 4.5f, radius = 3.2f, half_w = 0.75f;
+    int ring = 0;
+    for (int y = 0; y < SPAN_H; y++) {
+        for (int x = 0; x < SPAN_W; x++) {
+            float fx = (float) x + 0.5f - cx, fy = (float) y + 0.5f - cy;
+            float d = fabsf(sqrtf(fx * fx + fy * fy) - radius);
+            float cov = iui_raster_sdf_coverage(d - half_w);
+            uint32_t want = 0xFF203040;
+            if (cov > 0.0f)
+                want = iui_blend_aa(want, 0xFFE0A030, cov);
+            ring += want != 0xFF203040;
+            ref[y * SPAN_W + x] = want;
+        }
+    }
+    ASSERT_TRUE(ring > 20);
+    ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+    PASS();
+}
+
+/* A coverage that is not a number draws nothing */
+static void test_span_nan_coverage(void)
+{
+    TEST(span_nan_coverage);
+    static uint32_t fb[SPAN_W * SPAN_H], ref[SPAN_W * SPAN_H];
+    iui_raster_ctx_t r;
+    ASSERT_TRUE(iui_raster_setup(&r, fb, SPAN_W, SPAN_H, 0));
+    iui_raster_clear(&r, 0xFF203040);
+    memcpy(ref, fb, sizeof(ref));
+    iui_raster_pixel_aa(&r, 3, 3, 0xFFE0A030, NAN);
+    iui_raster_circle_stroke(&r, 1e20f, 4.f, 3.f, INFINITY, 0xFFE0A030);
+    iui_raster_circle_stroke(&r, 20.f, 4.f, 3.f, NAN, 0xFFE0A030);
+    ASSERT_TRUE(memcmp(fb, ref, sizeof(fb)) == 0);
+    PASS();
+}
+
 void run_span_tests(void)
 {
     SECTION_BEGIN("Span Operations");
@@ -420,5 +532,8 @@ void run_span_tests(void)
     test_span_head();
     test_span_ops_reached();
     test_span_capsule_exact();
+    test_span_rows_one_call();
+    test_span_circles();
+    test_span_nan_coverage();
     SECTION_END();
 }

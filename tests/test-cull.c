@@ -247,7 +247,85 @@ static void test_cull_equals_unculled_frame(void)
     PASS();
 }
 
+/* A rounded outline under a clip that holds none of it reaches the renderer
+ * with no box and no arc, with the arc primitive and without
+ */
+static void test_cull_round_outline(void)
+{
+    TEST(cull_round_outline);
+    for (int arcs = 0; arcs < 2; arcs++) {
+        for (int cull = 0; cull < 2; cull++) {
+            void *buffer = malloc(iui_min_memory_size());
+            iui_context *ctx = create_test_context(buffer, true);
+            ASSERT_NOT_NULL(ctx);
+            ctx->no_clip_cull = !cull;
+            if (!arcs)
+                ctx->renderer.draw_arc = NULL;
+            iui_begin_frame(ctx, 1.0f / 60.0f);
+            iui_begin_window(ctx, "Round", 0, 0, 400, 300, 0);
+            iui_push_edge_clip(ctx, (iui_rect_t) {300, 200, 50, 50});
+            reset_counters();
+            unsigned before = ctx->draw_count;
+            iui_draw_round_outline(ctx, (iui_rect_t) {20, 20, 80, 40}, 8.f, 2.f,
+                                   0xFFFF0000, 0xFF00FF00);
+            int calls = g_draw_box_calls + g_draw_arc_calls;
+
+            /* A culled outline stops at the bounds: it counts once, not once
+             * per edge and corner
+             */
+            if (cull && arcs)
+                ASSERT_EQ(ctx->draw_count - before, 1u);
+            iui_pop_clip(ctx);
+            iui_end_window(ctx);
+            iui_end_frame(ctx);
+            free(buffer);
+            ASSERT_TRUE(cull ? calls == 0 : calls > 0);
+        }
+    }
+
+    /* A corner larger than the box puts its arc beyond the box: a clip there
+     * still shows it
+     */
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Round", 0, 0, 400, 300, 0);
+    iui_push_edge_clip(ctx, (iui_rect_t) {16, 0, 20, 20});
+    reset_counters();
+    iui_draw_round_outline(ctx, (iui_rect_t) {0, 0, 10, 10}, 30.f, 1.f,
+                           0xFFFF0000, 0);
+    ASSERT_TRUE(g_draw_arc_calls > 0);
+    iui_pop_clip(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
 #endif /* IUI_TEST_HOOKS */
+
+/* A string counts as one drawn primitive, with ink bounds or without */
+static void test_cull_text_counts_once(void)
+{
+    TEST(cull_text_counts_once);
+    for (int bounds = 0; bounds < 2; bounds++) {
+        void *buffer = malloc(iui_min_memory_size());
+        iui_context *ctx = create_test_context(buffer, true);
+        ASSERT_NOT_NULL(ctx);
+        iui_ink_bounds_enable(ctx, bounds);
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        iui_begin_window(ctx, "Count", 0, 0, 400, 300, 0);
+        iui_ink_bounds_reset(ctx); /* so that the text is measured */
+        unsigned before = ctx->draw_count;
+        iui_text(ctx, IUI_ALIGN_LEFT, "%s", "Counted once");
+        ASSERT_EQ(ctx->draw_count - before, 1u);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        free(buffer);
+    }
+    PASS();
+}
 
 void run_cull_tests(void)
 {
@@ -256,6 +334,8 @@ void run_cull_tests(void)
     test_cull_list_scales_with_visible();
     test_cull_hidden_and_empty_clips();
     test_cull_equals_unculled_frame();
+    test_cull_round_outline();
 #endif
+    test_cull_text_counts_once();
     SECTION_END();
 }

@@ -10,14 +10,19 @@ through three functions, in `iui_span_ops_t`, for each pixel format:
 | `blend_coverage` | blend with alpha `alpha(color) * cov[i] / 255` (rounded down); coverage 0 leaves the pixel |
 
 Callers: `iui_raster_hline` and so `iui_raster_fill_rect` and every box row
-(`fill_opaque` or `fill_alpha`), `iui_raster_clear` (`fill_opaque`) and
-`iui_raster_capsule`, the stroke of lines and vector-font paths
-(`blend_coverage`, 64 pixels at a time). Single anti-aliased edge pixels stay
-on the pixel path.
+(`fill_opaque` or `fill_alpha`), `iui_raster_clear` (`fill_opaque`), a single
+anti-aliased edge pixel (`fill_alpha` with one pixel: the rounded corners of a
+box, the edge of `iui_raster_circle_fill`, arcs) and `iui_raster_capsule`, the
+stroke of lines and vector-font paths, and `iui_raster_circle_stroke`
+(`blend_coverage`, 64 pixels at a time).
 
-A capsule turns its coverage into 0..255 before blending. For an opaque color
-that is the same pixel as blending with the float coverage; for a translucent
-one an edge pixel can have an alpha one step lower.
+A fill is one call per run of memory: rows that follow each other (a rectangle
+as wide as packed rows, the clear of packed rows) go to the table once with
+all their pixels, any other rectangle once per row.
+
+A capsule or a ring turns its coverage into 0..255 before blending. For an
+opaque color that is the same pixel as blending with the float coverage; for a
+translucent one an edge pixel can have an alpha one step lower.
 
 ## Contract
 

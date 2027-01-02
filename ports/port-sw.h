@@ -310,7 +310,8 @@ typedef struct {
      * iui_raster_pixel_aa calls that pass the clip), horizontal spans
      * (iui_raster_hline, including the rows of a fill) and rectangle fills
      * requested (every iui_raster_fill_rect call, clipped away or not). Line
-     * strokes write their pixels directly and only add to pixels_drawn.
+     * and circle strokes write their pixels in runs and only add to
+     * pixels_drawn.
      */
     uint64_t pixel_calls, span_calls, fill_calls;
 
@@ -439,22 +440,6 @@ static inline void iui_raster_blend(const iui_raster_ctx_t *r,
     } else {
         uint32_t *px = (uint32_t *) row + x;
         *px = iui_blend_pixel(*px, color);
-    }
-}
-
-/* iui_raster_blend() with the alpha of @a color scaled by @a brightness */
-static inline void iui_raster_blend_aa(const iui_raster_ctx_t *r,
-                                       void *row,
-                                       int x,
-                                       uint32_t color,
-                                       float brightness)
-{
-    if (r->pixel_format == IUI_PIXEL_RGB565) {
-        uint16_t *px = (uint16_t *) row + x;
-        *px = iui_blend_aa_rgb565(*px, color, brightness);
-    } else {
-        uint32_t *px = (uint32_t *) row + x;
-        *px = iui_blend_aa(*px, color, brightness);
     }
 }
 
@@ -773,15 +758,48 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
                                        uint32_t color,
                                        float brightness)
 {
-    if (brightness <= 0.0f)
+    if (!(brightness > 0.0f))
         return;
     if (x < r->clip_min_x || x >= r->clip_max_x || y < r->clip_min_y ||
         y >= r->clip_max_y)
         return;
 
-    iui_raster_blend_aa(r, iui_raster_row_ptr(r, y), x, color, brightness);
+    /* One pixel of fill_alpha(): the alpha scaled like iui_blend_aa() does */
+    uint32_t c = iui_aa_color(color, brightness > 1.0f ? 1.0f : brightness);
+    iui_span_fill_alpha(r, iui_raster_px_ptr(r, x, y), 1, c,
+                        iui_color_alpha(c));
     r->pixels_drawn++;
     r->pixel_calls++;
+}
+
+/* Store @a color in (alpha 255) or blend it with @a alpha over the @a count
+ * pixels from column @a x0 of the rows [@a y0, @a y1), which are inside the
+ * band and the framebuffer (a fill, not a single row: see iui_raster_hline).
+ * Rows that follow each other in memory (the whole width of packed rows) are
+ * one run, so the span table is called once.
+ */
+static inline void iui_raster_fill_rows(const iui_raster_ctx_t *r,
+                                        int x0,
+                                        int count,
+                                        int y0,
+                                        int y1,
+                                        uint32_t color,
+                                        uint8_t alpha)
+{
+    int rows = y1 - y0;
+    bool packed = count == r->width &&
+                  (r->stride_bytes == 0 ||
+                   r->stride_bytes ==
+                       (size_t) r->width * iui_pixel_bytes(r->pixel_format)) &&
+                  (int64_t) rows * count <= INT_MAX;
+    int step = packed ? rows : 1; /* rows per call */
+    for (int y = y0; y < y1; y += step) {
+        void *dst = iui_raster_px_ptr(r, x0, y);
+        if (alpha == 255)
+            iui_span_fill_opaque(r, dst, count * step, color);
+        else
+            iui_span_fill_alpha(r, dst, count * step, color, alpha);
+    }
 }
 
 /* Draw horizontal line with clipping */
@@ -838,8 +856,17 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
     int first = y < r->clip_min_y ? r->clip_min_y : y;
     int end = iui_raster_clamp_i64((int64_t) y + h, first, r->clip_max_y);
     int x1 = iui_raster_clamp_i64((int64_t) x + w - 1, INT_MIN, INT_MAX);
-    for (int line_y = first; line_y < end; line_y++)
-        iui_raster_hline(r, x, x1, line_y, color);
+    int start = x < r->clip_min_x ? r->clip_min_x : x;
+    if (x1 >= r->clip_max_x)
+        x1 = r->clip_max_x - 1;
+    uint8_t sa = iui_color_alpha(color);
+    if (sa == 0 || start > x1 || first >= end)
+        return;
+
+    int count = x1 - start + 1, rows = end - first;
+    iui_raster_fill_rows(r, start, count, first, end, color, sa);
+    r->pixels_drawn += (uint64_t) count * (uint64_t) rows;
+    r->span_calls += (uint64_t) rows;
 }
 
 /* Fill rounded rectangle with anti-aliased corners */
@@ -1173,17 +1200,32 @@ static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
         float fy = (float) py + 0.5f - cy;
         float fy2 = fy * fy;
 
-        for (int px = min_x; px < max_x; px++) {
-            float fx = (float) px + 0.5f - cx;
+        /* The coverage of a row is blended in runs, as a capsule's is */
+        for (int run = min_x; run < max_x;) {
+            int n = max_x - run < IUI_RASTER_SPAN_RUN ? max_x - run
+                                                      : IUI_RASTER_SPAN_RUN;
+            uint8_t cov[IUI_RASTER_SPAN_RUN];
+            uint64_t drawn = 0;
 
-            /* Distance from pixel center to circle center */
-            float dist_to_center = sqrtf(fx * fx + fy2);
+            for (int i = 0; i < n; i++) {
+                float fx = (float) (run + i) + 0.5f - cx;
 
-            /* Distance to the ring (annulus) - how far from radius line */
-            float dist_to_ring = fabsf(dist_to_center - radius);
+                /* Distance from pixel center to circle center */
+                float dist_to_center = sqrtf(fx * fx + fy2);
 
-            iui_raster_pixel_aa(r, px, py, color,
-                                iui_raster_sdf_coverage(dist_to_ring - half_w));
+                /* Distance to the ring (annulus) - how far from radius line */
+                float dist_to_ring = fabsf(dist_to_center - radius);
+
+                float coverage = iui_raster_sdf_coverage(dist_to_ring - half_w);
+                /* Truncated, as iui_aa_color() does; NaN draws nothing */
+                cov[i] = coverage > 0.0f ? (uint8_t) (coverage * 255.0f) : 0;
+                drawn += coverage > 0.0f;
+            }
+            if (drawn)
+                iui_span_blend_coverage(r, iui_raster_px_ptr(r, run, py), n,
+                                        color, cov);
+            r->pixels_drawn += drawn;
+            run += n;
         }
     }
 }
@@ -1327,8 +1369,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 /* Clear framebuffer to a solid color */
 static inline void iui_raster_clear(iui_raster_ctx_t *r, uint32_t color)
 {
-    for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++)
-        iui_span_fill_opaque(r, iui_raster_row_ptr(r, y), r->width, color);
+    iui_raster_fill_rows(r, 0, r->width, r->band_y0, iui_raster_band_end(r),
+                         color, 255);
 }
 
 /* Vector Path State and Bezier Tessellation */
