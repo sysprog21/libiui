@@ -10,8 +10,8 @@
 # Targets that don't require .config
 # The test targets generate their own configuration under .build/test.
 CONFIG_TARGETS := config defconfig oldconfig savedefconfig clean distclean indent \
-                  check check-unit check-headless libiui_test .build/test/libiui.a \
-                  bench
+                  check check-unit check-headless check-visual golden-update libiui_test \
+                  .build/test/libiui.a bench
 
 # Targets that generate .config (skip validation if these are in goals)
 CONFIG_GENERATORS := config defconfig oldconfig
@@ -330,4 +330,4 @@ wasm-install: $(target-y)
 all: wasm-install
 endif
 
-.PHONY: all config defconfig oldconfig savedefconfig check check-unit check-headless bench indent clean distclean wasm-install
+.PHONY: all config defconfig oldconfig savedefconfig check check-unit check-headless check-visual golden-update bench indent clean distclean wasm-install

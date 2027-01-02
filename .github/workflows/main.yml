@@ -131,6 +131,10 @@ jobs:
           source .ci/common.sh
           make defconfig
           make check-headless $PARALLEL
+      - name: Visual regression (exact)
+        # Skipped until the golden images are committed; remove this guard then.
+        if: hashFiles('tests/golden/*.png') != ''
+        run: make check-visual
       - name: Save screenshots on failure
         if: failure()
         run: python3 scripts/headless-test.py --lib .build/test/libiui.a -s

@@ -23,7 +23,7 @@ Usage:
   python3 scripts/headless-test.py --lib X.a   # Use a prebuilt library
   python3 scripts/headless-test.py -v          # Verbose output
   python3 scripts/headless-test.py --golden    # Generate golden images
-  python3 scripts/headless-test.py --visual    # Run visual regression tests
+  python3 scripts/headless-test.py --visual    # Exact comparison (--tolerant: relaxed)
 """
 
 import argparse
@@ -374,7 +374,12 @@ int main(int argc, char **argv) {
     printf("frames:%lu\\n", st.frame_count);
     printf("box:%u\\n", st.draw_box_calls);
     printf("passed:%d\\n", test_passed);
-    if (png && iui_headless_save_screenshot(port, png)) printf("saved:%s\\n", png);
+    if (png) {
+        if (iui_headless_save_screenshot(port, png))
+            printf("saved:%s\\n", png);
+        else
+            test_passed = 0; /* a requested screenshot must be written */
+    }
     g_iui_port.shutdown(port);
     return test_passed ? 0 : 1;
 }
@@ -941,38 +946,65 @@ def read_png(path: Path) -> tuple:
                 height = struct.unpack(">I", chunk_data[4:8])[0]
                 bit_depth = chunk_data[8]
                 color_type = chunk_data[9]
-                if bit_depth != 8 or color_type != 6:
-                    raise ValueError("Only 8-bit RGBA PNGs supported")
+                if bit_depth != 8 or color_type != 6 or chunk_data[12] != 0:
+                    raise ValueError("Only non-interlaced 8-bit RGBA PNGs supported")
             elif chunk_type == b"IDAT":
                 compressed += chunk_data
             elif chunk_type == b"IEND":
                 break
 
-        # Decompress and decode
+        # Decompress and reverse the per-row PNG filters
         raw = zlib.decompress(compressed)
-        pixels = []
-        row_bytes = 1 + width * 4  # filter byte + RGBA
+        bpp = 4
+        stride = width * bpp
+        if len(raw) != height * (stride + 1):
+            raise ValueError("Unexpected PNG data size")
+        rows = []
+        prev = bytearray(stride)
         for y in range(height):
-            row_start = y * row_bytes + 1  # skip filter byte
-            for x in range(width):
-                idx = row_start + x * 4
-                r, g, b, a = raw[idx], raw[idx + 1], raw[idx + 2], raw[idx + 3]
-                pixels.append((r, g, b, a))
+            ftype = raw[y * (stride + 1)]
+            cur = bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+            for i in range(stride if ftype else 0):  # type 0 (None): no-op
+                a = cur[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                if ftype == 1:
+                    pred = a
+                elif ftype == 2:
+                    pred = b
+                elif ftype == 3:
+                    pred = (a + b) // 2
+                elif ftype == 4:
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                else:
+                    raise ValueError(f"Bad PNG filter type {ftype}")
+                cur[i] = (cur[i] + pred) & 0xFF
+            rows.append(cur)
+            prev = cur
+        pixels = [
+            tuple(row[x * bpp : x * bpp + bpp]) for row in rows for x in range(width)
+        ]
 
         return width, height, pixels
 
 
 def compare_images(
-    img1: tuple, img2: tuple, tolerance: int = 2
+    img1: tuple, img2: tuple, tolerance: int = 0, max_diff_percent: float = 0.0
 ) -> tuple[bool, float, int]:
-    """Compare two images with per-channel tolerance.
+    """Compare two images.
+
+    The default (tolerance 0, max_diff_percent 0) is the canonical exact gate:
+    every channel of every pixel must be equal.  Tolerant mode counts a pixel
+    as different when any channel differs by more than `tolerance`, and
+    matches while at most `max_diff_percent` percent of pixels differ.
 
     Returns (match, similarity_percent, diff_pixels).
     """
     w1, h1, px1 = img1
     w2, h2, px2 = img2
 
-    if w1 != w2 or h1 != h2:
+    if w1 != w2 or h1 != h2 or w1 * h1 == 0:
         return False, 0.0, w1 * h1
 
     diff_count = 0
@@ -982,25 +1014,31 @@ def compare_images(
 
     total = w1 * h1
     similarity = 100.0 * (total - diff_count) / total if total > 0 else 0.0
-    return diff_count == 0, similarity, diff_count
+    return diff_count <= total * max_diff_percent / 100.0, similarity, diff_count
 
 
 def run_visual_test(
-    name: str, generate: bool = False, tolerance: int = 2, verbose: bool = False
+    name: str,
+    generate: bool = False,
+    tolerance: int = 0,
+    max_diff_percent: float = 0.0,
+    verbose: bool = False,
 ) -> tuple[bool, dict]:
     """Run visual regression test for a widget.
 
     If generate=True, saves screenshot as golden image.
-    Otherwise, compares against golden image.
+    Otherwise, compares against golden image (exact unless a tolerance is given).
     """
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    GOLDEN_DIR.mkdir(exist_ok=True)
+    if generate:
+        GOLDEN_DIR.mkdir(exist_ok=True)
 
     # Run test with screenshot
     screenshot_path = BUILD_DIR / f"{name}.png"
+    screenshot_path.unlink(missing_ok=True)  # never accept a stale screenshot
     passed, info = run_test(name, screenshot=True, verbose=verbose)
 
     if not passed:
@@ -1020,12 +1058,16 @@ def run_visual_test(
 
     # Compare with golden
     if not golden_path.exists():
-        return False, {"error": f"No golden image: {golden_path.name}"}
+        return False, {
+            "error": f"No golden image: {golden_path.name} (run 'make golden-update')"
+        }
 
     try:
         current = read_png(screenshot_path)
         golden = read_png(golden_path)
-        match, similarity, diff_count = compare_images(current, golden, tolerance)
+        match, similarity, diff_count = compare_images(
+            current, golden, tolerance, max_diff_percent
+        )
 
         info = {"similarity": similarity, "diff_pixels": diff_count}
         if verbose and not match:
@@ -1291,7 +1333,7 @@ int main(void) {
         return False, {"error": f"Test error: {e}"}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Headless UI test harness")
     parser.add_argument("-t", "--test", help="Run specific test")
     parser.add_argument("-s", "--screenshot", action="store_true", help="Save PNGs")
@@ -1312,15 +1354,44 @@ def main():
         "--visual", action="store_true", help="Run visual regression tests"
     )
     parser.add_argument(
+        "--exact",
+        action="store_true",
+        help="Visual comparison by exact byte equality (default, canonical gate)",
+    )
+    parser.add_argument(
+        "--tolerant",
+        action="store_true",
+        help="Visual comparison with tolerance, for non-canonical backends "
+        "(hardware acceleration, RGB565 vs converted ARGB8888)",
+    )
+    parser.add_argument(
         "--tolerance",
         type=int,
         default=2,
-        help="Per-channel tolerance for visual comparison (default: 2)",
+        help="Tolerant mode: max per-channel difference (default: 2)",
+    )
+    parser.add_argument(
+        "--max-diff-percent",
+        type=float,
+        default=0.1,
+        help="Tolerant mode: max percent of differing pixels (default: 0.1)",
     )
     parser.add_argument(
         "--shm", action="store_true", help="Run shared memory IPC tests"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if not 0.0 <= args.max_diff_percent <= 100.0:  # also rejects nan
+        parser.error("--max-diff-percent must be between 0 and 100")
+    if args.tolerance < 0:
+        parser.error("--tolerance must be >= 0")
+    if not args.tolerant and (
+        "--tolerance" in (argv if argv is not None else sys.argv)
+        or "--max-diff-percent" in (argv if argv is not None else sys.argv)
+    ):
+        parser.error("--tolerance and --max-diff-percent require --tolerant")
+    if args.exact and args.tolerant:
+        parser.error("--exact and --tolerant are mutually exclusive")
 
     if args.list:
         print("Unified Tests (render + interaction + validation):")
@@ -1384,25 +1455,41 @@ def main():
     if args.golden:
         print("Generating Golden Images")
         print("=" * (WIDTH + 8))
+        failed = []
         for name in TESTS:
             passed, info = run_visual_test(name, generate=True, verbose=args.verbose)
             if passed:
                 print_result(f"Generated {name}.png", True)
             else:
+                failed.append(name)
                 print_result(f"Generate {name}", False, info.get("error"))
         print(f"\nGolden images saved to: {GOLDEN_DIR}")
+        if failed:
+            print(f"{len(failed)} golden image(s) failed: {', '.join(failed)}")
+            return 1
         return 0
 
     # Visual regression tests
     if args.visual:
-        print("Visual Regression Tests")
+        if not list(GOLDEN_DIR.glob("*.png")):
+            print(f"Error: no golden images in {GOLDEN_DIR}")
+            print("Generate them with 'make golden-update' and commit the result.")
+            return 1
+        if args.tolerant:
+            tolerance, max_diff = args.tolerance, args.max_diff_percent
+            mode = f"tolerant: channel <= {tolerance}, pixels <= {max_diff}%"
+        else:
+            tolerance, max_diff = 0, 0.0
+            mode = "exact"
+        print(f"Visual Regression Tests ({mode})")
         print("=" * (WIDTH + 8))
         results = []
         for name in TESTS:
             passed, info = run_visual_test(
                 name,
                 generate=False,
-                tolerance=args.tolerance,
+                tolerance=tolerance,
+                max_diff_percent=max_diff,
                 verbose=args.verbose,
             )
             results.append((name, passed, info))

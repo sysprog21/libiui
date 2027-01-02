@@ -8,7 +8,7 @@
 # This ensures 'make check' tests the complete API surface
 # ============================================================================
 
-ifneq ($(filter check check-unit check-headless libiui_test .build/test/libiui.a bench,$(MAKECMDGOALS)),)
+ifneq ($(filter check check-unit check-headless check-visual golden-update libiui_test .build/test/libiui.a bench,$(MAKECMDGOALS)),)
     # Force all modules enabled for comprehensive testing
     CONFIG_MODULE_BASIC := y
     CONFIG_MODULE_INPUT := y
@@ -151,6 +151,19 @@ check-headless: $$(TEST_BUILD_DIR)/libiui.a
 	@echo ""
 	@echo "=== Running headless tests ==="
 	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a
+	@python3 scripts/test-headless-golden.py
+
+# Visual regression: exact byte equality against tests/golden (canonical gate).
+# Fails when tests/golden holds no PNG. Use scripts/headless-test.py --visual
+# --tolerant for non-canonical backends.
+check-visual: $$(TEST_BUILD_DIR)/libiui.a
+	@echo ""
+	@echo "=== Running visual regression (exact) ==="
+	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --visual --exact
+
+# Regenerate tests/golden from the current software rasterizer
+golden-update: $$(TEST_BUILD_DIR)/libiui.a
+	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --golden
 
 # Combined check target: run all tests
 check: check-unit check-headless
