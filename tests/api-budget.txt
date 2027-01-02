@@ -14,7 +14,9 @@
 #   107  buttons: styled, icon, FAB and extended FAB folded into iui_button
 #   105  accessibility notifications folded into iui_a11y_notify
 #    98  box, grid and table folded into iui_layout_begin/_next/_end
+#   103  loading indicator
+#   104  button group: connected, standard and split in one entry point
 #
 # The budget keeps a little room above the count for the functions that the
 # renderer extension and the memory statistics add.
-budget 103
+budget 104

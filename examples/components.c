@@ -114,6 +114,25 @@ void components_tab_buttons(iui_context *ui)
         iui_layout_next(ui, NULL);
         iui_layout_end(ui);
     }
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BUTTON GROUPS");
+    static uint32_t group_sel = 1;
+    static const char *const group_labels[] = {"Day", "Week", "Month"};
+    iui_button_group(
+        ui, &(iui_button_group_options) {
+                .labels = group_labels, .count = 3, .selected = &group_sel});
+    iui_button_group(
+        ui, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_STANDARD,
+                                         .labels = group_labels,
+                                         .count = 3,
+                                         .style = IUI_BUTTON_FILLED});
+    static bool split_open = false;
+    static const char *const split_labels[] = {"Save"};
+    iui_button_group(
+        ui, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_SPLIT,
+                                         .labels = split_labels,
+                                         .style = IUI_BUTTON_FILLED,
+                                         .menu_open = &split_open});
 #endif /* CONFIG_MODULE_ACTION */
 }
 

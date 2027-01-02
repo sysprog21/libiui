@@ -992,6 +992,60 @@ static void test_md3_gen_progress_bar(void)
     ASSERT_EQ(md3_check_progress_bar(8, 2.f), MD3_OK);
     PASS();
 }
+static void test_md3_gen_button_group(void)
+{
+    TEST(md3_gen_button_group);
+    /* Exact height 40dp ±0px */
+    ASSERT_EQ(md3_check_button_group(40, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_button_group(39, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_button_group(41, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_button_group(80, 2.f), MD3_OK);
+    /* Corner radius @shape.small (8dp) */
+    ASSERT_EQ(md3_check_button_group_corner(8, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_button_group_corner(9, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_TRUE(md3_check_button_group_corner(7, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_EQ(md3_check_button_group_corner(16, 2.f), MD3_OK);
+    /* Touch target 48dp */
+    ASSERT_EQ(md3_check_button_group_touch(48, 48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_button_group_touch(47, 48, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_TRUE(md3_check_button_group_touch(48, 47, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_EQ(md3_check_button_group_touch(96, 96, 2.f), MD3_OK);
+    /* Gap 2dp */
+    ASSERT_EQ(md3_check_button_group_gap(2, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_button_group_gap(3, 1.f) & MD3_GAP);
+    ASSERT_TRUE(md3_check_button_group_gap(1, 1.f) & MD3_GAP);
+    PASS();
+}
+static void test_md3_gen_split_button(void)
+{
+    TEST(md3_gen_split_button);
+    /* Exact height 40dp ±0px */
+    ASSERT_EQ(md3_check_split_button(40, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button(39, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_split_button(41, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_split_button(80, 2.f), MD3_OK);
+    /* Corner radius @shape.extra_small (4dp) */
+    ASSERT_EQ(md3_check_split_button_corner(4, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button_corner(5, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_TRUE(md3_check_split_button_corner(3, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_EQ(md3_check_split_button_corner(8, 2.f), MD3_OK);
+    /* Touch target 48dp */
+    ASSERT_EQ(md3_check_split_button_touch(48, 48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button_touch(47, 48, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_TRUE(md3_check_split_button_touch(48, 47, 1.f) & MD3_TOUCH_TARGET);
+    ASSERT_EQ(md3_check_split_button_touch(96, 96, 2.f), MD3_OK);
+    /* Min width 48dp */
+    ASSERT_EQ(md3_check_split_button_width(48, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_split_button_width(58, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button_width(47, 1.f) & MD3_WIDTH_LOW);
+    ASSERT_EQ(md3_check_split_button_width(96, 2.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button_width(95, 2.f) & MD3_WIDTH_LOW);
+    /* Gap 2dp */
+    ASSERT_EQ(md3_check_split_button_gap(2, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_split_button_gap(3, 1.f) & MD3_GAP);
+    ASSERT_TRUE(md3_check_split_button_gap(1, 1.f) & MD3_GAP);
+    PASS();
+}
 static void test_md3_gen_loading_indicator(void)
 {
     TEST(md3_gen_loading_indicator);
@@ -1111,6 +1165,8 @@ static void run_md3_gen_tests(void)
     test_md3_gen_badge_dot();
     test_md3_gen_badge_label();
     test_md3_gen_progress_bar();
+    test_md3_gen_button_group();
+    test_md3_gen_split_button();
     test_md3_gen_loading_indicator();
     test_md3_gen_dropdown();
     test_md3_gen_side_sheet();

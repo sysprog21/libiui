@@ -2086,6 +2086,54 @@ typedef struct {
 
 bool iui_button(iui_context *ctx, const iui_button_options *options);
 
+/* Button group and split button
+ *
+ * Reference: https://m3.material.io/components/button-groups
+ *            https://m3.material.io/components/split-button
+ *
+ * One row of 40dp buttons that share a shape language:
+ *   CONNECTED  buttons 2dp apart, rounded only on the outer corners of the row
+ *              and fully round when selected; the replacement for the
+ *              segmented control
+ *   STANDARD   buttons 8dp apart, each fully round
+ *   SPLIT      a label button and a 48dp trailing button with a chevron; the
+ *              trailing button toggles @menu_open, which the caller shows as a
+ *              menu
+ *
+ * A group with @selected is a set of toggle buttons: with @multi, @selected
+ * holds a bit mask of the pressed buttons, else the index of the chosen one (a
+ * value of IUI_BUTTON_GROUP_MAX or more chooses none). Without @selected the
+ * buttons are plain actions. @style is FILLED, TONAL or ELEVATED; OUTLINED and
+ * TEXT are drawn as TONAL. The row starts at the left of the layout and shrinks
+ * to fit its width.
+ *
+ * Usage:
+ *   static uint32_t view = 0;
+ *   const char *labels[] = {"Day", "Week", "Month"};
+ *   iui_button_group(ctx, &(iui_button_group_options) {
+ *       .labels = labels, .count = 3, .selected = &view});
+ */
+typedef enum {
+    IUI_BUTTON_GROUP_CONNECTED,
+    IUI_BUTTON_GROUP_STANDARD,
+    IUI_BUTTON_GROUP_SPLIT,
+} iui_button_group_kind_t;
+
+typedef struct {
+    iui_button_group_kind_t kind;
+    const char *const *labels; /* @count labels; SPLIT uses the first only */
+    uint32_t count;            /* 2 to IUI_BUTTON_GROUP_MAX; SPLIT ignores it */
+    iui_button_style_t style;  /* FILLED, TONAL (the zero value) or ELEVATED */
+    uint32_t *selected;        /* toggle state, or NULL for action buttons */
+    bool multi;                /* @selected is a bit mask, not an index */
+    bool *menu_open;           /* SPLIT: toggled by the trailing button */
+} iui_button_group_options;
+
+/* Draws the row and returns the index of the button pressed this frame (for
+ * SPLIT 0 is the label button and 1 the trailing one), or -1 for none.
+ */
+int iui_button_group(iui_context *ctx, const iui_button_group_options *options);
+
 /* MD3 Top App Bar Component
  *
  * Reference: https://m3.material.io/components/top-app-bar/specs

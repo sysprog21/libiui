@@ -180,6 +180,10 @@ CATEGORIES = [
                 "iui_button",
                 "Draw a text, icon, FAB or extended FAB button from options.",
             ),
+            (
+                "iui_button_group",
+                "Draw a connected or standard button group, or a split button.",
+            ),
             ("iui_checkbox", "Draw a checkbox bound to a bool."),
             ("iui_radio", "Draw a radio button bound to a group value."),
             ("iui_switch", "Draw a switch bound to a bool."),

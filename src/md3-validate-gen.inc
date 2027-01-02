@@ -826,6 +826,46 @@ static inline md3_violation_t md3_check_progress_bar(int height_px, float scale)
     return md3_check_exact(height_px, 4.0f, 0, scale);
 }
 
+/* Button Group validator */
+static inline md3_violation_t md3_check_button_group(int height_px, float scale)
+{
+    return md3_check_exact(height_px, 40.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_button_group_corner(int radius_px, float scale)
+{
+    return md3_check_corner_radius(radius_px, MD3_SHAPE_SMALL, scale);
+}
+static inline md3_violation_t md3_check_button_group_touch(int w, int h, float scale)
+{
+    return md3_check_touch_target_dp(w, h, scale, 48.0f);
+}
+static inline md3_violation_t md3_check_button_group_gap(int px, float scale)
+{
+    return md3_check_gap(px, 2.0f, scale);
+}
+
+/* Split Button validator */
+static inline md3_violation_t md3_check_split_button(int height_px, float scale)
+{
+    return md3_check_exact(height_px, 40.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_split_button_corner(int radius_px, float scale)
+{
+    return md3_check_corner_radius(radius_px, MD3_SHAPE_EXTRA_SMALL, scale);
+}
+static inline md3_violation_t md3_check_split_button_touch(int w, int h, float scale)
+{
+    return md3_check_touch_target_dp(w, h, scale, 48.0f);
+}
+static inline md3_violation_t md3_check_split_button_width(int width_px, float scale)
+{
+    return md3_check_min(width_px, 48.0f, scale, MD3_WIDTH_LOW);
+}
+static inline md3_violation_t md3_check_split_button_gap(int px, float scale)
+{
+    return md3_check_gap(px, 2.0f, scale);
+}
+
 /* Loading Indicator validator */
 static inline md3_violation_t md3_check_loading_indicator(int size_px, float scale)
 {

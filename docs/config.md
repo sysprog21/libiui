@@ -191,6 +191,15 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_DURATION_LONG_2` | `0.500f` |  | 500ms - Full-screen |
 | `IUI_PROGRESS_LINEAR_PERIOD` | `2.0f` |  | Indeterminate progress indicators: one cycle of the linear bar sweep and one rotation of the circular arc, in ... |
 | `IUI_PROGRESS_CIRCULAR_PERIOD` | `1.5f` |  |  |
+| `IUI_BUTTON_GROUP_HEIGHT` | `40.f` |  | Button group and split button - https://m3.material.io/components/button-groups/specs and ... |
+| `IUI_BUTTON_GROUP_MAX` | `5` |  | buttons in one group |
+| `IUI_BUTTON_GROUP_PADDING` | `16.f` |  | each side of a label |
+| `IUI_BUTTON_GROUP_GAP` | `2.f` |  | connected: between buttons |
+| `IUI_BUTTON_GROUP_STANDARD_GAP` | `8.f` |  | standard: between buttons |
+| `IUI_BUTTON_GROUP_INNER_CORNER` | `8.f` |  |  |
+| `IUI_SPLIT_BUTTON_INNER_CORNER` | `4.f` |  |  |
+| `IUI_SPLIT_BUTTON_TRAILING_WIDTH` | `48.f` |  |  |
+| `IUI_SPLIT_BUTTON_ICON_SIZE` | `22.f` |  |  |
 | `IUI_LOADING_CONTAINER_SIZE` | `48.f` |  | Loading indicator - https://m3.material.io/components/loading-indicator/specs A 48dp container holds a 38dp ... |
 | `IUI_LOADING_INDICATOR_SIZE` | `38.f` |  |  |
 | `IUI_LOADING_SHAPE_PERIOD` | `0.65f` |  | seconds per form |

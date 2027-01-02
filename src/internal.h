@@ -355,6 +355,8 @@ typedef enum {
     IUI_MD3_COMP_TOOLTIP,
     IUI_MD3_COMP_BANNER,
     IUI_MD3_COMP_LOADING_INDICATOR,
+    IUI_MD3_COMP_BUTTON_GROUP,
+    IUI_MD3_COMP_SPLIT_BUTTON,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
 
@@ -1966,6 +1968,12 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_BANNER:
         v |= md3_check_banner(h, scale);
+        break;
+    case IUI_MD3_COMP_BUTTON_GROUP:
+        v |= md3_check_button_group(h, scale);
+        break;
+    case IUI_MD3_COMP_SPLIT_BUTTON:
+        v |= md3_check_split_button(h, scale);
         break;
     case IUI_MD3_COMP_LOADING_INDICATOR:
         v |= md3_check_loading_indicator(h, scale);

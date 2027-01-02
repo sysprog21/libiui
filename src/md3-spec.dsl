@@ -358,6 +358,21 @@ COMPONENT progress_bar {
     height EXACT 4
 }
 
+COMPONENT button_group {
+    height EXACT 40
+    gap 2
+    touch_target 48
+    corner_radius @shape.small
+}
+
+COMPONENT split_button {
+    height EXACT 40
+    gap 2
+    min_width 48
+    touch_target 48
+    corner_radius @shape.extra_small
+}
+
 COMPONENT loading_indicator {
     size EXACT 48 ±1
     indicator_width 38

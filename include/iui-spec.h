@@ -70,6 +70,41 @@
 
 /* MD3 Component Dimensions (dp) */
 
+/* Button group and split button -
+ * https://m3.material.io/components/button-groups/specs and
+ * https://m3.material.io/components/split-button/specs Buttons are 40dp tall.
+ * In a connected group the corners between buttons are small (8dp) and the
+ * outer corners full; in a split button the corners between the two buttons are
+ * extra small (4dp).
+ */
+#ifndef IUI_BUTTON_GROUP_HEIGHT
+#define IUI_BUTTON_GROUP_HEIGHT 40.f
+#endif
+#ifndef IUI_BUTTON_GROUP_MAX
+#define IUI_BUTTON_GROUP_MAX 5 /* buttons in one group */
+#endif
+#ifndef IUI_BUTTON_GROUP_PADDING
+#define IUI_BUTTON_GROUP_PADDING 16.f /* each side of a label */
+#endif
+#ifndef IUI_BUTTON_GROUP_GAP
+#define IUI_BUTTON_GROUP_GAP 2.f /* connected: between buttons */
+#endif
+#ifndef IUI_BUTTON_GROUP_STANDARD_GAP
+#define IUI_BUTTON_GROUP_STANDARD_GAP 8.f /* standard: between buttons */
+#endif
+#ifndef IUI_BUTTON_GROUP_INNER_CORNER
+#define IUI_BUTTON_GROUP_INNER_CORNER 8.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_INNER_CORNER
+#define IUI_SPLIT_BUTTON_INNER_CORNER 4.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_TRAILING_WIDTH
+#define IUI_SPLIT_BUTTON_TRAILING_WIDTH 48.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_ICON_SIZE
+#define IUI_SPLIT_BUTTON_ICON_SIZE 22.f
+#endif
+
 /* Loading indicator - https://m3.material.io/components/loading-indicator/specs
  * A 48dp container holds a 38dp shape that rotates and changes form; the shape
  * cycle is the time of one form times the number of forms.

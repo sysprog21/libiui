@@ -937,6 +937,31 @@ iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "se
 iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 260.f, .y = 180.f, .icon = "add"});
 ```
 
+### `iui_button_group`
+
+Draw a connected or standard button group, or a split button.
+
+```c
+int iui_button_group(iui_context *ctx, const iui_button_group_options *options);
+```
+
+```c
+static uint32_t range = 1;
+static const char *const range_labels[] = {"Day", "Week", "Month"};
+iui_button_group(ctx, &(iui_button_group_options) {.labels = range_labels,
+                                                   .count = 3,
+                                                   .selected = &range});
+/* kinds: connected (default), IUI_BUTTON_GROUP_STANDARD, _SPLIT */
+static bool menu_open;
+static const char *const split_labels[] = {"Save"};
+int part = iui_button_group(ctx, &(iui_button_group_options) {
+                                     .kind = IUI_BUTTON_GROUP_SPLIT,
+                                     .labels = split_labels,
+                                     .menu_open = &menu_open});
+if (part == 0)
+    puts("saved"); /* 1 is the chevron, which toggles menu_open */
+```
+
 ### `iui_checkbox`
 
 Draw a checkbox bound to a bool.

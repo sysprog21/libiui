@@ -257,6 +257,7 @@ config MODULE_ACTION
       Floating Action Button and Icon Button variants.
       FAB: standard (56dp), small (40dp), large (96dp), extended.
       Icon Button: standard, filled, tonal, outlined styles.
+      Button group: connected, standard; split button.
 
 endmenu
 

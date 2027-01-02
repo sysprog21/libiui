@@ -38,9 +38,9 @@ The table records no per-item size cost or accessibility entry.
 | FAB | small, standard, large | partial | iui_button, IUI_BUTTON_KIND_FAB, IUI_FAB_SMALL, IUI_FAB_LARGE | fab_small, fab, fab_large | - | test-component.c::fab_sizes_and_clicks | no golden |
 | Extended FAB | label and icon | partial | iui_button, IUI_BUTTON_KIND_EXTENDED_FAB | fab_extended | - | test-component.c::fab_sizes_and_clicks | no golden |
 | FAB menu | | planned | - | - | - | - | not implemented |
-| Button group | connected, standard | planned | - | - | - | - | not implemented |
+| Button group | connected, standard | done | iui_button_group, iui_button_group_options | button_group | button_group | test-buttongroup.c::group_single_select | outlined and text styles draw as tonal; no icon-only buttons; no overflow menu |
 | Segmented button | single select (legacy form) | partial | iui_segmented | segmented | - | test-component.c::segmented_touch_target | no golden; the catalog replaces it with the button group |
-| Split button | | planned | - | - | - | - | not implemented |
+| Split button | label button with trailing menu toggle | done | iui_button_group, IUI_BUTTON_GROUP_SPLIT | split_button | split_button | test-buttongroup.c::split_button | the menu itself is the caller's; small size only; elevated draws no shadow |
 | Loading indicator | uncontained, contained | done | iui_loading_indicator, iui_loading_options | loading_indicator | loading | test-loading.c::loading_geometry | the forms are lobed discs that approximate the catalog shapes |
 | Toolbar | docked, floating | planned | - | - | - | - | not implemented |
 | Card | elevated | done | iui_card_begin, IUI_CARD_ELEVATED | card | card | test-component.c::card_components | |

@@ -389,6 +389,7 @@ void run_dialog_tests(void);
 void run_slider_tests(void);
 void run_chip_tests(void);
 void run_loading_tests(void);
+void run_button_group_tests(void);
 void run_spec_tests(void);
 void run_behavior_tests(void);
 void run_dynamic_color_tests(void);

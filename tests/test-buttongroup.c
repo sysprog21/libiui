@@ -1,0 +1,369 @@
+/*
+ * Button Group and Split Button Tests
+ *
+ * Geometry, selection, colors and input of iui_button_group.
+ */
+
+#include "common.h"
+
+static const char *const g_labels[] = {"Day", "Week", "Month"};
+
+/* Position of a button of a left-aligned row that starts at the layout origin
+ * of window "Test" at (0, 0)
+ */
+typedef struct {
+    float x[IUI_BUTTON_GROUP_MAX], w[IUI_BUTTON_GROUP_MAX];
+    float y;
+    float advance;
+} row_geometry;
+
+static int g_pressed;
+static row_geometry g_row;
+
+/* One frame of @opts; @click_x < 0 leaves the pointer alone, else presses it at
+ * (@click_x, @click_y) for this frame. Records the row start and layout advance
+ * in g_row and the result in g_pressed.
+ */
+static void group_frame(iui_context *ctx,
+                        const iui_button_group_options *opts,
+                        float click_x,
+                        float click_y)
+{
+    if (click_x >= 0.f) {
+        test_mouse_pos(ctx, click_x, click_y);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    }
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    g_row.y = ctx->layout.y + ctx->padding;
+    g_row.x[0] = ctx->layout.x;
+    float y0 = ctx->layout.y;
+    g_pressed = iui_button_group(ctx, opts);
+    g_row.advance = ctx->layout.y - y0;
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    if (click_x >= 0.f)
+        test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+}
+
+/* Compute the x and width of each button of a group of @n label buttons */
+static void geometry(iui_context *ctx,
+                     const char *const *labels,
+                     uint32_t n,
+                     float gap)
+{
+    float x = g_row.x[0];
+    for (uint32_t i = 0; i < n; i++) {
+        g_row.x[i] = x;
+        g_row.w[i] =
+            iui_get_text_width(ctx, labels[i]) + 2.f * IUI_BUTTON_GROUP_PADDING;
+        x += g_row.w[i] + gap;
+    }
+}
+
+static float center_x(uint32_t i)
+{
+    return g_row.x[i] + g_row.w[i] * 0.5f;
+}
+
+static float center_y(void)
+{
+    return g_row.y + IUI_BUTTON_GROUP_HEIGHT * 0.5f;
+}
+
+static void test_group_single_select(void)
+{
+    TEST(group_single_select);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t sel = 0;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &sel};
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(g_pressed, -1);
+    ASSERT_NEAR(g_row.advance, IUI_BUTTON_GROUP_HEIGHT + ctx->padding, 0.01f);
+    geometry(ctx, g_labels, 3, IUI_BUTTON_GROUP_GAP);
+
+    group_frame(ctx, &opts, center_x(1), center_y());
+    ASSERT_EQ(g_pressed, 1);
+    ASSERT_EQ(sel, 1u);
+
+    /* Pressing the chosen button keeps it chosen */
+    group_frame(ctx, &opts, center_x(1), center_y());
+    ASSERT_EQ(g_pressed, 1);
+    ASSERT_EQ(sel, 1u);
+
+    group_frame(ctx, &opts, center_x(0), center_y());
+    ASSERT_EQ(sel, 0u);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_group_multi_select(void)
+{
+    TEST(group_multi_select);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t mask = 0;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &mask, .multi = true};
+    group_frame(ctx, &opts, -1.f, 0.f);
+    geometry(ctx, g_labels, 3, IUI_BUTTON_GROUP_GAP);
+
+    group_frame(ctx, &opts, center_x(0), center_y());
+    group_frame(ctx, &opts, center_x(2), center_y());
+    ASSERT_EQ(mask, 5u);
+    group_frame(ctx, &opts, center_x(0), center_y());
+    ASSERT_EQ(mask, 4u);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_group_actions_keep_no_state(void)
+{
+    TEST(group_actions_keep_no_state);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_button_group_options opts = {
+        .kind = IUI_BUTTON_GROUP_STANDARD, .labels = g_labels, .count = 3};
+    group_frame(ctx, &opts, -1.f, 0.f);
+    geometry(ctx, g_labels, 3, IUI_BUTTON_GROUP_STANDARD_GAP);
+
+    group_frame(ctx, &opts, center_x(2), center_y());
+    ASSERT_EQ(g_pressed, 2);
+
+    /* The 8dp gap between two standard buttons is no button */
+    float gap_x =
+        g_row.x[0] + g_row.w[0] + IUI_BUTTON_GROUP_STANDARD_GAP * 0.5f;
+    group_frame(ctx, &opts, gap_x, center_y());
+    ASSERT_EQ(g_pressed, -1);
+
+    free(buffer);
+    PASS();
+}
+
+/* A connected row is round at its ends and 8dp at the joins; a selected button
+ * is round all over. Corner shapes are boxes of radius 20 under boxes of radius
+ * 8, so look for both radii in the log.
+ */
+static float g_radius_seen[8];
+static int g_radius_count;
+static void log_radius(iui_rect_t rect, float r, uint32_t color, void *user)
+{
+    (void) rect, (void) color, (void) user;
+    if (g_radius_count < 8)
+        g_radius_seen[g_radius_count++] = r;
+}
+
+static void test_group_corners_and_colors(void)
+{
+    TEST(group_corners_and_colors);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    /* Tonal toggle: the selected button is secondary, the rest are the
+     * container color
+     */
+    uint32_t sel = 1;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &sel};
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    int on = 0, off = 0;
+    for (int i = 0; i < g_box_log_count; i++) {
+        on += g_box_log[i].color == ctx->colors.secondary;
+        off += g_box_log[i].color == ctx->colors.secondary_container;
+    }
+    ASSERT_EQ(on, 1);
+    ASSERT_TRUE(off >= 2);
+
+    /* Filled toggle: primary when on */
+    opts.style = IUI_BUTTON_FILLED;
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    on = 0;
+    for (int i = 0; i < g_box_log_count; i++)
+        on += g_box_log[i].color == ctx->colors.primary;
+    ASSERT_EQ(on, 1);
+
+    /* Radii: the pill and the join corner both occur in a connected row */
+    ctx->renderer.draw_box = log_radius;
+    opts.selected = NULL;
+    g_radius_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    bool pill = false, join = false;
+    for (int i = 0; i < g_radius_count; i++) {
+        pill |= fabsf(g_radius_seen[i] - IUI_BUTTON_GROUP_HEIGHT * 0.5f) < .01f;
+        join |= fabsf(g_radius_seen[i] - IUI_BUTTON_GROUP_INNER_CORNER) < .01f;
+    }
+    ASSERT_TRUE(pill && join);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_split_button(void)
+{
+    TEST(split_button);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    bool open = false;
+    iui_button_group_options opts = {
+        .kind = IUI_BUTTON_GROUP_SPLIT, .labels = g_labels, .menu_open = &open};
+    group_frame(ctx, &opts, -1.f, 0.f);
+    geometry(ctx, g_labels, 1, IUI_BUTTON_GROUP_GAP);
+    g_row.x[1] = g_row.x[0] + g_row.w[0] + IUI_BUTTON_GROUP_GAP;
+    g_row.w[1] = IUI_SPLIT_BUTTON_TRAILING_WIDTH;
+
+    /* The label button is an action and leaves the menu alone */
+    group_frame(ctx, &opts, center_x(0), center_y());
+    ASSERT_EQ(g_pressed, 0);
+    ASSERT_FALSE(open);
+
+    /* The trailing button opens, then closes the menu */
+    group_frame(ctx, &opts, center_x(1), center_y());
+    ASSERT_EQ(g_pressed, 1);
+    ASSERT_TRUE(open);
+    group_frame(ctx, &opts, center_x(1), center_y());
+    ASSERT_FALSE(open);
+
+    /* Without a menu flag the trailing button only reports its press */
+    opts.menu_open = NULL;
+    group_frame(ctx, &opts, center_x(1), center_y());
+    ASSERT_EQ(g_pressed, 1);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_group_keyboard_activation(void)
+{
+    TEST(group_keyboard_activation);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    uint32_t sel = 0;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &sel};
+    group_frame(ctx, &opts, -1.f, 0.f);
+
+    /* Focus the second button by name and press Enter */
+    iui_set_focus(ctx, "Week");
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_TRUE(iui_has_focus(ctx, "Week"));
+    test_key(ctx, IUI_KEY_ENTER);
+    group_frame(ctx, &opts, -1.f, 0.f);
+    ASSERT_EQ(g_pressed, 1);
+    ASSERT_EQ(sel, 1u);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_group_squeezes_into_narrow_layout(void)
+{
+    TEST(group_squeezes_into_narrow_layout);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    uint32_t sel = 0;
+    iui_button_group_options opts = {
+        .labels = g_labels, .count = 3, .selected = &sel};
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 120, 200, 0);
+    float right = ctx->layout.x + ctx->layout.width;
+    iui_button_group(ctx, &opts);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* No button draws past the layout */
+    int buttons = 0;
+    for (int i = 0; i < g_box_log_count; i++) {
+        if (g_box_log[i].rect.height != IUI_BUTTON_GROUP_HEIGHT)
+            continue;
+        buttons++;
+        ASSERT_TRUE(g_box_log[i].rect.x + g_box_log[i].rect.width <=
+                    right + 0.5f);
+    }
+    ASSERT_TRUE(buttons >= 3);
+
+    free(buffer);
+    PASS();
+}
+
+static void test_group_invalid(void)
+{
+    TEST(group_invalid);
+    ASSERT_EQ(iui_button_group(NULL, NULL), -1);
+
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    ASSERT_EQ(iui_button_group(ctx, NULL), -1);
+    ASSERT_EQ(iui_button_group(ctx, &(iui_button_group_options) {0}), -1);
+
+    /* One button is no group; more than the maximum is a capacity error */
+    float y = ctx->layout.y;
+    ASSERT_EQ(
+        iui_button_group(
+            ctx, &(iui_button_group_options) {.labels = g_labels, .count = 1}),
+        -1);
+    ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+    const char *many[IUI_BUTTON_GROUP_MAX + 1];
+    for (int i = 0; i <= IUI_BUTTON_GROUP_MAX; i++)
+        many[i] = "x";
+    ASSERT_EQ(iui_button_group(
+                  ctx,
+                  &(iui_button_group_options) {
+                      .labels = many, .count = IUI_BUTTON_GROUP_MAX + 1}),
+              -1);
+    ASSERT_EQ(iui_get_status(ctx), IUI_ERR_CAPACITY);
+    ASSERT_NEAR(ctx->layout.y, y, 0.001f);
+
+    /* A null label is refused */
+    static const char *const holes[] = {"a", NULL};
+    ASSERT_EQ(
+        iui_button_group(
+            ctx, &(iui_button_group_options) {.labels = holes, .count = 2}),
+        -1);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Test Suite Runner */
+
+void run_button_group_tests(void)
+{
+    SECTION_BEGIN("Button Group");
+    test_group_single_select();
+    test_group_multi_select();
+    test_group_actions_keep_no_state();
+    test_group_corners_and_colors();
+    test_split_button();
+    test_group_keyboard_activation();
+    test_group_squeezes_into_narrow_layout();
+    test_group_invalid();
+    SECTION_END();
+}

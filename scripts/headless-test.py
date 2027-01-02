@@ -320,6 +320,26 @@ static int focus_changes = 0;""",
         }""",
         min_box_calls=2,
     ),
+    # === Button groups (connected with a chosen button, then standard) ===
+    "button_group": TestCase(
+        name="button_group",
+        description="Connected and standard button groups",
+        state_vars="""static uint32_t sel = 1;
+static const char *labels[] = {"Day", "Week", "Month"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel});
+        iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_STANDARD, .labels = labels, .count = 3, .style = IUI_BUTTON_FILLED});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "split_button": TestCase(
+        name="split_button",
+        description="Split button with its menu open",
+        state_vars="""static bool open = true;
+static const char *labels[] = {"Save"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_SPLIT, .labels = labels, .style = IUI_BUTTON_FILLED, .menu_open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
     # === Loading indicator (plain, then contained) ===
     "loading": TestCase(
         name="loading",
