@@ -84,7 +84,7 @@ static void text_input(iui_port_ctx *port,
     SDL_Event e = {.type = SDL_TEXTINPUT};
     SDL_strlcpy(e.text.text, utf8, sizeof(e.text.text));
     CHECK(SDL_PushEvent(&e) > 0);
-    iui_port_input in;
+    iui_port_input in = {0};
     do {
         CHECK(g_iui_port.poll_events(port));
         g_iui_port.get_input(port, &in);
