@@ -19,6 +19,13 @@ destination alpha; see the comment on `iui_blend_pixel()` in `ports/port-sw.h`.
 infinite angle. The software port draws a sweep within 1e-4 rad of a full
 turn as a closed ring.
 
+## Renderer extension
+
+`iui_config_t` stays as it is. Properties a renderer declares beyond its
+callbacks go through `iui_set_renderer_ext()` and `iui_renderer_ext_t` (size,
+version, capability bits). Nothing needs to change in existing code: without an
+extension every capability is inferred from the callbacks, as before.
+
 ## Text width cache
 
 `iui_text_cache_enable()`, `iui_text_cache_clear()` and

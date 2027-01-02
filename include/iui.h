@@ -787,6 +787,35 @@ typedef struct {
 
 typedef struct iui_context iui_context;
 
+/* Renderer extension: renderer properties that iui_config_t cannot carry
+ * without a size field. The structure only grows at its end, so an application
+ * built against an older header stays valid:
+ *
+ * - @size is the size of the structure the application filled in, normally
+ *   sizeof(iui_renderer_ext_t). The library reads min(@size, sizeof) bytes and
+ *   takes every field that @size does not cover whole as zero. A @size below
+ *   the header (the @size and @version fields) is refused.
+ * - @version is the layout version the application was built with. A version
+ *   above IUI_RENDERER_EXT_VERSION is accepted: only the known fields are read.
+ * - @caps are IUI_RENDERER_CAP_* bits. By default the library infers what the
+ *   renderer supports from its callbacks; a capability bit that is set
+ *   overrides that inference, a bit that is clear leaves it alone. Bits the
+ *   library does not know are ignored.
+ */
+typedef struct iui_renderer_ext {
+    uint32_t size;
+    uint32_t version;
+    uint64_t caps;
+} iui_renderer_ext_t;
+
+#define IUI_RENDERER_EXT_VERSION 1u
+
+/* Measure and draw text with the vector font of iui_config_t.vector even though
+ * the renderer has raster text callbacks. Without iui_config_t.vector the bit
+ * has no effect. Inference: raster text callbacks win when both exist.
+ */
+#define IUI_RENDERER_CAP_VECTOR_TEXT (UINT64_C(1) << 0)
+
 /* Error reporting (see docs/capacity.md)
  *
  * A fixed table that fills up, or a call that breaks the begin/end pairing
@@ -964,6 +993,16 @@ iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature);
  * thread (a NULL return has no context to keep it in)
  */
 iui_init_result_t iui_init_result(void);
+
+/* Apply a renderer extension (see iui_renderer_ext_t) to a context
+ * @ext: the extension; the library copies what it reads and keeps no pointer,
+ *      so it may be a temporary. NULL restores the defaults: every capability
+ *      is inferred from the callbacks again.
+ *
+ * Each call replaces the capabilities of the previous one. Returns false, and
+ * changes nothing, for a NULL @ctx or an @ext whose size is below the header.
+ */
+bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext);
 
 /* iui_init(config) is iui_init_checked() with this header's signature, so a
  * client built with other capacities than the library fails cleanly. The

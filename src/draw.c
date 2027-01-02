@@ -153,13 +153,13 @@ float iui_get_text_width(iui_context *ctx, const char *text)
         return 0.f;
 
 #if IUI_TEXT_CACHE_SIZE == 0
-    return ctx->renderer.text_width
+    return iui_text_is_raster(ctx)
                ? ctx->renderer.text_width(text, ctx->renderer.user)
                : iui_text_width_vec(text, ctx->font_height);
 #else
     iui_text_cache_state *cache = &ctx->text_cache;
     /* A renderer measures without a size, so its widths match at any height */
-    float key_height = ctx->renderer.text_width ? 0.f : ctx->font_height;
+    float key_height = iui_text_is_raster(ctx) ? 0.f : ctx->font_height;
     uint32_t hash = 0;
     size_t len = 0;
     unsigned slot = 0;
@@ -178,7 +178,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
         }
     }
 
-    float width = ctx->renderer.text_width
+    float width = iui_text_is_raster(ctx)
                       ? ctx->renderer.text_width(text, ctx->renderer.user)
                       : iui_text_width_vec(text, ctx->font_height);
     if (cache->enabled && cache->misses < INT_MAX)
@@ -219,7 +219,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
  */
 float iui_get_codepoint_width(iui_context *ctx, uint32_t cp)
 {
-    if (ctx->renderer.text_width) {
+    if (iui_text_is_raster(ctx)) {
         char text[5];
         text[iui_utf8_encode(cp, text)] = '\0';
         return ctx->renderer.text_width(text, ctx->renderer.user);
@@ -243,7 +243,7 @@ void iui_internal_draw_text_w(iui_context *ctx,
      * baseline and the glyph points snap to whole pixels.
      */
     if (ctx->ink_bounds.enabled && *text) {
-        float pad = ctx->renderer.draw_text
+        float pad = iui_text_is_raster(ctx)
                         ? 0.f
                         : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
         float top = y - pad, bottom = y + ctx->font_height + pad;
@@ -265,7 +265,7 @@ void iui_internal_draw_text_w(iui_context *ctx,
                                   bottom - top);
     }
 
-    if (ctx->renderer.draw_text)
+    if (iui_text_is_raster(ctx))
         ctx->renderer.draw_text(x, y, text, color, ctx->renderer.user);
     else
         iui_draw_text_vec(ctx, x, y, text, color);

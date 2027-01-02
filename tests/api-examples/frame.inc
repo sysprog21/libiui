@@ -84,6 +84,17 @@ static void api_example_lifecycle(void)
         return;
     }
 
+    /* example: iui_set_renderer_ext */
+    /* the library copies the extension; unknown bits and a newer version are
+     * ignored, and NULL restores the defaults
+     */
+    iui_renderer_ext_t ext = {.size = sizeof(ext),
+                              .version = IUI_RENDERER_EXT_VERSION,
+                              .caps = 0};
+    if (!iui_set_renderer_ext(ctx, &ext))
+        puts("extension refused: size below the header");
+    /* end */
+
     /* example: iui_begin_frame iui_end_frame iui_begin_window iui_end_window iui_get_status iui_get_status_detail */
     iui_begin_frame(ctx, 1.f / 60.f);
     if (iui_begin_window(ctx, "Settings", 10, 10, 200, 120, IUI_WINDOW_PINNED)) {

@@ -489,6 +489,7 @@ struct iui_context {
 
     /* COLD PATH - Typography and Token Systems */
     const iui_vector_t *vector;
+    uint64_t renderer_caps; /* IUI_RENDERER_CAP_* set by iui_set_renderer_ext */
     iui_typography_scale typography;
     iui_shape_tokens shapes;
     iui_spacing_tokens spacing;
@@ -1608,6 +1609,17 @@ static inline void iui_emit_box(iui_context *ctx,
 size_t iui_vformat(char *buf, size_t size, const char *fmt, va_list ap);
 size_t iui_format(char *buf, size_t size, const char *fmt, ...);
 size_t iui_format_float(char *buf, size_t size, const char *fmt, float value);
+
+/* Whether text is measured and drawn by the renderer's raster callbacks (true)
+ * or by the built-in vector font. Raster callbacks win when present unless
+ * IUI_RENDERER_CAP_VECTOR_TEXT selects the vector font.
+ */
+static inline bool iui_text_is_raster(const iui_context *ctx)
+{
+    return ctx->renderer.text_width &&
+           !((ctx->renderer_caps & IUI_RENDERER_CAP_VECTOR_TEXT) &&
+             ctx->vector);
+}
 
 /* Text width cache (draw.c). Off by default; not part of the public API, and
  * not linkable: the hooks are inline, so libiui.a exports no cache symbol. Call

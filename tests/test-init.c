@@ -314,6 +314,167 @@ static void test_text_width_vec_edge_cases(void)
     PASS();
 }
 
+/* The extension's size, alignment and offsets are fixed: it can only grow at
+ * the end, so an application built against an older header stays valid
+ */
+static void test_renderer_ext_layout(void)
+{
+    TEST(renderer_ext_layout);
+    ASSERT_EQ(sizeof(iui_renderer_ext_t), 16u);
+    ASSERT_EQ(_Alignof(iui_renderer_ext_t), _Alignof(uint64_t));
+    ASSERT_EQ(offsetof(iui_renderer_ext_t, size), 0u);
+    ASSERT_EQ(offsetof(iui_renderer_ext_t, version), 4u);
+    ASSERT_EQ(offsetof(iui_renderer_ext_t, caps), 8u);
+    ASSERT_EQ(IUI_RENDERER_EXT_VERSION, 1u);
+    PASS();
+}
+
+static void vec_nop_move(float x, float y, void *user)
+{
+    (void) x, (void) y, (void) user;
+}
+
+static void
+vec_nop_curve(float a, float b, float c, float d, float e, float f, void *user)
+{
+    (void) a, (void) b, (void) c, (void) d, (void) e, (void) f, (void) user;
+}
+
+static void vec_nop_stroke(float width, uint32_t color, void *user)
+{
+    (void) width, (void) color, (void) user;
+}
+
+/* NULL context or extension, a size below the header, unknown bits and a newer
+ * version, and setting the extension twice
+ */
+static void test_renderer_ext_contract(void)
+{
+    TEST(renderer_ext_contract);
+    void *buffer = malloc(iui_min_memory_size());
+    ASSERT_NOT_NULL(buffer);
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    ASSERT_FALSE(iui_set_renderer_ext(NULL, NULL));
+    ASSERT_FALSE(iui_set_renderer_ext(
+        NULL, &(iui_renderer_ext_t) {.size = sizeof(iui_renderer_ext_t)}));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+
+    /* NULL means the defaults */
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+
+    /* A size below the header is refused and changes nothing */
+    iui_renderer_ext_t ext = {.size = sizeof(ext),
+                              .version = IUI_RENDERER_EXT_VERSION,
+                              .caps = IUI_RENDERER_CAP_VECTOR_TEXT};
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &ext));
+    ASSERT_EQ(ctx->renderer_caps, IUI_RENDERER_CAP_VECTOR_TEXT);
+    iui_renderer_ext_t small = ext;
+    small.caps = 0;
+    small.size = offsetof(iui_renderer_ext_t, caps) - 1;
+    ASSERT_FALSE(iui_set_renderer_ext(ctx, &small));
+    ASSERT_EQ(ctx->renderer_caps, IUI_RENDERER_CAP_VECTOR_TEXT);
+
+    /* A size that stops before caps reads caps as zero, whatever memory holds
+     */
+    small.size = offsetof(iui_renderer_ext_t, caps);
+    small.caps = ~UINT64_C(0);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &small));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+    /* ... and so does one that covers only part of it */
+    small.size = offsetof(iui_renderer_ext_t, caps) + 1;
+    small.caps = IUI_RENDERER_CAP_VECTOR_TEXT;
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &small));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+
+    /* Unknown bits and a future version are ignored; a larger size is read only
+     * up to the known fields
+     */
+    struct {
+        iui_renderer_ext_t base;
+        uint64_t future[4];
+    } big = {
+        .base = {.size = sizeof(big),
+                 .version = IUI_RENDERER_EXT_VERSION + 7,
+                 .caps = IUI_RENDERER_CAP_VECTOR_TEXT | (UINT64_C(1) << 40)},
+        .future = {~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0)}};
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &big.base));
+    ASSERT_EQ(ctx->renderer_caps, IUI_RENDERER_CAP_VECTOR_TEXT);
+    small.caps = UINT64_C(1) << 63;
+    small.size = sizeof(small);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &small));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+
+    /* The library keeps a copy, not the pointer */
+    iui_renderer_ext_t temp = ext;
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &temp));
+    temp.caps = 0;
+    ASSERT_EQ(ctx->renderer_caps, IUI_RENDERER_CAP_VECTOR_TEXT);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
+    ASSERT_EQ(ctx->renderer_caps, 0u);
+    free(buffer);
+    PASS();
+}
+
+/* A set bit overrides the raster-text inference, a clear bit restores it, and
+ * a bit with nothing to switch to has no effect
+ */
+static void test_renderer_ext_vector_text(void)
+{
+    TEST(renderer_ext_vector_text);
+    static const iui_vector_t vector = {.path_move = vec_nop_move,
+                                        .path_line = vec_nop_move,
+                                        .path_curve = vec_nop_curve,
+                                        .path_stroke = vec_nop_stroke};
+    const iui_renderer_ext_t on = {.size = sizeof(on),
+                                   .version = IUI_RENDERER_EXT_VERSION,
+                                   .caps = IUI_RENDERER_CAP_VECTOR_TEXT};
+    void *buffer = malloc(iui_min_memory_size());
+    ASSERT_NOT_NULL(buffer);
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->vector = &vector;
+
+    float raster = mock_text_width("Hello", NULL);
+    float builtin = iui_text_width_vec("Hello", 16.f);
+    ASSERT_TRUE(fabsf(raster - builtin) > 0.01f);
+    ASSERT_NEAR(iui_get_text_width(ctx, "Hello"), raster, 0.001f);
+
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &on));
+    ASSERT_NEAR(iui_get_text_width(ctx, "Hello"), builtin, 0.001f);
+    /* setting it again changes nothing */
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &on));
+    ASSERT_NEAR(iui_get_text_width(ctx, "Hello"), builtin, 0.001f);
+
+    g_draw_text_calls = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    if (iui_begin_window(ctx, "Text", 0, 0, 200, 100, IUI_WINDOW_PINNED)) {
+        iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+        iui_end_window(ctx);
+    }
+    iui_end_frame(ctx);
+    ASSERT_EQ(g_draw_text_calls, 0);
+
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
+    ASSERT_NEAR(iui_get_text_width(ctx, "Hello"), raster, 0.001f);
+    iui_begin_frame(ctx, 1.f / 60.f);
+    if (iui_begin_window(ctx, "Text", 0, 0, 200, 100, IUI_WINDOW_PINNED)) {
+        iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+        iui_end_window(ctx);
+    }
+    iui_end_frame(ctx);
+    ASSERT_TRUE(g_draw_text_calls > 0);
+
+    /* No vector font configured: the bit has nothing to select */
+    ctx->vector = NULL;
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &on));
+    ASSERT_NEAR(iui_get_text_width(ctx, "Hello"), raster, 0.001f);
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_init_tests(void)
@@ -326,6 +487,9 @@ void run_init_tests(void)
     test_init_missing_set_clip();
     test_def_is_valid();
     test_min_memory_size();
+    test_renderer_ext_layout();
+    test_renderer_ext_contract();
+    test_renderer_ext_vector_text();
     SECTION_END();
 }
 

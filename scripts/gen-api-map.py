@@ -47,6 +47,10 @@ CATEGORIES = [
                 "iui_init_result",
                 "Why the last iui_init() of this thread returned NULL.",
             ),
+            (
+                "iui_set_renderer_ext",
+                "Tell the context renderer properties that iui_config_t cannot carry (capability bits); NULL restores the defaults.",
+            ),
             ("iui_begin_frame", "Start a frame and clear the status."),
             ("iui_end_frame", "Finish the frame; input edges are cleared."),
             (

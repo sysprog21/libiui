@@ -101,6 +101,25 @@ if (!ctx && iui_init_result() == IUI_INIT_ERR_MISMATCH)
     puts("library and client were built with different capacities");
 ```
 
+### `iui_set_renderer_ext`
+
+Tell the context renderer properties that iui_config_t cannot carry (capability bits); NULL restores the defaults.
+
+```c
+bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext);
+```
+
+```c
+/* the library copies the extension; unknown bits and a newer version are
+ * ignored, and NULL restores the defaults
+ */
+iui_renderer_ext_t ext = {.size = sizeof(ext),
+                          .version = IUI_RENDERER_EXT_VERSION,
+                          .caps = 0};
+if (!iui_set_renderer_ext(ctx, &ext))
+    puts("extension refused: size below the header");
+```
+
 ### `iui_begin_frame`
 
 Start a frame and clear the status.
