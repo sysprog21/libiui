@@ -67,6 +67,10 @@ endef
 
 RUN_PROFILES := $(sort $(foreach g,$(BUILD_GOALS),$(call goal-profile,$(g))))
 $(foreach p,$(RUN_PROFILES),$(eval $(call run-profile,$(p),$(foreach g,$(BUILD_GOALS),$(if $(filter $(p),$(call goal-profile,$(g))),$(g))))))
+# A profile that builds the tree of another one (PROFILE_BUILDS) waits for that
+# one when both run: -j must not make two makes write the same tree
+$(foreach p,$(RUN_PROFILES),$(foreach q,$(filter $(RUN_PROFILES),$(PROFILE_BUILDS.$(p))),$(eval profile.$(p): | profile.$(q))))
+
 $(foreach g,$(BUILD_GOALS),$(eval $(call forward-goal,$(g),$(call goal-profile,$(g)))))
 
 # Kconfig targets

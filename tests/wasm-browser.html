@@ -11,7 +11,12 @@
   <canvas id="iui-canvas" width="1" height="1"></canvas>
   <script src="iui-wasm.js"></script>
   <script src="replay-events.js"></script>
-  <script src="replay-browser.js"></script>
+  <!-- ?rgb565 loads the program built with an RGB565 framebuffer -->
+  <script>
+    document.write('<script src="' +
+        (location.search === "?rgb565" ? "replay-browser-rgb565.js" : "replay-browser.js") +
+        '"><\/script>');
+  </script>
   <script src="wasm-browser-page.js"></script>
 </body>
 </html>

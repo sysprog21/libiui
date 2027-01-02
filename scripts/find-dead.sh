@@ -22,7 +22,9 @@
 #   config-dir holds the generated iui_config.h (default: .build/test, made by
 #   'make check-dead').
 #
-# Environment: CC selects the compiler (default cc).
+# Environment: CC selects the compiler (default cc). DEAD_REQUIRE_WASM=1 makes a
+# missing emcc a failure (the WebAssembly job sets it); without it the
+# WebAssembly port is scanned only when emcc is installed.
 
 set -eu
 export LC_ALL=C
@@ -36,6 +38,11 @@ allow=scripts/dead-allow.txt
 	echo "find-dead: $cfgdir/iui_config.h missing; run 'make check-dead'" >&2
 	exit 2
 }
+
+if [ -n "${DEAD_REQUIRE_WASM:-}" ] && ! command -v emcc >/dev/null 2>&1; then
+	echo "find-dead: emcc not found, and DEAD_REQUIRE_WASM asks to scan ports/wasm.c" >&2
+	exit 2
+fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/find-dead.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -101,7 +108,7 @@ find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c ! -na
 		_ "$cc" "$cfgdir" {} >"$tmp/warn"
 
 # The WebAssembly port and its replay adapter need Emscripten's headers: the
-# same scan with emcc when it is installed (CI runs it for the wasm job)
+# same scan with emcc when it is installed (the WebAssembly CI job requires it)
 if command -v emcc >/dev/null 2>&1; then
 	for f in ports/wasm.c tests/replay-wasm.c; do
 		if ! out=$(emcc -std=gnu99 -c -o /dev/null -Wunused-function \

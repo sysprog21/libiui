@@ -31,39 +31,40 @@ endif
 #            tree
 #
 # Every object also depends on <root>/cc.stamp, which holds the path and the
-# version banner of the compiler. The stamp is rewritten only when that text
-# changes, so switching compilers (a new PATH, MCU_TOOLCHAIN_BIN, CC) rebuilds
-# the tree and an unchanged compiler costs nothing.
+# version banner of the compiler and the compile flags (CFLAGS). The stamp is
+# written while the makefiles are read, by scripts/cc-stamp.sh, and only when
+# that text changes: switching compilers (a new PATH, MCU_TOOLCHAIN_BIN, CC) or
+# flags rebuilds the tree, an unchanged compiler costs nothing, and 'make -q'
+# finds a current tree current, because no recipe is left to run for the stamp.
+# (Writing happens under -n and -q too: the stamp is the state of the compiler
+# and the flags, not of the build.)
 #
-# The words of CC go through the shell in single quotes, so a quoted flag such
-# as "-DX=(1)" cannot break the recipe; each word is resolved on the PATH, so
-# a launcher (ccache cc) does not hide which compiler runs.
+# CC goes to the script in single quotes and is read by the shell there as in
+# a recipe, so a quoted flag such as "-DX=(1)" stays one word; each word is
+# resolved on the PATH the recipes use, so a launcher (ccache cc) does not hide
+# which compiler runs.
 cc-quote = '$(subst ','\'',$(1))'
+CC_STAMP_SH := $(dir $(lastword $(MAKEFILE_LIST)))../scripts/cc-stamp.sh
 
 define cc-stamp-rule
 _$(2)_stamp_$(1) := 1
-
-.PHONY: $(1)/$(2).force
-$(1)/$(2).stamp: $(1)/$(2).force
-	$(Q)mkdir -p $(1); \
-	{ printf 'CC=%s\n' $$(call cc-quote,$$($(3))); \
-	    for w in $$(foreach w,$$($(3)),$$(call cc-quote,$$(w))); do command -v -- "$$$$w"; done; \
-	    $$($(3)) --version 2>&1 | sed 1q; } > $(1)/$(2).stamp.$$$$$$$$; \
-	if cmp -s $(1)/$(2).stamp.$$$$$$$$ $(1)/$(2).stamp; then rm -f $(1)/$(2).stamp.$$$$$$$$; \
-	else mv $(1)/$(2).stamp.$$$$$$$$ $(1)/$(2).stamp; fi
+$$(shell PATH=$$(call cc-quote,$$(PATH)) sh $$(call cc-quote,$$(CC_STAMP_SH)) \
+    $$(call cc-quote,$(1)/$(2).stamp) $$(call cc-quote,$$($(4))) $$(call cc-quote,$$($(3))))
+$$(if $$(filter-out 0,$$(.SHELLSTATUS)),$$(error cannot write $(1)/$(2).stamp))
 endef
 
 # cc-stamp: <root>/<name>.stamp follows the compiler named by variable <var>
-# (build-tree uses cc for CC; a rule that builds with another compiler asks
-# for its own stamp and depends on it)
+# and the flags in variable <flags> (build-tree uses cc for CC and CFLAGS; a
+# rule that builds with another compiler asks for its own stamp and depends on
+# it)
 define cc-stamp
-$$(if $$(_$(2)_stamp_$(1)),,$$(eval $$(call cc-stamp-rule,$(1),$(2),$(3))))
+$$(if $$(_$(2)_stamp_$(1)),,$$(eval $$(call cc-stamp-rule,$(1),$(2),$(3),$(4))))
 endef
 
 # Each object writes a .d file next to it; it is read back at the bottom of
 # the expansion.
 define build-tree
-$(call cc-stamp,$(1),cc,CC)
+$(call cc-stamp,$(1),cc,CC,CFLAGS)
 
 $(1)/$(2).objs := $(patsubst %.c,$(1)/$(2)/%.o,$(4))
 

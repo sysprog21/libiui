@@ -6,8 +6,9 @@
 # configs/defconfig with only that symbol turned off, so a demo cannot silently
 # depend on another one. The first build keeps every demo on.
 #
-# Usage: scripts/check-demo-matrix.sh [make-args...] (for example -j8) It
-# overwrites .config; the build derives its header from it.
+# Usage: scripts/check-demo-matrix.sh [make-args...] (for example -j8) Each
+# build uses the demo profile (mk/profiles.mk) in a scratch tree, so .config and
+# the build trees of the source tree are left alone.
 
 set -eu
 
@@ -24,12 +25,11 @@ build() { # build <label> <defconfig> [make-args...]
 	cfg=$2
 	shift 2
 	echo "=== $label ==="
-	python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig "$cfg" >/dev/null
-	make clean-build >/dev/null
-	make "$@" libiui_example
+	rm -rf "$tmp/out"
+	make "$@" O="$tmp/out" PROFILE=demo DEMO_DEFCONFIG="$cfg" libiui_example
 }
 
-[ -f tools/kconfig/defconfig.py ] || make defconfig >/dev/null
+before=$(cksum <.config 2>/dev/null || echo none)
 build "all demos" configs/defconfig "$@"
 for sym in $syms; do
 	sed "s/^CONFIG_$sym=y\$/# CONFIG_$sym is not set/" configs/defconfig \
@@ -40,4 +40,9 @@ for sym in $syms; do
 	}
 	build "without $sym" "$tmp/defconfig" "$@"
 done
+after=$(cksum <.config 2>/dev/null || echo none)
+if [ "$before" != "$after" ]; then
+	echo "check-demo-matrix: .config was changed" >&2
+	exit 1
+fi
 echo "All demo configurations build."

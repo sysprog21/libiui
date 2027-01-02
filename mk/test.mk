@@ -117,6 +117,11 @@ check-parity: $(T)/libiui.a
 # a message when emcc, node, Playwright or its Chromium is missing;
 # BROWSER_REQUIRE=1 makes that a failure.
 BROWSER_REQUIRE ?=
+# Both goals build the wasm tree themselves: given together, the browser check
+# waits for the parity run
+ifneq ($(filter check-parity,$(MAKECMDGOALS)),)
+check-wasm-browser: | check-parity
+endif
 check-wasm-browser: $(T)/libiui.a
 	@echo ""
 	@echo "=== Presenting WebAssembly in a browser ==="
@@ -159,6 +164,16 @@ check-claim:
 check-syms:
 	@sh scripts/check-syms.sh
 
+# The workflow's change detection behaves, it names only scripts that exist, and
+# actionlint accepts it
+check-ci:
+	@sh scripts/check-ci.sh
+
+# The build rules of the WebAssembly port (export list, .wasm recipes, profile
+# order under -j); the Emscripten part needs emcc
+check-wasm-build:
+	@sh scripts/check-wasm-build.sh
+
 # A build tree is rebuilt when the compiler changes, and not otherwise
 check-cc-stamp:
 	@sh scripts/check-cc-stamp.sh
@@ -192,7 +207,7 @@ endif
 
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs check-md3 \
-       check-modules check-claim check-syms check-help check-cc-stamp check-parity \
+       check-modules check-claim check-syms check-help check-cc-stamp check-wasm-build check-ci check-parity \
        check-wasm-glue check-presets
 	@echo ""
 	@echo "=== All tests passed ==="
@@ -200,5 +215,5 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
-        check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue \
+        check-syms check-help check-cc-stamp check-wasm-build check-ci check-module-matrix check-wasm-glue \
         size-cost check-presets $(check-preset-targets) check-diff-pixman

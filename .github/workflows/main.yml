@@ -43,12 +43,9 @@ jobs:
               Makefile
       - name: Set has_code_related_changes
         id: set_has_code_related_changes
-        run: |
-          if [[ ${{ steps.changed-files.outputs.any_changed }} == true ]]; then
-            echo "has_code_related_changes=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_code_related_changes=false" >> $GITHUB_OUTPUT
-          fi
+        env:
+          ANY_CHANGED: ${{ steps.changed-files.outputs.any_changed }}
+        run: .ci/detect-changes.sh
 
   coding-style:
     needs: [detect-code-related-file-changes]
@@ -194,6 +191,18 @@ jobs:
       - name: Build with all demos, then with each demo disabled alone
         run: make ci-demos
 
+  build-time:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: .ci/install-deps.sh headless
+      - name: Time cold, no-op, one-file and header builds (report only)
+        run: make ci-build-time
+
   mcu:
     needs: [detect-code-related-file-changes]
     if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
@@ -245,6 +254,28 @@ jobs:
           name: wasm-build
           path: deploy/
           retention-days: 7
+
+  wasm-browser:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Emscripten
+        uses: actions/cache@v6
+        with:
+          path: emsdk-cache
+          key: emsdk-7.0.5-${{ runner.os }}
+      - name: Setup Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 7.0.5
+          actions-cache-folder: emsdk-cache
+      - name: Install Playwright and Chromium
+        run: .ci/install-deps.sh browser
+      - name: Present the WebAssembly port in a browser
+        run: make ci-wasm-browser
 
   deploy-pages:
     needs: [wasm-build]

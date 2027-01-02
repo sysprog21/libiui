@@ -77,7 +77,7 @@ EXAMPLE_SRCS-$(CONFIG_DEMO_FORTHSALON) += \
 WASM_EXPORTS_JSON = ["$(subst $(space),"$(comma)",$(strip $(1)))"]
 EXAMPLE_LIBS := $(TARGET_LIBS)
 ifeq ($(CC_IS_EMCC),1)
-    WASM_EXPORT_NAMES := _main $(addprefix _,$(shell grep -o '^[^ ].* iui_wasm_[a-z0-9_]*' ports/wasm-exports.h | sed 's/.* //'))
+    WASM_EXPORT_NAMES := _main $(addprefix _,$(shell sed -n 's/^[a-z][a-z0-9_ ]* \**\(iui_wasm_[a-z0-9_]*\)[^a-z0-9_].*/\1/p' ports/wasm-exports.h))
     EXAMPLE_CFLAGS += -Oz
     EXAMPLE_LIBS += \
         -sEXPORTED_FUNCTIONS='$(call WASM_EXPORTS_JSON,$(WASM_EXPORT_NAMES))' \

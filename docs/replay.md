@@ -39,7 +39,9 @@ framebuffer is opaque, the canvas has the default sRGB color space, and at
 device pixel ratio 1 it has one pixel per framebuffer pixel, so `putImageData`
 and `getImageData` return the bytes they were given. (A translucent framebuffer
 would come back premultiplied and rounded; the port never presents one.) The
-RGB565 format is not run in the browser.
+replay program is built for both surface formats, ARGB8888 and RGB565, and the
+browser runs both: the RGB565 canvas must equal `headless-rgb565` byte for byte,
+as the Node run does.
 
 The same run loads the example page (`assets/web/index.html`) and changes the
 device pixel ratio under it, 1, 2, 3, 4, 2, 1, as a zoom or a move to another

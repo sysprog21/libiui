@@ -79,12 +79,22 @@ ci-scan-build-alpha:
 	$(SCAN) scan-build-alpha sh -c '$(SCAN_BUILD) $(ALPHA_CHECKERS) -o $(SCAN_BUILD_ALPHA_OUT) $(CI_MAKE) all >$(SCAN_BUILD_ALPHA_OUT).log 2>&1; rc=$$?; cat $(SCAN_BUILD_ALPHA_OUT).log; exit $$rc'
 	@test ! -f $(SCAN_BUILD_ALPHA_OUT).log || echo "::notice::Alpha checkers found $$(grep -c 'warning:' $(SCAN_BUILD_ALPHA_OUT).log) warnings (informational only)"
 
-# WebAssembly build of the example application, its replay and memory checks,
-# and the parity of its frames with headless
+# WebAssembly build of the example application, its memory check, the parity of
+# its frames with headless (the scenes run there, once) and the checks of its
+# build rules and dead code, which scan the port's files
 ci-wasm:
 	sh scripts/ci-run.sh emcc wasm ./.ci/build-wasm.sh build
-	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-wasm
+	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-wasm WASM_SCENES=0
 	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-parity PARITY_REQUIRE=wasm
+	sh scripts/ci-run.sh emcc wasm sh scripts/check-wasm-build.sh -j$(CI_JOBS)
+	sh scripts/ci-run.sh emcc wasm $(CI_MAKE) check-dead DEAD_REQUIRE_WASM=1
+
+# The WebAssembly port in a headless Chromium driven by Playwright (installed by
+# .ci/install-deps.sh browser): the replay scenes, both pixel formats, and the
+# example page through changes of the device pixel ratio. A missing tool or
+# browser fails the job.
+ci-wasm-browser:
+	sh scripts/ci-run.sh emcc wasm-browser $(CI_MAKE) check-wasm-browser BROWSER_REQUIRE=1
 
 # The core needs no printf, fmod or double helpers (checked with the Cortex-M4
 # compiler, which CI requires), then the settings fixture runs on a Cortex-M4
@@ -102,6 +112,6 @@ ci-fuzz:
 	sh scripts/ci-run.sh $(FUZZ_CC) fuzz $(MAKE) PROFILE=fuzz FUZZ_CC=$(FUZZ_CC) FUZZ_TIME=60 fuzz
 
 CI_GOALS := ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-            ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
+            ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-wasm-browser ci-mcu ci-fuzz
 
 .PHONY: $(CI_GOALS)

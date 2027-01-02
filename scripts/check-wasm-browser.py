@@ -6,7 +6,8 @@
 tests/wasm-browser.js drives Chromium through Playwright against pages this
 script serves from the repository and the build directory (nothing is copied):
 
-  replay   every script of tests/replay runs on the replay program in a page
+  replay   every script of tests/replay runs on the replay program (built for
+           ARGB8888 and for RGB565) in a page
            with real DOM events; the pixels read back from the canvas after
            each step are compared with the frames of the headless port, byte
            for byte, and the action logs must be identical. That is exact
@@ -87,6 +88,8 @@ def routes(wasm_dir):
         "/wasm-browser-page.js": (tests / "wasm-browser-page.js", js),
         "/replay-browser.js": (wasm_dir / "replay-browser.js", js),
         "/replay-browser.wasm": (wasm_dir / "replay-browser.wasm", wasm),
+        "/replay-browser-rgb565.js": (wasm_dir / "replay-browser-rgb565.js", js),
+        "/replay-browser-rgb565.wasm": (wasm_dir / "replay-browser-rgb565.wasm", wasm),
     }
 
 
@@ -191,32 +194,49 @@ def main(argv=None):
 
         exe = parity.build(args, work / "headless", headless_only=True)["headless"]
         tolerance = parity.rgb565_tolerance()
+        # The logs of the headless run in ARGB8888 are the reference of both formats
         for script in scripts:
-            got = browser / script.stem
-            if not (got / "frames.rgba").is_file():
-                continue  # the driver reported the failure
-            ref = work / "headless" / script.stem
-            status, msg = parity.replay(exe, "headless", script, ref)
+            status, msg = parity.replay(
+                exe, "headless", script, work / "headless" / script.stem
+            )
             if status:
                 failures.append(f"{script.stem}: headless failed: {msg}")
-                continue
-            log = (got / "actions.log").read_text()
-            problem = parity.compare_logs(
-                (ref / "actions.log").read_text(), log
-            ) or parity.compare_frames(
-                (ref / "frames.rgba").read_bytes(),
-                (got / "frames.rgba").read_bytes(),
-                True,
-                tolerance,
-            )
-            frames = len(log.splitlines())
-            if problem:
-                failures.append(f"{script.stem}: canvas against headless: {problem}")
-                print(f"{script.stem:10} canvas           FAIL  {problem}")
-            else:
-                print(
-                    f"{script.stem:10} canvas           ok    exact, {frames} frames, logs identical"
+        # The canvas of each format against headless in the same format: ARGB8888
+        # is the reference itself, RGB565 is compared as check-parity compares it
+        for fmt, port, label in (
+            ("argb", "headless", "canvas"),
+            ("rgb565", "headless-rgb565", "canvas rgb565"),
+        ):
+            for script in scripts:
+                got = browser / fmt / script.stem
+                if not (got / "frames.rgba").is_file():
+                    continue  # the driver reported the failure
+                ref = work / port / script.stem
+                if port != "headless":
+                    status, msg = parity.replay(exe, port, script, ref)
+                    if status:
+                        failures.append(f"{script.stem}: {port} failed: {msg}")
+                        continue
+                elif not (ref / "frames.rgba").is_file():
+                    continue  # headless failed, reported above
+                log = (got / "actions.log").read_text()
+                # The logs of every format equal those of ARGB8888 headless
+                problem = parity.compare_logs(
+                    (work / "headless" / script.stem / "actions.log").read_text(), log
+                ) or parity.compare_frames(
+                    (ref / "frames.rgba").read_bytes(),
+                    (got / "frames.rgba").read_bytes(),
+                    True,
+                    tolerance,
                 )
+                frames = len(log.splitlines())
+                if problem:
+                    failures.append(f"{script.stem}: {label} against {port}: {problem}")
+                    print(f"{script.stem:10} {label:16} FAIL  {problem}")
+                else:
+                    print(
+                        f"{script.stem:10} {label:16} ok    exact, {frames} frames, logs identical"
+                    )
         for step in report["example"].get("steps", []):
             print(
                 f"example    ratio {step['ratio']}         ran   canvas {step['size']}, "

@@ -4,10 +4,11 @@
  *
  *   node tests/wasm-browser.js <base-url> <out-dir> <initial-memory> <script>...
  *
- * 1. Each replay script runs on the replay program (tests/wasm-browser-page.js)
- *    with real DOM events; the canvas pixels after every step go to
- *    <out-dir>/<script>/frames.rgba with the action log, for the caller to
- *    compare with the headless port.
+ * 1. Each replay script runs on the replay program (tests/wasm-browser-page.js),
+ *    built once per surface format (ARGB8888 and RGB565), with real DOM events;
+ *    the canvas pixels after every step go to <out-dir>/<format>/<script>/
+ *    frames.rgba with the action log, for the caller to compare with the
+ *    headless port.
  * 2. The example page (assets/web/index.html) runs while the device pixel ratio
  *    changes under it (Chromium's device emulation, as a zoom or a move to
  *    another display would). At each ratio the canvas must have the physical
@@ -34,6 +35,9 @@ const WIDTH = 800, HEIGHT = 600; /* the example's window */
 const RATIOS = [1, 2, 3, 4, 2, 1];
 const FRAMES = 5; /* presented and checked at each ratio */
 const TIMEOUT = 60000;
+/* The replay program of each surface format: adapter, page query, and the
+ * directory of its frames under <out-dir> */
+const FORMATS = [["wasm", "", "argb"], ["wasm-rgb565", "?rgb565", "rgb565"]];
 
 /* Playwright is not a dependency of the repository: look in the directory
  * named by IUI_BROWSER_TOOLS, in .build/browser-tools and where node looks
@@ -113,23 +117,27 @@ async function main() {
     try {
         /* 1. The replay scene on a canvas */
         const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1024, height: 768 } });
-        const replay = await context.newPage();
         const errors = [];
-        replay.on("pageerror", (e) => errors.push(String(e)));
-        await replay.goto(base + "/replay.html");
-        for (const file of scripts) {
-            const name = path.basename(file, ".rpl");
-            const text = fs.readFileSync(file, "utf8");
-            const run = await replay.evaluate(([t, a]) => window.runReplay(t, a), [text, "wasm"]);
-            result.replay.push({ script: name, status: run.status });
-            if (run.status !== 0) {
-                fail(name + ": the replay exited with " + run.status + ": " + run.stderr.trim());
-                continue;
+        /* Each surface format is a program of its own, in a page of its own */
+        for (const [adapter, query, sub] of FORMATS) {
+            const replay = await context.newPage();
+            replay.on("pageerror", (e) => errors.push(String(e)));
+            await replay.goto(base + "/replay.html" + query);
+            for (const file of scripts) {
+                const name = path.basename(file, ".rpl");
+                const text = fs.readFileSync(file, "utf8");
+                const run = await replay.evaluate(([t, a]) => window.runReplay(t, a), [text, adapter]);
+                result.replay.push({ script: name, adapter, status: run.status });
+                if (run.status !== 0) {
+                    fail(adapter + " " + name + ": the replay exited with " + run.status + ": " + run.stderr.trim());
+                    continue;
+                }
+                const dir = path.join(outDir, sub, name);
+                fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(path.join(dir, "frames.rgba"), Buffer.from(run.frames, "base64"));
+                fs.writeFileSync(path.join(dir, "actions.log"), run.log);
             }
-            const dir = path.join(outDir, name);
-            fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(path.join(dir, "frames.rgba"), Buffer.from(run.frames, "base64"));
-            fs.writeFileSync(path.join(dir, "actions.log"), run.log);
+            await replay.close();
         }
         if (errors.length)
             fail("replay page errors: " + errors.join("; "));

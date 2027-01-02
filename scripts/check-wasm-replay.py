@@ -2,7 +2,7 @@
 """Run every script of tests/replay on the WebAssembly port under Node.
 
   check-wasm-replay.py --argb .build/wasm/replay-argb.js \
-                       --rgb565 .build/wasm/replay-rgb565.js
+                       --rgb565 .build/wasm/replay-rgb565.js [--flood-only]
 
 The replay programs (mk/wasm.mk) load the module, open the port, feed the
 script's events through the glue of assets/web/iui-wasm.js and record the
@@ -10,7 +10,9 @@ framebuffer the glue presented after each frame, as for every other port
 (docs/replay.md). This check only looks at what came out: one frame and one log
 line per `step`, frames of the scene's size that are not blank, and a scene that
 changes when the script acts on it. Comparing the frames with the other ports
-is scripts/check-parity.py.
+is scripts/check-parity.py, which runs the scenes again: --flood-only leaves the
+scenes to it (CI runs them once) and checks only that a full key queue fails the
+run.
 """
 
 import argparse
@@ -71,6 +73,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--argb", required=True)
     parser.add_argument("--rgb565", required=True)
+    parser.add_argument(
+        "--flood-only",
+        action="store_true",
+        help="skip the scenes, which check-parity.py runs",
+    )
     parser.add_argument("--scripts", default=str(ROOT / "tests" / "replay"))
     args = parser.parse_args(argv)
 
@@ -80,7 +87,12 @@ def main(argv=None):
     size = frame_bytes()
     failures = []
     with tempfile.TemporaryDirectory() as work:
-        for adapter, module in (("wasm", args.argb), ("wasm-rgb565", args.rgb565)):
+        runs = (
+            ()
+            if args.flood_only
+            else (("wasm", args.argb), ("wasm-rgb565", args.rgb565))
+        )
+        for adapter, module in runs:
             for script in scripts:
                 out = Path(work) / adapter / script.stem
                 out.mkdir(parents=True)

@@ -14,16 +14,19 @@ $(WASM_PROBE): $($(T)/example.objs) $(T)/libiui.a mk/wasm.mk mk/sources.mk ports
 	$(Q)$(CC) $(CFLAGS) $(EXAMPLE_CFLAGS) -o $@ $($(T)/example.objs) $(T)/libiui.a \
 	    $(EXAMPLE_LIBS) -sMODULARIZE=1 -sEXPORT_NAME=createIuiModule -sEXPORTED_FUNCTIONS='$(call WASM_EXPORTS_JSON,$(WASM_EXPORT_NAMES) _sbrk)' $(LDFLAGS)
 
-$(WASM_PROBE:.js=.wasm): $(WASM_PROBE) ;
+$(eval $(call wasm-companion,$(WASM_PROBE)))
 
 # Run the replay scenes on the port and the example under Node, and check the
 # example's linear memory against the budget list of docs/capacity.md. Skipped
 # with a message when node is missing, and a failure in CI (scripts/ci-run.sh).
+# WASM_SCENES=0 leaves the scenes out, for a run that compares them with the
+# other ports anyway (make ci-wasm).
+WASM_SCENES ?= 1
 check-wasm: wasm-replay $(WASM_PROBE) $(WASM_PROBE:.js=.wasm)
 	@echo ""
 	@echo "=== Replaying the scenes on WebAssembly ==="
 	@sh scripts/ci-run.sh node wasm python3 scripts/check-wasm-replay.py \
-	    --argb $(WASM_REPLAY_ARGB) --rgb565 $(WASM_REPLAY_RGB565)
+	    --argb $(WASM_REPLAY_ARGB) --rgb565 $(WASM_REPLAY_RGB565) $(if $(filter 0,$(WASM_SCENES)),--flood-only)
 	@echo ""
 	@echo "=== Checking WebAssembly memory ==="
 	@sh scripts/ci-run.sh node wasm python3 scripts/check-wasm-memory.py --probe $(WASM_PROBE)
@@ -45,8 +48,8 @@ WASM_REPLAY_ARGB := $(T)/replay-argb.js
 WASM_REPLAY_RGB565 := $(T)/replay-rgb565.js
 $(eval $(call build-tree,$(T),replay-argb,$(WASM_REPLAY_ARGB),$(REPLAY_SRCS),-DREPLAY_WASM -Oz,$(REPLAY_INCS),$(REPLAY_LIBS),$(REPLAY_OBJS),$(CONFIG_HEADER)))
 $(eval $(call build-tree,$(T),replay-rgb565,$(WASM_REPLAY_RGB565),$(REPLAY_SRCS),-DREPLAY_WASM -DREPLAY_WASM_RGB565 -DIUI_PORT_SURFACE_FORMAT=IUI_PIXEL_RGB565 -Oz,$(REPLAY_INCS),$(REPLAY_LIBS),$(REPLAY_OBJS),$(CONFIG_HEADER)))
-$(WASM_REPLAY_ARGB:.js=.wasm): $(WASM_REPLAY_ARGB) ;
-$(WASM_REPLAY_RGB565:.js=.wasm): $(WASM_REPLAY_RGB565) ;
+$(eval $(call wasm-companion,$(WASM_REPLAY_ARGB)))
+$(eval $(call wasm-companion,$(WASM_REPLAY_RGB565)))
 WASM_REPLAYS := $(WASM_REPLAY_ARGB) $(WASM_REPLAY_RGB565) \
                 $(WASM_REPLAY_ARGB:.js=.wasm) $(WASM_REPLAY_RGB565:.js=.wasm)
 
@@ -58,11 +61,15 @@ REPLAY_BROWSER_LIBS := -sMODULARIZE=1 -sEXPORT_NAME=createIuiModule -sENVIRONMEN
                        -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS \
                        -sEXPORTED_FUNCTIONS='$(call WASM_EXPORTS_JSON,$(WASM_EXPORT_NAMES))'
 $(eval $(call build-tree,$(T),replay-browser,$(WASM_REPLAY_BROWSER),$(REPLAY_SRCS),-DREPLAY_WASM -Oz,$(REPLAY_INCS),$(REPLAY_BROWSER_LIBS),$(REPLAY_OBJS),$(CONFIG_HEADER)))
-$(WASM_REPLAY_BROWSER:.js=.wasm): $(WASM_REPLAY_BROWSER) ;
+$(eval $(call wasm-companion,$(WASM_REPLAY_BROWSER)))
+WASM_REPLAY_BROWSER_RGB565 := $(T)/replay-browser-rgb565.js
+$(eval $(call build-tree,$(T),replay-browser-rgb565,$(WASM_REPLAY_BROWSER_RGB565),$(REPLAY_SRCS),-DREPLAY_WASM -DREPLAY_WASM_RGB565 -DIUI_PORT_SURFACE_FORMAT=IUI_PIXEL_RGB565 -Oz,$(REPLAY_INCS),$(REPLAY_BROWSER_LIBS),$(REPLAY_OBJS),$(CONFIG_HEADER)))
+$(eval $(call wasm-companion,$(WASM_REPLAY_BROWSER_RGB565)))
 
-# What the browser check (mk/test.mk) loads: the replay program above and the
-# example page
-wasm-browser: $(WASM_REPLAY_BROWSER) $(WASM_REPLAY_BROWSER:.js=.wasm) $(T)/libiui_example $(T)/libiui_example.wasm
+# What the browser check (mk/test.mk) loads: the replay programs above, one per
+# surface format, and the example page
+wasm-browser: $(WASM_REPLAY_BROWSER) $(WASM_REPLAY_BROWSER:.js=.wasm) \
+              $(WASM_REPLAY_BROWSER_RGB565) $(WASM_REPLAY_BROWSER_RGB565:.js=.wasm) $(T)/libiui_example $(T)/libiui_example.wasm
 	@:
 
 .PHONY: wasm-browser

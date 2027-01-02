@@ -12,6 +12,23 @@ $(eval $(call build-tree,$(T),example,$(T)/libiui_example,$(EXAMPLE_SRCS-y),$(EX
 ALL_TARGETS += $(T)/libiui_example
 endif
 
+# An Emscripten link writes <out> and <out>.wasm together (for an <out> ending
+# in .js, the .wasm of the same stem). The .wasm has a
+# recipe of its own, so that a tree that lost it is linked again: the output
+# goes and the link runs once more. A .wasm that is there is only touched, so
+# it is never older than the output it belongs to.
+# A dry run (-n), a question (-q) and a touch run (-t) leave the output alone:
+# the link would not run (a recipe line with $(MAKE) runs under all three).
+#   $(eval $(call wasm-companion,<output>))
+WASM_FLAGS := $(firstword $(filter-out -% %=%,$(MAKEFLAGS)))
+WASM_DRY_RUN := $(or $(findstring n,$(WASM_FLAGS)),$(findstring q,$(WASM_FLAGS)),$(findstring t,$(WASM_FLAGS)))
+define wasm-companion
+$(patsubst %.js,%,$(1)).wasm: $(1)
+	$$(Q)if [ -n '$$(WASM_DRY_RUN)' ]; then :; \
+	elif [ -f $$@ ]; then touch $$@; \
+	else rm -f $$<; $$(MAKE) -f mk/profile.mk $$<; fi
+endef
+
 all: $(ALL_TARGETS)
 	@:
 
@@ -26,7 +43,10 @@ libiui_example: $(T)/libiui_example
 PREFIX ?= /usr/local
 DESTDIR ?=
 LIBDIR ?= $(PREFIX)/lib
-VERSION ?= 0.1.0
+# The version is what git describes: the newest v<number> tag, else the
+# commit ('0.0.0-g<hash>'); a tree without git says 0.0.0-unknown. VERSION= on
+# the command line overrides it.
+VERSION ?= $(or $(shell scripts/git-version.sh 2>/dev/null),0.0.0-unknown)
 
 install: $(T)/libiui.a
 	install -d '$(DESTDIR)$(LIBDIR)/pkgconfig' '$(DESTDIR)$(PREFIX)/include'
@@ -71,6 +91,13 @@ wasm-install:
 # Add wasm-install as post-build step for Emscripten
 # wasm-install depends on the actual build targets to avoid race conditions
 ifeq ($(CC_IS_EMCC),1)
+# The example is linked with the export list of ports/wasm-exports.h and the
+# flags of mk/sources.mk
+ifeq ($(CONFIG_DEMO_EXAMPLE),y)
+$(T)/libiui_example: mk/sources.mk ports/wasm-exports.h
+$(eval $(call wasm-companion,$(T)/libiui_example))
+wasm-install: $(T)/libiui_example.wasm
+endif
 wasm-install: $(filter-out $(T)/libiui.a,$(ALL_TARGETS))
 all: wasm-install
 endif

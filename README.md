@@ -88,7 +88,14 @@ make                 # Build library and demo into .build/default
 make check           # Run unit and headless tests
 .build/default/libiui_example   # Interactive demo
 make install PREFIX=/usr/local   # libiui.a, headers and libiui.pc (DESTDIR honored)
+make install VERSION=1.2.3       # set the Version of libiui.pc yourself
 ```
+
+The `Version` of `libiui.pc` is what `git describe` says (`scripts/git-version.sh`):
+the newest tag that starts `v` and a digit, without the `v` (`v1.2` is `1.2`), with `-<n>-g<hash>` after it when
+commits follow the tag. A tree with no such tag says `0.0.0-g<hash>`, and `-dirty`
+is appended when tracked files have changes. A tree outside git (a source archive)
+says `0.0.0-unknown`. `VERSION=` on the command line replaces all of these.
 
 ## Configuration
 libiui uses [Kconfig](https://github.com/sysprog21/Kconfiglib) for build-time feature selection.

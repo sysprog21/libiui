@@ -13,13 +13,15 @@
 #                         profile uses .config instead
 #   PROFILE_CFLAGS.<p>    flags added to its compiler and linker command lines
 #   PROFILE_GOALS.<p>     goals that select it (unlisted goals use default)
+#   PROFILE_BUILDS.<p>    profiles whose trees a goal of <p> also builds
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default tiny test bench asan mcu fuzz host wasm
+PROFILES := default tiny demo test bench asan mcu fuzz host wasm
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.tiny := lib
+PROFILE_KIND.demo := lib
 PROFILE_KIND.test := test
 PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
@@ -35,6 +37,12 @@ PROFILE_DEFCONFIG.test := $(TEST_DEFCONFIG)
 # The tiny profile is the library and example with the capacities of the tiny
 # preset, for the host compiler: 'make PROFILE=tiny all'
 PROFILE_DEFCONFIG.tiny := configs/tiny_defconfig
+# The demo profile builds the library and example from another defconfig, given
+# as DEMO_DEFCONFIG=<file>, in a tree of its own, so that
+# scripts/check-demo-matrix.sh never touches .config. A tree keeps the
+# configuration it was made with: use a new O for another defconfig.
+DEMO_DEFCONFIG ?= configs/defconfig
+PROFILE_DEFCONFIG.demo := $(DEMO_DEFCONFIG)
 PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
 # The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk);
@@ -51,6 +59,7 @@ PROFILE_DEFCONFIG.wasm := configs/wasm_defconfig
 # IUI_TEST_HOOKS adds switches the tests flip (drawing what the clip hides).
 PROFILE_CFLAGS.default :=
 PROFILE_CFLAGS.tiny :=
+PROFILE_CFLAGS.demo :=
 PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS
 PROFILE_CFLAGS.bench :=
 PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS \
@@ -63,12 +72,19 @@ PROFILE_CFLAGS.fuzz :=
 # Emscripten takes its own optimization flags from mk/sources.mk
 PROFILE_CFLAGS.wasm :=
 
+# check-parity and check-wasm-browser build the replay programs in the wasm and
+# mcu trees themselves. When such a goal runs together with a goal of one of
+# those profiles, that profile goes first (Makefile), so two makes never write
+# one tree at the same time.
+PROFILE_BUILDS.test := wasm mcu
+
 PROFILE_GOALS.default :=
 PROFILE_GOALS.tiny :=
+PROFILE_GOALS.demo :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-visual-tolerant golden-update check-dead \
                       check-capacity check-api check-docs check-md3 check-modules \
-                      check-module-matrix check-claim check-syms check-help check-cc-stamp check-presets \
+                      check-module-matrix check-claim check-syms check-help check-cc-stamp check-wasm-build check-ci check-presets \
                       check-parity check-wasm-glue check-wasm-browser size-cost check-diff-pixman libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=

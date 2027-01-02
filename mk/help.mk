@@ -14,11 +14,11 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-wasm-browser check-wasm wasm-replay \
               wasm-browser check-claim check-syms check-mcu size size-cost mcu-replay check-host check-gen \
-              check-help check-cc-stamp check-comments check-presets check-diff-pixman \
+              check-help check-cc-stamp check-wasm-build check-ci check-comments check-presets check-diff-pixman \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-              ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
+              ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-wasm-browser ci-mcu ci-fuzz
 
 HELP.all := Build the library and the example application
 HELP.libiui.a := Build the static library
@@ -57,6 +57,8 @@ HELP.check-diff-pixman := Compare blended spans with pixman and report the large
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
 HELP.check-cc-stamp := Check a build tree is rebuilt when the compiler changes
+HELP.check-ci := Check the CI workflow (change detection, scripts it runs, actionlint when installed)
+HELP.check-wasm-build := Check the WebAssembly build rules: export list, .wasm recipes, profile order under -j, find-dead (emcc for the builds)
 HELP.check-comments := Check C, header and shell comments are reflowed (commentflow)
 HELP.config := Edit .config in menuconfig
 HELP.defconfig := Write .config for this machine (emcc: wasm, SDL2, else headless)
@@ -82,12 +84,14 @@ HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
 HELP.ci-build-time := CI job: cold, no-op, one-file and header build times (report only)
 HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
-HELP.ci-wasm := CI job: WebAssembly build, replay, memory and parity with headless (needs emcc)
+HELP.ci-wasm := CI job: WebAssembly build, memory, parity with headless, build rules and dead code (needs emcc)
+HELP.ci-wasm-browser := CI job: the WebAssembly port in a headless Chromium (needs emcc, node and Playwright)
 HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU, size gate and replay parity
 HELP.ci-fuzz := CI job: each fuzz harness for 60 seconds (needs clang)
 
 PROFILE_HELP.default := Library and example, from .config
 PROFILE_HELP.tiny := Library and example with the tiny preset capacities (PROFILE=tiny all)
+PROFILE_HELP.demo := Library and example from DEMO_DEFCONFIG=<file> (check-demo-matrix)
 PROFILE_HELP.test := Unit tests, with every module on
 PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
