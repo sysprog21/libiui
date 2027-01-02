@@ -58,8 +58,8 @@ config PORT_WASM
     bool "WebAssembly Backend"
     depends on CC_IS_EMCC || HAVE_EMCC
     help
-      Direct Canvas 2D API for browser deployment.
-      No SDL dependency - uses framebuffer with JavaScript glue.
+      Software-rendered framebuffer presented on a canvas in the browser.
+      No SDL dependency - JavaScript glue only uploads the pixels.
       Automatically selects emcc compiler when enabled.
       Smaller binary than SDL2+Emscripten (~40% reduction).
 

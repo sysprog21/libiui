@@ -8,6 +8,13 @@
  *   - Global g_iui_port symbol selected at compile-time
  *   - HiDPI scaling handled transparently by backends
  *   - No runtime dispatch overhead
+ *
+ * Color contract:
+ *   Colors are 0xAARRGGBB with straight (non-premultiplied) alpha, and the
+ *   framebuffer a port draws into may be translucent (a headless clear can use
+ *   any color and screenshots export RGBA). Ports that do not go through
+ *   port-sw.h must composite source-over with the destination alpha: see
+ *   iui_blend_pixel() in port-sw.h for the formula and rounding.
  */
 
 #ifndef IUI_PORT_H
@@ -33,17 +40,6 @@ extern "C" {
 #ifndef IUI_PORT_MAX_PATH_POINTS
 #define IUI_PORT_MAX_PATH_POINTS 256
 #endif
-
-/* Calculate arc segment count based on radius and arc angle (clamped to [8,
- * 128])
- */
-#define IUI_ARC_SEGMENTS(radius, arc_angle)                      \
-    ((int) fmaxf(8.f, fminf(128.f, (radius) * fabsf(arc_angle) / \
-                                       (float) IUI_PORT_PI * 16.f)))
-
-/* Circle segment count based on radius (clamped to [16, 128]) */
-#define IUI_CIRCLE_SEGMENTS(radius) \
-    ((int) fmaxf(16.f, fminf(128.f, (radius) * 2.f)))
 
 /* Default frame timing constant (~60fps)
  *

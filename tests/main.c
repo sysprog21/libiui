@@ -50,6 +50,7 @@ int main(int argc, char **argv)
     run_animation_tests();
     run_theme_tests();
     run_vector_tests();
+    run_blend_tests();
     run_string_tests();
     run_state_machine_tests();
     run_new_component_tests();

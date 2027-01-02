@@ -602,6 +602,17 @@ typedef struct {
     iui_cross_align_t align;   /* cross-axis child alignment */
 } iui_box_config_t;
 
+/* Renderer callbacks.
+ *
+ * Color contract: every uint32_t color is 0xAARRGGBB with straight
+ * (non-premultiplied) alpha, so 0x80ff0000 is red at half opacity. The
+ * destination surface is not required to be opaque: a renderer composites
+ * source-over, ao = sa + da * (1 - sa) and co = (cs * sa + cd * da * (1 - sa))
+ * / ao, with co = 0 when ao = 0. A renderer with an opaque target may skip the
+ * destination alpha, which reduces to co = cs * sa + cd * (1 - sa). The
+ * bundled software port (ports/port-sw.h) does both and matches the formula
+ * within 1 LSB per channel.
+ */
 typedef struct {
     void (*draw_box)(iui_rect_t rect,
                      float radius,

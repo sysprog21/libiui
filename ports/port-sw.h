@@ -5,35 +5,55 @@
  *   - Color manipulation and alpha blending (ARGB32)
  *   - Pixel-level drawing operations (rasterizer)
  *   - Vector path tessellation (Bezier curves)
+ *   - A framebuffer surface with ready-made renderer and vector callbacks
  *
  * Architecture:
- *   This header is used by ports that perform software rendering to a
- *   framebuffer (headless.c, wasm.c). Ports using hardware acceleration
- *   (sdl2.c) can still use the path/Bezier utilities but handle primitive
- *   drawing through their native API (SDL_Renderer).
+ *   Every port draws through this header into a plain ARGB32 framebuffer, so
+ *   the same scene yields the same pixels on all of them. A port only creates
+ *   events and presents the buffer: headless.c keeps it for tests and
+ *   screenshots, sdl2.c uploads it with SDL_UpdateTexture, wasm.c with
+ *   putImageData.
  *
  *   Components:
  *   1. Color functions (iui_color_*, iui_make_color, iui_blend_*)
- *      - Used by all software-rendering ports
  *      - Aliased by headless.h for test API consistency
  *
  *   2. Rasterizer (iui_raster_*)
- *      - Full software rasterizer with clipping and anti-aliasing
- *      - Used by headless.c and wasm.c
- *      - NOT used by sdl2.c (uses SDL_Renderer instead)
+ *      - Software rasterizer with clipping and anti-aliasing
  *
  *   3. Path state and Bezier tessellation (iui_path_*)
- *      - Shared by ALL ports for vector font rendering
- *      - sdl2.c uses _scaled variants for HiDPI support
- *      - headless.c/wasm.c use unscaled variants
+ *      - Shared by all ports for vector font rendering
+ *      - The _scaled variants store physical pixels for HiDPI
+ *
+ *   4. Surface (iui_sw_surface_t, iui_sw_*)
+ *      - Framebuffer in physical pixels plus the callbacks that scale logical
+ *        coordinates by the HiDPI factor (used by sdl2.c and wasm.c)
+ *
+ * Anti-aliasing rule:
+ *   Strokes (lines, path segments, circle outlines, arcs) are coverage from a
+ *   signed distance field. For a pixel center at signed distance d from the
+ *   shape boundary (negative inside, in pixels):
+ *
+ *       coverage = clamp(0.5 - d, 0, 1)
+ *
+ *   That is a linear ramp one pixel wide, centered on the boundary; the pixel
+ *   is blended with color alpha * coverage. A line or path segment is a
+ *   capsule: the distance is taken to the segment, so the ends are round and
+ *   all angles get the same edge. A stroke is at least one pixel wide, so it
+ *   never vanishes.
+ *
+ *   Filled rounded rectangles and discs are not strokes: they keep their own
+ *   per-row edge coverage (a follow-up may move them to the same rule).
  *
  * Requirements:
- *   - Framebuffer in ARGB32 format (for rasterizer functions)
+ *   - Framebuffer in straight-alpha ARGB32 format (for rasterizer functions);
+ *     it may be translucent, see iui_blend_pixel()
  */
 
 #ifndef IUI_PORT_SW_H
 #define IUI_PORT_SW_H
 
+#include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -87,29 +107,52 @@ static inline uint32_t iui_make_color(uint8_t r,
            b;
 }
 
-/* Alpha Blending: blend src over dst using standard Porter-Duff "over" */
+/* Alpha Blending: blend src over dst with Porter-Duff "over".
+ *
+ * Contract: every 0xAARRGGBB color, in the public API and in the framebuffer,
+ * is straight (non-premultiplied) alpha. The framebuffer need not be opaque:
+ * a headless port can clear to a translucent color and export RGBA, so the
+ * destination alpha takes part in the blend:
+ *
+ *     ao = sa + da * (1 - sa)
+ *     co = (cs * sa + cd * da * (1 - sa)) / ao      (co = 0 when ao = 0)
+ *
+ * Fast paths: sa == 0 returns dst unchanged (dst RGB is kept even when da is
+ * 0), sa == 255 returns src, and an opaque dst (da == 255) uses
+ * (cs * sa + cd * (255 - sa)) / 255 truncated, which matches the reference
+ * within 1 LSB. Any other dst uses round-to-nearest, so a translucent result
+ * is within 1 LSB per channel as well. ao == 0 needs sa == 0 and da == 0; the
+ * result is then dst, whose RGB is ignored wherever alpha is 0.
+ */
 static inline uint32_t iui_blend_pixel(uint32_t dst, uint32_t src)
 {
-    uint8_t sa = iui_color_alpha(src);
+    uint32_t sa = iui_color_alpha(src);
     if (sa == 0)
         return dst;
     if (sa == 255)
         return src;
 
-    uint8_t da = iui_color_alpha(dst);
-    uint8_t sr = iui_color_red(src), sg = iui_color_green(src),
-            sb = iui_color_blue(src);
-    uint8_t dr = iui_color_red(dst), dg = iui_color_green(dst),
-            db = iui_color_blue(dst);
-
-    /* Standard alpha compositing: out = src + dst * (1 - src_alpha) */
+    uint32_t da = iui_color_alpha(dst);
+    uint32_t sr = iui_color_red(src), sg = iui_color_green(src),
+             sb = iui_color_blue(src);
+    uint32_t dr = iui_color_red(dst), dg = iui_color_green(dst),
+             db = iui_color_blue(dst);
     uint32_t inv_sa = 255 - sa;
-    uint8_t out_r = (uint8_t) ((sr * sa + dr * inv_sa) / 255);
-    uint8_t out_g = (uint8_t) ((sg * sa + dg * inv_sa) / 255);
-    uint8_t out_b = (uint8_t) ((sb * sa + db * inv_sa) / 255);
-    uint8_t out_a = (uint8_t) (sa + (da * inv_sa) / 255);
 
-    return iui_make_color(out_r, out_g, out_b, out_a);
+    if (da == 255) {
+        return iui_make_color((uint8_t) ((sr * sa + dr * inv_sa) / 255),
+                              (uint8_t) ((sg * sa + dg * inv_sa) / 255),
+                              (uint8_t) ((sb * sa + db * inv_sa) / 255), 255);
+    }
+
+    /* Translucent dst. Alpha scaled by 255 * 255: sa > 0, so a > 0 */
+    uint32_t wd = da * inv_sa;
+    uint32_t a = sa * 255 + wd;
+    uint32_t ws = sa * 255;
+    return iui_make_color((uint8_t) ((sr * ws + dr * wd + a / 2) / a),
+                          (uint8_t) ((sg * ws + dg * wd + a / 2) / a),
+                          (uint8_t) ((sb * ws + db * wd + a / 2) / a),
+                          (uint8_t) ((a + 127) / 255));
 }
 
 /* Blend pixel with fractional alpha (for anti-aliasing) */
@@ -387,13 +430,23 @@ static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
     }
 }
 
-/* Draw capsule (rounded rectangle / stadium shape) using signed distance field.
- * A capsule is a line segment with radius - perfect for thick stroke rendering.
- * Uses per-pixel distance calculation with AA at edges.
+/* Coverage of a pixel whose center lies at signed distance @a d from a shape
+ * boundary, negative inside: the anti-aliasing rule of the header comment.
+ */
+static inline float iui_raster_sdf_coverage(float d)
+{
+    float c = 0.5f - d;
+    return c < 0.0f ? 0.0f : (c > 1.0f ? 1.0f : c);
+}
+
+/* A stroke is at least this wide, so it covers a pixel center at all */
+#define IUI_RASTER_MIN_STROKE_WIDTH 1.0f
+
+/* Draw a capsule (a line segment with a radius, round at both ends) using its
+ * signed distance field: the stroke of a line or a path segment.
  *
  * Optimizations:
  * - Squared distance early-out avoids sqrtf for solid core pixels
- * - Tighter AA fringe for thin lines (radius <= 0.5) improves crispness
  * - Pre-clipped bounding box eliminates redundant per-pixel bounds checks
  */
 static inline void iui_raster_capsule(iui_raster_ctx_t *r,
@@ -407,24 +460,13 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     if (radius <= 0.0f)
         return;
 
-    /* Adaptive AA fringe: tighter for thin lines to improve crispness. Smoothly
-     * interpolate between 0.35 (crisp) and 0.5 (SDL2-compatible) over the
-     * radius range [0.4, 0.6] to avoid sudden width jumps.
+    /* Precompute squared thresholds for the early-out: the ramp of
+     * iui_raster_sdf_coverage spans [radius - 0.5, radius + 0.5]
      */
-    float aa_half;
-    if (radius <= 0.4f)
-        aa_half = 0.35f;
-    else if (radius >= 0.6f)
-        aa_half = 0.5f;
-    else
-        aa_half = 0.35f + (radius - 0.4f) * (0.5f - 0.35f) / (0.6f - 0.4f);
-
-    /* Precompute squared thresholds for early-out optimization */
-    float inner_r = radius - aa_half;
-    float outer_r = radius + aa_half;
+    float inner_r = radius - 0.5f;
+    float outer_r = radius + 0.5f;
     float inner_r2 = (inner_r > 0.0f) ? inner_r * inner_r : 0.0f;
     float outer_r2 = outer_r * outer_r;
-    float aa_width = 2.0f * aa_half;
 
     /* Compute bounding box with tighter margin */
     float margin = outer_r + 0.5f;
@@ -444,7 +486,7 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     float dx = x1 - x0;
     float dy = y1 - y0;
     float len2 = dx * dx + dy * dy;
-    /* Threshold 1e-6 matches iui_raster_path_stroke's degenerate check */
+    /* A segment shorter than this is a point (as in iui_raster_path_stroke) */
     float inv_len2 = (len2 > 0.000001f) ? 1.0f / len2 : 0.0f;
 
     /* Precompute scaled direction for incremental dot product */
@@ -493,8 +535,7 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
                 r->pixels_drawn++;
             } else if (dist2 < outer_r2) {
                 /* In AA band - need sqrtf for accurate coverage */
-                float dist = sqrtf(dist2);
-                float coverage = (outer_r - dist) / aa_width;
+                float coverage = iui_raster_sdf_coverage(sqrtf(dist2) - radius);
                 row_base[px] = iui_blend_aa(row_base[px], color, coverage);
                 r->pixels_drawn++;
             }
@@ -508,10 +549,7 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     }
 }
 
-/* Draw line with thickness using capsule SDF. Uses the same rendering approach
- * as path_stroke for consistency. Minimum stroke width is enforced at 1.0px to
- * match SDL2 behavior.
- */
+/* Draw line with thickness: a capsule, like each segment of a path stroke */
 static inline void iui_raster_line(iui_raster_ctx_t *r,
                                    float x0,
                                    float y0,
@@ -520,12 +558,10 @@ static inline void iui_raster_line(iui_raster_ctx_t *r,
                                    float width,
                                    uint32_t color)
 {
-    /* Enforce minimum stroke width like SDL2 and path_stroke */
-    if (width < 1.0f)
-        width = 1.0f;
+    if (!(width >= IUI_RASTER_MIN_STROKE_WIDTH))
+        width = IUI_RASTER_MIN_STROKE_WIDTH;
 
-    float radius = width * 0.5f;
-    iui_raster_capsule(r, x0, y0, x1, y1, radius, color);
+    iui_raster_capsule(r, x0, y0, x1, y1, width * 0.5f, color);
 }
 
 /* Fill circle with anti-aliased edges */
@@ -594,8 +630,8 @@ static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
         return;
 
     float half_w = width * 0.5f;
-    if (half_w < 0.4f)
-        half_w = 0.4f;
+    if (half_w < IUI_RASTER_MIN_STROKE_WIDTH * 0.5f)
+        half_w = IUI_RASTER_MIN_STROKE_WIDTH * 0.5f;
 
     float outer_r = radius + half_w + 1.0f;
 
@@ -620,15 +656,8 @@ static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
             /* Distance to the ring (annulus) - how far from radius line */
             float dist_to_ring = fabsf(dist_to_center - radius);
 
-            /* AA zone is 1 pixel wide centered on stroke boundary */
-            if (dist_to_ring < half_w - 0.5f) {
-                /* Fully inside stroke */
-                iui_raster_pixel(r, px, py, color);
-            } else if (dist_to_ring < half_w + 0.5f) {
-                /* AA edge */
-                float coverage = (half_w + 0.5f) - dist_to_ring;
-                iui_raster_pixel_aa(r, px, py, color, coverage);
-            }
+            iui_raster_pixel_aa(r, px, py, color,
+                                iui_raster_sdf_coverage(dist_to_ring - half_w));
         }
     }
 }
@@ -660,14 +689,6 @@ static inline int iui_angle_in_arc_norm(float angle, float start, float end)
     return angle >= start || angle <= end;
 }
 
-/* Check if angle is within arc range (handles wraparound) */
-static inline int iui_angle_in_arc(float angle, float start, float end)
-{
-    return iui_angle_in_arc_norm(iui_normalize_angle(angle),
-                                 iui_normalize_angle(start),
-                                 iui_normalize_angle(end));
-}
-
 /* Draw arc using SDF for perfect AA. Combines radial distance check with
  * angular bounds check.
  */
@@ -680,11 +701,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
                                   float width,
                                   uint32_t color)
 {
-    if (radius <= 0.0f || width <= 0.0f)
-        return;
-
-    /* Non-finite angles have no direction: draw nothing. */
-    if (!isfinite(start_angle) || !isfinite(end_angle))
+    if (radius <= 0.0f || width <= 0.0f || !isfinite(start_angle) ||
+        !isfinite(end_angle))
         return;
 
     /* A sweep of a full turn or more is a complete ring; it has no caps. */
@@ -700,8 +718,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
     end_angle = iui_normalize_angle(end_angle);
 
     float half_w = width * 0.5f;
-    if (half_w < 0.4f)
-        half_w = 0.4f;
+    if (half_w < IUI_RASTER_MIN_STROKE_WIDTH * 0.5f)
+        half_w = IUI_RASTER_MIN_STROKE_WIDTH * 0.5f;
 
     float outer_r = radius + half_w + 1.0f;
 
@@ -760,13 +778,8 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
                 dist = fminf(dist_start, dist_end);
             }
 
-            /* AA zone is 1 pixel wide centered on stroke boundary */
-            if (dist < half_w - 0.5f) {
-                iui_raster_pixel(r, px, py, color);
-            } else if (dist < half_w + 0.5f) {
-                float coverage = (half_w + 0.5f) - dist;
-                iui_raster_pixel_aa(r, px, py, color, coverage);
-            }
+            iui_raster_pixel_aa(r, px, py, color,
+                                iui_raster_sdf_coverage(dist - half_w));
         }
     }
 }
@@ -874,7 +887,7 @@ static inline void iui_path_curve_to(iui_path_state_t *p,
     p->pen_y = p3y;
 }
 
-/* Scaled versions for HiDPI (SDL2 uses these) */
+/* Scaled versions for HiDPI: the points are stored in physical pixels */
 
 static inline void iui_path_move_to_scaled(iui_path_state_t *p,
                                            float x,
@@ -938,13 +951,8 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
     p->pen_y = p3y;
 }
 
-/* Stroke path with round caps - matches SDL2's geometry-based rendering.
- *
- * Key behaviors to match SDL2:
- * - Minimum stroke width of 1.0px
- * - Consistent 0.5px AA fringe
- * - Round caps at path endpoints
- * - Uses capsule SDF for all segments (consistent AA regardless of angle)
+/* Stroke path with round caps: each segment is a capsule (see the
+ * anti-aliasing rule in the header comment), which also rounds the joins
  */
 static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
                                           iui_path_state_t *p,
@@ -954,27 +962,229 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
     if (p->count < 2)
         return;
 
-    /* Enforce minimum stroke width like SDL2 */
-    if (width < 1.0f)
-        width = 1.0f;
+    if (!(width >= IUI_RASTER_MIN_STROKE_WIDTH))
+        width = IUI_RASTER_MIN_STROKE_WIDTH;
 
     float radius = width * 0.5f;
 
-    /* Draw all segments using capsule SDF for consistent AA. Capsule geometry
-     * inherently provides round caps at endpoints, so no explicit cap drawing
-     * is needed.
-     */
     for (int i = 0; i < p->count - 1; i++) {
         float x0 = p->points_x[i], y0 = p->points_y[i];
         float x1 = p->points_x[i + 1], y1 = p->points_y[i + 1];
 
-        /* Skip degenerate segments (threshold matches iui_raster_capsule) */
+        /* Skip degenerate segments */
         float dx = x1 - x0, dy = y1 - y0;
         if (dx * dx + dy * dy < 0.001f * 0.001f)
             continue;
 
         iui_raster_capsule(r, x0, y0, x1, y1, radius, color);
     }
+}
+
+/* Framebuffer Surface for Presenting Ports
+ *
+ * A surface is a plain ARGB32 buffer in physical pixels, with no padding
+ * between rows: the pitch is iui_sw_surface_pitch(). The renderer and vector
+ * callbacks take logical coordinates and scale them by the HiDPI factor, so a
+ * port only uploads the pixels (SDL_UpdateTexture, putImageData).
+ */
+typedef struct {
+    uint32_t *pixels;
+    int width, height; /* physical pixels */
+    float scale;       /* physical over logical pixels */
+    iui_raster_ctx_t raster;
+    iui_path_state_t path; /* in physical pixels */
+} iui_sw_surface_t;
+
+/* Bytes between the starts of two rows of pixels */
+static inline int iui_sw_surface_pitch(const iui_sw_surface_t *s)
+{
+    return s->width * (int) sizeof(uint32_t);
+}
+
+/* Give the surface a size in physical pixels and a scale; a new size drops the
+ * pixels. Returns false, leaving the surface as it was, when @a w or @a h is
+ * not positive or the buffer cannot be allocated.
+ */
+static inline bool iui_sw_surface_resize(iui_sw_surface_t *s,
+                                         int w,
+                                         int h,
+                                         float scale)
+{
+    if (w <= 0 || h <= 0 || w > INT_MAX / (int) sizeof(uint32_t) ||
+        (size_t) w > SIZE_MAX / sizeof(uint32_t) / (size_t) h)
+        return false;
+    if (!s->pixels || w != s->width || h != s->height) {
+        uint32_t *pixels =
+            (uint32_t *) calloc((size_t) w * (size_t) h, sizeof(uint32_t));
+        if (!pixels)
+            return false;
+        free(s->pixels);
+        s->pixels = pixels;
+        s->width = w;
+        s->height = h;
+        iui_raster_init(&s->raster, s->pixels, w, h);
+    }
+    s->scale = scale > 0.f ? scale : 1.f;
+    iui_path_reset(&s->path);
+    return true;
+}
+
+static inline void iui_sw_surface_free(iui_sw_surface_t *s)
+{
+    free(s->pixels);
+    s->pixels = NULL;
+    s->width = s->height = 0;
+}
+
+/* Start a frame: full clip, no pending path, cleared to @a color */
+static inline void iui_sw_surface_begin(iui_sw_surface_t *s, uint32_t color)
+{
+    if (!s->pixels)
+        return;
+    iui_raster_reset_clip(&s->raster);
+    iui_path_reset(&s->path);
+    iui_raster_clear(&s->raster, color);
+}
+
+static inline void iui_sw_draw_box(iui_rect_t rect,
+                                   float radius,
+                                   uint32_t color,
+                                   void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (!s->pixels)
+        return;
+    iui_raster_rounded_rect(&s->raster, rect.x * s->scale, rect.y * s->scale,
+                            rect.width * s->scale, rect.height * s->scale,
+                            radius * s->scale, color);
+}
+
+static inline void iui_sw_set_clip_rect(uint16_t min_x,
+                                        uint16_t min_y,
+                                        uint16_t max_x,
+                                        uint16_t max_y,
+                                        void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (!s->pixels)
+        return;
+    if (min_x == 0 && min_y == 0 && max_x == UINT16_MAX &&
+        max_y == UINT16_MAX) {
+        iui_raster_reset_clip(&s->raster);
+        return;
+    }
+    /* Limited to the framebuffer before the conversion to int */
+    float fw = (float) s->width, fh = (float) s->height;
+    iui_raster_set_clip(&s->raster,
+                        (int) floorf(fminf((float) min_x * s->scale, fw)),
+                        (int) floorf(fminf((float) min_y * s->scale, fh)),
+                        (int) ceilf(fminf((float) max_x * s->scale, fw)),
+                        (int) ceilf(fminf((float) max_y * s->scale, fh)));
+}
+
+static inline void iui_sw_draw_line(float x0,
+                                    float y0,
+                                    float x1,
+                                    float y1,
+                                    float width,
+                                    uint32_t color,
+                                    void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (!s->pixels)
+        return;
+    iui_raster_line(&s->raster, x0 * s->scale, y0 * s->scale, x1 * s->scale,
+                    y1 * s->scale, width * s->scale, color);
+}
+
+static inline void iui_sw_draw_circle(float cx,
+                                      float cy,
+                                      float radius,
+                                      uint32_t fill_color,
+                                      uint32_t stroke_color,
+                                      float stroke_width,
+                                      void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (!s->pixels)
+        return;
+    if (fill_color != 0)
+        iui_raster_circle_fill(&s->raster, cx * s->scale, cy * s->scale,
+                               radius * s->scale, fill_color);
+    if (stroke_color != 0 && stroke_width > 0.f)
+        iui_raster_circle_stroke(&s->raster, cx * s->scale, cy * s->scale,
+                                 radius * s->scale, stroke_width * s->scale,
+                                 stroke_color);
+}
+
+static inline void iui_sw_draw_arc(float cx,
+                                   float cy,
+                                   float radius,
+                                   float start_angle,
+                                   float end_angle,
+                                   float width,
+                                   uint32_t color,
+                                   void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (!s->pixels)
+        return;
+    iui_raster_arc(&s->raster, cx * s->scale, cy * s->scale, radius * s->scale,
+                   start_angle, end_angle, width * s->scale, color);
+}
+
+static inline void iui_sw_path_move(float x, float y, void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    iui_path_move_to_scaled(&s->path, x, y, s->scale);
+}
+
+static inline void iui_sw_path_line(float x, float y, void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    iui_path_line_to_scaled(&s->path, x, y, s->scale);
+}
+
+static inline void iui_sw_path_curve(float x1,
+                                     float y1,
+                                     float x2,
+                                     float y2,
+                                     float x3,
+                                     float y3,
+                                     void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    iui_path_curve_to_scaled(&s->path, x1, y1, x2, y2, x3, y3, s->scale);
+}
+
+static inline void iui_sw_path_stroke(float width, uint32_t color, void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (s->pixels)
+        iui_raster_path_stroke(&s->raster, &s->path, width * s->scale, color);
+    iui_path_reset(&s->path);
+}
+
+/* Fill in the callbacks that draw on @a s; the text callbacks stay NULL, so
+ * the vector font is used
+ */
+static inline void iui_sw_surface_bind(iui_sw_surface_t *s,
+                                       iui_renderer_t *render_ops,
+                                       iui_vector_t *vector_ops)
+{
+    render_ops->draw_box = iui_sw_draw_box;
+    render_ops->draw_text = NULL;
+    render_ops->text_width = NULL;
+    render_ops->set_clip_rect = iui_sw_set_clip_rect;
+    render_ops->draw_line = iui_sw_draw_line;
+    render_ops->draw_circle = iui_sw_draw_circle;
+    render_ops->draw_arc = iui_sw_draw_arc;
+    render_ops->user = s;
+
+    vector_ops->path_move = iui_sw_path_move;
+    vector_ops->path_line = iui_sw_path_line;
+    vector_ops->path_curve = iui_sw_path_curve;
+    vector_ops->path_stroke = iui_sw_path_stroke;
 }
 
 #ifdef __cplusplus

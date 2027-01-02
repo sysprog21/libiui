@@ -1,25 +1,42 @@
 /*
  * libiui WebAssembly JavaScript Glue Code
  *
- * Provides Canvas 2D rendering and event handling for the WASM backend.
+ * Provides the canvas, frame presentation and event handling for the WASM
+ * backend. The backend draws into a framebuffer in WebAssembly memory; this
+ * code only copies it to the canvas.
  * Pattern inspired by Mado's mado-wasm.js.
  */
 
-/* Canvas rendering module */
+/* Canvas presentation module */
 const IuiCanvas = {
     canvas: null,
     ctx: null,
+    image: null, /* ImageData the framebuffer is converted into */
     dpr: 1, /* Device pixel ratio */
 
-    getContext: function () {
-        return this.ctx;
-    },
-    parseColor: function (c) {
-        const a = (c >> 24) & 0xFF;
-        const r = (c >> 16) & 0xFF;
-        const g = (c >> 8) & 0xFF;
-        const b = c & 0xFF;
-        return `rgba(${r},${g},${b},${a / 255})`;
+    /* Copy the ARGB32 framebuffer at byte offset ptr of the WebAssembly memory
+     * buffer to the canvas. The canvas is width x height physical pixels, so it is
+     * not scaled; putImageData ignores the context transform.
+     */
+    present: function (memory, ptr, width, height) {
+        if (!this.ctx)
+            return;
+        if (!this.image || this.image.width !== width ||
+            this.image.height !== height)
+            this.image = this.ctx.createImageData(width, height);
+
+        /* Memory can grow between frames: the caller passes the current buffer
+         * and it is viewed anew each time. The
+         * framebuffer is little-endian 0xAARRGGBB and ImageData wants the bytes
+         * R, G, B, A, i.e. 0xAABBGGRR: swap red and blue.
+         */
+        const src = new Uint32Array(memory, ptr, width * height);
+        const dst = new Uint32Array(this.image.data.buffer);
+        for (let i = 0; i < dst.length; i++) {
+            const p = src[i];
+            dst[i] = (p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16);
+        }
+        this.ctx.putImageData(this.image, 0, 0);
     },
 
     /* Initialize Canvas context */
@@ -46,11 +63,11 @@ const IuiCanvas = {
         this.canvas.style.height = height + "px";
 
         /* Set actual canvas size (physical pixels for HiDPI) */
-        this.canvas.width = width * this.dpr;
-        this.canvas.height = height * this.dpr;
+        this.canvas.width = Math.round(width * this.dpr);
+        this.canvas.height = Math.round(height * this.dpr);
 
         this.ctx = this.canvas.getContext("2d");
-        this.ctx.scale(this.dpr, this.dpr);
+        this.image = null;
 
         /* Setup event listeners */
         this.setupEvents();
@@ -149,6 +166,7 @@ const IuiCanvas = {
     destroy: function () {
         this.canvas = null;
         this.ctx = null;
+        this.image = null;
     }
 };
 

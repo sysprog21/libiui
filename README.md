@@ -232,6 +232,15 @@ iui_draw_arc(ctx, cx, cy, r, start_angle, end_angle, 4.f, color);
 
 These primitives enable custom icons, charts, gauges, and decorative elements while maintaining the immediate-mode philosophy.
 
+## Colors and Alpha
+
+Colors are `uint32_t` in `0xAARRGGBB` with straight (non-premultiplied) alpha:
+`0x80ff0000` is red at half opacity. A renderer composites source-over, and the
+destination need not be opaque: half-transparent red over transparent black is
+`0x80ff0000`, not a darker red. The software port (`ports/port-sw.h`) keeps a
+fast path for opaque destinations and blends translucent ones with the
+destination alpha; see the comment on `iui_blend_pixel()`.
+
 ## Input
 
 ```c

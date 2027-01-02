@@ -1,16 +1,17 @@
 /*
  * WebAssembly Backend Implementation for libiui
  *
- * This backend provides direct Canvas 2D API integration without SDL2
- * dependency, reducing binary size. Key features:
- * - Direct Canvas 2D command-based rendering
+ * This backend runs in the browser without SDL2, reducing binary size. Key
+ * features:
+ * - All drawing is done by the software rasterizer of port-sw.h into a plain
+ *   ARGB32 framebuffer in physical pixels; the browser only presents it with
+ *   putImageData, so the pixels match those of every other port
  * - Browser-native event handling via exported C functions
  * - Single-threaded design (WebAssembly execution model)
- * - Vector font path rendering to Canvas 2D context
  *
  * JavaScript Integration:
  * - IuiCanvas.init(width, height) - Initialize canvas
- * - IuiCanvas.getContext() - Canvas 2D context targeted by each draw call
+ * - IuiCanvas.present(memory, pixels, width, height) - Upload the framebuffer
  * - iui_wasm_mouse_*() - Inject mouse events from JS
  * - iui_wasm_key() - Inject keyboard events from JS
  */
@@ -22,11 +23,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "port-sw.h"
 #include "port.h"
 
 /* WebAssembly port context */
 struct iui_port_ctx {
     int width, height; /* Logical width/height */
+
+    /* Framebuffer in physical pixels (the canvas size), with the HiDPI scale */
+    iui_sw_surface_t surface;
 
     /* State */
     bool running;
@@ -54,154 +59,6 @@ struct iui_port_ctx {
  */
 static iui_port_ctx *g_wasm_ctx = NULL;
 
-/* Renderer Callbacks (iui_renderer_t implementation) */
-
-/* clang-format off */
-
-static void wasm_draw_box(iui_rect_t rect,
-                          float radius,
-                          uint32_t srgb_color,
-                          void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.fillStyle = IuiCanvas.parseColor($4);
-            ctx.beginPath();
-            if ($5 > 0)
-                ctx.roundRect($0, $1, $2, $3, $5);
-            else
-                ctx.rect($0, $1, $2, $3);
-            ctx.fill();
-    }, rect.x, rect.y, rect.width, rect.height, srgb_color, radius);
-}
-
-static void wasm_set_clip_rect(uint16_t min_x,
-                               uint16_t min_y,
-                               uint16_t max_x,
-                               uint16_t max_y,
-                               void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.restore();
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect($0, $1, $2 - $0, $3 - $1);
-            ctx.clip();
-    }, min_x, min_y, max_x, max_y);
-}
-
-static void wasm_draw_line(float x0,
-                           float y0,
-                           float x1,
-                           float y1,
-                           float width,
-                           uint32_t srgb_color,
-                           void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($5);
-            ctx.lineWidth = $4;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo($0, $1);
-            ctx.lineTo($2, $3);
-            ctx.stroke();
-    }, x0, y0, x1, y1, width, srgb_color);
-}
-
-static void wasm_draw_circle(float cx,
-                             float cy,
-                             float radius,
-                             uint32_t fill_color,
-                             uint32_t stroke_color,
-                             float stroke_width,
-                             void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.beginPath();
-            ctx.arc($0, $1, $2, 0, Math.PI * 2);
-            if ($3 !== 0) {
-                ctx.fillStyle = IuiCanvas.parseColor($3);
-                ctx.fill();
-            }
-            if ($4 !== 0 && $5 > 0) {
-                ctx.strokeStyle = IuiCanvas.parseColor($4);
-                ctx.lineWidth = $5;
-                ctx.stroke();
-            }
-    }, cx, cy, radius, fill_color, stroke_color, stroke_width);
-}
-
-static void wasm_draw_arc(float cx,
-                          float cy,
-                          float radius,
-                          float start_angle,
-                          float end_angle,
-                          float width,
-                          uint32_t srgb_color,
-                          void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($6);
-            ctx.lineWidth = $5;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.arc($0, $1, $2, $3, $4);
-            ctx.stroke();
-    }, cx, cy, radius, start_angle, end_angle, width, srgb_color);
-}
-
-/* Vector Font Callbacks (iui_vector_t implementation) */
-
-static void wasm_path_move(float x, float y, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.beginPath();
-            ctx.moveTo($0, $1);
-    }, x, y);
-}
-
-static void wasm_path_line(float x, float y, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.lineTo($0, $1);
-    }, x, y);
-}
-
-static void wasm_path_curve(float x1,
-                            float y1,
-                            float x2,
-                            float y2,
-                            float x3,
-                            float y3,
-                            void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.bezierCurveTo($0, $1, $2, $3, $4, $5);
-    }, x1, y1, x2, y2, x3, y3);
-}
-
-static void wasm_path_stroke(float width, uint32_t color, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($1);
-            ctx.lineWidth = $0;
-            ctx.lineJoin = "round";
-            ctx.lineCap = "round";
-            ctx.stroke();
-    }, width, color);
-}
-
-/* clang-format on */
-
 /* Port Interface Implementation (iui_port_t) */
 
 static iui_port_ctx *wasm_init(int width, int height, const char *title)
@@ -227,6 +84,22 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
      */
     EM_ASM({ IuiCanvas.init($0, $1); }, width, height);
 
+    /* The canvas is as many physical pixels as the device pixel ratio makes of
+     * the logical size: the framebuffer has the same size, so it is not scaled
+     * when presented
+     */
+    int pixel_w =
+        EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.width : 0; });
+    int pixel_h =
+        EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.height : 0; });
+    if (width <= 0 || !iui_sw_surface_resize(&ctx->surface, pixel_w, pixel_h,
+                                             (float) pixel_w / (float) width)) {
+        EM_ASM({ IuiCanvas.destroy(); });
+        free(ctx);
+        g_wasm_ctx = NULL;
+        return NULL;
+    }
+
     /* Initialize timing */
     ctx->last_frame_time = emscripten_get_now();
 
@@ -241,8 +114,7 @@ static void wasm_shutdown(iui_port_ctx *ctx)
     /* Cleanup Canvas via JavaScript */
     EM_ASM({ IuiCanvas.destroy(); });
 
-
-
+    iui_sw_surface_free(&ctx->surface);
     free(ctx);
     g_wasm_ctx = NULL;
 }
@@ -252,21 +124,10 @@ static void wasm_configure(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-    /* Initialize renderer callbacks */
-    ctx->render_ops.draw_box = wasm_draw_box;
-    ctx->render_ops.draw_text = NULL; /* Use vector font */
-    ctx->render_ops.text_width = NULL;
-    ctx->render_ops.set_clip_rect = wasm_set_clip_rect;
-    ctx->render_ops.draw_line = wasm_draw_line;
-    ctx->render_ops.draw_circle = wasm_draw_circle;
-    ctx->render_ops.draw_arc = wasm_draw_arc;
-    ctx->render_ops.user = ctx;
-
-    /* Initialize vector callbacks */
-    ctx->vector_ops.path_move = wasm_path_move;
-    ctx->vector_ops.path_line = wasm_path_line;
-    ctx->vector_ops.path_curve = wasm_path_curve;
-    ctx->vector_ops.path_stroke = wasm_path_stroke;
+    /* Renderer and vector callbacks draw on the surface, which is the user
+     * data of both
+     */
+    iui_sw_surface_bind(&ctx->surface, &ctx->render_ops, &ctx->vector_ops);
 }
 
 static bool wasm_poll_events(iui_port_ctx *ctx)
@@ -323,39 +184,19 @@ static void wasm_begin_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-
-    /* clang-format off */
-    /* Reset canvas transform, clear with background color, and prepare clip
-     * stack
-     */
-    EM_ASM({
-            const context = IuiCanvas.getContext();
-            if (context) {
-                const dpr = window.devicePixelRatio || 1;
-                context.setTransform(dpr, 0, 0, dpr, 0, 0);
-                context.fillStyle = "#282c34";
-                context.fillRect(0, 0, $0, $1);
-                context.save();
-            }
-    }, ctx->width, ctx->height);
-    /* clang-format on */
+    /* Clear with dark background */
+    iui_sw_surface_begin(&ctx->surface, 0xFF282C34);
 }
 
 static void wasm_end_frame(iui_port_ctx *ctx)
 {
-    if (!ctx)
+    if (!ctx || !ctx->surface.pixels)
         return;
 
-    /* clang-format off */
-    /* Pop the state begin_frame saved (set_clip_rect swaps it in place), so the
-     * canvas state stack does not grow by one entry per frame
-     */
-    EM_ASM({
-            const context = IuiCanvas.getContext();
-            if (context)
-                context.restore();
-    });
-    /* clang-format on */
+    /* Upload the frame: the pitch is the surface width, with no padding */
+    EM_ASM(
+        { IuiCanvas.present(HEAPU8.buffer, $0, $1, $2); }, ctx->surface.pixels,
+        ctx->surface.width, ctx->surface.height);
 }
 
 static iui_renderer_t wasm_get_renderer_callbacks(iui_port_ctx *ctx)
