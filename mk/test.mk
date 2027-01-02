@@ -8,7 +8,7 @@
 # This ensures 'make check' tests the complete API surface
 # ============================================================================
 
-ifneq ($(filter check check-unit check-headless check-visual golden-update libiui_test .build/test/libiui.a bench,$(MAKECMDGOALS)),)
+ifneq ($(filter $(TEST_GOALS),$(MAKECMDGOALS)),)
     # Force all modules enabled for comprehensive testing
     CONFIG_MODULE_BASIC := y
     CONFIG_MODULE_INPUT := y
@@ -165,8 +165,13 @@ check-visual: $$(TEST_BUILD_DIR)/libiui.a
 golden-update: $$(TEST_BUILD_DIR)/libiui.a
 	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --golden
 
+# Dead-code scan: unused statics, macros, Kconfig symbols and public functions
+check-dead: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED)
+	@echo "=== Scanning for dead code ==="
+	@sh scripts/find-dead.sh $$(TEST_BUILD_DIR)
+
 # Combined check target: run all tests
-check: check-unit check-headless
+check: check-unit check-headless check-dead
 	@echo ""
 	@echo "=== All tests passed ==="
 

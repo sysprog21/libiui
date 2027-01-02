@@ -19,6 +19,7 @@
  * Usage (Python - external tool):
  *   ```python
  *   import mmap
+ *   import os
  *   import struct
  *
  *   # Open shared memory
@@ -66,7 +67,7 @@ extern "C" {
 #define IUI_SHM_HEADER_SIZE 256
 
 /* Event Types for IPC */
-typedef enum {
+enum {
     IUI_SHM_EVENT_NONE = 0,
     IUI_SHM_EVENT_MOUSE_MOVE = 1,
     IUI_SHM_EVENT_MOUSE_CLICK = 2,
@@ -75,27 +76,27 @@ typedef enum {
     IUI_SHM_EVENT_KEY_PRESS = 5,
     IUI_SHM_EVENT_TEXT_INPUT = 6,
     IUI_SHM_EVENT_SCROLL = 7,
-} iui_shm_event_type;
+};
 
 /* Command Types for synchronous operations */
-typedef enum {
+enum {
     IUI_SHM_CMD_NONE = 0,
     IUI_SHM_CMD_SCREENSHOT = 1,  /* Save screenshot as a file name */
     IUI_SHM_CMD_RESET_STATS = 2, /* Reset statistics counters */
     IUI_SHM_CMD_EXIT = 3,        /* Request graceful exit */
     IUI_SHM_CMD_GET_STATS = 4,   /* Copy stats to response area */
-} iui_shm_command_type;
+};
 
 /* Response Status */
-typedef enum {
+enum {
     IUI_SHM_STATUS_PENDING = 0,
     IUI_SHM_STATUS_OK = 1,
     IUI_SHM_STATUS_ERROR = 2,
-} iui_shm_status;
+};
 
 /* Event structure for ring buffer */
 typedef struct {
-    uint32_t type; /* iui_shm_event_type */
+    uint32_t type; /* IUI_SHM_EVENT_* */
     float x, y;    /* Mouse position or scroll delta */
     uint32_t key;  /* Key code or button mask */
     uint32_t text; /* Unicode codepoint for text input */
@@ -138,10 +139,10 @@ typedef struct {
     uint32_t event_read_idx;  /* Read by headless backend */
 
     /* Command/response interface (offset 72) */
-    uint32_t command;         /* iui_shm_command_type */
+    uint32_t command;         /* IUI_SHM_CMD_* */
     uint32_t command_seq;     /* Incremented by external tool */
     uint32_t response_seq;    /* Set to command_seq when processed */
-    uint32_t response_status; /* iui_shm_status */
+    uint32_t response_status; /* IUI_SHM_STATUS_* */
 
     /* Command parameters (offset 88) File name (no directory) for the
      * screenshot command, saved in the directory set with
@@ -220,12 +221,6 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx);
  * Called automatically during poll_events.
  */
 void iui_headless_process_shm_commands(iui_port_ctx *ctx);
-
-/* Update shared memory statistics (called during end_frame) */
-void iui_headless_update_shm_stats(iui_port_ctx *ctx);
-
-/* Copy framebuffer to shared memory (called during end_frame) */
-void iui_headless_sync_shm_framebuffer(iui_port_ctx *ctx);
 
 #ifdef __cplusplus
 }

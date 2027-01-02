@@ -590,7 +590,6 @@ typedef struct {
 } iui_padding_t;
 
 #define IUI_PAD_ALL(v) ((iui_padding_t) {(v), (v), (v), (v)})
-#define IUI_PAD_XY(x, y) ((iui_padding_t) {(x), (x), (y), (y)})
 
 /* Box container configuration */
 typedef struct {

@@ -119,22 +119,6 @@ struct iui_port_ctx {
     } shm;
 };
 
-/* Color manipulation - map to public API from headless.h
- *
- * Note: These macros bridge headless.h API to port-common.h implementation
- */
-#define get_alpha(c) iui_color_alpha(c)
-#define get_red(c) iui_color_red(c)
-#define get_green(c) iui_color_green(c)
-#define get_blue(c) iui_color_blue(c)
-#define make_color(r, g, b, a) iui_make_color(r, g, b, a)
-
-/* NOTE: Drawing primitives (fill_rounded_rect, draw_line, fill_circle,
- * stroke_circle, draw_arc) have been consolidated into port-sw.h as shared
- * inline functions: iui_raster_rounded_rect, iui_raster_line,
- * iui_raster_circle_fill, iui_raster_circle_stroke, iui_raster_arc
- */
-
 /* Renderer Callbacks */
 
 static void headless_draw_box(iui_rect_t rect,
@@ -319,7 +303,7 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
         return;
     }
 
-    /* Use SDL2-compatible path stroke with round caps and consistent AA */
+    /* Stroke the path with round caps and anti-aliased edges */
     iui_raster_path_stroke(&ctx->raster, &ctx->path, width, color);
     iui_path_reset(&ctx->path);
 #else
@@ -476,6 +460,64 @@ static void headless_begin_frame(iui_port_ctx *ctx)
 #endif
 }
 
+/* Get current timestamp in nanoseconds */
+static uint64_t get_timestamp_ns(void)
+{
+#ifdef _WIN32
+    LARGE_INTEGER freq, count;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&count);
+
+    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
+     * about 30 minutes at a 10 MHz counter
+     */
+    uint64_t ticks = (uint64_t) count.QuadPart;
+    uint64_t hz = (uint64_t) freq.QuadPart;
+    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
+#endif
+}
+
+/* Update shared memory statistics. */
+static void update_shm_stats(iui_port_ctx *ctx)
+{
+#if HEADLESS_ENABLE_FRAMEBUFFER
+    if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
+        return;
+
+    iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
+    hdr->running = ctx->running ? 1 : 0;
+    hdr->frame_count = (uint32_t) ctx->frame_count;
+    hdr->timestamp_ns = get_timestamp_ns();
+    hdr->draw_box_calls = ctx->stats.draw_box_calls;
+    hdr->draw_line_calls = ctx->stats.draw_line_calls;
+    hdr->draw_circle_calls = ctx->stats.draw_circle_calls;
+    hdr->draw_arc_calls = ctx->stats.draw_arc_calls;
+    hdr->set_clip_calls = ctx->stats.set_clip_calls;
+    hdr->path_stroke_calls = ctx->stats.path_stroke_calls;
+    hdr->total_pixels_drawn = ctx->stats.total_pixels_drawn;
+#else
+    (void) ctx;
+#endif
+}
+
+/* Copy framebuffer to shared memory. */
+static void sync_shm_framebuffer(iui_port_ctx *ctx)
+{
+#if HEADLESS_ENABLE_FRAMEBUFFER
+    if (!ctx || !ctx->shm.enabled || !ctx->shm.base || !ctx->framebuffer)
+        return;
+
+    uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
+    memcpy(shm_fb, ctx->framebuffer, ctx->fb_size * sizeof(uint32_t));
+#else
+    (void) ctx;
+#endif
+}
+
 static void headless_end_frame(iui_port_ctx *ctx)
 {
     if (!ctx)
@@ -488,8 +530,8 @@ static void headless_end_frame(iui_port_ctx *ctx)
 
     /* Sync shared memory if SHM mode is enabled */
     if (ctx->shm.enabled) {
-        iui_headless_update_shm_stats(ctx);
-        iui_headless_sync_shm_framebuffer(ctx);
+        update_shm_stats(ctx);
+        sync_shm_framebuffer(ctx);
     }
 }
 
@@ -872,10 +914,10 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
         for (int x = 0; x < width; x++) {
             uint32_t pixel = ctx->framebuffer[(size_t) y * (size_t) width + x];
             size_t idx = row_offset + 1 + (size_t) x * 4;
-            raw_data[idx + 0] = get_red(pixel);
-            raw_data[idx + 1] = get_green(pixel);
-            raw_data[idx + 2] = get_blue(pixel);
-            raw_data[idx + 3] = get_alpha(pixel);
+            raw_data[idx + 0] = iui_color_red(pixel);
+            raw_data[idx + 1] = iui_color_green(pixel);
+            raw_data[idx + 2] = iui_color_blue(pixel);
+            raw_data[idx + 3] = iui_color_alpha(pixel);
         }
     }
 
@@ -993,44 +1035,10 @@ uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y)
 #endif
 }
 
-/* Clear framebuffer to specified color. */
-void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->framebuffer)
-        return;
-    iui_raster_clear(&ctx->raster, color);
-#else
-    (void) ctx;
-    (void) color;
-#endif
-}
-
 /* Shared Memory API Implementation (HEAD3)
  *
  * Enables external tools to interact with the headless backend via IPC.
  */
-
-/* Get current timestamp in nanoseconds */
-static uint64_t get_timestamp_ns(void)
-{
-#ifdef _WIN32
-    LARGE_INTEGER freq, count;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&count);
-
-    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
-     * about 30 minutes at a 10 MHz counter
-     */
-    uint64_t ticks = (uint64_t) count.QuadPart;
-    uint64_t hz = (uint64_t) freq.QuadPart;
-    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
-#else
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
-#endif
-}
 
 /* Enable shared memory mode. Creates a shared memory region that external tools
  * can access.
@@ -1395,43 +1403,6 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
     /* Mark response as complete */
     hdr->response_seq = hdr->command_seq;
     hdr->command = IUI_SHM_CMD_NONE;
-#else
-    (void) ctx;
-#endif
-}
-
-/* Update shared memory statistics. */
-void iui_headless_update_shm_stats(iui_port_ctx *ctx)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
-        return;
-
-    iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
-    hdr->running = ctx->running ? 1 : 0;
-    hdr->frame_count = (uint32_t) ctx->frame_count;
-    hdr->timestamp_ns = get_timestamp_ns();
-    hdr->draw_box_calls = ctx->stats.draw_box_calls;
-    hdr->draw_line_calls = ctx->stats.draw_line_calls;
-    hdr->draw_circle_calls = ctx->stats.draw_circle_calls;
-    hdr->draw_arc_calls = ctx->stats.draw_arc_calls;
-    hdr->set_clip_calls = ctx->stats.set_clip_calls;
-    hdr->path_stroke_calls = ctx->stats.path_stroke_calls;
-    hdr->total_pixels_drawn = ctx->stats.total_pixels_drawn;
-#else
-    (void) ctx;
-#endif
-}
-
-/* Copy framebuffer to shared memory. */
-void iui_headless_sync_shm_framebuffer(iui_port_ctx *ctx)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->shm.enabled || !ctx->shm.base || !ctx->framebuffer)
-        return;
-
-    uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
-    memcpy(shm_fb, ctx->framebuffer, ctx->fb_size * sizeof(uint32_t));
 #else
     (void) ctx;
 #endif

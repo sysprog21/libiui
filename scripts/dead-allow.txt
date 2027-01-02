@@ -1,0 +1,3 @@
+# Findings of scripts/find-dead.sh that are kept on purpose.
+# One per line: <key> <one-line reason>. Keys look like macro:NAME,
+# kconfig:NAME, func:NAME or warn:FILE:NAME. Stale entries fail the scan.

@@ -94,9 +94,6 @@ void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
  */
 uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y);
 
-/* Clear framebuffer to specified ARGB color */
-void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color);
-
 /* Screenshot Export API */
 
 /* Save framebuffer as PNG file
@@ -123,19 +120,6 @@ void iui_headless_get_stats(iui_port_ctx *ctx, iui_headless_stats_t *stats);
 
 /* Reset statistics counters */
 void iui_headless_reset_stats(iui_port_ctx *ctx);
-
-/* Color Helpers (for pixel verification)
- *
- * These are thin wrappers around port-sw.h color functions. Provided for API
- * consistency in test code.
- */
-#include "port-sw.h"
-
-#define iui_headless_get_alpha(c) iui_color_alpha(c)
-#define iui_headless_get_red(c) iui_color_red(c)
-#define iui_headless_get_green(c) iui_color_green(c)
-#define iui_headless_get_blue(c) iui_color_blue(c)
-#define iui_headless_make_color(r, g, b, a) iui_make_color(r, g, b, a)
 
 #ifdef __cplusplus
 }

@@ -13,22 +13,6 @@ menu "Toolchain Configuration"
 config CC_IS_EMCC
     def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'Emscripten'))
 
-config CC_IS_CLANG
-    def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'Clang'))
-
-config CC_IS_GCC
-    def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'GCC'))
-
-# Derive compiler type string from the boolean checks above.
-# $(python,...) only returns y/n, so string-valued configs use conditionals.
-# Precedence: Emscripten > Clang > GCC (emcc is Clang-based, so check it first).
-config COMPILER_TYPE
-    string
-    default "Emscripten" if CC_IS_EMCC
-    default "Clang" if CC_IS_CLANG
-    default "GCC" if CC_IS_GCC
-    default "Unknown"
-
 # Check if emcc is available in PATH (for defconfig generation).
 # In-process via shutil.which() -- no subprocess needed.
 config HAVE_EMCC
