@@ -251,6 +251,7 @@ static void test_box_overflow(void)
     END_TEST_WINDOW();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* Test box inside scroll container */
 static void test_box_with_scroll(void)
 {
@@ -270,6 +271,7 @@ static void test_box_with_scroll(void)
 
     END_TEST_WINDOW();
 }
+#endif
 
 /* Test min/max constraints on GROW */
 static void test_box_min_max(void)
@@ -726,7 +728,9 @@ void run_box_tests(void)
     test_box_gap();
     test_box_cross_align();
     test_box_overflow();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_box_with_scroll();
+#endif
     test_box_min_max();
     test_box_grow_max_redistribute();
     test_box_grow_cascading_max();

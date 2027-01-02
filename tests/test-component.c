@@ -9,6 +9,7 @@
 
 /* TextField Variants Tests */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_textfield_variants(void)
 {
     TEST(textfield_variants);
@@ -42,6 +43,7 @@ static void test_textfield_variants(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Text drawn by the last textfield frame with its color and position */
 typedef struct {
@@ -49,6 +51,7 @@ typedef struct {
     float x, y;
     uint32_t color;
 } note_entry;
+#if defined(CONFIG_MODULE_INPUT)
 static note_entry g_notes[16];
 static int g_note_count;
 
@@ -182,9 +185,11 @@ static void test_textfield_supporting_text(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Switch Component Tests */
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Text drawn by one frame of a switch whose icons are "+" (on) and "-" (off) */
 static const char *switch_icon_frame(iui_context *ctx, bool *value)
 {
@@ -243,6 +248,7 @@ static void test_switch_component(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Card Components Tests */
 
@@ -409,6 +415,7 @@ static void test_progress_circular_tiny(void)
 
 /* Button Styled Variants Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_button_styled_variants(void)
 {
     TEST(button_styled_variants);
@@ -471,7 +478,9 @@ static void test_button_styled_variants(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_ACTION) && defined(CONFIG_MODULE_BASIC)
 /* Outlined buttons and cards follow their rounded shape: with arc support the
  * outline corners are arcs, not the square corners of a rectangle outline.
  */
@@ -505,7 +514,9 @@ static void test_outlined_buttons_round_corners(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Boxes drawn by one button of @style, the mouse away from it */
 static void style_button_frame(iui_context *ctx, iui_button_style_t style)
 {
@@ -613,6 +624,7 @@ static void test_button_elevated_shadow(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Typography Scale Tests */
 
@@ -696,6 +708,7 @@ static void test_typography_scale_values(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_ACTION)
 /* Render one FAB in its own frame and return the rect it was tracked with.
  * @label selects an extended FAB; *@clicked receives the return value.
  */
@@ -727,7 +740,9 @@ static iui_md3_tracked_t fab_frame(iui_context *ctx,
     iui_md3_tracked_t none = {0};
     return ctx->md3.count > 0 ? ctx->md3.components[0] : none;
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Segmented buttons render at 40dp and accept presses across the 48dp touch
  * target, so MD3 validation reports no violation.
  */
@@ -803,7 +818,9 @@ static void test_segmented_labels_centered(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_ACTION)
 static void test_fab_sizes_and_clicks(void)
 {
     TEST(fab_sizes_and_clicks);
@@ -884,7 +901,9 @@ static void test_fab_sizes_and_clicks(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 static void test_tab_functions(void)
 {
     TEST(tab_functions);
@@ -919,7 +938,9 @@ static void test_tab_functions(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_SEARCH)
 static void test_search_bar_functions(void)
 {
     TEST(search_bar_functions);
@@ -1122,7 +1143,9 @@ static void test_search_bar_unterminated_buffer(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_PICKER)
 static void test_date_time_picker_functions(void)
 {
     TEST(date_time_picker_functions);
@@ -1236,7 +1259,9 @@ static void test_time_picker_24h_keeps_half_day(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_LIST)
 /* Box draws for one list item and one menu item, mouse away from both */
 static int count_item_boxes(iui_context *ctx, bool disabled)
 {
@@ -1295,7 +1320,9 @@ static void test_disabled_items_have_no_state_layer(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_ACTION)
 /* Container color drawn by one icon button, mouse away from it */
 static uint32_t icon_button_container(iui_context *ctx,
                                       iui_icon_button_style_t style,
@@ -1341,7 +1368,11 @@ static void test_icon_button_plain_container_colors(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_ACTION) || defined(CONFIG_MODULE_INPUT) ||    \
+    defined(CONFIG_MODULE_LIST) || defined(CONFIG_MODULE_NAVIGATION) || \
+    defined(CONFIG_MODULE_SEARCH)
 /* Press the left button at (@x, @y) for the next frame only */
 static void press_at(iui_context *ctx, float x, float y)
 {
@@ -1354,7 +1385,9 @@ static void release_away(iui_context *ctx)
     test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     test_mouse_pos(ctx, 790.f, 590.f);
 }
+#endif
 
+#if defined(CONFIG_MODULE_ACTION)
 /* One frame with a single icon button; @rect receives its layout origin */
 static bool icon_button_frame(iui_context *ctx,
                               iui_icon_button_style_t style,
@@ -1432,7 +1465,9 @@ static void test_icon_button_styles_and_toggle(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* One frame of five primary tabs in a 400px window, too narrow for five 90dp
  * tabs; @rect receives the tab row
  */
@@ -1506,7 +1541,9 @@ static void test_tabs_with_icons_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* One frame with a search bar */
 static iui_value_result search_frame(iui_context *ctx,
                                      char *text,
@@ -1580,7 +1617,9 @@ static void test_search_bar_type_submit_clear(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_LIST)
 /* Render one list item; returns its click result and how far it advanced the
  * layout cursor.
  */
@@ -1675,7 +1714,9 @@ static void test_list_item_heights_clicks_controls(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* A scrolled medium app bar draws its elevation shadow under the bar, not over
  * it: no shadow box follows the bar background
  */
@@ -1776,9 +1817,11 @@ static void test_tab_indicator_styles(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* App bars, badges, tooltips, tables and list dividers */
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* One frame of a window holding a top app bar with two actions.
  *
  * Returns the navigation result; @actions receives the two action results and
@@ -2000,6 +2043,7 @@ static void test_bottom_app_bar_actions_and_fab(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Badges: a dot, and a count clamped to "max+" (999+ at most); a zero or
  * negative count draws nothing.
@@ -2165,6 +2209,7 @@ static void test_banner_message_with_full_clip_stack(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 /* The lines of each list item type are drawn, top to bottom: headline only,
  * headline and supporting text, overline, headline and supporting text
  */
@@ -2204,6 +2249,7 @@ static void test_list_item_lines_drawn(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Each card style draws its own container: elevated the low surface with a
  * shadow under it, filled the highest surface, outlined the plain surface with
@@ -2425,6 +2471,7 @@ static void test_table_layout(void)
     END_TEST_WINDOW();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 /* The list divider is a 1px outline_variant line inset 16dp from the left that
  * moves the layout down by 1px.
  */
@@ -2452,7 +2499,9 @@ static void test_list_divider(void)
 
     END_TEST_WINDOW();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Boxes drawn by one frame of a text field with @opts, the mouse away */
 static void textfield_frame(iui_context *ctx, const iui_textfield_options *opts)
 {
@@ -2638,7 +2687,9 @@ static void test_textfield_value_result(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* Tabs: a press on another tab chooses it (activated, changed, committed
  * together); a press on the chosen one only activates; an index outside the
  * tabs is brought onto them and reported as changed
@@ -2703,6 +2754,7 @@ static void test_tabs_value_result(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Determinate indicators fill in proportion to the value: the linear bar's
  * width and the circular arc's sweep
@@ -2766,6 +2818,7 @@ static void test_progress_determinate_fill(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 /* A plain divider spans the layout and a list divider starts the list inset in;
  * both are one dp of the variant outline color
  */
@@ -2810,7 +2863,9 @@ static void test_divider_full_width_and_inset(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* One frame with a checkbox and two radio buttons laid out one above the other;
  * @rows receives the three layout rows
  */
@@ -3018,65 +3073,108 @@ static void test_selection_touch_target_and_outline(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runner */
 
 void run_new_component_tests(void)
 {
     SECTION_BEGIN("New Component Extensions");
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_variants();
     test_textfield_supporting_text();
     test_switch_component();
+#endif
     test_card_components();
     test_progress_indicators();
     test_progress_indeterminate_clock();
     test_progress_circular_tiny();
+#if defined(CONFIG_MODULE_BASIC)
     test_button_styled_variants();
+#endif
+#if defined(CONFIG_MODULE_ACTION) && defined(CONFIG_MODULE_BASIC)
     test_outlined_buttons_round_corners();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_button_style_containers();
     test_button_elevated_shadow();
+#endif
     test_typography_scale();
     test_shape_tokens();
     test_typography_scale_values();
+#if defined(CONFIG_MODULE_ACTION)
     test_fab_sizes_and_clicks();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_segmented_touch_target();
     test_segmented_labels_centered();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_tab_functions();
+#endif
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_functions();
     test_search_bar_clear_blocked_by_modal();
     test_search_keyboard_blocked_by_modal();
     test_search_bar_unterminated_buffer();
+#endif
+#if defined(CONFIG_MODULE_PICKER)
     test_date_time_picker_functions();
     test_time_picker_24h_keeps_half_day();
+#endif
+#if defined(CONFIG_MODULE_LIST)
     test_disabled_items_have_no_state_layer();
+#endif
+#if defined(CONFIG_MODULE_ACTION)
     test_icon_button_plain_container_colors();
     test_icon_button_styles_and_toggle();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_tabs_with_icons_click();
     test_tabs_squeeze_into_container();
     test_tab_indicator_styles();
+#endif
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_type_submit_clear();
+#endif
+#if defined(CONFIG_MODULE_LIST)
     test_list_item_heights_clicks_controls();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_top_app_bar_layout_and_clicks();
     test_top_app_bar_shadow_under_bar();
     test_top_app_bar_ignores_drag_onto_icon();
     test_bottom_app_bar_actions_and_fab();
+#endif
     test_badges();
     test_plain_tooltip();
     test_tooltip_hidden_under_sheet();
     test_banner_message_with_full_clip_stack();
     test_banner_actions();
     test_card_style_containers();
+#if defined(CONFIG_MODULE_LIST)
     test_list_item_lines_drawn();
+#endif
     test_table_layout();
+#if defined(CONFIG_MODULE_LIST)
     test_list_divider();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_style_containers();
     test_textfield_icon_clicks();
     test_textfield_value_result();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_tabs_value_result();
+#endif
     test_progress_determinate_fill();
+#if defined(CONFIG_MODULE_LIST)
     test_divider_full_width_and_inset();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_checkbox_and_radio_states();
     test_selection_touch_target_and_outline();
     test_checkbox_mixed();
+#endif
     SECTION_END();
 }

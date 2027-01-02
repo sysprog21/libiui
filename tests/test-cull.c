@@ -15,6 +15,7 @@
 
 #define CULL_ROW_VIEW 400.f /* scroll view height: a few rows of the list */
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST)
 /* One frame: a window with a scroll region of @a rows list items, at the offset
  * of @a scroll.
  *
@@ -86,6 +87,7 @@ static void test_cull_list_scales_with_visible(void)
     ASSERT_TRUE(end > 0 && end <= culled[1] + 6);
     PASS();
 }
+#endif
 
 /* Callbacks of one frame with a single clip pushed at @a clip */
 static int cull_clip_calls(iui_rect_t clip, bool cull)
@@ -174,6 +176,7 @@ static void test_cull_hidden_and_empty_clips(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST)
 /* One frame of a busy window, part of it outside the screen and a scroll region
  * inside it, drawn into @a port with culling on or off
  */
@@ -246,6 +249,7 @@ static void test_cull_equals_unculled_frame(void)
     }
     PASS();
 }
+#endif
 
 /* A rounded outline under a clip that holds none of it reaches the renderer
  * with no box and no arc, with the arc primitive and without
@@ -331,9 +335,13 @@ void run_cull_tests(void)
 {
     SECTION_BEGIN("Clip Culling");
 #ifdef IUI_TEST_HOOKS
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST)
     test_cull_list_scales_with_visible();
+#endif
     test_cull_hidden_and_empty_clips();
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST)
     test_cull_equals_unculled_frame();
+#endif
     test_cull_round_outline();
 #endif
     test_cull_text_counts_once();

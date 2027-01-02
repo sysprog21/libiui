@@ -7,14 +7,17 @@
 
 # The tests of the core, of the enabled modules and of the enabled features
 # come from the module table (mk/modules.mk).
-TEST_SRCS := $(CORE_TESTS) $(call module-files,TESTS) $(call feature-files)
+TEST_SRCS := $(CORE_TESTS) $(call module-files,TESTS) $(call feature-files) \
+             $(if $(filter y,$(CONFIG_DEMO_EXAMPLE)),$(EXAMPLE_TESTS)) \
+             $(if $(call modules-on,$(REPLAY_NEEDS)),$(REPLAY_TESTS))
 
 TEST_INCS := include src tests ports externals examples
 SANITIZE := $(if $(findstring -fsanitize,$(PROFILE_CFLAGS.$(PROFILE))),--sanitize)
 
 # Every demo plus the template, without the application's main.c: tests/main.c
-# is the entry point of the unit test binary.
-TEST_EXAMPLE_SRCS := $(filter-out examples/main.c,$(EXAMPLE_SRCS-y)) examples/_template.c
+# is the entry point of the unit test binary. The application needs six modules
+# (CONFIG_DEMO_EXAMPLE): a build without one has no demos to test.
+TEST_EXAMPLE_SRCS := $(if $(filter y,$(CONFIG_DEMO_EXAMPLE)),$(filter-out examples/main.c,$(EXAMPLE_SRCS-y)) examples/_template.c)
 
 # Library with the headless port: linked into libiui_test and archived for the
 # Python harness
@@ -169,8 +172,9 @@ check-wasm-glue:
 check-modules:
 	@sh scripts/check-modules.sh
 
-# The library builds with each module off alone and with none, and calls only
-# the modules it lists as needs. Not part of check: it builds twelve libraries.
+# The library and the unit tests build, and the tests pass, with each module off
+# alone and with none; the library calls only the modules it lists as needs. Not
+# part of check: it builds twelve libraries and test binaries.
 check-module-matrix:
 	@sh scripts/check-module-matrix.sh
 

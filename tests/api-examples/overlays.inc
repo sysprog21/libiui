@@ -33,6 +33,7 @@ static void api_example_overlays(iui_context *ctx)
     }
     /* end */
 
+#if defined(CONFIG_MODULE_NAVIGATION)
     /* example: iui_nav_begin iui_nav_item iui_nav_end */
     static iui_nav_bar_state bar;
     iui_nav_opts_t nav = {.kind = IUI_NAV_BAR,
@@ -47,4 +48,5 @@ static void api_example_overlays(iui_context *ctx)
         iui_nav_end(ctx, &nav);
     }
     /* end */
+#endif
 }

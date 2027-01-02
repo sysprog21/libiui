@@ -57,6 +57,7 @@ static iui_context *recipe_config(void *storage, float font_height)
     return ctx;
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 static void recipe_restyle(iui_context *ctx, float *first, float *second)
 {
     /* example: recipe-restyle */
@@ -71,6 +72,7 @@ static void recipe_restyle(iui_context *ctx, float *first, float *second)
                                            .style = IUI_BUTTON_FILLED});
     /* end */
 }
+#endif
 
 static bool recipe_style(iui_context *ctx)
 {

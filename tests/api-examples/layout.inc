@@ -74,6 +74,7 @@ static void api_example_layout(iui_context *ctx)
     iui_require_content_width(ctx, 240.f); /* an AUTO_WIDTH window grows to fit */
     /* end */
 
+#if defined(CONFIG_MODULE_CONTAINER)
     /* example: iui_scroll_begin iui_scroll_end iui_scroll_by iui_scroll_to */
     static iui_scroll_state scroll;
     iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL); /* 200x100 viewport */
@@ -86,7 +87,9 @@ static void api_example_layout(iui_context *ctx)
     iui_scroll_to(&scroll, 0.f, 0.f);             /* back to the top */
     /* end */
     (void) scrolls;
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER)
     /* example: iui_carousel_begin iui_carousel_item iui_carousel_end */
     static iui_carousel_state carousel;
     iui_carousel_begin(ctx, &carousel, 240.f, 120.f);
@@ -95,16 +98,21 @@ static void api_example_layout(iui_context *ctx)
     iui_carousel_item(ctx, &carousel, "Sea", "Coast");
     iui_carousel_end(ctx, &carousel);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_LIST)
     /* example: iui_list_item iui_list_divider */
     if (iui_list_item(ctx, &(iui_list_item_options) {.headline = "Inbox",
                                                      .supporting = "3 unread"}))
         puts("opened inbox");
     iui_list_divider(ctx);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER)
     /* example: iui_card_begin */
     iui_card_begin(ctx, 10.f, 200.f, 160.f, 80.f, IUI_CARD_ELEVATED);
     /* widgets drawn next lie on the card */
     /* end */
+#endif
 }

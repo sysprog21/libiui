@@ -39,7 +39,7 @@ HELP.check-api := Check the public function count against its budget
 HELP.check-docs := Check the generated docs (API map, config) and the customization tokens
 HELP.check-md3 := Check docs/md3-coverage.md against the header, the spec, the goldens and the tests
 HELP.check-modules := Check the module table against the tree
-HELP.check-module-matrix := Build the library with each module off alone
+HELP.check-module-matrix := Build and run the unit tests with each module off alone
 HELP.check-parity := Replay scripted input on each port (SDL2, RGB565, WebAssembly, Cortex-M4 in QEMU) and compare frames and logs
 HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
 HELP.check-wasm := Replay the scenes on WebAssembly under node and check the example memory (needs emcc)
@@ -79,7 +79,7 @@ HELP.ci-format := CI job: newlines, code formatting, comment reflow, generated f
 HELP.ci-test := CI job: build, make check, profile and install checks
 HELP.ci-headless := CI job: headless tests and exact visual comparison
 HELP.ci-sanitize := CI job: make check under AddressSanitizer and UBSan
-HELP.ci-modules := CI job: the library with each module off alone
+HELP.ci-modules := CI job: the library and its unit tests with each module off alone
 HELP.ci-demos := CI job: the example with each demo off alone
 HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
 HELP.ci-build-time := CI job: cold, no-op, one-file and header build times (report only)

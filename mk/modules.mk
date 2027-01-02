@@ -8,12 +8,16 @@
 # table (through mk/sources.mk and mk/test.mk).
 #
 #   CORE_SRCS, CORE_TESTS   always built
+#   EXAMPLE_TESTS           tests of the example application, built with it
+#   REPLAY_TESTS            tests of the replay scene, built when every module
+#                           of REPLAY_NEEDS is
 #   STANDALONE_TESTS        test programs that another goal builds (the replay
 #                           clients of check-parity and the SDL2 texture test),
 #                           outside the unit binary
 #   MODULES                 names; CONFIG_MODULE_<NAME> selects each
 #   MODULE_SRCS.<NAME>      library sources of the module
-#   MODULE_TESTS.<NAME>     unit tests that exercise the module
+#   MODULE_TESTS.<NAME>     unit tests that exercise the module; tests/main.c
+#                           calls their runners under CONFIG_MODULE_<NAME>
 #   MODULE_NEEDS.<NAME>     modules it calls into, left out when there are
 #                           none; Kconfig must say 'depends on MODULE_<NEED>'
 #                           for each, and the matrix check
@@ -40,8 +44,9 @@ CORE_SRCS := \
     src/icons.c \
     src/modal.c
 
-# test-behavior.c spans modules (basic, input, overlay) and the focus feature on
-# purpose: the unit tests always build with every module enabled.
+# Test files that span modules guard each case by the modules it calls (see
+# tests/main.c for the runners); scripts/check-module-matrix.sh builds and runs
+# the unit tests without each module.
 CORE_TESTS := \
     tests/common.c \
     tests/test-init.c \
@@ -55,8 +60,6 @@ CORE_TESTS := \
     tests/test-spec.c \
     tests/test-state.c \
     tests/test-demo.c \
-    tests/test-examples.c \
-    tests/test-panel.c \
     tests/test-clip.c \
     tests/test-tracking.c \
     tests/test-overflow.c \
@@ -69,11 +72,16 @@ CORE_TESTS := \
     tests/test-behavior.c \
     tests/test-port.c \
     tests/test-api-examples.c \
-    tests/test-replay.c \
-    tests/replay.c \
-    tests/replay-scene.c \
-    tests/replay-headless.c \
     tests/main.c
+
+# Tests of the example application, built with it (CONFIG_DEMO_EXAMPLE)
+EXAMPLE_TESTS := tests/test-examples.c tests/test-panel.c
+
+# The replay scene draws widgets of four modules, so its tests are built only
+# when all of them are
+REPLAY_NEEDS := BASIC CONTAINER INPUT LIST
+REPLAY_TESTS := tests/test-replay.c tests/replay.c tests/replay-scene.c \
+                tests/replay-headless.c
 
 STANDALONE_TESTS := tests/replay-main.c tests/replay-sdl2.c tests/replay-wasm.c \
     tests/test-sdl2-texture.c
@@ -105,6 +113,9 @@ FEATURE_TESTS.FOCUS := tests/test-focus.c
 FEATURE_TESTS.DYNAMIC_COLOR := tests/test-dynamic-color.c
 FEATURE_TESTS.DAMAGE := tests/test-damage.c
 FEATURE_TESTS.RENDER_BUFFERED := tests/test-cmdbuf.c tests/test-mock-accel.c
+
+# Non-empty when every module named in $(1) is enabled
+modules-on = $(if $(filter-out y,$(foreach m,$(1),$(or $(CONFIG_MODULE_$(m)),n))),,y)
 
 # The entries of the enabled modules (kind: SRCS or TESTS) and features
 module-files = $(foreach m,$(MODULES),$(if $(filter y,$(CONFIG_MODULE_$(m))),$(MODULE_$(1).$(m))))

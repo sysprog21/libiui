@@ -799,6 +799,7 @@ static void test_clip_limits_ink_bounds(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A back window with a button, then a front window over it drawn under a narrow
  * clip.
  *
@@ -845,6 +846,7 @@ static void test_clipped_window_blocks_only_visible_part(void)
     ASSERT_TRUE(clicked);
     PASS();
 }
+#endif
 
 void run_clip_tests(void)
 {
@@ -862,7 +864,9 @@ void run_clip_tests(void)
     test_clip_pop_without_push();
     test_clip_outside_window();
     test_clip_limits_ink_bounds();
+#if defined(CONFIG_MODULE_BASIC)
     test_clipped_window_blocks_only_visible_part();
+#endif
     SECTION_END();
 }
 

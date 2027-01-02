@@ -176,7 +176,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh headless
-      - name: Build the library with each module disabled alone
+      - name: Build the library and run the unit tests with each module disabled alone
         run: make ci-modules
 
   demo-matrix:

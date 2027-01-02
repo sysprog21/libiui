@@ -1281,6 +1281,7 @@ static void test_md3_validate_state_alpha(void)
 
 /* Runtime Validation Frames */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* iui_begin_frame() starts MD3 runtime validation afresh without the caller
  * asking: tracking and the violation count restart, sizes are checked at scale
  * 1, and a frame with more components than IUI_MD3_MAX_TRACKED still checks and
@@ -1333,6 +1334,7 @@ static void test_md3_runtime_frame(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Each context keeps its own validation results: beginning a frame of another
  * context neither erases them nor adds to them.
@@ -1542,7 +1544,9 @@ void run_spec_tests(void)
     test_md3_validate_nan_and_overflow();
     test_md3_validate_bitmask();
     test_md3_validate_state_alpha();
+#if defined(CONFIG_MODULE_BASIC)
     test_md3_runtime_frame();
+#endif
     test_md3_validation_per_context();
     test_md3_max_bounds();
     test_md3_exact_negative();

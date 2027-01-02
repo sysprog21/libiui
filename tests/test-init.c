@@ -264,6 +264,7 @@ static void test_text_format_overflow(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_slider_format_overflow(void)
 {
     TEST(slider_format_overflow);
@@ -291,6 +292,7 @@ static void test_slider_format_overflow(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_text_width_vec_edge_cases(void)
 {
@@ -533,6 +535,7 @@ static void test_renderer_ext_vector_text(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 static int text_draws, vector_strokes;
 
 static void count_draw_text(float x,
@@ -629,6 +632,7 @@ static void test_renderer_combinations(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runner */
 
@@ -645,7 +649,9 @@ void run_init_tests(void)
     test_renderer_ext_layout();
     test_renderer_ext_contract();
     test_renderer_ext_vector_text();
+#if defined(CONFIG_MODULE_LIST)
     test_renderer_combinations();
+#endif
     SECTION_END();
 }
 
@@ -662,7 +668,9 @@ void run_string_tests(void)
 {
     SECTION_BEGIN("String Buffer Safety");
     test_text_format_overflow();
+#if defined(CONFIG_MODULE_BASIC)
     test_slider_format_overflow();
+#endif
     test_text_width_vec_edge_cases();
     SECTION_END();
 }

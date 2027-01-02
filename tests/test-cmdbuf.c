@@ -3,10 +3,13 @@
  *
  * ports/port-cmd.h: a frame recorded once equals the frame drawn directly, for
  * every benchmark scene, in both pixel formats, whole or band by band. Built
- * with CONFIG_FEATURE_RENDER_BUFFERED.
+ * with CONFIG_FEATURE_RENDER_BUFFERED and where the scenes are built.
  */
 
 #include "common.h"
+#include "bench-scenes.h"
+
+#ifdef BENCH_SCENES_AVAILABLE
 #include "headless.h"
 #include "mcu-m4/fixture/settings.h"
 #include "port-cmd.h"
@@ -1891,3 +1894,5 @@ void run_cmdbuf_tests(void)
     test_fixture_settings_command_storage();
     SECTION_END();
 }
+
+#endif

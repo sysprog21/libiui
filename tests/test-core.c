@@ -8,6 +8,7 @@
 #include "common.h"
 #include "port.h"
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Scene of one window holding buttons "A" and "B" on separate rows; @clip, if
  * not NULL, is pushed around "A".
  *
@@ -46,9 +47,11 @@ static float core_find_hit(iui_context *ctx, float x, int mask)
     }
     return -1.f;
 }
+#endif
 
 /* Hit Testing */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A widget cut off by the clip takes no click on its hidden part */
 static void test_clipped_widget_ignores_click(void)
 {
@@ -85,7 +88,9 @@ static void test_clipped_widget_ignores_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) || defined(CONFIG_MODULE_OVERLAY)
 /* Press at (@px, @py), then motion to (@x, @y), in one batch for the next
  * frame, the way a port delivers a click made while moving.
  */
@@ -101,7 +106,9 @@ static void core_press_then_move(iui_context *ctx,
     in.mouse_y = y;
     iui_port_apply_input(ctx, &in);
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A press acts where it was pressed, even if the pointer moved on before the
  * frame ran.
  */
@@ -125,7 +132,9 @@ static void test_press_hits_press_position(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 /* One frame with an open menu holding "One"; returns true if it was clicked */
 static bool core_menu_frame(iui_context *ctx, iui_menu_state *menu)
 {
@@ -172,6 +181,7 @@ static void test_menu_press_then_move_off(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Modal "M" holding a window at (100, 100) sized 200x200; returns
  * iui_overlay_dismissed() for the frame.
@@ -235,6 +245,7 @@ static void test_modal_close_judges_its_own_click(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Windows "Back" and "Front" overlap, each with a button at the same spot.
  * Returns the clicked mask (1 = back, 2 = front).
  */
@@ -288,9 +299,11 @@ static void test_top_window_blocks_lower(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Focus */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Draw buttons "B0".."B{@count - 1}", then register "Same" twice at one rect;
  * stores the two IDs in @same.
  */
@@ -339,6 +352,7 @@ static void test_focus_past_64_widgets(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Window with "OK", below a status row if @extra; returns true if clicked */
 static bool core_ok_frame(iui_context *ctx, bool extra)
@@ -357,6 +371,7 @@ static bool core_ok_frame(iui_context *ctx, bool extra)
     return clicked;
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Focus outside an ID scope follows its widget when a row added above moves it
  * and so changes its ID.
  */
@@ -380,6 +395,7 @@ static void test_focus_follows_reflow(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* UTF-8 */
 
@@ -422,6 +438,7 @@ static void test_utf8_stray_continuation(void)
 
 /* Layout */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Layout y after a 3-column grid of 40px cells (pad 5) holding @cells cells,
  * each followed by iui_layout_next(), relative to where the grid began.
  */
@@ -492,6 +509,7 @@ static void test_grid_end_skips_empty_row(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Focus ring */
 
@@ -645,6 +663,9 @@ static void test_input_event_types(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
 /* The overlay calls open and close each kind's state, report it through
  * iui_overlay_is_open(), and ignore a missing state or options
  */
@@ -754,7 +775,9 @@ static void test_overlay_lifecycle_dispatch(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* The navigation calls draw only the item types their kind has */
 static void test_nav_dispatch_contracts(void)
 {
@@ -796,6 +819,7 @@ static void test_nav_dispatch_contracts(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* iui_button() rejects missing options and members a kind requires */
 static void test_button_kind_contracts(void)
@@ -827,21 +851,35 @@ static void test_button_kind_contracts(void)
 void run_core_input_tests(void)
 {
     SECTION_BEGIN("Core Input");
+#if defined(CONFIG_MODULE_BASIC)
     test_clipped_widget_ignores_click();
     test_press_hits_press_position();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_menu_press_then_move_off();
+#endif
     test_modal_close_judges_its_own_click();
+#if defined(CONFIG_MODULE_BASIC)
     test_top_window_blocks_lower();
     test_focus_past_64_widgets();
     test_focus_follows_reflow();
+#endif
     test_utf8_stray_continuation();
+#if defined(CONFIG_MODULE_BASIC)
     test_grid_end_skips_empty_row();
+#endif
     test_focus_ring_matches_window();
     test_consume_keeps_earlier_release();
     test_null_context_entry_points();
     test_input_event_types();
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
     test_overlay_lifecycle_dispatch();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_nav_dispatch_contracts();
+#endif
     test_button_kind_contracts();
     SECTION_END();
 }

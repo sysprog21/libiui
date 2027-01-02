@@ -16,6 +16,8 @@
 #include "port-cmd.h"
 #include "port-sw.h"
 
+#ifdef BENCH_SCENES_AVAILABLE
+
 #define ACCEL_COMMANDS (1u << 17)
 #define ACCEL_CLIPS 512u
 #define ACCEL_TEXT (1u << 16)
@@ -347,3 +349,5 @@ void run_mock_accel_tests(void)
     test_mock_accel_batches();
     SECTION_END();
 }
+
+#endif

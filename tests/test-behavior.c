@@ -19,6 +19,9 @@
  * frame can be compared with an unfocused one pixel by pixel. Corner radii are
  * ignored and text is not drawn; the comparison samples the widget's interior.
  */
+#if defined(CONFIG_MODULE_BASIC) || defined(CONFIG_MODULE_INPUT) || \
+    defined(CONFIG_MODULE_OVERLAY) ||                               \
+    (defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_SEARCH))
 static uint32_t g_pixels[SCREEN_W * SCREEN_H];
 
 static uint32_t over(uint32_t dst, uint32_t src)
@@ -56,6 +59,7 @@ static iui_context *make_context(void *buffer)
     };
     return iui_init(&config);
 }
+#endif
 
 /* What a scene draws, and the results of its widgets for one frame */
 typedef struct {
@@ -83,6 +87,7 @@ typedef enum {
     SHOW_ALL,
 } show_t;
 
+#if defined(CONFIG_MODULE_INPUT)
 static results_t run_frame(iui_context *ctx, scene_t *scene, show_t show)
 {
     results_t res = {0};
@@ -111,11 +116,14 @@ static results_t run_frame(iui_context *ctx, scene_t *scene, show_t show)
     iui_end_frame(ctx);
     return res;
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void clear_pixels(void)
 {
     memset(g_pixels, 0, sizeof(g_pixels));
 }
+#endif
 
 #define SETUP()                                   \
     void *buffer = malloc(iui_min_memory_size()); \
@@ -128,6 +136,7 @@ static void clear_pixels(void)
 
 /* Focus traversal */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void test_behavior_focus_order_is_draw_order(void)
 {
     TEST(behavior_focus_order_is_draw_order);
@@ -148,7 +157,9 @@ static void test_behavior_focus_order_is_draw_order(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_behavior_focus_prev_reverses_order(void)
 {
     TEST(behavior_focus_prev_reverses_order);
@@ -170,9 +181,11 @@ static void test_behavior_focus_prev_reverses_order(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Keyboard activation */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void test_behavior_enter_activates_button(void)
 {
     TEST(behavior_enter_activates_button);
@@ -187,7 +200,9 @@ static void test_behavior_enter_activates_button(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_behavior_enter_toggles_switch_checkbox_radio(void)
 {
     TEST(behavior_enter_toggles_switch_checkbox_radio);
@@ -236,7 +251,9 @@ static void test_behavior_enter_without_focus_activates_nothing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void test_behavior_space_activates_like_enter(void)
 {
     TEST(behavior_space_activates_like_enter);
@@ -280,9 +297,11 @@ static void test_behavior_space_activates_like_enter(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Disabled widgets */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* One frame of a window holding only a slider; @row is its layout row */
 static float slider_frame(iui_context *ctx,
                           float value,
@@ -331,7 +350,9 @@ static void test_behavior_disabled_slider_ignores_pointer(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 static int edit_text(iui_context *ctx, scene_t *scene, bool disabled)
 {
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -366,9 +387,11 @@ static void test_behavior_disabled_textfield_ignores_typing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Modal focus trap and Escape */
 
+#if defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_OVERLAY)
 static void dialog_frame(iui_context *ctx,
                          scene_t *scene,
                          iui_dialog_state *dialog,
@@ -386,7 +409,10 @@ static void dialog_frame(iui_context *ctx,
                                                   .screen_h = SCREEN_H});
     iui_end_frame(ctx);
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT) && \
+    defined(CONFIG_MODULE_OVERLAY)
 static void test_behavior_modal_traps_focus_and_keys(void)
 {
     TEST(behavior_modal_traps_focus_and_keys);
@@ -424,7 +450,9 @@ static void test_behavior_modal_traps_focus_and_keys(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_OVERLAY)
 static void test_behavior_escape_closes_topmost_dialog(void)
 {
     TEST(behavior_escape_closes_topmost_dialog);
@@ -462,7 +490,9 @@ static void test_behavior_escape_closes_topmost_dialog(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 static void test_behavior_escape_closes_fullscreen_dialog(void)
 {
     TEST(behavior_escape_closes_fullscreen_dialog);
@@ -489,7 +519,9 @@ static void test_behavior_escape_closes_fullscreen_dialog(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_behavior_escape_without_dialog_does_nothing(void)
 {
     TEST(behavior_escape_without_dialog_does_nothing);
@@ -505,6 +537,7 @@ static void test_behavior_escape_without_dialog_does_nothing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* The opts of an overlay of kind @k over the test screen */
 #define OVERLAY(k, st, ...) \
@@ -524,6 +557,7 @@ typedef struct {
     bool modal; /* holds a modal (else a standard surface) */
 } escape_case_t;
 
+#if defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_SEARCH)
 /* One frame of the overlay: begun and ended as an application does */
 static void escape_frame(iui_context *ctx, const escape_case_t *c)
 {
@@ -542,7 +576,11 @@ static void escape_frame(iui_context *ctx, const escape_case_t *c)
     }
     iui_end_frame(ctx);
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
 static void test_behavior_escape_closes_each_overlay(void)
 {
     TEST(behavior_escape_closes_each_overlay);
@@ -612,7 +650,9 @@ static void test_behavior_escape_closes_each_overlay(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 static void test_behavior_escape_closes_only_the_topmost_overlay(void)
 {
     TEST(behavior_escape_closes_only_the_topmost_overlay);
@@ -653,7 +693,9 @@ static void test_behavior_escape_closes_only_the_topmost_overlay(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_OVERLAY)
 /* A standard surface does not take Escape from a modal above it */
 static void test_behavior_escape_leaves_a_standard_sheet_under_a_modal(void)
 {
@@ -754,7 +796,9 @@ static void test_behavior_escape_goes_to_a_surface_drawn_before_a_new_modal(
     }
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
 /* Escape ends the editing of a text field, and only then closes a standard
  * sheet drawn after it
  */
@@ -787,9 +831,11 @@ static void test_behavior_escape_ends_editing_before_closing_a_sheet(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Text field focus tracking */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void field_only_frame(iui_context *ctx, scene_t *scene, bool drawn)
 {
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -834,7 +880,9 @@ static void test_behavior_hidden_field_stops_editing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_SEARCH)
 /* A search view closed by Escape takes its auto-focused editing with it */
 static void test_behavior_closed_search_view_stops_editing(void)
 {
@@ -855,9 +903,11 @@ static void test_behavior_closed_search_view_stops_editing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Visible focus indicator */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 /* True if any pixel of the bounding box of what the widget paints (the
  * difference between an empty window and one holding the widget) is different
  * between the unfocused and the focused frame
@@ -912,9 +962,11 @@ static void test_behavior_focus_indicator_on_every_widget(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Sliders and text fields in the Tab order */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 /* A slider named "V", a text field named "T" and a button "A", in a window. The
  * slider has steps of ten.
  */
@@ -1003,7 +1055,9 @@ static void test_behavior_arrow_keys_move_focused_slider(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A window holding a range slider named "R", then a button "A" */
 static results_t range_frame(iui_context *ctx,
                              scene_t *scene,
@@ -1124,7 +1178,9 @@ static void test_behavior_arrow_keys_move_focused_range_thumb(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void test_behavior_tab_starts_and_ends_text_editing(void)
 {
     TEST(behavior_tab_starts_and_ends_text_editing);
@@ -1212,7 +1268,9 @@ static void test_behavior_clear_focus_ends_text_editing(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_behavior_slider_end_holds_on_an_uneven_step(void)
 {
     TEST(behavior_slider_end_holds_on_an_uneven_step);
@@ -1238,9 +1296,11 @@ static void test_behavior_slider_end_holds_on_an_uneven_step(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* Directional focus */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A grid of nine buttons "1" to "9", three to a row */
 static void grid_frame(iui_context *ctx)
 {
@@ -1367,7 +1427,9 @@ static void test_behavior_focus_moves_along_a_list(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 /* Twelve buttons in a scroll region that shows about three of them */
 static void scroll_frame(iui_context *ctx, scene_t *scene)
 {
@@ -1434,9 +1496,11 @@ static void test_behavior_focus_reveals_scrolled_out_widget(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 /* High-contrast focus ring */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 /* Pixels of @color in the frame just drawn */
 static int count_pixels(uint32_t color)
 {
@@ -1445,9 +1509,11 @@ static int count_pixels(uint32_t color)
         n += g_pixels[i] == color;
     return n;
 }
+#endif
 
 #define RING_COLOR 0xFFFF0000u /* a red no MD3 theme draws with */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static int ring_pixels(iui_context *ctx,
                        scene_t *scene,
                        show_t widget,
@@ -1496,6 +1562,7 @@ static void test_behavior_high_contrast_ring_is_opt_in(void)
     TEARDOWN();
     PASS();
 }
+#endif
 
 #ifdef CONFIG_FEATURE_ACCESSIBILITY
 static void test_behavior_high_contrast_ring_color_contrasts_surface(void)
@@ -1563,39 +1630,88 @@ void run_behavior_tests(void)
 {
     SECTION_BEGIN("Behavioral Conformance");
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_focus_order_is_draw_order();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_behavior_focus_prev_reverses_order();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_enter_activates_button();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_behavior_enter_toggles_switch_checkbox_radio();
     test_behavior_enter_without_focus_activates_nothing();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_space_activates_like_enter();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_behavior_disabled_slider_ignores_pointer();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_behavior_disabled_textfield_ignores_typing();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT) && \
+    defined(CONFIG_MODULE_OVERLAY)
     test_behavior_modal_traps_focus_and_keys();
+#endif
+#if defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_OVERLAY)
     test_behavior_escape_closes_topmost_dialog();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_behavior_escape_closes_fullscreen_dialog();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_behavior_escape_without_dialog_does_nothing();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
     test_behavior_escape_closes_each_overlay();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_behavior_escape_closes_only_the_topmost_overlay();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_OVERLAY)
     test_behavior_escape_leaves_a_standard_sheet_under_a_modal();
     test_behavior_escape_goes_to_a_surface_drawn_before_a_new_modal();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
     test_behavior_escape_ends_editing_before_closing_a_sheet();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_hidden_field_stops_editing();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_SEARCH)
     test_behavior_closed_search_view_stops_editing();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_tab_reaches_slider_and_textfield();
     test_behavior_arrow_keys_move_focused_slider();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_behavior_range_slider_has_two_tab_stops();
     test_behavior_arrow_keys_move_focused_range_thumb();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_tab_starts_and_ends_text_editing();
     test_behavior_click_in_textfield_sets_the_tab_start();
     test_behavior_clear_focus_ends_text_editing();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_behavior_slider_end_holds_on_an_uneven_step();
     test_behavior_focus_moves_by_direction_in_grid();
     test_behavior_focus_move_wraps_in_its_row_or_column();
     test_behavior_focus_moves_along_a_list();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
     test_behavior_focus_reveals_scrolled_out_widget();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_behavior_focus_indicator_on_every_widget();
     test_behavior_high_contrast_ring_is_opt_in();
+#endif
 #ifdef CONFIG_FEATURE_ACCESSIBILITY
     test_behavior_high_contrast_ring_color_contrasts_surface();
     test_behavior_focus_indicator_keeps_contrast();

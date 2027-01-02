@@ -102,6 +102,7 @@ static void test_text_fallback_glyph(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Text that ends inside a sequence is measured without reading past its end:
  * each string sits in a heap block of exactly its size
  */
@@ -143,6 +144,7 @@ static void test_text_truncated_sequences_stay_inside(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* The path points a vector-font draw produced */
 static float g_path_sum;
@@ -238,6 +240,8 @@ void run_text_tests(void)
     test_text_fallback_glyph();
     test_text_vector_fallback_draws_box();
     test_text_bitmap_fallback_per_byte();
+#if defined(CONFIG_MODULE_INPUT)
     test_text_truncated_sequences_stay_inside();
+#endif
     SECTION_END();
 }

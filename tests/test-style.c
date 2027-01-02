@@ -21,6 +21,7 @@ typedef struct {
     int text_count, box_count;
 } frame_log;
 
+#if defined(CONFIG_MODULE_INPUT)
 static void draw_scene(iui_context *ctx, frame_log *log)
 {
     ctx->renderer.draw_box = test_log_draw_box;
@@ -63,6 +64,7 @@ static bool same_frame(const frame_log *a, const frame_log *b)
            !memcmp(a->text, b->text, sizeof(a->text[0]) * a->text_count) &&
            !memcmp(a->box, b->box, sizeof(a->box[0]) * a->box_count);
 }
+#endif
 
 static iui_style style_of(const iui_typography_scale *t,
                           const iui_shape_tokens *sh,
@@ -99,6 +101,7 @@ static void test_style_defaults_are_documented(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Setting the defaults draws the same frame as never setting a style */
 static void test_style_defaults_change_nothing(void)
 {
@@ -181,8 +184,11 @@ static void test_style_override_is_per_context(void)
     free(buffer_a), free(buffer_b);
     PASS();
 }
+#endif
 
 /* Radii of the boxes a widget draws, recorded from its renderer call */
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) && \
+    defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_SELECTION)
 static float g_radii[64];
 static int g_radius_count;
 
@@ -195,9 +201,12 @@ static void log_radius(iui_rect_t rect,
     if (g_radius_count < 64)
         g_radii[g_radius_count++] = radius;
 }
+#endif
 
 typedef enum { W_BUTTON, W_CARD, W_CHIP, W_TEXTFIELD, W_COUNT } widget_kind;
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) && \
+    defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_SELECTION)
 /* The largest corner radius among the boxes of one widget, drawn alone */
 static float widget_radius(iui_context *ctx, widget_kind kind)
 {
@@ -282,6 +291,7 @@ static void test_style_shape_tokens_reach_widgets(void)
     free(buffer_a), free(buffer_b);
     PASS();
 }
+#endif
 
 /* A NULL table keeps what the context has; shapes are stored as given */
 static void test_style_null_tables_keep(void)
@@ -373,9 +383,14 @@ void run_style_tests(void)
 {
     SECTION_BEGIN("Style Descriptor");
     test_style_defaults_are_documented();
+#if defined(CONFIG_MODULE_INPUT)
     test_style_defaults_change_nothing();
     test_style_override_is_per_context();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) && \
+    defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_SELECTION)
     test_style_shape_tokens_reach_widgets();
+#endif
     test_style_null_tables_keep();
     test_style_rejects_bad_input();
     SECTION_END();

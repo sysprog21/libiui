@@ -8,6 +8,7 @@
 
 /* Demonstration Tests */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 static void demo_basic_widgets(iui_context *ctx)
 {
     TEST(demo_basic_widgets);
@@ -47,7 +48,9 @@ static void demo_basic_widgets(iui_context *ctx)
     ASSERT_TRUE(g_draw_text_calls > 0);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 static void demo_new_widgets(iui_context *ctx)
 {
     TEST(demo_new_widgets);
@@ -82,7 +85,9 @@ static void demo_new_widgets(iui_context *ctx)
     ASSERT_TRUE(g_draw_box_calls > 0);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 static void demo_grid_layout(iui_context *ctx)
 {
     TEST(demo_grid_layout);
@@ -113,6 +118,7 @@ static void demo_grid_layout(iui_context *ctx)
     ASSERT_TRUE(g_draw_box_calls >= 9);
     PASS();
 }
+#endif
 
 static void demo_row_layout(iui_context *ctx)
 {
@@ -305,11 +311,17 @@ void run_demo_tests(iui_context *ctx)
     /* Each demo opens its own window; start each on an empty windows table so
      * the demos do not add up to more than IUI_MAX_WINDOWS
      */
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     demo_basic_widgets(ctx);
+#endif
     ctx->num_windows = 0;
+#if defined(CONFIG_MODULE_INPUT)
     demo_new_widgets(ctx);
+#endif
     ctx->num_windows = 0;
+#if defined(CONFIG_MODULE_BASIC)
     demo_grid_layout(ctx);
+#endif
     ctx->num_windows = 0;
     demo_row_layout(ctx);
     ctx->num_windows = 0;

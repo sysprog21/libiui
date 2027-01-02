@@ -325,6 +325,8 @@ static void test_draw_arc_non_finite(void)
 
 /* Widgets without the vector primitives: the shapes fall back to boxes */
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST) && \
+    defined(CONFIG_MODULE_PICKER)
 static uint32_t fb_color;
 static int fb_boxes;
 static uint32_t fb_fill_color; /* a second color to count, or 0 */
@@ -465,6 +467,7 @@ static void test_shapes_without_primitives(void)
     }
     PASS();
 }
+#endif
 
 /* Test Suite Runner */
 void run_vector_tests(void)
@@ -478,6 +481,9 @@ void run_vector_tests(void)
     test_vector_primitives_edge_values();
     test_arc_angle_bounds();
     test_draw_arc_non_finite();
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_LIST) && \
+    defined(CONFIG_MODULE_PICKER)
     test_shapes_without_primitives();
+#endif
     SECTION_END();
 }

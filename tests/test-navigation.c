@@ -599,6 +599,7 @@ static void test_nav_rail_collapsed_and_expanded_widths(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* One frame of the sheet or drawer @kind, open and fully shown, modal or not */
 static void shown_frame(iui_context *ctx, iui_overlay_kind_t kind, bool modal)
 {
@@ -650,6 +651,7 @@ static void test_sheets_and_drawer_scrim_only_when_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Combined Navigation Tests */
 
@@ -1115,6 +1117,7 @@ static void test_modal_drawer_in_window_press(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* Boxes drawn, each with the clip in effect when it was drawn */
 #define CLIP_BOX_LOG_SIZE 256
 static struct {
@@ -1244,6 +1247,7 @@ static void test_edge_surfaces_drawn_past_window(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_navigation_tests(void)
 {
@@ -1263,14 +1267,18 @@ void run_navigation_tests(void)
     test_nav_drawer_closed();
     test_drawer_in_window_not_clipped_to_it();
     test_modal_drawer_in_window_press();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_edge_surfaces_drawn_past_window();
+#endif
 
     /* Nav Rail tests */
     test_nav_rail_basic();
     test_nav_rail_fab();
     test_nav_rail_expanded();
     test_nav_rail_collapsed_and_expanded_widths();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_sheets_and_drawer_scrim_only_when_modal();
+#endif
 
     /* Combined tests */
     test_nav_components_coexist();

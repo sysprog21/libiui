@@ -9,6 +9,7 @@
 
 /* Grid Layout Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_grid_basic(void)
 {
     TEST(grid_basic);
@@ -48,6 +49,7 @@ static void test_grid_basic(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_grid_zero_cols(void)
 {
@@ -281,6 +283,7 @@ static void test_grid_restores_layout(void)
 
 /* Remaining Height Tests */
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* iui_get_remaining_height() measures from the layout cursor to the bottom of
  * the window's content clip (window bottom minus one padding), shrinks as rows
  * are added, ignores a nested scroll region's clip, and is 0 past the bottom or
@@ -326,6 +329,7 @@ static void test_remaining_height(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runner Draw windows A at (0, 0) and B at (300, 0) and return the
  * position of B, and of A in @a.
@@ -383,7 +387,9 @@ static void test_release_keeps_new_window_drag(void)
 void run_layout_tests(void)
 {
     SECTION_BEGIN("Layout System");
+#if defined(CONFIG_MODULE_BASIC)
     test_grid_basic();
+#endif
     test_grid_zero_cols();
     test_spacing_snap();
     /* Window auto-sizing tests */
@@ -392,7 +398,9 @@ void run_layout_tests(void)
     test_window_no_autosize_ignores_content_width();
     test_grid_reports_width_requirement();
     test_grid_restores_layout();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_remaining_height();
+#endif
     test_release_keeps_new_window_drag();
     SECTION_END();
 }

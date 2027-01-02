@@ -168,6 +168,7 @@ static void test_modal_close_preserves_other_layers(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_modal_blocks_background_keyboard(void)
 {
     TEST(modal_blocks_background_keyboard);
@@ -208,6 +209,7 @@ static void test_modal_blocks_background_keyboard(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_modal_nested_guard(void)
 {
@@ -276,6 +278,7 @@ static void test_modal_extended_functions(void)
 
 /* Snackbar Tests */
 
+#if defined(CONFIG_MODULE_CONTAINER)
 static void test_snackbar_show_close(void)
 {
     TEST(snackbar_show_close);
@@ -320,6 +323,7 @@ static void test_snackbar_with_action(void)
 
     PASS();
 }
+#endif
 
 static void test_snackbar_auto_dismiss(void)
 {
@@ -355,6 +359,7 @@ static void test_snackbar_auto_dismiss(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 static void test_snackbar_persistent(void)
 {
     TEST(snackbar_persistent);
@@ -392,6 +397,7 @@ static void test_snackbar_persistent(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_snackbar_null_safety(void)
 {
@@ -531,6 +537,7 @@ static void test_draw_elevated_box(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 static void test_IUI_CARD_ELEVATED_has_shadow(void)
 {
     TEST(IUI_CARD_ELEVATED_has_shadow);
@@ -556,6 +563,7 @@ static void test_IUI_CARD_ELEVATED_has_shadow(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_shadow_null_safety(void)
 {
@@ -570,6 +578,7 @@ static void test_shadow_null_safety(void)
 
 /* TextField Icons Tests */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_textfield_basic(void)
 {
     TEST(textfield_basic);
@@ -691,6 +700,7 @@ static void test_textfield_null_safety(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Menu Component Tests */
 
@@ -1052,6 +1062,7 @@ static void test_dialog_show_close(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_PICKER)
 /* Alpha of the full-screen scrim box of the last frame, or -1 if none */
 static int logged_scrim_alpha(float w, float h)
 {
@@ -1259,6 +1270,7 @@ static void test_modal_surface_scrim_fades_out(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_dialog_button_count(void)
 {
@@ -1729,6 +1741,7 @@ static void test_input_layer_modal_region(void)
 
 /* Nested Overlay Tests */
 
+#if defined(CONFIG_MODULE_INPUT)
 static const char *g_nested_options[] = {"A", "B", "C", "D"};
 
 /* One frame of a dropdown drawn inside a full-screen dialog */
@@ -1828,7 +1841,9 @@ static void test_dropdown_inside_fullscreen_dialog(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_NAVIGATION)
 /* One frame of a dropdown and a menu drawn inside a modal side sheet.
  * Returns true if the first menu item was clicked.
  */
@@ -1924,9 +1939,11 @@ static void test_overlays_inside_modal_side_sheet(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Orphaned Modal Tests */
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
 /* A dropdown that stops being drawn while open (the application switched views)
  * must not keep blocking input.
  */
@@ -1971,6 +1988,7 @@ static void test_orphaned_dropdown_releases_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* The documented guard `if (menu.open) iui_overlay_begin(...)` never calls the
  * menu again after iui_overlay_close(); its modal must still be released.
@@ -2008,6 +2026,7 @@ static void test_guarded_menu_close_releases_modal(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_PICKER) && defined(CONFIG_MODULE_SEARCH)
 /* Overlays closed through their ctx-less close functions and then no longer
  * drawn release their modal at the end of the next frame, and so does a user
  * modal whose begin call stops.
@@ -2105,6 +2124,7 @@ static void test_closed_overlays_release_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* User Modal Dismissal Tests */
 
@@ -2136,6 +2156,7 @@ static void user_modal_frame(iui_context *ctx, bool *open, iui_rect_t *btn)
     iui_end_frame(ctx);
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A button that acts on press opens the modal one frame before the release of
  * that press; the release must not dismiss the modal.
  */
@@ -2173,6 +2194,7 @@ static void test_user_modal_ignores_opening_release(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A click on empty background of a window drawn inside the modal is a click
  * inside the modal, not a dismissal.
@@ -2348,6 +2370,7 @@ static void test_modal_reentry_cycle_closes(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* A full-screen dialog begun inside a scroll region lays its rows out from its
  * own left edge, and the scroll region resumes after the dialog ends.
  */
@@ -2389,9 +2412,11 @@ static void test_fullscreen_dialog_inside_scroll(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Overlay Action Blocking Tests */
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* Click a snackbar action at x on the bar's centre line, optionally with a user
  * modal open.
  *
@@ -2645,7 +2670,9 @@ static void test_modal_blocks_overlay_actions(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Full-screen dialog content lays out like a window: widgets render and take
  * clicks outside any window, and a dialog begun inside a window hands the
  * window and its layout back unchanged.
@@ -2721,7 +2748,9 @@ static void test_fullscreen_dialog_content_layout(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* Draw a button row and a rich tooltip anchored to it */
 static bool rich_tooltip_frame(iui_context *ctx)
 {
@@ -2778,7 +2807,9 @@ static void test_rich_tooltip_action_reachable(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_PICKER)
 static float g_dial_cx, g_dial_cy;
 static void capture_hand(float x0,
                          float y0,
@@ -2854,6 +2885,7 @@ static void test_time_picker_24h_inner_ring(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Overlay Click Consumption Tests
  *
@@ -2868,9 +2900,12 @@ static void test_time_picker_24h_inner_ring(void)
 #define OVERLAY_SH 600.f
 
 /* Where overlay_settle() last saw its label drawn */
+#if defined(CONFIG_MODULE_BASIC) || defined(CONFIG_MODULE_CONTAINER)
 static float g_find_x, g_find_y;
 static bool g_found;
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Draw a pinned window placed so its first button covers (x, y), and report
  * whether that button was clicked. Each @name keeps its first placement.
  */
@@ -2888,6 +2923,7 @@ static bool under_button(iui_context *ctx, const char *name, float x, float y)
     iui_end_window(ctx);
     return clicked;
 }
+#endif
 
 /* Draws one overlay for a frame and returns its per-call result */
 typedef int (*overlay_draw_fn)(iui_context *ctx, void *state);
@@ -2902,6 +2938,7 @@ typedef struct {
     bool modal_after;   /* a modal is still open after the frame */
 } overlay_obs;
 
+#if defined(CONFIG_MODULE_BASIC)
 static overlay_obs overlay_frame(iui_context *ctx,
                                  overlay_draw_fn draw,
                                  void *state,
@@ -2921,6 +2958,7 @@ static overlay_obs overlay_frame(iui_context *ctx,
         ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     return o;
 }
+#endif
 
 /* Results of clicking (x, y) on an open overlay */
 typedef struct {
@@ -2929,6 +2967,7 @@ typedef struct {
     overlay_obs control; /* a fresh click at the same spot afterwards */
 } overlay_click;
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Click (x, y) on an overlay that has passed its open-protection frame. With
  * @deferred the release arrives in the frame after the press. A final click at
  * the same spot checks that the button underneath does work once the overlay is
@@ -2958,6 +2997,7 @@ static overlay_click overlay_click_at(iui_context *ctx,
     c.control = overlay_frame(ctx, draw, state, under, x, y);
     return c;
 }
+#endif
 
 /* Common checks on an overlay_click whose press closed the overlay */
 #define ASSERT_CLICK_CONSUMED(c)                  \
@@ -2973,6 +3013,7 @@ static overlay_click overlay_click_at(iui_context *ctx,
         ASSERT_TRUE((c).control.under_clicked);   \
     } while (0)
 
+#if defined(CONFIG_MODULE_BASIC) || defined(CONFIG_MODULE_CONTAINER)
 /* Draw the overlay for two quiet frames (past its open protection) with the
  * text locator active, and leave the label's position in g_find_x/y.
  */
@@ -3008,7 +3049,9 @@ static int draw_dialog(iui_context *ctx, void *state)
                                                     .screen_w = OVERLAY_SW,
                                                     .screen_h = OVERLAY_SH});
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Dialog buttons close the dialog on press and consume the click, with the
  * release batched or delivered a frame later.
  */
@@ -3114,7 +3157,9 @@ static void test_fullscreen_dialog_consumes_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER)
 static int draw_date_picker(iui_context *ctx, void *state)
 {
     return iui_overlay_begin(
@@ -3187,7 +3232,9 @@ static void test_pickers_consume_confirm_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_SEARCH)
 /* Search view: the back arrow closes it, and so does a suggestion handler */
 static int draw_search_view(iui_context *ctx, void *state)
 {
@@ -3250,6 +3297,7 @@ static void test_search_view_consumes_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Drag Cancellation Tests
  *
@@ -3262,6 +3310,7 @@ static void test_search_view_consumes_click(void)
 #define DRAG_VIEW_W 160.f
 #define DRAG_VIEW_H 100.f
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* A resizable window at (x, y) holding a scroll region with tall content.
  * Returns the window's content origin (its first layout row).
  */
@@ -3280,6 +3329,7 @@ static iui_vec2 drag_window(iui_context *ctx,
     iui_end_window(ctx);
     return (iui_vec2) {row.x, row.y};
 }
+#endif
 
 /* Window position for which the point (x, y) hits a given part of it */
 typedef enum {
@@ -3288,6 +3338,7 @@ typedef enum {
     DRAG_THUMB,
 } drag_part;
 
+#if defined(CONFIG_MODULE_CONTAINER)
 static iui_vec2 drag_window_pos(const iui_context *ctx,
                                 drag_part part,
                                 float x,
@@ -3608,6 +3659,7 @@ static void test_modal_blocks_window_drag_and_scroll(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* One frame of the drag window, a window with a slider, and the dialog when
  * open (drawn last, as an overlay opened by application code would be).
@@ -3620,6 +3672,7 @@ typedef struct {
     iui_vec2 origin; /* drag window's content origin */
 } drag_app;
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 static void drag_app_frame(iui_context *ctx, drag_app *app)
 {
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -3719,9 +3772,11 @@ static void test_modal_stops_drag_in_progress(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Overlay Nesting Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Step one frame of an overlay draw function with no new input */
 static int overlay_step(iui_context *ctx, overlay_draw_fn draw, void *state)
 {
@@ -3744,6 +3799,7 @@ static int overlay_click_label(iui_context *ctx,
                         g_find_y + ctx->font_height * 0.5f);
     return overlay_step(ctx, draw, state);
 }
+#endif
 
 /* A full-screen dialog with a "Save" header action and a "More" button that
  * opens a menu inside its content.
@@ -3754,6 +3810,7 @@ typedef struct {
     int saves, picks;
 } fs_menu_app;
 
+#if defined(CONFIG_MODULE_BASIC)
 static int draw_fs_menu(iui_context *ctx, void *state)
 {
     fs_menu_app *app = state;
@@ -3853,6 +3910,7 @@ static void test_menu_inside_fullscreen_dialog(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A date or time picker opened from inside a search view or a full-screen
  * dialog. The picker call is made every frame, open or not.
@@ -3866,6 +3924,8 @@ typedef struct {
     int opens, confirms;
 } picker_app;
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
 static int draw_picker_app(iui_context *ctx, void *state)
 {
     picker_app *app = state;
@@ -4030,6 +4090,7 @@ static void test_pickers_inside_fullscreen_overlays(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Every modal overlay kind, for table-driven tests */
 typedef enum {
@@ -4057,6 +4118,8 @@ typedef struct {
     iui_nav_drawer_state drawer;
 } overlay_set;
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_PICKER) && defined(CONFIG_MODULE_SEARCH)
 static const void *overlay_owner(const overlay_set *s, overlay_kind k)
 {
     switch (k) {
@@ -4313,7 +4376,11 @@ static void test_stale_overlay_keeps_other_owner(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) &&   \
+    defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
 /* An open overlay whose draw call simply stops (the application switched views)
  * releases its modal at the end of the first frame it is missing, and a button
  * behind it works again on the next frame.
@@ -4357,7 +4424,10 @@ static void test_orphaned_overlays_release_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
 /* A picker that stops being drawn inside a full-screen dialog or search view is
  * released alone: its parent keeps the modal and gets input back. When the
  * parent stops being drawn, both go.
@@ -4441,6 +4511,7 @@ static void test_orphaned_nested_picker_releases_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* One frame of full-screen dialog @a whose content tries to begin dialog @b and
  * then hit-tests @probe.
@@ -4537,6 +4608,7 @@ static void test_failed_fullscreen_dialog_releases_modal(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* One frame of a short window holding a dropdown and an open-able menu, clipped
  * at the window's bottom edge.
  *
@@ -4624,6 +4696,7 @@ static void test_overlay_hit_test_respects_clip(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A full-screen dialog begun inside a small window covers the whole screen: its
  * surface and content are not cut to the window's clip.
@@ -4686,27 +4759,48 @@ void run_modal_tests(void)
     test_modal_inside_interaction();
     test_modal_clicked_inside_tracking();
     test_modal_close_preserves_other_layers();
+#if defined(CONFIG_MODULE_BASIC)
     test_modal_blocks_background_keyboard();
+#endif
     test_modal_nested_guard();
     test_modal_extended_functions();
+#if defined(CONFIG_MODULE_INPUT)
     test_dropdown_inside_fullscreen_dialog();
+#endif
+#if defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_NAVIGATION)
     test_overlays_inside_modal_side_sheet();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_INPUT)
     test_orphaned_dropdown_releases_modal();
+#endif
     test_guarded_menu_close_releases_modal();
+#if defined(CONFIG_MODULE_PICKER) && defined(CONFIG_MODULE_SEARCH)
     test_closed_overlays_release_modal();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_user_modal_ignores_opening_release();
+#endif
     test_user_modal_window_background_click();
     test_user_modal_release_inside_keeps_open();
     test_modal_stack_overflow_reported();
     test_modal_reentry_cycle_closes();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_fullscreen_dialog_inside_scroll();
+#endif
     test_overlay_skips_content_on_full_stack();
+#if defined(CONFIG_MODULE_BASIC)
     test_fullscreen_dialog_content_layout();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER)
     test_rich_tooltip_action_reachable();
+#endif
+#if defined(CONFIG_MODULE_PICKER)
     test_time_picker_24h_inner_ring();
+#endif
     SECTION_END();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* One frame of a snackbar with an action; returns what its begin reports */
 static int snackbar_action_frame(iui_context *ctx, iui_snackbar_state *sb)
 {
@@ -4754,17 +4848,24 @@ static void test_snackbar_action_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_snackbar_tests(void)
 {
     SECTION_BEGIN("Snackbar");
+#if defined(CONFIG_MODULE_CONTAINER)
     test_snackbar_show_close();
     test_snackbar_with_action();
     test_snackbar_action_click();
+#endif
     test_snackbar_auto_dismiss();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_snackbar_persistent();
+#endif
     test_snackbar_null_safety();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_modal_blocks_overlay_actions();
+#endif
     SECTION_END();
 }
 
@@ -4775,7 +4876,9 @@ void run_elevation_tests(void)
     test_draw_shadow_level_zero();
     test_draw_shadow_multi_layer();
     test_draw_elevated_box();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_IUI_CARD_ELEVATED_has_shadow();
+#endif
     test_shadow_null_safety();
     SECTION_END();
 }
@@ -4852,10 +4955,12 @@ static void test_textfield_icons_match_named_icons(void)
 void run_textfield_icon_tests(void)
 {
     SECTION_BEGIN("TextField Icons");
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_basic();
     test_textfield_with_icons();
     test_textfield_password_mode();
     test_textfield_null_safety();
+#endif
     test_textfield_icons_match_named_icons();
     SECTION_END();
 }
@@ -5107,6 +5212,7 @@ static int dialog_frame(iui_context *ctx, iui_dialog_state *dialog)
     return r;
 }
 
+#if defined(CONFIG_MODULE_PICKER)
 static void test_modal_surfaces_dim_the_screen(void)
 {
     TEST(modal_surfaces_dim_the_screen);
@@ -5150,6 +5256,7 @@ static void test_modal_surfaces_dim_the_screen(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A dialog reports the index of the button pressed, and -1 until then */
 static void test_dialog_button_click_index(void)
@@ -5191,12 +5298,16 @@ void run_dialog_tests(void)
     SECTION_BEGIN("Dialog Component");
     test_dialog_show_close();
     test_dialog_button_count();
+#if defined(CONFIG_MODULE_PICKER)
     test_modal_surface_scrim_fade_and_theme_alpha();
     test_modal_surface_scrim_fades_out();
+#endif
     test_dialog_null_safety();
     test_dialog_render();
     test_dialog_button_click_index();
+#if defined(CONFIG_MODULE_PICKER)
     test_modal_surfaces_dim_the_screen();
+#endif
     test_dialog_close_releases_modal();
     test_dialog_long_utf8_button_label();
     test_dialog_clips_long_message();
@@ -5206,28 +5317,55 @@ void run_dialog_tests(void)
 void run_overlay_click_tests(void)
 {
     SECTION_BEGIN("Overlay Click Consumption");
+#if defined(CONFIG_MODULE_BASIC)
     test_dialog_button_consumes_click();
     test_fullscreen_dialog_consumes_click();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER)
     test_pickers_consume_confirm_click();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_SEARCH)
     test_search_view_consumes_click();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER)
     test_consume_left_click_ends_drags();
     test_drags_from_press_point();
     test_dialog_click_ends_window_drag();
     test_modal_blocks_window_drag_and_scroll();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
     test_modal_stops_drag_in_progress();
+#endif
     SECTION_END();
 }
 
 void run_overlay_nesting_tests(void)
 {
     SECTION_BEGIN("Overlay Nesting");
+#if defined(CONFIG_MODULE_BASIC)
     test_menu_inside_fullscreen_dialog();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
     test_pickers_inside_fullscreen_overlays();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_PICKER) && defined(CONFIG_MODULE_SEARCH)
     test_stale_overlay_keeps_other_owner();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) &&   \
+    defined(CONFIG_MODULE_NAVIGATION) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
     test_orphaned_overlays_release_modal();
+#endif
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_PICKER) && \
+    defined(CONFIG_MODULE_SEARCH)
     test_orphaned_nested_picker_releases_modal();
+#endif
     test_failed_fullscreen_dialog_releases_modal();
+#if defined(CONFIG_MODULE_INPUT)
     test_overlay_hit_test_respects_clip();
+#endif
     test_fullscreen_dialog_escapes_window_clip();
     SECTION_END();
 }

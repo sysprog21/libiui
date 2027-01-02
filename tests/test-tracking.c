@@ -6,6 +6,7 @@
 
 #include "common.h"
 
+#if defined(CONFIG_MODULE_INPUT)
 /* A focused text field keeps focus while it is drawn every frame */
 static void test_textfield_registration(void)
 {
@@ -68,7 +69,9 @@ static void test_textfield_stale_state_cleared(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Test slider stale state cleared when not rendered */
 static void test_slider_stale_state_cleared(void)
 {
@@ -112,7 +115,9 @@ static void test_slider_stale_state_cleared(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Focus survives frames that draw other fields around the focused one */
 static void test_multiple_textfields(void)
 {
@@ -164,7 +169,9 @@ static void test_edit_with_selection_registers(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* Test search_bar registers its buffer for tracking */
 static void test_search_bar_registers(void)
 {
@@ -189,7 +196,9 @@ static void test_search_bar_registers(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test textfield_with_selection registers its buffer */
 static void test_textfield_with_selection_registers(void)
 {
@@ -214,7 +223,9 @@ static void test_textfield_with_selection_registers(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* Test focus persists across frames when field is rendered each frame. This
  * test catches bugs where text input widgets fail to register, causing focus to
  * be cleared at frame end.
@@ -260,6 +271,7 @@ static void test_search_bar_focus_persists(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test that unregistered text field loses focus (negative test). Verifies the
  * tracking system correctly clears stale focus.
@@ -292,6 +304,7 @@ static void test_unregistered_field_loses_focus(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* Test search_view registers its internal buffer for tracking */
 static void test_search_view_registers(void)
 {
@@ -327,7 +340,9 @@ static void test_search_view_registers(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test focus switching between multiple text fields. Verifies that when focus
  * transfers from one field to another via click, both fields remain properly
  * registered with the tracking system. Uses real mouse input to test actual
@@ -462,7 +477,9 @@ static void test_read_only_field_ignores_typing(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Test slider active state is cleared when slider not rendered */
 static void test_slider_unrendered_clears_active(void)
 {
@@ -506,7 +523,9 @@ static void test_slider_unrendered_clears_active(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test field skipped for one frame then re-rendered retains ability to focus */
 static void test_rerender_after_skip_frame(void)
 {
@@ -585,27 +604,48 @@ static void test_many_textfields_stress(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runner */
 
 void run_field_tracking_tests(void)
 {
     SECTION_BEGIN("Field Tracking");
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_registration();
     test_textfield_stale_state_cleared();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_slider_stale_state_cleared();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_multiple_textfields();
     test_edit_with_selection_registers();
+#endif
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_registers();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_with_selection_registers();
+#endif
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_focus_persists();
+#endif
     test_unregistered_field_loses_focus();
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_view_registers();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_focus_switch_between_fields();
     test_disabled_field_clears_focus();
     test_read_only_field_ignores_typing();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_slider_unrendered_clears_active();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_rerender_after_skip_frame();
     test_many_textfields_stress();
+#endif
     SECTION_END();
 }

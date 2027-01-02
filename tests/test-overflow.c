@@ -224,6 +224,7 @@ static void test_float_to_u16_helper(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test textfield tracking overflow */
 static void test_textfield_tracking_overflow(void)
 {
@@ -255,7 +256,9 @@ static void test_textfield_tracking_overflow(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Test slider tracking overflow */
 static void test_slider_tracking_overflow(void)
 {
@@ -284,6 +287,7 @@ static void test_slider_tracking_overflow(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test focusable widget registration overflow */
 static void test_focusable_overflow(void)
@@ -833,6 +837,7 @@ static void test_capacity_path_points(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_NAVIGATION)
 /* Widget capacities that come from the MD3 spec: actions, segments, labels */
 static void test_capacity_appbar_actions(void)
 {
@@ -862,7 +867,9 @@ static void test_capacity_appbar_actions(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 static void test_capacity_dialog_actions(void)
 {
     TEST(capacity_dialog_actions);
@@ -967,7 +974,9 @@ static void test_misuse_surface_leaked_clip(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_capacity_segments(void)
 {
     TEST(capacity_segments);
@@ -998,7 +1007,9 @@ static void test_capacity_segments(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 static void test_capacity_dialog_label(void)
 {
     TEST(capacity_dialog_label);
@@ -1058,12 +1069,14 @@ static void test_capacity_dialog_label(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* The MD3 checker keeps the first IUI_MD3_MAX_TRACKED records only; a
  * diagnostic table, so running past it is not an error. Every component is
  * still checked and counted.
  */
 #ifdef IUI_MD3_RUNTIME_VALIDATION
+#if defined(CONFIG_MODULE_BASIC)
 static void test_md3_tracking_limit_is_not_an_error(void)
 {
     TEST(md3_tracking_limit_is_not_an_error);
@@ -1087,6 +1100,7 @@ static void test_md3_tracking_limit_is_not_an_error(void)
     free(buffer);
     PASS();
 }
+#endif
 #endif
 
 #if IUI_TEXT_CACHE_SIZE > 0
@@ -1121,6 +1135,7 @@ static void test_text_cache_eviction_is_not_an_error(void)
 }
 #endif
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* Typing into a full search query stops at the buffer end: a user input limit,
  * not an application error
  */
@@ -1193,7 +1208,9 @@ static void test_search_view_end_reports_leaked_clips(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* A viewport with no height is not rejected: it begins, clips everything and
  * needs its end, which restores the clip stack and the region
  */
@@ -1393,6 +1410,7 @@ static void test_misuse_scroll_and_grid(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* @inner begun while @outer is open is refused and reported, and @outer stays
  * the open layout, in a frame of its own
@@ -1447,6 +1465,7 @@ static void test_misuse_nested_grid_and_table(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 static void test_misuse_unbalanced_at_window_and_frame_end(void)
 {
     TEST(misuse_unbalanced_at_window_and_frame_end);
@@ -1504,6 +1523,7 @@ static void test_misuse_unbalanced_at_window_and_frame_end(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Runner function */
 void run_overflow_tests(void)
@@ -1516,8 +1536,12 @@ void run_overflow_tests(void)
     test_large_coord_clip();
     test_widget_id_extreme_coords();
     test_float_to_u16_helper();
+#if defined(CONFIG_MODULE_INPUT)
     test_textfield_tracking_overflow();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_slider_tracking_overflow();
+#endif
     test_focusable_overflow();
     test_status_semantics();
     test_capacity_windows();
@@ -1529,26 +1553,42 @@ void run_overflow_tests(void)
     test_capacity_focus_and_frame_ids();
     test_capacity_modal_depth();
     test_capacity_string_buffer();
+#if defined(CONFIG_MODULE_NAVIGATION)
     test_capacity_appbar_actions();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_capacity_dialog_actions();
     test_misuse_surface_leaked_clip();
+#endif
+#if defined(CONFIG_MODULE_BASIC)
     test_capacity_segments();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_capacity_dialog_label();
+#endif
 #ifdef IUI_MD3_RUNTIME_VALIDATION
+#if defined(CONFIG_MODULE_BASIC)
     test_md3_tracking_limit_is_not_an_error();
+#endif
 #endif
     test_capacity_path_points();
 #if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache_eviction_is_not_an_error();
 #endif
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_query_limit_is_not_an_error();
     test_search_view_end_reports_leaked_clips();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER)
     test_scroll_zero_height_viewport();
     test_scroll_zero_width_viewport();
     test_scroll_clip_stack_full();
     test_misuse_scroll_and_grid();
+#endif
     test_misuse_nested_grid_and_table();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_misuse_unbalanced_at_window_and_frame_end();
+#endif
 
     SECTION_END();
 }

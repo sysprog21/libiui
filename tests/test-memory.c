@@ -280,6 +280,7 @@ static void test_memory_categories_sum(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A known workload reaches exact marks; reset restarts them from zero (not from
  * the fill in use), and a fresh context starts at zero
  */
@@ -384,6 +385,7 @@ static void test_memory_high_water_marks(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A table past its capacity is refused, and its mark stops at the capacity */
 static void test_memory_mark_stops_at_capacity(void)
@@ -525,7 +527,9 @@ void run_memory_tests(void)
     test_init_refuses_signature_mismatch();
     test_text_width_without_cache();
     test_memory_categories_sum();
+#if defined(CONFIG_MODULE_BASIC)
     test_memory_high_water_marks();
+#endif
     test_memory_mark_stops_at_capacity();
 #if defined(CONTEXT_BUDGET) && CONTEXT_BUDGET == 16384u
     test_memory_cost_table_matches_doc();

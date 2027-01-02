@@ -519,6 +519,7 @@ static void test_bottom_sheet_full_height(void)
 
 /* Overlay Blocking Regression Tests */
 
+#if defined(CONFIG_MODULE_OVERLAY)
 /* A modal dialog shown inside a standard sheet must not make the sheet's end
  * remove the wrong input layer (which leaked the sheet's layer every frame).
  */
@@ -618,6 +619,7 @@ static void test_sheet_drag_stops_under_modal(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* The sheet drag is anchored where the handle was pressed: motion delivered
  * with the press already resizes the sheet.
@@ -736,6 +738,7 @@ static void test_standard_sheet_blocks_widgets_underneath(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_OVERLAY)
 /* The same holds for a standard sheet drawn inside a modal's content (here a
  * full-screen dialog): a widget of that content under the sheet does not
  * receive the click the sheet's content takes.
@@ -809,6 +812,7 @@ static void test_standard_sheet_inside_modal_blocks_underneath(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A standard sheet drawn in one modal belongs to that modal: when the modal
  * closes and a sibling opened after it moves down into its stack slot, the
@@ -860,6 +864,7 @@ static void test_closed_modal_sheet_does_not_block_sibling(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* A text field covered by a standard sheet does not take focus from a click on
  * the sheet.
  */
@@ -902,6 +907,7 @@ static void test_standard_sheet_blocks_textfield_underneath(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A modal sheet blocks everything behind its scrim; a left press on the scrim
  * closes it and is consumed, other buttons do not close it.
@@ -1056,7 +1062,9 @@ void run_bottom_sheet_tests(void)
 
     /* Interaction */
     test_bottom_sheet_drag_handle();
+#if defined(CONFIG_MODULE_OVERLAY)
     test_sheet_drag_stops_under_modal();
+#endif
     test_sheet_drag_dismiss_keeps_height();
     test_sheet_drag_from_press_point();
     test_bottom_sheet_scrim_click();
@@ -1067,11 +1075,17 @@ void run_bottom_sheet_tests(void)
     test_bottom_sheet_full_height();
 
     /* Overlay blocking */
+#if defined(CONFIG_MODULE_OVERLAY)
     test_bottom_sheet_dialog_inside_keeps_layers_balanced();
+#endif
     test_standard_sheet_blocks_widgets_underneath();
+#if defined(CONFIG_MODULE_OVERLAY)
     test_standard_sheet_inside_modal_blocks_underneath();
+#endif
     test_closed_modal_sheet_does_not_block_sibling();
+#if defined(CONFIG_MODULE_INPUT)
     test_standard_sheet_blocks_textfield_underneath();
+#endif
     test_modal_sheet_blocks_and_consumes_scrim_click();
     test_sheet_in_window_not_clipped_to_it();
     test_sheet_in_window_drags_by_handle();

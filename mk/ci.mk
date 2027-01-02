@@ -49,7 +49,7 @@ ci-headless:
 ci-sanitize:
 	$(CI_MAKE) PROFILE=asan check CHECK_PRESETS=
 
-# The library with each module off alone and with none
+# The library and the unit tests with each module off alone and with none
 ci-modules:
 	$(CI_MAKE) check-module-matrix
 

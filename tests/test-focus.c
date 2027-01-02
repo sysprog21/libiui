@@ -82,6 +82,7 @@ static void test_focus_clear(void)
 
 /* Focus Navigation Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_focus_next_single_widget(void)
 {
     TEST(focus_next_single_widget);
@@ -217,6 +218,7 @@ static void test_focus_wrap_around(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Focus with Input Tests */
 
@@ -358,6 +360,7 @@ static void test_focus_empty_id(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Focus by name reaches a widget drawn outside any iui_push_id() scope, whose
  * ID also mixes in the window and position: set_focus() lands on it, Enter
  * activates it, and has_focus() agrees after Tab navigation.
@@ -517,6 +520,7 @@ static void test_focus_recovery_stays_in_window(void)
     ASSERT_EQ(ambiguous, 0u);
     PASS();
 }
+#endif
 
 /* Test Suite Runner */
 
@@ -530,10 +534,12 @@ void run_focus_tests(void)
     test_focus_clear();
 
     /* Navigation tests */
+#if defined(CONFIG_MODULE_BASIC)
     test_focus_next_single_widget();
     test_focus_prev_single_widget();
     test_focus_navigation_multiple_widgets();
     test_focus_wrap_around();
+#endif
 
     /* Input interaction */
     test_focus_cleared_on_mouse_click();
@@ -543,9 +549,11 @@ void run_focus_tests(void)
     test_focus_null_id();
     test_focus_empty_id();
     test_focus_extended_functions();
+#if defined(CONFIG_MODULE_BASIC)
     test_focus_by_name_outside_scope();
     test_focus_prev_through_duplicate_labels();
     test_focus_recovery_stays_in_window();
+#endif
 
     SECTION_END();
 }

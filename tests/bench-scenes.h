@@ -15,7 +15,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include <iui_config.h>
 #include "iui.h"
+
+/* The scenes draw with widgets of four modules. Where one is not built the
+ * scenes are not either, and no test or benchmark that runs them exists.
+ */
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) && \
+    defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_SELECTION)
+#define BENCH_SCENES_AVAILABLE 1
+#endif
 
 /* 480x800 mobile form factor */
 #define BENCH_SCREEN_W 480

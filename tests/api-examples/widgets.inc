@@ -25,6 +25,7 @@ static void api_example_widgets(iui_context *ctx)
         printf("item %d\n", which); /* the menu closes itself */
     /* end */
 
+#if defined(CONFIG_MODULE_ACTION)
     /* example: iui_button_group */
     static uint32_t range = 1;
     static const char *const range_labels[] = {"Day", "Week", "Month"};
@@ -41,7 +42,9 @@ static void api_example_widgets(iui_context *ctx)
     if (part == 0)
         puts("saved"); /* 1 is the chevron, which toggles menu_open */
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
     /* example: iui_checkbox iui_radio iui_switch */
     static iui_checkbox_state_t agreed;
     static int size = 1;
@@ -51,7 +54,9 @@ static void api_example_widgets(iui_context *ctx)
     iui_radio(ctx, "Large", &size, 1);
     iui_switch(ctx, "Wi-Fi", &wifi, NULL, NULL);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
     /* example: iui_slider iui_range_slider */
     static float volume = 40.f;
     static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
@@ -64,7 +69,9 @@ static void api_example_widgets(iui_context *ctx)
             .changed)
         printf("range %.0f-%.0f\n", price.value_low, price.value_high);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_NAVIGATION)
     /* example: iui_segmented iui_tabs */
     static uint32_t view;
     static int tab;
@@ -72,12 +79,16 @@ static void api_example_widgets(iui_context *ctx)
     iui_segmented(ctx, views, 3, &view);
     iui_tabs(ctx, &tab, 3, views, NULL, IUI_TAB_PRIMARY);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_SELECTION)
     /* example: iui_chip */
     static bool filter_on;
     iui_chip(ctx, "Open", IUI_CHIP_FILTER, NULL, &filter_on);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_INPUT)
     /* example: iui_dropdown */
     static int choice;
     const char *fruits[] = {"Apple", "Pear", "Plum"};
@@ -97,7 +108,9 @@ static void api_example_widgets(iui_context *ctx)
     if (field.committed)
         printf("hello %s\n", name);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_SEARCH)
     /* example: iui_search_bar */
     static char query[64] = "";
     static size_t query_cursor;
@@ -107,7 +120,9 @@ static void api_example_widgets(iui_context *ctx)
     if (found.committed)
         printf("search %s\n", query);
     /* end */
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER)
     /* example: iui_progress_linear iui_progress_circular */
     iui_progress_linear(ctx, 30.f, 100.f, false);
     iui_progress_circular(ctx, 0.f, 0.f, 32.f, true); /* indeterminate spinner */
@@ -137,11 +152,14 @@ static void api_example_widgets(iui_context *ctx)
     /* pressed is 0 for no action, 1 for action1, 2 for action2 */
     /* end */
     (void) pressed;
+#endif
 
+#if defined(CONFIG_MODULE_NAVIGATION)
     /* example: iui_top_app_bar iui_top_app_bar_action */
     if (iui_top_app_bar(ctx, "Inbox", IUI_APPBAR_SMALL, 0.f))
         puts("navigation icon clicked");
     if (iui_top_app_bar_action(ctx, "search"))
         puts("search clicked");
     /* end */
+#endif
 }

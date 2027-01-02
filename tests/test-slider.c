@@ -1061,6 +1061,7 @@ static void test_value_result_range_slider(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* A toggle reports its three members together for a click, and a key press
  * while focused commits at once; a radio button already chosen only activates
  */
@@ -1170,6 +1171,7 @@ static void test_value_result_choice_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_slider_tests(void)
 {
@@ -1200,7 +1202,9 @@ void run_slider_tests(void)
     test_value_result_slider_track_click();
     test_value_result_slider_disabled();
     test_value_result_range_slider();
+#if defined(CONFIG_MODULE_INPUT)
     test_value_result_toggles();
     test_value_result_choice_click();
+#endif
     SECTION_END();
 }

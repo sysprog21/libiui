@@ -1067,6 +1067,7 @@ static void test_selection_right_arrow(void)
 
 /* Button State Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_button_state_sequence(void)
 {
     TEST(button_state_sequence);
@@ -1114,6 +1115,7 @@ static void test_button_state_sequence(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_input_update_functions(void)
 {
@@ -1402,6 +1404,7 @@ static void test_dropdown_open_menu_takes_layout_height(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* One frame of a dropdown placed by @where: 0 at the bottom of a scroll area, 1
  * in the second row of a fixed grid. *@field receives its row.
  */
@@ -1493,6 +1496,7 @@ static void test_dropdown_opens_upward_when_cut_off(void)
     ASSERT_TRUE(bottom - top >= IUI_DROPDOWN_ITEM_HEIGHT);
     PASS();
 }
+#endif
 
 /* The menu shows on the frame its field is pressed, not one frame later, and
  * the opening press does not pick the option under it
@@ -2099,6 +2103,7 @@ static void test_textfield_caret_past_string_buffer(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* Click the search bar's trailing icon in a 400px window */
 static iui_value_result click_search_trailing(iui_context *ctx,
                                               char *buf,
@@ -2201,6 +2206,7 @@ static void test_search_view_suggestion_full_width(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Run one frame with two filled text fields stacked in a 400px window */
 static void two_fields_frame(iui_context *ctx,
@@ -2288,6 +2294,7 @@ static void test_textfield_clips_text(void)
 }
 
 /* Origin of the last text starting with 'a' */
+#if defined(CONFIG_MODULE_SEARCH)
 static float g_a_text_x;
 static void capture_a_text(float x,
                            float y,
@@ -2337,6 +2344,7 @@ static void test_search_bar_scrolls_long_query(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A focused field scrolled to its end measures its text once per frame, not
  * once to clamp the scroll and again to place the caret
@@ -2443,6 +2451,7 @@ static void test_textfield_trailing_hover_blocked(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_SEARCH)
 /* A focused search bar loses its focus on a press outside it, also when the
  * pointer moved onto the bar before the frame ran
  */
@@ -2472,6 +2481,7 @@ static void test_search_bar_focus_at_press_point(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_input_tests(void)
 {
@@ -2485,7 +2495,9 @@ void run_input_tests(void)
     test_keyboard_backspace_at_start();
     test_selection_left_arrow();
     test_selection_right_arrow();
+#if defined(CONFIG_MODULE_BASIC)
     test_button_state_sequence();
+#endif
     test_input_update_functions();
     test_dropdown_consumes_field_and_outside_clicks();
     test_dropdown_value_result();
@@ -2495,7 +2507,9 @@ void run_input_tests(void)
     test_dropdown_label_and_helper_text();
     test_dropdown_menu_draws_on_open();
     test_dropdown_open_menu_takes_layout_height();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_dropdown_opens_upward_when_cut_off();
+#endif
     test_two_dropdowns_are_independent();
     test_dropdown_hidden_field_closes();
     test_consumed_click_lost_release();
@@ -2521,9 +2535,13 @@ void run_input_tests(void)
     SECTION_BEGIN("Text Field Layout");
     test_textfield_advances_full_height();
     test_textfield_clips_text();
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_scrolls_long_query();
+#endif
     test_textfield_trailing_hover_blocked();
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_focus_at_press_point();
+#endif
     test_textfield_measures_text_once();
     SECTION_END();
 
@@ -2536,8 +2554,10 @@ void run_input_tests(void)
     test_password_mask_per_codepoint();
     test_password_click_maps_to_mask();
     test_textfield_caret_past_string_buffer();
+#if defined(CONFIG_MODULE_SEARCH)
     test_search_bar_custom_trailing_icon();
     test_search_view_suggestion_full_width();
+#endif
     test_utf8_decode();
     test_utf8_encode();
     test_utf8_word_char();

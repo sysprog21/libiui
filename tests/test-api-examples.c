@@ -90,6 +90,7 @@ static void test_recipe_theme(void)
     ASSERT_EQ(iui_get_theme(ctx)->primary, 0xff7fd6a2u);
     ASSERT_TRUE(iui_get_theme(ctx)->surface == iui_theme_dark()->surface);
 
+#if defined(CONFIG_MODULE_BASIC)
     ctx->renderer.draw_box = test_log_draw_box;
     g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
@@ -99,6 +100,7 @@ static void test_recipe_theme(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_TRUE(test_last_box_of(0xff7fd6a2u).width > 0.f);
+#endif
     free(buffer);
     PASS();
 }
@@ -148,6 +150,7 @@ static void test_recipe_type_and_size(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A restyled instance draws its own colors and the next one is unchanged */
 static void test_recipe_restyle(void)
 {
@@ -178,6 +181,7 @@ static void test_recipe_restyle(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* The style recipe changes its own context: the headline and the layout below
  * it follow the dense scale, and a second context keeps the defaults
@@ -222,7 +226,9 @@ void run_api_example_tests(void)
     test_api_examples_standalone();
     test_recipe_theme();
     test_recipe_type_and_size();
+#if defined(CONFIG_MODULE_BASIC)
     test_recipe_restyle();
+#endif
     test_recipe_style();
     SECTION_END();
 }

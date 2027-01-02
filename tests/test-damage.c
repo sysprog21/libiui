@@ -352,6 +352,7 @@ typedef struct {
     int dlg;
 } scene_t;
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 static iui_rect_t dlg_rect(int idx)
 {
     return rect((float) (4 + idx * 44), 60.f, 64.f, 40.f);
@@ -406,11 +407,13 @@ static void render_limited(rig_t *g,
             iui_raster_row(&g->t.s.raster, y)[x] = BG;
     scene_draw(g, st);
 }
+#endif
 
 typedef struct {
     uint32_t px[SW * SH];
 } image_t;
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 static void image_grab(image_t *im, const rig_t *g)
 {
     for (int y = 0; y < SH; y++)
@@ -519,8 +522,10 @@ static const scene_t g_script[] = {
     {25.f, 50.f, 2}, {25.f, 50.f, -1}, {26.f, 50.f, -1}, {26.f, 50.f, -1},
     {26.f, 80.f, 1}, {26.f, 80.f, -1},
 };
+#endif
 #define SCRIPT_LEN (sizeof(g_script) / sizeof(g_script[0]))
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 /* Runs the script; the display after every frame is compared with the frame.
  * Returns the frames on which they differ, and the bytes flushed.
  */
@@ -645,6 +650,7 @@ static void test_damage_repaint_touches_only_the_damage(void)
     ASSERT_EQ(outside_bad, 0);
     PASS();
 }
+#endif
 
 /* Pixels written for the change of one widget, with the repaint limited to its
  * extent (a full frame writes about 40800): recorded with a margin of about a
@@ -654,6 +660,7 @@ static void test_damage_repaint_touches_only_the_damage(void)
 #define WRITES_PROGRESS_ONE_PERCENT_MAX 56
 #define WRITES_SLIDER_ONE_PIXEL_MAX 2000
 
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
 static bool repaint_writes(const scene_t *a,
                            const scene_t *b,
                            uint64_t *writes,
@@ -718,6 +725,7 @@ static void test_damage_idle_and_small_changes_write_little(void)
     ASSERT_TRUE(writes < full);
     PASS();
 }
+#endif
 
 /* Damage from the difference of two recorded frames (iui_cmdbuf_diff()) */
 
@@ -1043,6 +1051,7 @@ static void test_cmdbuf_diff_insert(void)
 }
 
 #ifdef CONFIG_FEATURE_RENDER_BUFFERED
+#ifdef BENCH_SCENES_AVAILABLE
 /* The pixels of the rectangles copied from @src to @dst (ARGB8888 or RGB565,
  * the same layout), cut to the surface; the bytes copied
  */
@@ -1066,12 +1075,14 @@ static size_t diff_flush(uint8_t *dst,
     }
     return bytes;
 }
+#endif
 
 #define DIFF_FRAMES 16u
 #define DIFF_CMDS (1u << 13)
 #define DIFF_TEXT (1u << 15) /* bytes of strings a frame records */
 #define DIFF_RECTS IUI_MAX_DAMAGE_RECTS
 
+#ifdef BENCH_SCENES_AVAILABLE
 /* Every benchmark scene, every frame, in both formats: a display updated only
  * with the rectangles of the command diff, one page and two, equals a full
  * redraw; a frame equal to the last one flushes nothing, and it is not
@@ -1185,6 +1196,7 @@ static void test_cmdbuf_diff_scenes(void)
     ASSERT_EQ(idle_live, 2u * (DIFF_FRAMES - 1));
     PASS();
 }
+#endif
 #endif /* CONFIG_FEATURE_RENDER_BUFFERED */
 
 void run_damage_tests(void)
@@ -1198,14 +1210,18 @@ void run_damage_tests(void)
     test_damage_merge_policy();
     test_damage_property();
     test_damage_single_rect_table();
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER)
     test_damage_flush_equals_full_redraw();
     test_damage_forgotten_extent_leaves_stale_pixels();
     test_damage_repaint_touches_only_the_damage();
     test_damage_idle_and_small_changes_write_little();
+#endif
     test_cmdbuf_diff_basics();
     test_cmdbuf_diff_insert();
 #ifdef CONFIG_FEATURE_RENDER_BUFFERED
+#ifdef BENCH_SCENES_AVAILABLE
     test_cmdbuf_diff_scenes();
+#endif
 #endif
 
     SECTION_END();

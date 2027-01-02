@@ -201,6 +201,7 @@ static void test_segmented_selected_out_of_range(void)
 
 /* Edit Field Edge Cases */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_edit_cursor_beyond_length(void)
 {
     TEST(edit_cursor_beyond_length);
@@ -276,9 +277,11 @@ static void test_edit_buffer_size_one(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Widgets Outside Window */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_widgets_outside_window(void)
 {
     TEST(widgets_outside_window);
@@ -343,7 +346,9 @@ static void test_widgets_outside_window(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
 /* Widget entry points accept a NULL context like the rest of the API */
 static void test_widgets_null_context(void)
 {
@@ -372,6 +377,7 @@ static void test_widgets_null_context(void)
 
     PASS();
 }
+#endif
 
 /* Drag a range slider from @from_frac to @to_frac of its row width */
 static void drag_range_slider(iui_context *ctx,
@@ -475,6 +481,7 @@ static void test_range_slider_stacked_exact_center(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 /* The list item type comes from its options; zero means one line */
 static void test_list_item_type_in_options(void)
 {
@@ -499,6 +506,7 @@ static void test_list_item_type_in_options(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Two buttons with the same label literal must keep separate hover state: the
  * hovered one shows its hover layer while its twin stays idle.
@@ -604,6 +612,7 @@ static void test_button_animation_preserves_widget_id(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test Suite Runner Toggles given no state pointer draw nothing and report no
  * toggle, even when pressed, rather than dereferencing NULL
  */
@@ -633,6 +642,7 @@ static void test_toggles_null_state(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_widget_tests(void)
 {
@@ -645,15 +655,23 @@ void run_widget_tests(void)
     test_slider_step_anchored_at_min();
     test_segmented_empty_entries();
     test_segmented_selected_out_of_range();
+#if defined(CONFIG_MODULE_INPUT)
     test_edit_cursor_beyond_length();
     test_edit_empty_buffer();
     test_edit_buffer_size_one();
     test_widgets_outside_window();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
     test_widgets_null_context();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_toggles_null_state();
+#endif
     test_range_slider_stacked_thumbs();
     test_range_slider_stacked_exact_center();
+#if defined(CONFIG_MODULE_LIST)
     test_list_item_type_in_options();
+#endif
     test_same_label_buttons_hover_independently();
     test_same_label_buttons_in_scope_hover_independently();
     test_button_animation_preserves_widget_id();

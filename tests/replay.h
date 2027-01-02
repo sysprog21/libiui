@@ -25,6 +25,14 @@
 #include "../ports/port.h"
 #include "iui.h"
 
+/* The scene draws widgets of four modules: the same set as REPLAY_NEEDS in
+ * mk/modules.mk, which leaves the replay tests out of a build without one
+ */
+#if defined(CONFIG_MODULE_BASIC) && defined(CONFIG_MODULE_CONTAINER) && \
+    defined(CONFIG_MODULE_INPUT) && defined(CONFIG_MODULE_LIST)
+#define REPLAY_SCENE_AVAILABLE 1
+#endif
+
 /* The scene is drawn in a window of this size, in logical pixels */
 #define REPLAY_WIDTH 320
 #define REPLAY_HEIGHT 360
