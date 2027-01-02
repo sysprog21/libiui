@@ -379,6 +379,10 @@ static void test_flatten_limits(void)
     ASSERT_EQ(iui_path_curve_segments(0, 0, inf, 0, 0, 0, 10, 0, 64),
               IUI_FLATTEN_MAX_SEGMENTS);
     ASSERT_EQ(iui_path_curve_segments(0, 0, 3, 0, 6, 0, 9, 0, 64), 1);
+    /* A large curve is capped at the segment limit when the room allows more */
+    ASSERT_EQ(iui_path_curve_segments(0, 0, 4000, 0, 4000, 4000, 0, 4000,
+                                      IUI_FLATTEN_MAX_SEGMENTS + 100),
+              IUI_FLATTEN_MAX_SEGMENTS);
     /* A large curve is capped by the room left, and never below 1 */
     ASSERT_EQ(iui_path_curve_segments(0, 0, 400, 0, 400, 400, 0, 400, 5), 5);
     ASSERT_EQ(iui_path_curve_segments(0, 0, 400, 0, 400, 400, 0, 400, 0), 1);

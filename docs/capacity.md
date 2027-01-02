@@ -27,7 +27,8 @@ All reports go through one internal function, `iui_status_report()`
 ## Capacity table
 
 Kind: **error** means work is dropped, so it is reported; **eviction** means a
-cache replaces an entry, which is normal and not reported. "Test" names a
+cache replaces an entry, which is normal and not reported; **coarsening** means
+a quality cap that draws less detail and is not reported. "Test" names a
 function in `tests/test-overflow.c` that checks the exact limit (no status), one
 past (status set, no out-of-bounds access) and recovery in the next frame.
 
@@ -52,6 +53,7 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | 64-byte dialog button label (`char btn_text[64]`, no macro) | `src/dialog.c` `dialog_next_label` | label cut to 63 bytes | also `IUI_DETAIL_DIALOG_LABEL` | error | `test_capacity_dialog_label` |
 | `IUI_MAX_DAMAGE_RECTS` (default 8, `CONFIG_FEATURE_DAMAGE` builds only) | `src/damage.c` `iui_damage_add` | a new rectangle merges into the stored one that grows least | unchanged: the list still covers every rectangle added, at the cost of repainting more | eviction | `test_damage_property` |
 | `IUI_TEXT_CACHE_SIZE` (and the derived `IUI_TEXT_CACHE_INDEX_SIZE`; 0 compiles the cache out) | `src/draw.c` text width cache | an entry not used this frame is replaced; when every entry was used this frame the text is measured and not cached | unchanged: no work is lost | eviction | `test_text_cache_capacity`, `test_text_cache_eviction_is_not_an_error` |
+| `IUI_FLATTEN_MAX_SEGMENTS` (default 64) | `ports/port-sw.h` `iui_path_curve_segments` | a curve that needs more segments is cut into this many, so the polyline is coarser than `IUI_FLATTEN_TOLERANCE` | unchanged: the curve is still drawn (see [curve flattening](curve-flattening.md)) | coarsening | `test_flatten_limits` |
 | `IUI_TEXT_CACHE_KEY_SIZE` | `src/draw.c` text width cache | a longer text is measured, not cached | unchanged | eviction | `test_text_cache_eviction_is_not_an_error` |
 | `DIALOG_CACHED_WIDTHS` | `src/dialog.c` `ov_dialog_begin` | labels past the eighth are measured again | unchanged | eviction | `test_capacity_dialog_label` |
 | `IUI_SEARCH_QUERY_SIZE` | `iui_search_view_state.query` | typing stops at the buffer end | unchanged: a user input limit, not an application error | eviction | `test_search_query_limit_is_not_an_error` |

@@ -20,6 +20,7 @@ SOURCES = [
     ROOT / "src" / "internal.h",
     ROOT / "src" / "dialog.c",
     ROOT / "ports" / "port.h",
+    ROOT / "ports" / "port-sw.h",
 ]
 
 # Every limit macro: IUI_MAX_*, action and segment counts, stack sizes and

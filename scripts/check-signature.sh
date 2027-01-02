@@ -5,8 +5,8 @@
 #      theme have their size in IUI_STATE_SIGNATURE; the same check on a copy of
 #      the header with one size removed must fail
 #   2. a client built with the library's capacities is accepted by iui_init()
-#   3. the same client built with other capacities (a Kconfig symbol each, one at
-#      a time) is refused with IUI_INIT_ERR_MISMATCH
+#   3. the same client built with other capacities (every capacity symbol of
+#      configs/Kconfig, one at a time) is refused with IUI_INIT_ERR_MISMATCH
 #
 # Usage: CC=cc CFLAGS="..." scripts/check-signature.sh <build-dir>
 #   <build-dir> holds libiui.a and iui_config.h
@@ -63,14 +63,33 @@ cmp -s "$header" "$work/doctored-header" && fail "the self-test did not change t
 [ -n "$(missing "$work/doctored-header")" ] ||
 	fail "the state check does not notice a size left out"
 
+# The value that differs from the library's for a symbol, and stays valid: the
+# checks of include/iui.h tie the ID slots to twice the focusable widgets, and
+# the cache size to a power of two no larger than 128.
+other_value() {
+	case $1 in
+	IUI_MAX_FOCUSABLE_WIDGETS) echo "(CONFIG_$1 - 1)" ;;
+	IUI_TEXT_CACHE_SIZE) echo "(CONFIG_$1 > 1 ? CONFIG_$1 / 2 : 2)" ;;
+	*) echo "(CONFIG_$1 + 1)" ;;
+	esac
+}
+
+# The Kconfig capacities the test failing to refuse would leave unguarded. The
+# key size is only part of the signature while the cache exists.
+symbols=$(sed -n 's/^config \(IUI_[A-Z0-9_]*\)$/\1/p' "$root/configs/Kconfig")
+[ -n "$symbols" ] || fail "found no capacity symbol in configs/Kconfig"
+if grep -q '^#define CONFIG_IUI_TEXT_CACHE_SIZE 0$' "$dir/iui_config.h"; then
+	symbols=$(printf '%s\n' "$symbols" | grep -vx IUI_TEXT_CACHE_KEY_SIZE)
+fi
+
 # 2, 3. A client that initializes a context, built with the library's capacities
-# (VARY unset) or with one capacity + 1 (VARY=<symbol>)
-for vary in none IUI_MAX_WINDOWS IUI_STRING_BUFFER_SIZE IUI_SEARCH_QUERY_SIZE \
-	IUI_MAX_INPUT_LAYERS; do
+# (vary none) or with one capacity changed
+refused=0
+for vary in none $symbols; do
 	{
 		echo '#include <iui_config.h>'
 		[ "$vary" = none ] ||
-			printf '#undef %s\n#define %s (CONFIG_%s + 1)\n' "$vary" "$vary" "$vary"
+			printf '#undef %s\n#define %s %s\n' "$vary" "$vary" "$(other_value "$vary")"
 		cat <<'EOF'
 #include "iui.h"
 #include <stdlib.h>
@@ -123,6 +142,7 @@ EOF
 		"$dir/libiui.a" -lm -o "$work/client-$vary" ||
 		fail "the client ($vary) does not build"
 	"$work/client-$vary" || fail "the client ($vary) was not handled as expected"
+	[ "$vary" = none ] || refused=$((refused + 1))
 done
 
-echo "check-signature: OK ($found structs folded in, 4 capacities refused)"
+echo "check-signature: OK ($found structs folded in, $refused capacities refused)"
