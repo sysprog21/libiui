@@ -1,0 +1,100 @@
+# Capacity limits and error reporting
+
+Every fixed table in libiui has a limit. Hitting one never corrupts state: the
+call does nothing (or stores less) and the context records the first such event
+of the frame. The application reads it with:
+
+```c
+iui_status iui_get_status(const iui_context *ctx);
+iui_status_detail_t iui_get_status_detail(const iui_context *ctx);
+```
+
+- The status is cleared by `iui_begin_frame()` and stays readable after
+  `iui_end_frame()`, so read it between the two calls.
+- First error wins: later errors of the same frame are dropped.
+- `IUI_ERR_CAPACITY`: a fixed capacity was full and work was dropped. The detail
+  names which one (`IUI_DETAIL_*`).
+- `IUI_ERR_MISUSE`: the call sequence broke a rule (nesting, pairing, size). The
+  call had no effect. The same early-out happens in debug and release builds.
+- Cache eviction is normal operation and is never reported.
+- `IUI_ASSERT` was deleted (no caller was left) and the library no longer uses
+  `assert()`; no caller action can abort it.
+
+All reports go through one internal function, `iui_status_report()`
+(`src/core.c`). Raise a limit by defining the macro before including `iui.h`
+(or with `-D`).
+
+## Capacity table
+
+Kind: **error** means work is dropped, so it is reported; **eviction** means a
+cache replaces an entry, which is normal and not reported. "Test" names a
+function in `tests/test-overflow.c` that checks the exact limit (no status), one
+past (status set, no out-of-bounds access) and recovery in the next frame.
+
+| Limit macro | Location | Behavior today | New behavior | Kind | Test |
+|-------------|----------|----------------|--------------|------|------|
+| `IUI_MAX_WINDOWS` | `src/layout.c` `iui_begin_window` | returns false for a new window | also `IUI_ERR_CAPACITY` / `IUI_DETAIL_WINDOWS` | error | `test_capacity_windows` |
+| `IUI_MAX_BOX_DEPTH` | `src/layout.c` `iui_box_begin` | returns false | also `IUI_DETAIL_BOX_DEPTH` | error | `test_capacity_box` |
+| `IUI_MAX_BOX_CHILDREN` | `src/layout.c` `iui_box_begin` | returns false for more children | also `IUI_DETAIL_BOX_CHILDREN` (a count below 1 is a bad argument, not reported) | error | `test_capacity_box` |
+| `IUI_MAX_TABLE_COLS` | `src/container.c` `iui_table_begin` | empty table (`cols = 0`) | also `IUI_DETAIL_TABLE_COLS` | error | `test_capacity_table_cols` |
+| `IUI_MAX_INPUT_LAYERS` | `src/core.c` `iui_push_layer` | returns false | also `IUI_DETAIL_INPUT_LAYERS` | error | `test_capacity_input_layers` |
+| `IUI_MAX_BLOCKING_REGIONS` | `src/core.c` `iui_register_region` | returns false, region not stored | also `IUI_DETAIL_BLOCKING_REGIONS` | error | `test_capacity_blocking_regions` |
+| `IUI_MAX_FOCUSABLE_WIDGETS` | `src/core.c` `register_focusable` | widget skipped by Tab navigation | also `IUI_DETAIL_FOCUSABLE_WIDGETS` (not when a modal blocks input: nothing is stored then by design) | error | `test_capacity_focus_and_frame_ids` |
+| `IUI_FRAME_ID_SLOTS` (`2 * IUI_MAX_FOCUSABLE_WIDGETS`, kept 3/4 full) | `src/core.c` `frame_id_claim` | IDs past the limit are not stored, so a repeated one is not told apart | also `IUI_DETAIL_FRAME_IDS` | error | `test_capacity_focus_and_frame_ids` |
+| `IUI_CLIP_STACK_SIZE` | `src/draw.c` `iui_push_clip_unbounded` | returns false | also `IUI_DETAIL_CLIP_STACK` | error | `test_capacity_clip_and_id_stacks` |
+| `IUI_ID_STACK_SIZE` | `src/core.c` `iui_push_id` | returns false | also `IUI_DETAIL_ID_STACK` | error | `test_capacity_clip_and_id_stacks` |
+| `IUI_MODAL_STACK_DEPTH` | `src/modal.c` `modal_renew` | modal not opened | also `IUI_DETAIL_MODAL_DEPTH` | error | `test_capacity_modal_depth` |
+| `IUI_STRING_BUFFER_SIZE` | `src/draw.c` `text_vformat`, `src/basic.c`, `src/container.c` | formatted text truncated | also `IUI_DETAIL_STRING_BUFFER` | error | `test_capacity_string_buffer` |
+| `IUI_PORT_MAX_PATH_POINTS` | `ports/port-sw.h` path state (port callbacks) | points dropped, path drawn short | the port reports through `iui_vector_t.path_overflowed` (see below): `IUI_DETAIL_PATH_POINTS` | error | `test_capacity_path_points` |
+| `IUI_APPBAR_MAX_ACTIONS` | `src/appbar.c` `iui_top_app_bar_action` | returns false, action not drawn | also `IUI_DETAIL_APPBAR_ACTIONS` | error | `test_capacity_appbar_actions` |
+| `IUI_FULLSCREEN_DIALOG_MAX_ACTIONS` | `src/dialog.c` `iui_fullscreen_dialog_action` | returns false, action not drawn | also `IUI_DETAIL_DIALOG_ACTIONS` | error | `test_capacity_dialog_actions` |
+| `IUI_SEGMENTED_MAX_SEGMENTS` | `src/basic.c` `iui_segmented` | control not drawn (fewer than `IUI_SEGMENTED_MIN_SEGMENTS` is a bad argument, not reported) | also `IUI_DETAIL_SEGMENTS` | error | `test_capacity_segments` |
+| 64-byte dialog button label (`char btn_text[64]`, no macro) | `src/dialog.c` `dialog_next_label` | label cut to 63 bytes | also `IUI_DETAIL_DIALOG_LABEL` | error | `test_capacity_dialog_label` |
+| `IUI_TEXT_CACHE_SIZE` (and the derived `IUI_TEXT_CACHE_INDEX_SIZE`) | `src/draw.c` text width cache | an entry not used this frame is replaced; when every entry was used this frame the text is measured and not cached | unchanged: no work is lost | eviction | `test_text_cache_capacity`, `test_text_cache_eviction_is_not_an_error` |
+| `IUI_TEXT_CACHE_KEY_SIZE` | `src/draw.c` text width cache | a longer text is measured, not cached | unchanged | eviction | `test_text_cache_eviction_is_not_an_error` |
+| `DIALOG_CACHED_WIDTHS` | `src/dialog.c` `iui_dialog` | labels past the eighth are measured again | unchanged | eviction | `test_capacity_dialog_label` |
+| `IUI_SEARCH_QUERY_SIZE` | `iui_search_view_state.query` | typing stops at the buffer end | unchanged: a user input limit, not an application error | eviction | `test_search_query_limit_is_not_an_error` |
+| `IUI_MD3_MAX_TRACKED` | `src/internal.h` MD3 runtime validation (`IUI_MD3_RUNTIME_VALIDATION` builds only) | past it a component is still checked and counted, but its record is not kept | unchanged: a diagnostic table, no UI work is lost | eviction | `test_md3_tracking_limit_is_not_an_error` |
+| `IUI_PORT_KEY_QUEUE_SIZE` | `ports/port.h` key queue (port side, no context) | `iui_port_key_queue_push()` returns false, the key is dropped | unchanged: the port sees the return value; the core has no hook for it | error | `test_port_key_queue` |
+
+## Caller errors
+
+These were `assert()` / `IUI_ASSERT` (debug builds aborted, release builds
+misbehaved or differed). They now report `IUI_ERR_MISUSE`, do nothing, and
+behave the same in both builds.
+
+| Rule | Detail | Early-out | Test |
+|------|--------|-----------|------|
+| No `iui_scroll_begin()` inside a scroll region | `IUI_DETAIL_NESTED_SCROLL` | returns an empty rect, outer region untouched | `test_misuse_scroll_and_grid` |
+| Scroll `view_w` must fit the layout width (NaN does not) | `IUI_DETAIL_SCROLL_WIDTH` | returns an empty rect, no region begun | `test_misuse_scroll_and_grid` |
+| Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | returns an empty rect, no grid begun | `test_misuse_scroll_and_grid` |
+| No open scroll region at `iui_end_window()` | `IUI_DETAIL_UNBALANCED_SCROLL` | region dropped | `test_misuse_unbalanced_at_window_and_frame_end` |
+| Clip pushes and pops balance at window end and frame end | `IUI_DETAIL_UNBALANCED_CLIP` | stack reset to the window (or to empty) | `test_misuse_unbalanced_at_window_and_frame_end` |
+| Input layers pushed are removed by window end and frame end | `IUI_DETAIL_UNBALANCED_LAYER` | window end drops the window's layer and any leaked above it; frame end empties the stack | `test_misuse_unbalanced_at_window_and_frame_end` |
+
+## Port path overflow
+
+Path points are buffered in the port (`iui_path_state_t`, sized by
+`IUI_PORT_MAX_PATH_POINTS`), and the core only sees `iui_vector_t` callbacks and
+an opaque `user` pointer. A port reports an overflow through the optional
+`iui_vector_t.path_overflowed(void *user)`: it returns true, and clears its
+flag, if a point was dropped since the last call. The core calls it after every
+`path_stroke` and records `IUI_ERR_CAPACITY` / `IUI_DETAIL_PATH_POINTS`. A NULL
+hook never reports (the previous behavior). `iui_vector_t` has no size field,
+so code that builds one must be recompiled against this header.
+
+What the software port (`ports/port-sw.h`, used by `headless.c` and `sdl2.c`)
+must do to use it. The core side is done and tested with a mock port
+(`test_capacity_path_points`); this part is not yet wired:
+
+1. Add a `bool overflowed` member to `iui_path_state_t`.
+2. Set it wherever a point is skipped because
+   `count >= IUI_PORT_MAX_PATH_POINTS`: `iui_path_line_to()` and the curve and
+   arc tessellation loops. (`iui_path_move_to()` restarts the path at count 0,
+   so it cannot overflow.)
+3. Leave it alone in `iui_path_reset()`: the stroke resets the path before the
+   core polls. Only a new `iui_path_take_overflow(iui_path_state_t *)` clears
+   it: it returns the flag and clears it.
+4. Each port context (`headless.c`, `sdl2.c`) fills `vector_ops.path_overflowed`
+   with a wrapper that returns `iui_path_take_overflow(&ctx->path)` for its
+   `user`. `wasm.c` keeps no path buffer and needs nothing.

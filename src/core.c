@@ -380,11 +380,34 @@ void iui_set_theme(iui_context *ctx, const iui_theme_t *theme)
     ctx->colors = *theme;
 }
 
+void iui_status_report(iui_context *ctx,
+                       iui_status status,
+                       iui_status_detail_t detail)
+{
+    if (ctx->status != IUI_OK)
+        return;
+    ctx->status = status;
+    ctx->status_detail = detail;
+}
+
+iui_status iui_get_status(const iui_context *ctx)
+{
+    return ctx ? ctx->status : IUI_OK;
+}
+
+iui_status_detail_t iui_get_status_detail(const iui_context *ctx)
+{
+    return ctx ? ctx->status_detail : IUI_DETAIL_NONE;
+}
+
 bool iui_push_id(iui_context *ctx, const void *data, size_t size)
 {
-    if (!ctx || (!data && size != 0) ||
-        ctx->id_stack_index >= IUI_ID_STACK_SIZE)
+    if (!ctx || (!data && size != 0))
         return false;
+    if (ctx->id_stack_index >= IUI_ID_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_ID_STACK);
+        return false;
+    }
 
     uint32_t key = iui_hash(data, size);
     uint32_t seed = iui_id_seed(ctx);
@@ -431,6 +454,8 @@ static bool frame_id_claim(iui_context *ctx, uint32_t id)
     if (ctx->frame_id_count < limit) {
         ctx->frame_ids[slot] = id;
         ctx->frame_id_count++;
+    } else {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_FRAME_IDS);
     }
     return true;
 }
@@ -461,9 +486,12 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
             ctx->focus_key_ambiguous = true;
     }
 
-    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
-        iui_modal_blocks_input(ctx))
+    if (iui_modal_blocks_input(ctx))
         return;
+    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_FOCUSABLE_WIDGETS);
+        return;
+    }
 
     if (id == ctx->focused_widget_id)
         ctx->focus_index = ctx->focus_count;
@@ -923,8 +951,10 @@ void iui_input_layer_frame_begin(iui_context *ctx)
 bool iui_push_layer(iui_context *ctx, int *layer_id)
 {
     iui_layer_state_t *in = &ctx->input_layer;
-    if (in->layer_depth >= IUI_MAX_INPUT_LAYERS)
+    if (in->layer_depth >= IUI_MAX_INPUT_LAYERS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_INPUT_LAYERS);
         return false;
+    }
 
     /* Hand out an ID once; the surface keeps it so regions it registers in one
      * frame match the layer it pushes in the next.
@@ -981,8 +1011,10 @@ bool iui_register_region(iui_context *ctx, iui_rect_t bounds, bool window)
     }
 
     int buf = in->current_buffer;
-    if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS)
-        return false; /* Region limit reached */
+    if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BLOCKING_REGIONS);
+        return false;
+    }
 
     in->regions[buf][in->region_count[buf]++] = (iui_block_region_t) {
         .bounds = bounds,

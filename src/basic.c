@@ -9,9 +9,12 @@ void iui_segmented(iui_context *ctx,
 {
     /* Safety: validate all pointers and MD3 segment count (2-5) */
     if (!ctx || !ctx->current_window || !entries || !selected ||
-        num_entries < IUI_SEGMENTED_MIN_SEGMENTS ||
-        num_entries > IUI_SEGMENTED_MAX_SEGMENTS)
+        num_entries < IUI_SEGMENTED_MIN_SEGMENTS)
         return;
+    if (num_entries > IUI_SEGMENTED_MAX_SEGMENTS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_SEGMENTS);
+        return;
+    }
 
     /* MD3 fixes the pill at 40dp; hit areas grow to the 48dp touch target
      * inside the row's surrounding padding.
@@ -297,8 +300,10 @@ static void slider_draw_indicator(iui_context *ctx,
 {
     int written =
         snprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, value);
-    if (written >= IUI_STRING_BUFFER_SIZE)
+    if (written >= IUI_STRING_BUFFER_SIZE) {
         ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
+    }
 
     float text_w = iui_get_text_width(ctx, ctx->string_buffer);
     float h = IUI_SLIDER_VALUE_INDICATOR;

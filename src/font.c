@@ -97,6 +97,17 @@ static float snap_px(float value)
     return floorf(value + 0.5f);
 }
 
+/* Stroke the path and ask the port whether it dropped points (see
+ * iui_vector_t.path_overflowed)
+ */
+static void stroke_path(iui_context *ctx, float pen, uint32_t color)
+{
+    const iui_vector_t *vector = ctx->vector;
+    vector->path_stroke(pen, color, ctx->renderer.user);
+    if (vector->path_overflowed && vector->path_overflowed(ctx->renderer.user))
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_PATH_POINTS);
+}
+
 static void emit_glyph(iui_context *ctx,
                        const signed char *glyph,
                        iui_vec2 origin,
@@ -114,7 +125,7 @@ static void emit_glyph(iui_context *ctx,
         switch (*point++) {
         case 'm':
             if (in_path)
-                vector->path_stroke(pen, color, user);
+                stroke_path(ctx, pen, color);
             vector->path_move(snap_px(origin.x + point[0] * scale),
                               snap_px(origin.y + point[1] * scale), user);
             in_path = false;
@@ -137,7 +148,7 @@ static void emit_glyph(iui_context *ctx,
             point += 6;
             break;
         case 'e':
-            vector->path_stroke(pen, color, user);
+            stroke_path(ctx, pen, color);
             return;
         default:
             return;

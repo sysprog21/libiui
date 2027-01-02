@@ -186,8 +186,10 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon)
         return false;
 
     /* Limit to max actions */
-    if (ctx->appbar.action_count >= IUI_APPBAR_MAX_ACTIONS)
+    if (ctx->appbar.action_count >= IUI_APPBAR_MAX_ACTIONS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_APPBAR_ACTIONS);
         return false;
+    }
 
     /* Action icon position */
     float action_x = ctx->appbar.action_x;

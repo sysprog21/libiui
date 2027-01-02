@@ -1,4 +1,3 @@
-#include <assert.h>
 #include "internal.h"
 
 /* Box Container Layout */
@@ -130,10 +129,16 @@ float iui_spacing_snap(float value)
 
 bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
 {
-    if (!ctx || !ctx->current_window || !config || config->child_count <= 0 ||
-        config->child_count > IUI_MAX_BOX_CHILDREN ||
-        ctx->box_depth >= IUI_MAX_BOX_DEPTH)
+    if (!ctx || !ctx->current_window || !config || config->child_count <= 0)
         return false;
+    if (config->child_count > IUI_MAX_BOX_CHILDREN) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BOX_CHILDREN);
+        return false;
+    }
+    if (ctx->box_depth >= IUI_MAX_BOX_DEPTH) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BOX_DEPTH);
+        return false;
+    }
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth++];
     e->config = *config;
@@ -357,6 +362,8 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     if (!ctx)
         return;
     ctx->current_window = NULL;
+    ctx->status = IUI_OK;
+    ctx->status_detail = IUI_DETAIL_NONE;
     /* Store for widget use (e.g., snackbar timer) */
     delta_time = isfinite(delta_time) ? fmaxf(0.f, delta_time) : 0.f;
     ctx->delta_time = delta_time;
@@ -421,9 +428,12 @@ bool iui_begin_window(iui_context *ctx,
                       float height,
                       uint32_t options)
 {
-    if (!ctx || !name || ctx->current_window ||
-        ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+    if (!ctx || !name || ctx->current_window)
         return false;
+    if (ctx->clip.depth >= IUI_CLIP_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_CLIP_STACK);
+        return false;
+    }
 
     uint32_t id = iui_hash_str(name);
     float title_w = iui_get_text_width(ctx, name);
@@ -440,8 +450,10 @@ bool iui_begin_window(iui_context *ctx,
     /* not found, create one */
     if (!ctx->current_window) {
         /* Guard: window limit reached */
-        if (ctx->num_windows >= IUI_MAX_WINDOWS)
+        if (ctx->num_windows >= IUI_MAX_WINDOWS) {
+            iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_WINDOWS);
             return false;
+        }
 
         ctx->current_window = &ctx->windows[ctx->num_windows++];
         *ctx->current_window = (iui_window) {
@@ -622,15 +634,14 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
     float required_width = (float) cols * cell_w + (float) (cols - 1) * pad;
     iui_require_content_width(ctx, required_width);
 
-#ifndef NDEBUG
     /* Skip check for AUTO_SIZE windows: they legitimately start undersized and
      * grow to fit after the first frame via iui_require_content_width.
      */
-    if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE)) {
-        assert(required_width <= ctx->layout.width + 0.5f &&
-               "grid exceeds layout width; reduce cols/cell_w or widen window");
+    if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE) &&
+        !(required_width <= ctx->layout.width + 0.5f)) { /* also NaN */
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_GRID_WIDTH);
+        return (iui_rect_t) {0};
     }
-#endif
 
     ctx->in_grid = true;
     ctx->grid = (iui_grid_state) {
@@ -747,11 +758,23 @@ void iui_end_window(iui_context *ctx)
     ctx->window_content_min_width = 0.f;
 
     /* Preserve any enclosing clip while discarding unbalanced child clips. */
-    IUI_ASSERT(
-        !ctx->active_scroll &&
-        "abandoned scroll region: iui_scroll_end not called inside window");
-    IUI_ASSERT(ctx->clip.depth == ctx->window_clip_depth &&
-               "unbalanced iui_push_clip/iui_pop_clip inside window");
+    if (ctx->active_scroll)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_SCROLL);
+    if (ctx->clip.depth != ctx->window_clip_depth)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    iui_layer_state_t *in = &ctx->input_layer;
+    int layer = ctx->current_window->layer_id;
+    if (layer > 0 && (in->layer_depth == 0 ||
+                      in->layer_stack[in->layer_depth - 1].id != layer)) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+        /* Drop the layers leaked above the window's own */
+        for (int i = in->layer_depth - 1; i >= 0; i--) {
+            if (in->layer_stack[i].id == layer) {
+                in->layer_depth = i + 1;
+                break;
+            }
+        }
+    }
     ctx->active_scroll = NULL;
     ctx->clip.depth = ctx->window_clip_depth;
     ctx->window_clip_depth = 0;
@@ -807,9 +830,8 @@ void iui_end_frame(iui_context *ctx)
     ctx->active_scroll = NULL;
 
     /* Each begin_window/end_window pair must balance its clip push/pop. */
-    IUI_ASSERT(ctx->clip.depth == 0 &&
-               "leaked clip region across frame boundary");
     if (ctx->clip.depth != 0) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
         /* Release recovery: reset both logical and renderer clip state so the
          * next frame starts clean rather than with stale clipping applied.
          */
@@ -820,10 +842,10 @@ void iui_end_frame(iui_context *ctx)
     /* Every surface must remove the input layer it pushed. A leaked layer would
      * make its stale ID current for all later content.
      */
-    IUI_ASSERT(ctx->input_layer.layer_depth == 0 &&
-               "leaked input layer across frame boundary");
-    if (ctx->input_layer.layer_depth != 0)
-        ctx->input_layer.layer_depth = 0; /* Release recovery */
+    if (ctx->input_layer.layer_depth != 0) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+        ctx->input_layer.layer_depth = 0;
+    }
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);

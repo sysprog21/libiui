@@ -38,13 +38,18 @@ typedef struct {
  * Returns the label's position in the list, empty labels counted, or -1 when no
  * label is left.
  */
-static int dialog_next_label(dialog_labels *it, char *out, size_t out_size)
+static int dialog_next_label(iui_context *ctx,
+                             dialog_labels *it,
+                             char *out,
+                             size_t out_size)
 {
     while (it->next && it->index < it->count) {
         const char *p = it->next, *end = strchr(p, ';');
         size_t len = end ? (size_t) (end - p) : strlen(p);
         it->next = end ? end + 1 : NULL;
         int index = it->index++;
+        if (len > out_size - 1)
+            iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_DIALOG_LABEL);
         len = iui_utf8_clamp_pos(p, out_size - 1, len);
         if (len == 0)
             continue;
@@ -116,7 +121,7 @@ int iui_dialog(iui_context *ctx,
     char btn_text[64];
     float label_w[DIALOG_CACHED_WIDTHS] = {0};
     int labeled = 0;
-    while (dialog_next_label(&it, btn_text, sizeof(btn_text)) >= 0) {
+    while (dialog_next_label(ctx, &it, btn_text, sizeof(btn_text)) >= 0) {
         float w = iui_get_text_width(ctx, btn_text);
         if (labeled < DIALOG_CACHED_WIDTHS)
             label_w[labeled] = w;
@@ -181,7 +186,7 @@ int iui_dialog(iui_context *ctx,
     int clicked = -1;
     it = all_labels;
     for (int k = 0;; k++) {
-        int i = dialog_next_label(&it, btn_text, sizeof(btn_text));
+        int i = dialog_next_label(ctx, &it, btn_text, sizeof(btn_text));
         if (i < 0)
             break;
         float text_w = k < DIALOG_CACHED_WIDTHS
@@ -369,8 +374,10 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
         return false;
 
     /* Max 2 actions */
-    if (dialog->action_count >= IUI_FULLSCREEN_DIALOG_MAX_ACTIONS)
+    if (dialog->action_count >= IUI_FULLSCREEN_DIALOG_MAX_ACTIONS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_DIALOG_ACTIONS);
         return false;
+    }
 
     float header_h = IUI_FULLSCREEN_DIALOG_HEADER_HEIGHT;
     float btn_padding = 16.f;

@@ -313,6 +313,834 @@ static void test_focusable_overflow(void)
     PASS();
 }
 
+/* Capacity table rows (docs/capacity.md): for each one, exactly the limit sets
+ * no status, one past sets IUI_ERR_CAPACITY with the row's detail and no work
+ * is stored out of bounds, and the next frame starts clean and works again.
+ */
+
+#define ASSERT_STATUS(ctx, st, det)                 \
+    do {                                            \
+        ASSERT_EQ(iui_get_status(ctx), (st));       \
+        ASSERT_EQ(iui_get_status_detail(ctx), det); \
+    } while (0)
+
+#define ASSERT_CAPACITY(ctx, det) ASSERT_STATUS(ctx, IUI_ERR_CAPACITY, det)
+#define ASSERT_STATUS_OK(ctx) ASSERT_STATUS(ctx, IUI_OK, IUI_DETAIL_NONE)
+
+/* An empty frame: the status a frame leaves is gone at the next begin */
+static bool next_frame_is_clean(iui_context *ctx)
+{
+    iui_end_frame(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    return iui_get_status(ctx) == IUI_OK &&
+           iui_get_status_detail(ctx) == IUI_DETAIL_NONE;
+}
+
+static void test_status_semantics(void)
+{
+    TEST(status_semantics);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    ASSERT_EQ(iui_get_status(NULL), IUI_OK);
+    ASSERT_EQ(iui_get_status_detail(NULL), IUI_DETAIL_NONE);
+    ASSERT_STATUS_OK(ctx);
+
+    /* The first error wins, and it is readable after iui_end_frame() */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    ASSERT_FALSE(iui_box_begin(ctx, &(iui_box_config_t) {
+                                        .child_count = IUI_MAX_BOX_CHILDREN + 1,
+                                    }));
+    for (int i = 0; i < IUI_CLIP_STACK_SIZE + 1; i++)
+        iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+
+    /* The next frame clears it */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* Begin a 400x2000 window: room for every row below */
+static iui_context *begin_tall(void *buffer)
+{
+    iui_context *ctx = create_test_context(buffer, false);
+    if (!ctx)
+        return NULL;
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    if (!iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0))
+        return NULL;
+    return ctx;
+}
+
+static void test_capacity_windows(void)
+{
+    TEST(capacity_windows);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    char title[IUI_MAX_WINDOWS + 1][16];
+    for (int i = 0; i <= IUI_MAX_WINDOWS; i++)
+        snprintf(title[i], sizeof(title[i]), "Win %d", i);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    for (int i = 0; i < IUI_MAX_WINDOWS; i++) {
+        ASSERT_TRUE(iui_begin_window(ctx, title[i], 0, 0, 100, 100, 0));
+        iui_end_window(ctx);
+    }
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(
+        iui_begin_window(ctx, title[IUI_MAX_WINDOWS], 0, 0, 100, 100, 0));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_WINDOWS);
+    ASSERT_EQ((int) ctx->num_windows, IUI_MAX_WINDOWS);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, title[0], 0, 0, 100, 100, 0));
+    iui_end_window(ctx);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_box(void)
+{
+    TEST(capacity_box);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Children: the limit works, one past does not */
+    iui_box_config_t cfg = {.child_count = IUI_MAX_BOX_CHILDREN};
+    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
+    iui_box_end(ctx);
+    ASSERT_STATUS_OK(ctx);
+    cfg.child_count = IUI_MAX_BOX_CHILDREN + 1;
+    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+    ASSERT_EQ(ctx->box_depth, 0);
+
+    /* Next frame: the limit works again. A child count below 1 is a bad
+     * argument, not a capacity.
+     */
+    iui_end_window(ctx);
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    cfg.child_count = IUI_MAX_BOX_CHILDREN;
+    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
+    iui_box_end(ctx);
+    ASSERT_STATUS_OK(ctx);
+    cfg.child_count = 0;
+    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    /* Depth */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    cfg.child_count = 1;
+    for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++) {
+        ASSERT_TRUE(iui_box_begin(ctx, &cfg));
+        iui_box_next(ctx);
+    }
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_DEPTH);
+    ASSERT_EQ(ctx->box_depth, IUI_MAX_BOX_DEPTH);
+    for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++)
+        iui_box_end(ctx);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
+    iui_box_end(ctx);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_table_cols(void)
+{
+    TEST(capacity_table_cols);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    float widths[IUI_MAX_TABLE_COLS + 1];
+    for (int i = 0; i <= IUI_MAX_TABLE_COLS; i++)
+        widths[i] = 10.f;
+    iui_table_state table = {0};
+    iui_table_begin(ctx, &table, IUI_MAX_TABLE_COLS, widths);
+    ASSERT_EQ(table.cols, IUI_MAX_TABLE_COLS);
+    ASSERT_STATUS_OK(ctx);
+    iui_table_begin(ctx, &table, IUI_MAX_TABLE_COLS + 1, widths);
+    ASSERT_EQ(table.cols, 0);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_TABLE_COLS);
+
+    iui_end_window(ctx);
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_table_begin(ctx, &table, 2, widths);
+    ASSERT_EQ(table.cols, 2);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_clip_and_id_stacks(void)
+{
+    TEST(capacity_clip_and_id_stacks);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    /* The window holds one clip */
+    int room = IUI_CLIP_STACK_SIZE - ctx->clip.depth;
+    iui_rect_t clip = {10, 10, 100, 100};
+    for (int i = 0; i < room; i++)
+        ASSERT_TRUE(iui_push_clip(ctx, clip));
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_push_clip(ctx, clip));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_CLIP_STACK);
+    ASSERT_EQ(ctx->clip.depth, IUI_CLIP_STACK_SIZE);
+    for (int i = 0; i < room; i++)
+        iui_pop_clip(ctx);
+
+    /* A window cannot begin on a full clip stack */
+    iui_end_window(ctx);
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    for (int i = 0; i < IUI_CLIP_STACK_SIZE; i++)
+        ASSERT_TRUE(iui_push_clip(ctx, clip));
+    ASSERT_FALSE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_CLIP_STACK);
+
+    /* The first error stays, so test the ID stack in a frame of its own */
+    iui_end_frame(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_TRUE(iui_push_clip(ctx, clip));
+    iui_pop_clip(ctx);
+    ASSERT_STATUS_OK(ctx);
+
+    for (uint32_t i = 0; i < IUI_ID_STACK_SIZE; i++)
+        ASSERT_TRUE(iui_push_id(ctx, &i, sizeof(i)));
+    ASSERT_STATUS_OK(ctx);
+    uint32_t extra = 99;
+    ASSERT_FALSE(iui_push_id(ctx, &extra, sizeof(extra)));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_ID_STACK);
+    ASSERT_EQ(ctx->id_stack_index, IUI_ID_STACK_SIZE);
+    for (int i = 0; i < IUI_ID_STACK_SIZE; i++)
+        iui_pop_id(ctx);
+
+    iui_end_window(ctx);
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_push_id(ctx, &extra, sizeof(extra)));
+    iui_pop_id(ctx);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_input_layers(void)
+{
+    TEST(capacity_input_layers);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    int room = IUI_MAX_INPUT_LAYERS - ctx->input_layer.layer_depth;
+    int ids[IUI_MAX_INPUT_LAYERS + 1] = {0};
+    for (int i = 0; i < room; i++)
+        ASSERT_TRUE(iui_push_layer(ctx, &ids[i]));
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_push_layer(ctx, &ids[room]));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_INPUT_LAYERS);
+    ASSERT_EQ(ctx->input_layer.layer_depth, IUI_MAX_INPUT_LAYERS);
+    for (int i = 0; i < room; i++)
+        iui_remove_layer(ctx, ids[i]);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_push_layer(ctx, &ids[0]));
+    iui_remove_layer(ctx, ids[0]);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_blocking_regions(void)
+{
+    TEST(capacity_blocking_regions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+
+    iui_rect_t r = {0, 0, 10, 10};
+    for (int i = 0; i < IUI_MAX_BLOCKING_REGIONS; i++)
+        ASSERT_TRUE(iui_register_region(ctx, r, false));
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_register_region(ctx, r, false));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_BLOCKING_REGIONS);
+    int buf = ctx->input_layer.current_buffer;
+    ASSERT_EQ(ctx->input_layer.region_count[buf], IUI_MAX_BLOCKING_REGIONS);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_register_region(ctx, r, false));
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_focus_and_frame_ids(void)
+{
+    TEST(capacity_focus_and_frame_ids);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Focus table: the limit registers, the next widget does not */
+    iui_rect_t rect = {0, 0, 10, 10};
+    char label[24];
+    for (int i = 0; i < IUI_MAX_FOCUSABLE_WIDGETS; i++) {
+        snprintf(label, sizeof(label), "F%d", i);
+        iui_widget_register(ctx, label, rect);
+    }
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_EQ(ctx->focus_count, IUI_MAX_FOCUSABLE_WIDGETS);
+    iui_widget_register(ctx, "one past", rect);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_FOCUSABLE_WIDGETS);
+    ASSERT_EQ(ctx->focus_count, IUI_MAX_FOCUSABLE_WIDGETS);
+    iui_end_window(ctx);
+
+    /* ID set: stored up to three quarters of its slots. Keep the focus table
+     * empty so it does not report first.
+     */
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    int limit = IUI_FRAME_ID_SLOTS - IUI_FRAME_ID_SLOTS / 4;
+    if (limit >= IUI_FRAME_ID_SLOTS) /* one slot always stays empty */
+        limit = IUI_FRAME_ID_SLOTS - 1;
+    for (int i = 0; i < limit; i++) {
+        snprintf(label, sizeof(label), "I%d", i);
+        ctx->focus_count = 0;
+        iui_widget_register(ctx, label, rect);
+    }
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_EQ(ctx->frame_id_count, limit);
+    ctx->focus_count = 0;
+    iui_widget_register(ctx, "one past", rect);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_FRAME_IDS);
+    ASSERT_EQ(ctx->frame_id_count, limit);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_EQ(ctx->frame_id_count, 0);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_TRUE(iui_widget_register(ctx, "again", rect) != 0);
+    ASSERT_EQ(ctx->frame_id_count, 1);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_modal_depth(void)
+{
+    TEST(capacity_modal_depth);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    char name[IUI_MODAL_STACK_DEPTH + 1][16];
+    for (int i = 0; i <= IUI_MODAL_STACK_DEPTH; i++)
+        snprintf(name[i], sizeof(name[i]), "Modal %d", i);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    for (int i = 0; i < IUI_MODAL_STACK_DEPTH; i++) {
+        ASSERT_TRUE(iui_begin_modal(ctx, name[i]));
+        iui_end_modal(ctx);
+    }
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_begin_modal(ctx, name[IUI_MODAL_STACK_DEPTH]));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_MODAL_DEPTH);
+    ASSERT_EQ(ctx->modal.depth, IUI_MODAL_STACK_DEPTH);
+    iui_end_frame(ctx);
+
+    /* Next frame: the open modals still work, and the status is clean. Any
+     * modal not drawn is released at the frame's end.
+     */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(iui_begin_modal(ctx, name[0]));
+    iui_end_modal(ctx);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_begin_modal(ctx, name[IUI_MODAL_STACK_DEPTH]));
+    iui_end_modal(ctx);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_string_buffer(void)
+{
+    TEST(capacity_string_buffer);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    static char text[IUI_STRING_BUFFER_SIZE + 1];
+    memset(text, 'a', sizeof(text) - 1);
+
+    /* Room for the text and its terminator */
+    text[IUI_STRING_BUFFER_SIZE - 1] = '\0';
+    iui_text(ctx, IUI_ALIGN_LEFT, "%s", text);
+    ASSERT_STATUS_OK(ctx);
+    text[IUI_STRING_BUFFER_SIZE - 1] = 'a';
+    text[IUI_STRING_BUFFER_SIZE] = '\0';
+    iui_text(ctx, IUI_ALIGN_LEFT, "%s", text);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_STRING_BUFFER);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_text(ctx, IUI_ALIGN_LEFT, "%s", "short");
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* A vector port that reports a path overflow */
+static bool g_path_dropped;
+
+static void path_nop(float x, float y, void *user)
+{
+    (void) x, (void) y, (void) user;
+}
+
+static void path_nop3(float x1,
+                      float y1,
+                      float x2,
+                      float y2,
+                      float x3,
+                      float y3,
+                      void *user)
+{
+    (void) x1, (void) y1, (void) x2, (void) y2, (void) x3, (void) y3;
+    (void) user;
+}
+
+static void path_stroke_nop(float width, uint32_t color, void *user)
+{
+    (void) width, (void) color, (void) user;
+}
+
+static bool path_take_overflow(void *user)
+{
+    (void) user;
+    bool dropped = g_path_dropped;
+    g_path_dropped = false;
+    return dropped;
+}
+
+static void test_capacity_path_points(void)
+{
+    TEST(capacity_path_points);
+    static const iui_vector_t vector = {
+        .path_move = path_nop,
+        .path_line = path_nop,
+        .path_curve = path_nop3,
+        .path_stroke = path_stroke_nop,
+        .path_overflowed = path_take_overflow,
+    };
+    void *buffer = malloc(iui_min_memory_size());
+    iui_config_t config = {
+        .buffer = buffer,
+        .buffer_size = iui_min_memory_size(),
+        .font_height = 16.0f,
+        .renderer = {.draw_box = mock_draw_box, .set_clip_rect = mock_set_clip},
+        .vector = &vector,
+    };
+    iui_context *ctx = iui_init(&config);
+    ASSERT_NOT_NULL(ctx);
+
+    /* The port reports nothing while its path buffer holds every point */
+    g_path_dropped = false;
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0));
+    iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+    ASSERT_STATUS_OK(ctx);
+
+    /* The flag the port set is taken by the next stroke, once */
+    g_path_dropped = true;
+    iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_PATH_POINTS);
+    ASSERT_FALSE(g_path_dropped);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0));
+    iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* Widget capacities that come from the MD3 spec: actions, segments, labels */
+static void test_capacity_appbar_actions(void)
+{
+    TEST(capacity_appbar_actions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_top_app_bar(ctx, "Title", IUI_APPBAR_SMALL, 0.f);
+    for (int i = 0; i < IUI_APPBAR_MAX_ACTIONS; i++)
+        iui_top_app_bar_action(ctx, "search");
+    ASSERT_EQ(ctx->appbar.action_count, IUI_APPBAR_MAX_ACTIONS);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_top_app_bar_action(ctx, "search"));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_APPBAR_ACTIONS);
+    ASSERT_EQ(ctx->appbar.action_count, IUI_APPBAR_MAX_ACTIONS);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_top_app_bar(ctx, "Title", IUI_APPBAR_SMALL, 0.f);
+    iui_top_app_bar_action(ctx, "search");
+    ASSERT_EQ(ctx->appbar.action_count, 1);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_dialog_actions(void)
+{
+    TEST(capacity_dialog_actions);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    iui_fullscreen_dialog_state dialog = {0};
+    iui_fullscreen_dialog_open(&dialog, "Edit");
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    for (int i = 0; i < IUI_FULLSCREEN_DIALOG_MAX_ACTIONS; i++)
+        iui_fullscreen_dialog_action(ctx, &dialog, "Save");
+    ASSERT_EQ(dialog.action_count, IUI_FULLSCREEN_DIALOG_MAX_ACTIONS);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_FALSE(iui_fullscreen_dialog_action(ctx, &dialog, "Save"));
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_DIALOG_ACTIONS);
+    ASSERT_EQ(dialog.action_count, IUI_FULLSCREEN_DIALOG_MAX_ACTIONS);
+    iui_fullscreen_dialog_end(ctx, &dialog);
+    iui_end_frame(ctx);
+
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    iui_fullscreen_dialog_action(ctx, &dialog, "Save");
+    ASSERT_EQ(dialog.action_count, 1);
+    ASSERT_STATUS_OK(ctx);
+    iui_fullscreen_dialog_end(ctx, &dialog);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_segments(void)
+{
+    TEST(capacity_segments);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    const char *entries[IUI_SEGMENTED_MAX_SEGMENTS + 1] = {"a", "b", "c",
+                                                           "d", "e", "f"};
+    uint32_t selected = 0;
+    iui_segmented(ctx, entries, IUI_SEGMENTED_MAX_SEGMENTS, &selected);
+    ASSERT_STATUS_OK(ctx);
+    /* Fewer than the minimum is a bad argument, not a capacity */
+    iui_segmented(ctx, entries, IUI_SEGMENTED_MIN_SEGMENTS - 1, &selected);
+    ASSERT_STATUS_OK(ctx);
+    int draws = g_draw_box_calls;
+    iui_segmented(ctx, entries, IUI_SEGMENTED_MAX_SEGMENTS + 1, &selected);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_SEGMENTS);
+    ASSERT_EQ(g_draw_box_calls, draws);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_segmented(ctx, entries, IUI_SEGMENTED_MAX_SEGMENTS, &selected);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_capacity_dialog_label(void)
+{
+    TEST(capacity_dialog_label);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* The button text buffer holds 63 bytes and a terminator */
+    char buttons[80];
+    memset(buttons, 'b', sizeof(buttons));
+    iui_dialog_state dialog = {0};
+
+    buttons[63] = '\0';
+    iui_dialog_show(&dialog, "T", "M", buttons);
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+
+    buttons[63] = 'b';
+    buttons[64] = '\0';
+    iui_dialog_show(&dialog, "T", "M", buttons);
+    iui_begin_frame(ctx, 0.016f);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_DIALOG_LABEL);
+    iui_end_frame(ctx);
+
+    /* A dialog with more than the cached label widths is not an error */
+    iui_dialog_show(&dialog, "T", "M", "a;b;c;d;e;f;g;h;i;j");
+    iui_begin_frame(ctx, 0.016f);
+    ASSERT_STATUS_OK(ctx);
+    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* The MD3 checker keeps the first IUI_MD3_MAX_TRACKED records only; a
+ * diagnostic table, so running past it is not an error. Every component is
+ * still checked and counted.
+ */
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+static void test_md3_tracking_limit_is_not_an_error(void)
+{
+    TEST(md3_tracking_limit_is_not_an_error);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+    for (int i = 0; i < IUI_MD3_MAX_TRACKED + 8; i++) {
+        iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+        iui_newline(ctx);
+    }
+    ASSERT_EQ(ctx->md3.count, IUI_MD3_MAX_TRACKED);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_STATUS_OK(ctx);
+    free(buffer);
+    PASS();
+}
+#endif
+
+/* The text cache evicts when full: normal operation, never a status */
+static void test_text_cache_eviction_is_not_an_error(void)
+{
+    TEST(text_cache_eviction_is_not_an_error);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+    iui_text_cache_enable(ctx, true);
+    char label[24];
+    for (int i = 0; i < 3 * IUI_TEXT_CACHE_SIZE; i++) {
+        snprintf(label, sizeof(label), "cache %d", i);
+        iui_get_text_width(ctx, label);
+    }
+    ASSERT_EQ(ctx->text_cache.count, IUI_TEXT_CACHE_SIZE);
+    ASSERT_STATUS_OK(ctx);
+
+    /* A text longer than a cache key is measured, not cached */
+    char longer[IUI_TEXT_CACHE_KEY_SIZE + 8];
+    memset(longer, 'x', sizeof(longer) - 1);
+    longer[sizeof(longer) - 1] = '\0';
+    ASSERT_TRUE(iui_get_text_width(ctx, longer) > 0.f);
+    ASSERT_EQ(ctx->text_cache.count, IUI_TEXT_CACHE_SIZE);
+    ASSERT_STATUS_OK(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_STATUS_OK(ctx);
+    free(buffer);
+    PASS();
+}
+
+/* Typing into a full search query stops at the buffer end: a user input limit,
+ * not an application error
+ */
+static void test_search_query_limit_is_not_an_error(void)
+{
+    TEST(search_query_limit_is_not_an_error);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    static iui_search_view_state search;
+    iui_search_view_open(&search);
+
+    for (int f = 0; f < IUI_SEARCH_QUERY_SIZE + 8; f++) {
+        iui_update_char(ctx, 'a');
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        ASSERT_TRUE(iui_search_view_begin(ctx, &search, 800.f, 600.f, "Find"));
+        iui_search_view_end(ctx, &search);
+        iui_end_frame(ctx);
+        ASSERT_STATUS_OK(ctx);
+    }
+    ASSERT_EQ(strlen(search.query), IUI_SEARCH_QUERY_SIZE - 1);
+    free(buffer);
+    PASS();
+}
+
+/* Caller errors: a status and no effect, in debug and release alike */
+static void test_misuse_scroll_and_grid(void)
+{
+    TEST(misuse_scroll_and_grid);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state outer = {0}, inner = {0};
+    iui_rect_t vp = iui_scroll_begin(ctx, &outer, 0.f, 100.f);
+    ASSERT_TRUE(vp.width > 0.f);
+    ASSERT_STATUS_OK(ctx);
+    int depth = ctx->clip.depth;
+    vp = iui_scroll_begin(ctx, &inner, 0.f, 50.f);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
+    ASSERT_EQ(vp.width, 0.f);
+    ASSERT_TRUE(ctx->active_scroll == &outer);
+    ASSERT_EQ(ctx->clip.depth, depth);
+    ASSERT_FALSE(iui_scroll_end(ctx, &inner));
+    iui_scroll_end(ctx, &outer);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    vp = iui_scroll_begin(ctx, &outer, ctx->layout.width + 100.f, 100.f);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    ASSERT_EQ(vp.width, 0.f);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    vp = iui_scroll_begin(ctx, &outer, NAN, 100.f);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    iui_end_window(ctx);
+
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_rect_t cell = iui_grid_begin(ctx, 4, ctx->layout.width, 24.f, 4.f);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_GRID_WIDTH);
+    ASSERT_FALSE(ctx->in_grid);
+    ASSERT_EQ(cell.width, 0.f);
+    iui_grid_end(ctx);
+    iui_end_window(ctx);
+
+    /* The same grid fits once it is narrower */
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_grid_begin(ctx, 2, 40.f, 24.f, 4.f);
+    ASSERT_TRUE(ctx->in_grid);
+    ASSERT_STATUS_OK(ctx);
+    iui_grid_end(ctx);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
+static void test_misuse_unbalanced_at_window_and_frame_end(void)
+{
+    TEST(misuse_unbalanced_at_window_and_frame_end);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    /* Abandoned scroll region */
+    iui_scroll_state scroll = {0};
+    iui_scroll_begin(ctx, &scroll, 0.f, 100.f);
+    iui_end_window(ctx);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_SCROLL);
+    ASSERT_TRUE(ctx->active_scroll == NULL);
+    ASSERT_EQ(ctx->clip.depth, 0);
+
+    /* Extra clip */
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {10, 10, 50, 50}));
+    iui_end_window(ctx);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    ASSERT_EQ(ctx->clip.depth, 0);
+
+    /* Leaked input layer */
+    ASSERT_TRUE(next_frame_is_clean(ctx));
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    int layer = 0;
+    ASSERT_TRUE(iui_push_layer(ctx, &layer));
+    iui_end_window(ctx);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 0); /* the leaked layer is gone */
+    iui_end_frame(ctx);
+
+    /* Clip and layer leaked across the frame boundary */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_STATUS_OK(ctx);
+    ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {0, 0, 5, 5}));
+    iui_end_frame(ctx);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    ASSERT_EQ(ctx->clip.depth, 0);
+
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    layer = 0;
+    ASSERT_TRUE(iui_push_layer(ctx, &layer));
+    iui_end_frame(ctx);
+    ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+    ASSERT_EQ(ctx->input_layer.layer_depth, 0);
+
+    /* A balanced frame is clean */
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_STATUS_OK(ctx);
+    free(buffer);
+    PASS();
+}
+
 /* Runner function */
 void run_overflow_tests(void)
 {
@@ -327,6 +1155,28 @@ void run_overflow_tests(void)
     test_textfield_tracking_overflow();
     test_slider_tracking_overflow();
     test_focusable_overflow();
+    test_status_semantics();
+    test_capacity_windows();
+    test_capacity_box();
+    test_capacity_table_cols();
+    test_capacity_clip_and_id_stacks();
+    test_capacity_input_layers();
+    test_capacity_blocking_regions();
+    test_capacity_focus_and_frame_ids();
+    test_capacity_modal_depth();
+    test_capacity_string_buffer();
+    test_capacity_appbar_actions();
+    test_capacity_dialog_actions();
+    test_capacity_segments();
+    test_capacity_dialog_label();
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+    test_md3_tracking_limit_is_not_an_error();
+#endif
+    test_capacity_path_points();
+    test_text_cache_eviction_is_not_an_error();
+    test_search_query_limit_is_not_an_error();
+    test_misuse_scroll_and_grid();
+    test_misuse_unbalanced_at_window_and_frame_end();
 
     SECTION_END();
 }

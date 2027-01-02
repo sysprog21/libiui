@@ -1,4 +1,3 @@
-#include <assert.h>
 #include "internal.h"
 
 /* Card container */
@@ -328,11 +327,15 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     if (view_h <= 0.0f)
         view_h = fmaxf(0.0f, ctx->layout.height + view_h);
 
-    assert(
-        !ctx->active_scroll &&
-        "nested scroll regions are not supported; call iui_scroll_end first");
-    assert(view_w <= ctx->layout.width + 0.5f &&
-           "scroll view_w exceeds layout width; use 0.f for auto");
+    /* Caller errors: report and leave the state as it is */
+    if (ctx->active_scroll) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
+        return viewport;
+    }
+    if (!(view_w <= ctx->layout.width + 0.5f)) { /* also rejects NaN */
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
+        return viewport;
+    }
 
     viewport.x = ctx->layout.x;
     viewport.y = ctx->layout.y;
@@ -1055,9 +1058,12 @@ void iui_table_begin(iui_context *ctx,
      * no-ops instead of reusing stale column widths.
      */
     state->cols = 0;
-    if (!ctx || !ctx->current_window || cols <= 0 ||
-        cols > IUI_MAX_TABLE_COLS || !widths)
+    if (!ctx || !ctx->current_window || cols <= 0 || !widths)
         return;
+    if (cols > IUI_MAX_TABLE_COLS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_TABLE_COLS);
+        return;
+    }
 
     state->cols = cols;
     state->start_x = ctx->layout.x;
@@ -1165,8 +1171,10 @@ void iui_table_cell(iui_context *ctx,
         ctx->string_buffer[0] = '\0'; /* vsnprintf error, use empty string */
         return;
     }
-    if (written >= IUI_STRING_BUFFER_SIZE)
+    if (written >= IUI_STRING_BUFFER_SIZE) {
         ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
+    }
 
     float width = state->widths[state->current_col];
     float height = IUI_TABLE_ROW_HEIGHT;

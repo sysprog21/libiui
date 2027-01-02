@@ -11,23 +11,10 @@
 #ifndef IUI_INTERNAL_H
 #define IUI_INTERNAL_H
 
-#include <assert.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
-/* Assert macro that is invisible to the Clang Static Analyzer. Preserves
- * debug-mode abort and release-mode recovery (defense-in-depth) without
- * triggering alpha.deadcode.UnreachableCode false positives.
- */
-#ifdef __clang_analyzer__
-#define IUI_ASSERT(cond) \
-    do {                 \
-    } while (0)
-#else
-#define IUI_ASSERT(cond) assert(cond)
-#endif
 
 #include <iui_config.h>
 #include "font.h"
@@ -548,6 +535,10 @@ struct iui_context {
      * before it
      */
     uint32_t frame_ids[IUI_FRAME_ID_SLOTS];
+
+    /* COLD PATH - Error reporting: first error of the frame */
+    iui_status status;
+    iui_status_detail_t status_detail;
 
     /* COLD PATH - ID Stack and String Buffer */
     uint32_t id_stack[IUI_ID_STACK_SIZE];
@@ -1264,6 +1255,13 @@ void iui_input_frame_end(iui_context *ctx);
 
 /* Frame start: swap double buffers and reset registration counter */
 void iui_input_layer_frame_begin(iui_context *ctx);
+
+/* The one place every limit and rule violation is reported. The first report of
+ * a frame is kept; iui_begin_frame() clears it.
+ */
+void iui_status_report(iui_context *ctx,
+                       iui_status status,
+                       iui_status_detail_t detail);
 
 /* Push the surface layer whose stable ID lives in @layer_id. A zero ID is
  * replaced by a fresh one, which the caller keeps for later frames.

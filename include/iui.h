@@ -668,6 +668,13 @@ typedef struct {
                        float y3,
                        void *user);
     void (*path_stroke)(float width, uint32_t color, void *user);
+    /* Optional: report a path overflow to the core. Return true, and clear the
+     * flag, if path_move/path_line/path_curve dropped a point (the port's path
+     * buffer, IUI_PORT_MAX_PATH_POINTS, was full) since the last call. The core
+     * calls it after every path_stroke; a true result sets
+     * IUI_DETAIL_PATH_POINTS (see iui_get_status()). NULL = never reports.
+     */
+    bool (*path_overflowed)(void *user);
 } iui_vector_t;
 
 typedef struct {
@@ -680,6 +687,50 @@ typedef struct {
 } iui_config_t;
 
 typedef struct iui_context iui_context;
+
+/* Error reporting (see docs/capacity.md)
+ *
+ * A fixed table that fills up, or a call that breaks the begin/end pairing
+ * rules, never corrupts state: the call does nothing and the context records
+ * why. The first error of a frame is kept and later ones are dropped; the
+ * status is cleared by iui_begin_frame() and stays readable after
+ * iui_end_frame(). Normal cache eviction (the text cache) is not an error.
+ */
+typedef enum iui_status {
+    IUI_OK = 0,
+    IUI_ERR_CAPACITY, /* a fixed capacity was full: work was dropped */
+    IUI_ERR_MISUSE,   /* the call sequence broke a rule: the call did nothing */
+} iui_status;
+
+/* What overflowed (IUI_ERR_CAPACITY) or what broke a rule (IUI_ERR_MISUSE) */
+typedef enum iui_status_detail {
+    IUI_DETAIL_NONE = 0,
+    /* IUI_ERR_CAPACITY */
+    IUI_DETAIL_WINDOWS,           /* IUI_MAX_WINDOWS */
+    IUI_DETAIL_BOX_DEPTH,         /* IUI_MAX_BOX_DEPTH */
+    IUI_DETAIL_BOX_CHILDREN,      /* IUI_MAX_BOX_CHILDREN */
+    IUI_DETAIL_TABLE_COLS,        /* IUI_MAX_TABLE_COLS */
+    IUI_DETAIL_INPUT_LAYERS,      /* IUI_MAX_INPUT_LAYERS */
+    IUI_DETAIL_BLOCKING_REGIONS,  /* IUI_MAX_BLOCKING_REGIONS */
+    IUI_DETAIL_FOCUSABLE_WIDGETS, /* IUI_MAX_FOCUSABLE_WIDGETS */
+    IUI_DETAIL_FRAME_IDS,         /* widget ID set (3/4 of 2x focusable) */
+    IUI_DETAIL_CLIP_STACK,        /* IUI_CLIP_STACK_SIZE */
+    IUI_DETAIL_ID_STACK,          /* IUI_ID_STACK_SIZE */
+    IUI_DETAIL_MODAL_DEPTH,       /* open modal owners */
+    IUI_DETAIL_STRING_BUFFER,     /* IUI_STRING_BUFFER_SIZE truncated a text */
+    IUI_DETAIL_PATH_POINTS,       /* IUI_PORT_MAX_PATH_POINTS (port path) */
+    IUI_DETAIL_APPBAR_ACTIONS,    /* IUI_APPBAR_MAX_ACTIONS */
+    IUI_DETAIL_DIALOG_ACTIONS,    /* IUI_FULLSCREEN_DIALOG_MAX_ACTIONS */
+    IUI_DETAIL_SEGMENTS,          /* IUI_SEGMENTED_MAX_SEGMENTS */
+    IUI_DETAIL_DIALOG_LABEL,      /* dialog button label cut to its buffer */
+    /* IUI_ERR_MISUSE */
+    IUI_DETAIL_NESTED_SCROLL,     /* iui_scroll_begin inside a scroll region */
+    IUI_DETAIL_SCROLL_WIDTH,      /* scroll view_w wider than the layout */
+    IUI_DETAIL_GRID_WIDTH,        /* grid wider than the window */
+    IUI_DETAIL_UNBALANCED_SCROLL, /* window ended inside a scroll region */
+    IUI_DETAIL_UNBALANCED_CLIP,  /* clip pushes and pops differ at window end */
+    IUI_DETAIL_UNBALANCED_LAYER, /* input layer leaked at window/frame end */
+} iui_status_detail_t;
 
 /* Component state enum for standardized widget interaction
  *
@@ -762,6 +813,16 @@ size_t iui_min_memory_size(void);
  * Returns pointer to the initialized context
  */
 iui_context *iui_init(const iui_config_t *config);
+
+/* Returns the first error recorded since iui_begin_frame(), or IUI_OK. Read it
+ * after iui_end_frame(): the next iui_begin_frame() clears it.
+ */
+iui_status iui_get_status(const iui_context *ctx);
+
+/* Returns what the error from iui_get_status() is about (IUI_DETAIL_NONE if
+ * none)
+ */
+iui_status_detail_t iui_get_status_detail(const iui_context *ctx);
 
 /* Updates the position of mouse in screen coordinate in pixels */
 void iui_update_mouse_pos(iui_context *ctx, float x, float y);
@@ -1932,7 +1993,10 @@ void iui_table_end(iui_context *ctx, const iui_table_state *state);
 
 /* Begin a scrollable region with the given viewport size
  *
- * Returns the content bounds rect (for drawing scrollbar or other purposes)
+ * Returns the content bounds rect (for drawing scrollbar or other purposes). A
+ * nested begin, or a view_w wider than the layout, begins nothing: it returns
+ * an empty rect and sets IUI_ERR_MISUSE. Call iui_scroll_end() only after a
+ * begin that returned a non-empty rect.
  */
 iui_rect_t iui_scroll_begin(iui_context *ctx,
                             iui_scroll_state *state,

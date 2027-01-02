@@ -170,8 +170,12 @@ check-dead: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED)
 	@echo "=== Scanning for dead code ==="
 	@sh scripts/find-dead.sh $$(TEST_BUILD_DIR)
 
+# Every capacity macro is in docs/capacity.md and every row has its test
+check-capacity:
+	@python3 scripts/check-capacity.py
+
 # Combined check target: run all tests
-check: check-unit check-headless check-dead
+check: check-unit check-headless check-dead check-capacity
 	@echo ""
 	@echo "=== All tests passed ==="
 

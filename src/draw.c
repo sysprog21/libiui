@@ -321,7 +321,9 @@ static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
 {
     if (!strchr(fmt, '%'))
         return fmt;
-    vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap) >=
+        IUI_STRING_BUFFER_SIZE)
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
     return ctx->string_buffer;
 }
 
@@ -908,8 +910,12 @@ void iui_apply_clip(iui_context *ctx)
 
 bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
 {
-    if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+    if (!ctx)
         return false;
+    if (ctx->clip.depth >= IUI_CLIP_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_CLIP_STACK);
+        return false;
+    }
 
     ctx->clip.stack[ctx->clip.depth++] = rect;
     iui_apply_clip(ctx);

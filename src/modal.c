@@ -109,8 +109,12 @@ static int modal_renew(iui_context *ctx,
         slot--;
 
     if (slot < 0) {
-        if (!push || m->depth >= IUI_MODAL_STACK_DEPTH)
+        if (!push)
             return -1;
+        if (m->depth >= IUI_MODAL_STACK_DEPTH) {
+            iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_MODAL_DEPTH);
+            return -1;
+        }
         slot = m->depth++;
         m->stack[slot] = (iui_modal_entry) {
             .owner = owner,

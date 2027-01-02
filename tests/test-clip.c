@@ -605,8 +605,10 @@ static void stroke_path(float width, uint32_t color, void *user)
 static void test_ink_bounds_vector_text(void)
 {
     TEST(ink_bounds_vector_text);
-    static const iui_vector_t vector = {stroke_move, stroke_line, stroke_curve,
-                                        stroke_path};
+    static const iui_vector_t vector = {.path_move = stroke_move,
+                                        .path_line = stroke_line,
+                                        .path_curve = stroke_curve,
+                                        .path_stroke = stroke_path};
     static const char *texts[] = {"gjpqy", "|[]()", "\xc3\x85\xc3\x89", "BDP"};
     static union {
         uint8_t buf[65536];
