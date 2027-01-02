@@ -707,6 +707,112 @@ static void test_slider_id_survives_layout_change(void)
     PASS();
 }
 
+/* One frame of a slider and a range slider named by their start text alone,
+ * with @rows text rows above them
+ */
+static void text_named_frame(iui_context *ctx,
+                             int rows,
+                             float *value,
+                             iui_range_slider_state *range)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Text named", 0, 0, 400, 300, 0);
+    for (int i = 0; i < rows; i++)
+        iui_text(ctx, IUI_ALIGN_LEFT, "Row");
+    iui_slider(ctx, value, 0.f, 100.f, 1.f,
+               &(iui_slider_options) {.start_text = "Volume"});
+    iui_range_slider(ctx, range, 0.f, 100.f, 1.f,
+                     &(iui_slider_options) {.start_text = "Span"});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* A slider named only by its start text keeps its keyboard focus when a row is
+ * inserted above it, and so does each thumb of a range slider.
+ */
+static void test_slider_start_text_survives_layout_change(void)
+{
+    TEST(slider_start_text_survives_layout_change);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    float value = 10.f;
+    iui_range_slider_state range = {.value_low = 30.f, .value_high = 70.f};
+
+    text_named_frame(ctx, 0, &value, &range);
+    iui_set_focus(ctx, "Volume");
+    text_named_frame(ctx, 0, &value, &range);
+    text_named_frame(ctx, 1, &value, &range);
+    test_key(ctx, IUI_KEY_RIGHT);
+    text_named_frame(ctx, 1, &value, &range);
+    ASSERT_NEAR(value, 11.f, 0.001f);
+
+    iui_set_focus(ctx, "Span");
+    text_named_frame(ctx, 1, &value, &range);
+    iui_focus_next(ctx);
+    text_named_frame(ctx, 1, &value, &range);
+    text_named_frame(ctx, 2, &value, &range);
+    test_key(ctx, IUI_KEY_RIGHT);
+    text_named_frame(ctx, 2, &value, &range);
+    ASSERT_NEAR(range.value_high, 71.f, 0.001f);
+    ASSERT_NEAR(range.value_low, 30.f, 0.001f);
+    ASSERT_NEAR(value, 11.f, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a 0..100 slider with fine steps of @step, named "fine" */
+static iui_value_result fine_slider_frame(iui_context *ctx,
+                                          float *value,
+                                          float step)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Fine", 0, 0, 400, 300, 0);
+    iui_value_result r = iui_slider(ctx, value, 0.f, 100.f, step,
+                                    &(iui_slider_options) {.id = "fine"});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* The pixel tolerance of an idle slider does not swallow a value just outside
+ * the range, a value off the step, or a key step finer than the tolerance.
+ */
+static void test_slider_small_changes_reported(void)
+{
+    TEST(slider_small_changes_reported);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    float value = 100.001f;
+    iui_value_result r = fine_slider_frame(ctx, &value, 0.f);
+    ASSERT_TRUE(r.changed);
+    ASSERT_NEAR(value, 100.f, 0.f);
+
+    value = 50.0007f;
+    r = fine_slider_frame(ctx, &value, 0.001f);
+    ASSERT_TRUE(r.changed);
+    ASSERT_NEAR(value, 50.001f, 0.00005f);
+
+    value = 50.f;
+    fine_slider_frame(ctx, &value, 0.001f);
+    iui_set_focus(ctx, "fine");
+    fine_slider_frame(ctx, &value, 0.001f);
+    test_key(ctx, IUI_KEY_RIGHT);
+    r = fine_slider_frame(ctx, &value, 0.001f);
+    ASSERT_TRUE(r.changed);
+    ASSERT_NEAR(value, 50.001f, 0.00005f);
+
+    value = 50.f;
+    r = fine_slider_frame(ctx, &value, 0.001f);
+    ASSERT_TRUE(!r.changed);
+
+    free(buffer);
+    PASS();
+}
+
 /* Draw a slider at the same place in window "Back" and window "Front" on top of
  * it, with values @back and @front; @row receives the layout row.
  */
@@ -1195,6 +1301,8 @@ void run_slider_tests(void)
     test_slider_labelled_click();
     test_slider_stacked_windows();
     test_slider_id_survives_layout_change();
+    test_slider_small_changes_reported();
+    test_slider_start_text_survives_layout_change();
     test_range_slider_tracks_final_thumb();
     /* Value results */
     test_value_result_slider_drag();

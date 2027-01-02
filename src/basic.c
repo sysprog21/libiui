@@ -258,17 +258,18 @@ static float slider_value_at(iui_rect_t track,
     return clamp_float(min, max, value);
 }
 
-/* True if @a and @b differ by more than a hundredth of a pixel on a track of
- * @track_w, the rounding of mapping a value to a thumb position and back, so an
- * idle slider reports no change
+/* The difference under which two values of a slider are the same: a hundredth
+ * of a pixel on a track of @track_w, the rounding of mapping a value to a thumb
+ * position and back, so an idle slider reports no change. A step under four
+ * hundredths of a pixel is still a change: the tolerance stays within a quarter
+ * of it.
  */
-static bool slider_differs(float a,
-                           float b,
-                           float min,
-                           float max,
-                           float track_w)
+static float slider_tolerance(float min, float max, float step, float track_w)
 {
-    return fabsf(a - b) > (max - min) / fmaxf(track_w, 1.f) * 0.01f;
+    float tol = (max - min) / fmaxf(track_w, 1.f) * 0.01f;
+    if (step > 0.f && tol > step * 0.25f)
+        tol = step * 0.25f;
+    return tol;
 }
 
 /* The value a key moves a focused slider to from @value, which the key is then
@@ -520,6 +521,7 @@ iui_value_result iui_slider(iui_context *ctx,
     iui_register_slider(ctx, slider_id);
 
     value = clamp_float(min, max, value);
+    const bool out_of_range = !(value == orig);
 
     bool disabled = options && options->disabled;
     /* A slider disabled in the middle of a drag or animation lets go of it */
@@ -530,6 +532,7 @@ iui_value_result iui_slider(iui_context *ctx,
 
     float center_y = ctx->layout.y + .5f * ctx->layout.height;
     iui_rect_t track_rect = slider_track_rect(ctx, center_y);
+    const float tol = slider_tolerance(min, max, step, track_rect.width);
     float track_end = track_rect.x + track_rect.width;
     float thumb_x = slider_x(track_rect, min, max, value);
 
@@ -607,7 +610,7 @@ iui_value_result iui_slider(iui_context *ctx,
         /* As the next frame will read it from the thumb, so that it holds */
         moved = slider_value_at(track_rect, min, max, step,
                                 slider_x(track_rect, min, max, moved));
-        if (slider_differs(moved, value, min, max, track_rect.width)) {
+        if (fabsf(moved - value) > tol) {
             value = moved;
             result.activated = result.committed = true;
         }
@@ -641,7 +644,8 @@ iui_value_result iui_slider(iui_context *ctx,
         iui_draw_focus_inner(ctx, thumb, half_size);
     iui_newline(ctx);
 
-    if (!disabled && slider_differs(value, orig, min, max, track_rect.width)) {
+    /* A value outside the range is written back clamped, however close */
+    if (!disabled && (fabsf(value - orig) > tol || out_of_range)) {
         *value_ptr = value;
         result.changed = true;
     }
@@ -693,6 +697,7 @@ iui_value_result iui_range_slider(iui_context *ctx,
         low = high;
         high = tmp;
     }
+    const bool fixed = low != in_low || high != in_high;
 
     bool disabled = options && options->disabled;
     slider_colors colors = slider_resolve_colors(ctx, options, disabled);
@@ -700,6 +705,7 @@ iui_value_result iui_range_slider(iui_context *ctx,
 
     float center_y = ctx->layout.y + 0.5f * ctx->layout.height;
     iui_rect_t track_rect = slider_track_rect(ctx, center_y);
+    const float tol = slider_tolerance(min, max, step, track_rect.width);
     float low_x = slider_x(track_rect, min, max, low);
     float high_x = slider_x(track_rect, min, max, high);
 
@@ -804,7 +810,7 @@ iui_value_result iui_range_slider(iui_context *ctx,
         float *thumb = focus_low ? &low : &high;
         moved = slider_value_at(track_rect, min, max, step,
                                 slider_x(track_rect, min, max, moved));
-        if (slider_differs(moved, *thumb, min, max, track_rect.width)) {
+        if (fabsf(moved - *thumb) > tol) {
             *thumb = moved;
             result.activated = result.committed = true;
         }
@@ -852,10 +858,8 @@ iui_value_result iui_range_slider(iui_context *ctx,
     iui_newline(ctx);
 
     /* Like iui_slider(), write back only a value that moved */
-    result.changed =
-        !disabled &&
-        (slider_differs(low, in_low, min, max, track_rect.width) ||
-         slider_differs(high, in_high, min, max, track_rect.width));
+    result.changed = !disabled && (fabsf(low - in_low) > tol ||
+                                   fabsf(high - in_high) > tol || fixed);
     if (result.changed) {
         state->value_low = low;
         state->value_high = high;
