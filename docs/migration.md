@@ -17,6 +17,14 @@ checked, and reports the change. `scripts/migrate-api.py` does not convert this,
 because the variable types are outside the call. The checkbox row is also 48dp
 high (it was one text row), so a column of checkboxes is taller than before.
 
+## Toolbar actions
+
+`iui_toolbar_state` gained an internal `bar` rectangle (16 bytes), so rebuild
+code that embeds it. A toolbar action is now cut off only by the bar's own
+rectangle: an enclosing scroll viewport that hides it no longer takes it out of
+the focus order (it is still neither drawn nor clickable where the viewport
+clips it).
+
 ## Dialog and picker scrim
 
 `iui_dialog_state`, `iui_date_picker_state` and `iui_time_picker_state` each

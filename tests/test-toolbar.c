@@ -420,8 +420,8 @@ static void test_toolbar_same_label_actions_have_own_ids(void)
     PASS();
 }
 
-/* A cut-off action still takes its place among equal labels of one ID scope, so
- * the next action keeps its ID and focus does not move to it
+/* An enclosing clip that cuts the first action off does not change the IDs or
+ * the focus order: the bar's own rectangle is the only cut
  */
 static void test_toolbar_clipped_action_keeps_neighbor_id(void)
 {
@@ -450,15 +450,53 @@ static void test_toolbar_clipped_action_keeps_neighbor_id(void)
         iui_nav_end(ctx, &nav);
         if (clipped)
             iui_pop_clip(ctx);
-        ASSERT_EQ(ctx->focus_count, cut ? 2 : 3);
+        ASSERT_EQ(ctx->focus_count, 3);
         for (int i = 0; i < ctx->focus_count; i++)
-            ids[cut][i + cut] = ctx->focus_order[i];
+            ids[cut][i] = ctx->focus_order[i];
         iui_pop_id(ctx);
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }
-    ASSERT_EQ(ids[1][1], ids[0][1]);
-    ASSERT_EQ(ids[1][2], ids[0][2]);
+    for (int i = 0; i < 3; i++)
+        ASSERT_EQ(ids[1][i], ids[0][i]);
+
+    free(buffer);
+    PASS();
+}
+
+/* An enclosing viewport that hides the bar does not take its actions out of the
+ * focus order: only the bar's own rectangle cuts an action off
+ */
+static void test_toolbar_enclosing_clip_keeps_focus_order(void)
+{
+    TEST(toolbar_enclosing_clip_keeps_focus_order);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    static const char *const icons[3] = {"edit", "share", "delete"};
+    int counts[2];
+    for (int hidden = 0; hidden < 2; hidden++) {
+        iui_toolbar_state tb = {0};
+        iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR,
+                              .state = &tb,
+                              .y = 200.f,
+                              .size = 400.f,
+                              .total_items = 3};
+        iui_begin_frame(ctx, 1.f / 60.f);
+        /* A viewport above the bar: it shows none of it */
+        ASSERT_TRUE(iui_push_clip(
+            ctx, (iui_rect_t) {0.f, 0.f, 400.f, hidden ? 100.f : 400.f}));
+        iui_nav_begin(ctx, &nav);
+        for (int i = 0; i < 3; i++)
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = icons[i]});
+        iui_nav_end(ctx, &nav);
+        iui_pop_clip(ctx);
+        iui_end_frame(ctx);
+        counts[hidden] = ctx->focus_count;
+    }
+    ASSERT_EQ(counts[0], 3);
+    ASSERT_EQ(counts[1], 3);
 
     free(buffer);
     PASS();
@@ -476,5 +514,6 @@ void run_toolbar_tests(void)
     test_toolbar_clipped_actions_take_no_focus();
     test_toolbar_same_label_actions_have_own_ids();
     test_toolbar_clipped_action_keeps_neighbor_id();
+    test_toolbar_enclosing_clip_keeps_focus_order();
     SECTION_END();
 }

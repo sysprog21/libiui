@@ -50,6 +50,7 @@ void iui_toolbar_begin(iui_context *ctx,
         iui_md3_track(ctx, IUI_MD3_COMP_TOOLBAR_DOCKED, bar, 0.f);
     }
     state->y = y + (h - box) * 0.5f;
+    state->bar = bar;
     state->action_count = 0;
 
     /* The content is clipped to the bar; end pops only what was pushed */
@@ -61,18 +62,24 @@ void iui_toolbar_begin(iui_context *ctx,
  * rect. The container is a circle, or a rounded rectangle when it is wider.
  */
 static bool toolbar_action_at(iui_context *ctx,
-                              bool vibrant,
+                              const iui_toolbar_state *tb,
                               iui_rect_t rect,
                               const char *icon,
                               const char *label)
 {
-    /* An action the bar's clip cuts off entirely is neither drawn, focusable
+    bool vibrant = tb->vibrant;
+
+    /* An action the bar itself cuts off entirely is neither drawn, focusable
      * nor pressable: Tab must not land on something that cannot be seen. It
-     * still takes its ID, so an equal label after it keeps its own.
+     * still takes its ID, so an equal label after it keeps its own. The test
+     * uses the bar, not the whole clip: an enclosing viewport is no reason to
+     * drop an action from the focus order.
      */
     const char *name = label ? label : icon;
-    iui_rect_t shown = iui_clip_visible(ctx, rect);
-    if (shown.width <= 0.f || shown.height <= 0.f) {
+    const iui_rect_t *bar = &tb->bar;
+    /* Written as comparisons so a NaN edge cuts the action off */
+    if (!(rect.x < bar->x + bar->width && rect.x + rect.width > bar->x &&
+          rect.y < bar->y + bar->height && rect.y + rect.height > bar->y)) {
         iui_widget_claim(ctx, name, rect, NULL);
         return false;
     }
@@ -142,7 +149,7 @@ bool iui_toolbar_action(iui_context *ctx,
         return false;
     iui_rect_t rect = toolbar_next_rect(state, label != NULL);
     state->action_count++;
-    return toolbar_action_at(ctx, state->vibrant, rect, icon, label);
+    return toolbar_action_at(ctx, state, rect, icon, label);
 }
 
 bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state)
@@ -151,8 +158,7 @@ bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state)
         return false;
     iui_rect_t rect = toolbar_next_rect(state, false);
     state->action_count++;
-    bool pressed =
-        toolbar_action_at(ctx, state->vibrant, rect, "more_vert", NULL);
+    bool pressed = toolbar_action_at(ctx, state, rect, "more_vert", NULL);
     if (pressed)
         state->overflow_open = !state->overflow_open;
     /* The menu opens under the action, its left edge at the action's */

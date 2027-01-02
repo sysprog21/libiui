@@ -3039,6 +3039,7 @@ typedef struct {
     int action_count;
     float overflow_x, overflow_y; /* below the overflow action, at its left */
     bool clipped;                 /* internal: begin pushed a clip rect */
+    iui_rect_t bar;               /* internal: the bar's own rectangle */
 } iui_toolbar_state;
 
 
