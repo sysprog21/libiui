@@ -373,20 +373,23 @@ endmenu
 
 menu "Examples"
 
-comment "Example binary requires Basic, Input, Container, Navigation, Search, and Action modules"
-    depends on !(MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER && MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION)
+comment "Example binary requires Basic, Input, Container, Navigation, Search, and Action modules and Typography"
+    depends on !(MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER && MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION && FEATURE_TYPOGRAPHY)
 
 config DEMO_EXAMPLE
     bool "Build Example Binary"
     default y
     depends on MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER
     depends on MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION
+    depends on FEATURE_TYPOGRAPHY
     help
       Comprehensive demo showcasing all enabled components, with a
       control panel to toggle the individual demo windows and a
       "Dark mode" switch. The dark theme is the default.
       The demo calls into the basic, input, container, navigation,
       search, and action modules unconditionally, so it requires them.
+      It lays its text out with iui_text_styled(), which moves the
+      layout down only with the type scale, so it requires that too.
 
 config DEMO_CALCULATOR
     bool "Calculator Demo"

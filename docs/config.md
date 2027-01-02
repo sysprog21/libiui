@@ -73,7 +73,7 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 
 | Symbol | Type | Default | Range | Depends on | Purpose |
 |--------|------|---------|-------|------------|---------|
-| `CONFIG_DEMO_EXAMPLE` | bool | `y` |  | MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER and MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION | Comprehensive demo showcasing all enabled components, with a control panel to toggle the individual demo windows and a "Dark mode" switch. |
+| `CONFIG_DEMO_EXAMPLE` | bool | `y` |  | MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER and MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION and FEATURE_TYPOGRAPHY | Comprehensive demo showcasing all enabled components, with a control panel to toggle the individual demo windows and a "Dark mode" switch. |
 | `CONFIG_DEMO_CALCULATOR` | bool | `y` |  | DEMO_EXAMPLE | Simple calculator demonstrating button grid layout. |
 | `CONFIG_DEMO_VECTOR` | bool | `y` |  | DEMO_EXAMPLE | Vector graphics showcase. |
 | `CONFIG_DEMO_CLOCK` | bool | `y` |  | DEMO_EXAMPLE | Real-time analog clock with smooth second hand. |
