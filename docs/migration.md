@@ -171,3 +171,78 @@ gone); `kind` picks the form and the zero value is the text button.
 | `iui_a11y_notify_focus(ctx, w, bounds)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS, .widget = w, .bounds = bounds})` | |
 | `iui_a11y_notify_state(ctx, w, old, new)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE, .widget = w, .old_state = old, .new_state = new})` | equal values still report nothing |
 | `iui_a11y_notify_value(ctx, w, old, new)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE, .widget = w, .old_value = old, .new_value = new})` | equal values still report nothing |
+
+### Layouts
+
+Boxes, grids and tables open with `iui_layout_begin()`, advance with
+`iui_layout_next()` and close with `iui_layout_end()`. The `kind` member of
+`iui_layout_opts_t` picks the layout (`IUI_LAYOUT_BOX`, the zero value,
+`IUI_LAYOUT_GRID` or `IUI_LAYOUT_TABLE`); `iui_box_config_t` is now
+`iui_layout_opts_t` with the same member names. Begin returns `bool` for every
+kind and opens nothing on false, so pair `iui_layout_end()` with a begin that
+returned true: an end closes the innermost open layout, and a table or a grid
+that failed to open has none of its own.
+
+`iui_layout_next()` takes the cell text as its second argument, which only a
+table reads (printf-style); pass `NULL` for a box and a grid.
+
+| Old | New | Note |
+|---|---|---|
+| `iui_box_begin(ctx, &cfg)` | `iui_layout_begin(ctx, &o)` | `o` is the `iui_box_config_t` under its new name |
+| `iui_box_next(ctx)` | `iui_layout_next(ctx, NULL)` | |
+| `iui_box_end(ctx)` | `iui_layout_end(ctx)` | |
+| `r = iui_grid_begin(ctx, cols, w, h, pad)` | `iui_layout_begin(ctx, &o)`, then `r = iui_get_layout_rect(ctx)` | `IUI_LAYOUT_GRID`, `o.cols`, `o.cell_w`, `o.cell_h`, `o.pad`; false instead of an empty rect |
+| `iui_grid_next(ctx)` | `iui_layout_next(ctx, NULL)` | |
+| `iui_grid_end(ctx)` | `iui_layout_end(ctx)` | |
+| `iui_table_begin(ctx, &t, cols, widths)` | `iui_layout_begin(ctx, &o)` | `IUI_LAYOUT_TABLE`, `o.table = &t`, `o.cols`, `o.widths`; `o.header = true` when the table has header cells |
+| `iui_table_header(ctx, &t, text)` | `iui_layout_next(ctx, text)` | the first row of a table with `header` set; `text` is a format, so pass `"%s", text` for text that is not a literal |
+| `iui_table_row_begin(ctx, &t)` | none | a row begins after the previous row's last cell |
+| `iui_table_cell(ctx, &t, fmt, ...)` | `iui_layout_next(ctx, fmt, ...)` | |
+| `iui_table_row_end(ctx, &t)` | none | a row ends after its last column; `iui_layout_end()` finishes a row left partly filled |
+| `iui_table_end(ctx, &t)` | `iui_layout_end(ctx)` | |
+
+A check on the empty rect that a failed `iui_grid_begin()` returned becomes a
+check of the `bool`, and the migration script does not rewrite it: without that
+check `iui_layout_next()` and `iui_layout_end()` act on the layout around the
+grid. A row's divider is drawn with its last cell, so custom drawing that used
+to sit between the last `iui_table_cell()` and `iui_table_row_end()` now lands
+on top of the divider, and every row must supply all its columns.
+
+A table and a grid cannot be open together, and neither can two of the same
+kind; boxes still nest up to `IUI_MAX_BOX_DEPTH` levels, inside or around a grid
+cell. Cells past the last column of a row start the next row instead of being
+ignored, and `iui_table_state` gained an `in_header` member.
+
+### Value widgets
+
+`iui_slider()`, `iui_range_slider()`, `iui_checkbox()`, `iui_radio()`,
+`iui_switch()` and `iui_segmented()` return an `iui_value_result` with three
+members, each false on a frame the widget was not used:
+
+- `changed`: the value differs from the one passed in, on each frame it does (a
+  drag reports on the frames that move the thumb, not on the frames that hold
+  it still);
+- `committed`: the user finished a change, once: when a drag ends (released over
+  the slider or anywhere else), when a track click has moved the thumb to its
+  target, and at once for a click or a key press;
+- `activated`: the user pressed or clicked the widget, or pressed Enter on it
+  while it had focus, whether or not the value changed.
+
+A disabled widget reports nothing, and a slider disabled in the middle of a
+drag lets go of it. `iui_slider()` now reads and writes its value through a
+pointer and leaves it alone unless it changed, so `v = iui_slider(ctx, v, ...)`
+becomes `iui_slider(ctx, &v, ...)`.
+
+| Old | New | Note |
+|---|---|---|
+| `v = iui_slider(ctx, v, min, max, step, o)` | `iui_slider(ctx, &v, min, max, step, o)` | `.changed` is true when `v` moved; `.committed` when the drag ended |
+| `if (iui_range_slider(...))` | `if (iui_range_slider(...).changed)` | |
+| `if (iui_checkbox(...))` | `if (iui_checkbox(...).changed)` | |
+| `if (iui_switch(...))` | `if (iui_switch(...).changed)` | |
+| `if (iui_radio(...))` | `if (iui_radio(...).activated)` | the old result was true for a click on the chosen button too; `.changed` is true only when the choice moved |
+| `iui_segmented(...)` | `iui_segmented(...)` | returned nothing before |
+
+The migration script rewrites a slider assigned back to the variable it read,
+a slider declared from a value (`float v = iui_slider(ctx, 50.f, ...)`), and a
+boolean use of the other widgets; review a slider call that passes an
+expression, which has no address to write to.

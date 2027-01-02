@@ -20,7 +20,12 @@ static void test_grid_basic(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_rect_t r = iui_grid_begin(ctx, 3, 50.0f, 30.0f, 5.0f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_rect_t r = iui_get_layout_rect(ctx);
     /* First cell should have positive dimensions matching cell size */
     ASSERT_NEAR(r.width, 50.0f, 0.001f);
     ASSERT_NEAR(r.height, 30.0f, 0.001f);
@@ -28,13 +33,13 @@ static void test_grid_basic(void)
     for (int i = 0; i < 9; i++) {
         iui_button(ctx, &(iui_button_options) {.label = "X",
                                                .alignment = IUI_ALIGN_CENTER});
-        r = iui_grid_next(ctx);
+        r = iui_layout_next(ctx, NULL);
         /* Each advanced cell should also have cell dimensions */
         ASSERT_NEAR(r.width, 50.0f, 0.001f);
         ASSERT_NEAR(r.height, 30.0f, 0.001f);
     }
 
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -54,12 +59,17 @@ static void test_grid_zero_cols(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* Zero cols: should return empty rect */
-    iui_rect_t r = iui_grid_begin(ctx, 0, 50.0f, 30.0f, 5.0f);
+    /* Zero cols: nothing opens, so there is nothing to end */
+    ASSERT_FALSE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                    .cols = 0,
+                                                    .cell_w = 50.0f,
+                                                    .cell_h = 30.0f,
+                                                    .pad = 5.0f}));
+    ASSERT_FALSE(ctx->in_grid);
+    iui_rect_t r = iui_layout_next(ctx, NULL);
     ASSERT_NEAR(r.width, 0.0f, 0.001f);
     ASSERT_NEAR(r.height, 0.0f, 0.001f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -185,8 +195,12 @@ static void test_grid_reports_width_requirement(void)
     iui_begin_window(ctx, "Grid", 0, 0, 200, 200, IUI_WINDOW_AUTO_SIZE);
 
     /* 4 cols x 60px + 3 gaps x 5px = 255px required */
-    iui_grid_begin(ctx, 4, 60.0f, 30.0f, 5.0f);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 4,
+                                                .cell_w = 60.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_end(ctx);
 
     /* Check that content width was reported */
     float expected = 4.0f * 60.0f + 3.0f * 5.0f; /* 255 */
@@ -241,9 +255,13 @@ static void test_grid_restores_layout(void)
     ASSERT_TRUE(row_h_before > 0);
 
     /* Grid with different cell dimensions should NOT clobber parent state */
-    iui_grid_begin(ctx, 2, 80.0f, 40.0f, 4.0f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 80.0f,
+                                                .cell_h = 40.0f,
+                                                .pad = 4.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
     /* After grid: x and width should be restored, y should advance past grid */
     iui_rect_t after = iui_get_layout_rect(ctx);

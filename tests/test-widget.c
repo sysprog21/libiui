@@ -22,8 +22,9 @@ static void test_slider_min_equals_max(void)
      * drawn for it.
      */
     reset_counters();
-    float value = iui_slider(
-        ctx, 42.0f, 50.0f, 50.0f, 1.0f,
+    float value = 42.0f;
+    iui_slider(
+        ctx, &value, 50.0f, 50.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 42.0f);
     ASSERT_EQ(g_draw_box_calls, 0);
@@ -71,11 +72,12 @@ static void test_slider_min_greater_than_max(void)
      * outside both bounds, instead of being clamped against them.
      */
     reset_counters();
-    float value = iui_slider(
-        ctx, 50.0f, 100.0f, 0.0f, 1.0f,
+    float value = 50.0f;
+    iui_slider(
+        ctx, &value, 100.0f, 0.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 50.0f);
-    value = iui_slider(ctx, -7.5f, 100.0f, 0.0f, 1.0f, NULL);
+    value = test_slider_value(ctx, -7.5f, 100.0f, 0.0f, 1.0f, NULL);
     ASSERT_EQ(value, -7.5f);
     ASSERT_EQ(g_draw_box_calls, 0);
 
@@ -99,12 +101,13 @@ static void test_slider_step_larger_than_range(void)
     /* With no interaction, a step wider than the range snaps the value to the
      * nearest step multiple (0) and keeps it inside [min, max].
      */
-    float value = iui_slider(
-        ctx, 5.0f, 0.0f, 10.0f, 100.0f,
+    float value = 5.0f;
+    iui_slider(
+        ctx, &value, 0.0f, 10.0f, 100.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 0.0f);
     iui_newline(ctx);
-    value = iui_slider(ctx, 60.0f, 0.0f, 10.0f, 100.0f, NULL);
+    value = test_slider_value(ctx, 60.0f, 0.0f, 10.0f, 100.0f, NULL);
     ASSERT_EQ(value, 0.0f);
 
     iui_end_window(ctx);
@@ -123,17 +126,19 @@ static void test_slider_returns_untouched_value(void)
     test_mouse_pos(ctx, 1000.f, 1000.f);
 
     /* Continuous values round-trip through the thumb position */
-    ASSERT_NEAR(iui_slider(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f, 1e-3);
+    ASSERT_NEAR(test_slider_value(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f,
+                1e-3);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 30.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    ASSERT_EQ(test_slider_value(ctx, 30.f, 0.f, 100.f, 10.f, NULL), 30.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 33.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    ASSERT_EQ(test_slider_value(ctx, 33.f, 0.f, 100.f, 10.f, NULL), 30.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 150.f, 0.f, 100.f, 0.f, NULL), 100.f);
+    ASSERT_EQ(test_slider_value(ctx, 150.f, 0.f, 100.f, 0.f, NULL), 100.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, -5.f, 0.f, 100.f, 0.f, NULL), 0.f);
+    ASSERT_EQ(test_slider_value(ctx, -5.f, 0.f, 100.f, 0.f, NULL), 0.f);
     iui_newline(ctx);
-    ASSERT_NEAR(iui_slider(ctx, 0.25f, 0.f, 1.f, 0.f, NULL), 0.25f, 1e-5);
+    ASSERT_NEAR(test_slider_value(ctx, 0.25f, 0.f, 1.f, 0.f, NULL), 0.25f,
+                1e-5);
 
     END_TEST_WINDOW();
 }
@@ -144,9 +149,9 @@ static void test_slider_step_anchored_at_min(void)
     BEGIN_TEST_WINDOW(slider_step_anchored_at_min);
     test_mouse_pos(ctx, 1000.f, 1000.f);
 
-    ASSERT_EQ(iui_slider(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
+    ASSERT_EQ(test_slider_value(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 5.f, 3.f, 10.f, 2.f, NULL), 5.f);
+    ASSERT_EQ(test_slider_value(ctx, 5.f, 3.f, 10.f, 2.f, NULL), 5.f);
 
     END_TEST_WINDOW();
 }
@@ -296,8 +301,8 @@ static void test_widgets_outside_window(void)
     iui_radio(ctx, "Radio", &r, 0);
 
     static float v = 0.0f;
-    v = iui_slider(
-        ctx, v, 0.0f, 100.0f, 1.0f,
+    iui_slider(
+        ctx, &v, 0.0f, 100.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Slider", .value_format = "%.0f"});
 
     iui_button(ctx, &(iui_button_options) {.label = "Button",
@@ -311,18 +316,23 @@ static void test_widgets_outside_window(void)
     static uint32_t sel = 0;
     iui_segmented(ctx, entries, 2, &sel);
 
-    iui_grid_begin(ctx, 2, 50.0f, 30.0f, 5.0f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
-    iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 2, .cross = 30.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx,
+                     &(iui_layout_opts_t) {.child_count = 2, .cross = 30.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
-    iui_box_begin(ctx, &(iui_box_config_t) {
-                           .child_count = 2, .cross = 30.0f, .gap = 4.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                              .child_count = 2, .cross = 30.0f, .gap = 4.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
     iui_end_frame(ctx);
 
@@ -341,17 +351,18 @@ static void test_widgets_null_context(void)
     bool flag = false;
     int choice = 0;
 
-    ASSERT_NEAR(iui_slider(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f, 0.001f);
-    ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL));
+    ASSERT_NEAR(test_slider_value(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f,
+                0.001f);
+    ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL).changed);
     ASSERT_FALSE(
         iui_button(NULL, &(iui_button_options) {.label = "B",
                                                 .alignment = IUI_ALIGN_LEFT,
                                                 .style = IUI_BUTTON_FILLED}));
     iui_progress_linear(NULL, 1.f, 2.f, false);
     iui_progress_circular(NULL, 1.f, 2.f, 24.f, false);
-    ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL));
-    ASSERT_FALSE(iui_checkbox(NULL, "C", &flag));
-    ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1));
+    ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL).changed);
+    ASSERT_FALSE(iui_checkbox(NULL, "C", &flag).changed);
+    ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1).activated);
     iui_text(NULL, IUI_ALIGN_LEFT, "t");
     iui_text_styled(NULL, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "t");
     iui_divider(NULL);
@@ -609,9 +620,9 @@ static void test_toggles_null_state(void)
             test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         float y = ctx->layout.y;
-        ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL));
-        ASSERT_FALSE(iui_checkbox(ctx, "C", NULL));
-        ASSERT_FALSE(iui_radio(ctx, "R", NULL, 1));
+        ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL).changed);
+        ASSERT_FALSE(iui_checkbox(ctx, "C", NULL).changed);
+        ASSERT_FALSE(iui_radio(ctx, "R", NULL, 1).activated);
         ASSERT_EQ(ctx->layout.y, y);
         iui_end_window(ctx);
         iui_end_frame(ctx);

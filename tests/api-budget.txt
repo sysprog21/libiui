@@ -13,7 +13,8 @@
 #   111  navigation: rail, bar, drawer, bottom app bar
 #   107  buttons: styled, icon, FAB and extended FAB folded into iui_button
 #   105  accessibility notifications folded into iui_a11y_notify
+#    98  box, grid and table folded into iui_layout_begin/_next/_end
 #
 # The budget keeps a little room above the count for the functions that the
 # renderer extension and the memory statistics add.
-budget 110
+budget 103

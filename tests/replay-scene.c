@@ -97,9 +97,9 @@ void replay_scene_frame(iui_context *ui,
         iui_newline(ui);
         open = iui_button(ui, &(iui_button_options) {.label = "Open"});
         iui_newline(ui);
-        chk = iui_checkbox(ui, "Agree", &S.checked);
-        wifi = iui_switch(ui, "Wi-Fi", &S.wifi, NULL, NULL);
-        S.slider = iui_slider(ui, S.slider, 0.f, 100.f, 0.5f, NULL);
+        chk = iui_checkbox(ui, "Agree", &S.checked).changed;
+        wifi = iui_switch(ui, "Wi-Fi", &S.wifi, NULL, NULL).changed;
+        iui_slider(ui, &S.slider, 0.f, 100.f, 0.5f, NULL);
         field = iui_textfield(ui, S.text, sizeof(S.text), &S.edit,
                               &(iui_textfield_options) {.placeholder = "Name"});
 

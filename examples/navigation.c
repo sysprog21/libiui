@@ -222,7 +222,8 @@ static void navigation_draw(const demo_env_t *env)
         /* Modal toggle */
         static bool drawer_modal = true;
         if (iui_switch(ui, "Modal (click outside to close)", &drawer_modal,
-                       NULL, NULL)) {
+                       NULL, NULL)
+                .changed) {
             drawer_state.modal = drawer_modal;
         }
         iui_newline(ui);

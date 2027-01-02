@@ -135,49 +135,53 @@ static void font_editor_draw(const demo_env_t *env)
     demo_window_begin(env, &demo_font_editor);
 
     /* Row 1: Prev/Next + character info */
-    iui_grid_begin(ui, 3, 50.f, 24, 4.f);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 3,
+                                               .cell_w = 50.f,
+                                               .cell_h = 24,
+                                               .pad = 4.f});
     if (iui_button(ui, &(iui_button_options) {.label = "Prev",
                                               .alignment = IUI_ALIGN_CENTER})) {
         st.selected_char--;
         if (st.selected_char < 0x20)
             st.selected_char = 0x7E;
     }
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     if (iui_button(ui, &(iui_button_options) {.label = "Next",
                                               .alignment = IUI_ALIGN_CENTER})) {
         st.selected_char++;
         if (st.selected_char > 0x7E)
             st.selected_char = 0x20;
     }
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                     "'%c' 0x%02X L:%d R:%d",
                     st.selected_char >= 32 && st.selected_char <= 126
                         ? (char) st.selected_char
                         : '?',
                     st.selected_char, st.glyph.left, st.glyph.right);
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     /* Row 2: ASCII character grid */
     fe_draw_char_grid(ui, &st);
 
     /* Row 3: Zoom slider */
-    st.zoom = iui_slider(
-        ui, st.zoom, 2.0f, 12.0f, 0.5f,
+    iui_slider(
+        ui, &st.zoom, 2.0f, 12.0f, 0.5f,
         &(iui_slider_options) {.start_text = "Zoom", .value_format = "%.1f"});
 
     /* Row 4: Canvas -- dominant element, fills remaining space */
     float canvas_h = 280.0f;
-    if (iui_box_begin(
-            ui, &(iui_box_config_t) {.child_count = 1, .cross = canvas_h})) {
-        st.canvas_rect = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = canvas_h})) {
+        st.canvas_rect = iui_layout_next(ui, NULL);
 
         iui_push_clip(ui, st.canvas_rect);
         fe_draw_canvas_bg(ui, &st);
         fe_draw_glyph_path(ui, &st);
         fe_draw_control_points(ui, &st);
         iui_pop_clip(ui);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
     /* Handle mouse and keyboard interaction */

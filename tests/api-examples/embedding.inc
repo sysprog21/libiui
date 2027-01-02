@@ -83,7 +83,8 @@ static iui_rect_t flush_region(iui_context *ctx,
 }
 /* end */
 
-static void api_example_embedding(void)
+/* Returns true when the last frame drew its text and the flush region has ink */
+static bool api_example_embedding(void)
 {
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
@@ -96,10 +97,16 @@ static void api_example_embedding(void)
                      .text_width = host_text_width},
     };
     iui_context *ctx = iui_init(&config);
+    if (!ctx) {
+        free(buffer);
+        return false;
+    }
     iui_ink_bounds_enable(ctx, true);
     iui_rect_t history[DISPLAY_PAGES] = {{0}};
     unsigned flushed = 0;
     float last_width = 0.f;
+    host_watch = "Frame 3";
+    host_watch_hits = 0;
     for (int frame = 0; frame < 4; frame++) {
         host_on_key_down(ctx, IUI_KEY_TAB, false);
         host_on_key_down(ctx, (int) ' ', false); /* printable: ignored here */
@@ -113,6 +120,8 @@ static void api_example_embedding(void)
         iui_rect_t region = flush_region(ctx, history, &flushed);
         last_width = region.width;
     }
-    (void) last_width;
+    host_watch = NULL;
     free(buffer);
+    /* the last frame's text reached the renderer and the flush covers ink */
+    return host_watch_hits == 1 && last_width > 0.f;
 }

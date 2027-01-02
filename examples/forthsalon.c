@@ -228,9 +228,9 @@ static void forthsalon_draw(const demo_env_t *env)
 
     /* Canvas render area */
     float avail_h = iui_get_remaining_height(ui);
-    if (iui_box_begin(
-            ui, &(iui_box_config_t) {.child_count = 1, .cross = avail_h})) {
-        iui_rect_t area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = avail_h})) {
+        iui_rect_t area = iui_layout_next(ui, NULL);
 
         int cw = fs->program.canvas_w;
         int ch = fs->program.canvas_h;
@@ -240,7 +240,7 @@ static void forthsalon_draw(const demo_env_t *env)
             ch = FS_CANVAS_H;
 
         fs_render_canvas(port, fs->canvas, cw, ch, area);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
     demo_window_end(env);

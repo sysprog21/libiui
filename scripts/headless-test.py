@@ -216,7 +216,7 @@ static iui_edit_state cur = {0};""",
         state_vars="static float val = 0.0f;",
         code="""/* Slider without label to avoid newline offset */
         iui_slider_options opts = {.value_format = "%.0f"};
-        val = iui_slider(ctx, val, 0, 100, 1, &opts);""",
+        iui_slider(ctx, &val, 0, 100, 1, &opts);""",
         inject_code="""
         if (frame == 1) {
             /* Click at ~50% of slider track (x=200) at track center (y=57)
@@ -783,8 +783,7 @@ int main(int argc, char **argv) {
         iui_newline(ctx);
 
         static float slider_value = 25.f;
-        slider_value = iui_slider(ctx, slider_value, 0.f, 100.f, 1.f,
-            &(iui_slider_options){.value_format = "%.0f"});
+        iui_slider(ctx, &slider_value, 0.f, 100.f, 1.f, &(iui_slider_options){.value_format = "%.0f"});
 
         static int tab_index = 0;
         static const char *tab_labels[] = {"One", "Two", "Three"};

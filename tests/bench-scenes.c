@@ -118,9 +118,8 @@ static void scene_form(iui_context *ctx, unsigned frame)
         "Exposure bias", "Gamma curve", "Highlights", "Shadows",
     };
     for (int i = 0; i < 8; i++)
-        sliders[i] =
-            iui_slider(ctx, sliders[i], 0.f, 1.f, 0.01f,
-                       &(iui_slider_options) {.start_text = slider_labels[i]});
+        iui_slider(ctx, &sliders[i], 0.f, 1.f, 0.01f,
+                   &(iui_slider_options) {.start_text = slider_labels[i]});
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Processing Options");
     iui_newline(ctx);
@@ -280,10 +279,11 @@ static void scene_live(iui_context *ctx, unsigned frame)
     iui_text(ctx, IUI_ALIGN_LEFT, "Controls");
     iui_newline(ctx);
     iui_divider(ctx);
-    for (int i = 0; i < 4; i++)
-        iui_slider(ctx, live_value(8 + i, frame, i < sliders_changing), 0.f,
-                   1.f, 0.f,
+    for (int i = 0; i < 4; i++) {
+        float live = live_value(8 + i, frame, i < sliders_changing);
+        iui_slider(ctx, &live, 0.f, 1.f, 0.f,
                    &(iui_slider_options) {.start_text = g_live_labels[i]});
+    }
     static const char *switch_labels[] = {"Wi-Fi", "Bluetooth", "Location",
                                           "Sync"};
     for (int i = 0; i < 4; i++)

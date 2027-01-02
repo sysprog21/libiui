@@ -2,18 +2,20 @@
 
 /* Segmented control */
 
-void iui_segmented(iui_context *ctx,
-                   const char *const *entries,
-                   uint32_t num_entries,
-                   uint32_t *selected)
+iui_value_result iui_segmented(iui_context *ctx,
+                               const char *const *entries,
+                               uint32_t num_entries,
+                               uint32_t *selected)
 {
+    iui_value_result result = {0};
+
     /* Safety: validate all pointers and MD3 segment count (2-5) */
     if (!ctx || !ctx->current_window || !entries || !selected ||
         num_entries < IUI_SEGMENTED_MIN_SEGMENTS)
-        return;
+        return result;
     if (num_entries > IUI_SEGMENTED_MAX_SEGMENTS) {
         iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_SEGMENTS);
-        return;
+        return result;
     }
 
     /* MD3 fixes the pill at 40dp; hit areas grow to the 48dp touch target
@@ -41,8 +43,10 @@ void iui_segmented(iui_context *ctx,
     iui_require_content_width(ctx, max_segment_width * (float) num_entries);
 
     /* Clamp selected to valid range */
-    if (*selected >= num_entries)
+    if (*selected >= num_entries) {
         *selected = 0;
+        result.changed = true; /* the caller's value was out of range */
+    }
 
     /* MD3: Draw unified pill background (visible container for all segments) */
     iui_emit_box(
@@ -97,6 +101,7 @@ void iui_segmented(iui_context *ctx,
         }
 
         /* Handle selection change */
+        result.activated |= seg_state == IUI_STATE_PRESSED;
         if (seg_state == IUI_STATE_PRESSED && !is_selected) {
             ctx->animation = (iui_animation) {
                 .value_key0 = seg_x_start + seg_width * (*selected),
@@ -105,6 +110,7 @@ void iui_segmented(iui_context *ctx,
             };
             *selected = i;
             is_selected = true;
+            result.changed = result.committed = true;
         }
 
         /* Text colors: selected uses on_secondary_container, unselected uses
@@ -142,6 +148,7 @@ void iui_segmented(iui_context *ctx,
 
     /* Advance layout */
     ctx->layout.y += seg_height + ctx->padding;
+    return result;
 }
 
 /* Sliders */
@@ -249,6 +256,19 @@ static float slider_value_at(iui_rect_t track,
     if (step > 0.f)
         value = min + roundf((value - min) / step) * step;
     return clamp_float(min, max, value);
+}
+
+/* True if @a and @b differ by more than a hundredth of a pixel on a track of
+ * @track_w, the rounding of mapping a value to a thumb position and back, so an
+ * idle slider reports no change
+ */
+static bool slider_differs(float a,
+                           float b,
+                           float min,
+                           float max,
+                           float track_w)
+{
+    return fabsf(a - b) > (max - min) / fmaxf(track_w, 1.f) * 0.01f;
 }
 
 /* Inactive track, then the active part from @from_x to @to_x over it */
@@ -363,15 +383,18 @@ static uint32_t slider_base_id(const iui_context *ctx, uint32_t kind)
  * Both drag and animation store masked IDs to prevent hash collisions when
  * slider_id naturally has bit 31 set (~50% of hashes).
  */
-float iui_slider(iui_context *ctx,
-                 float value,
-                 float min,
-                 float max,
-                 float step,
-                 const iui_slider_options *options)
+iui_value_result iui_slider(iui_context *ctx,
+                            float *value_ptr,
+                            float min,
+                            float max,
+                            float step,
+                            const iui_slider_options *options)
 {
-    if (!ctx || !ctx->current_window || max <= min)
-        return value;
+    iui_value_result result = {0};
+    if (!ctx || !ctx->current_window || !value_ptr || max <= min)
+        return result;
+    const float orig = *value_ptr;
+    float value = orig;
 
     /* ID from the layout position, masked to 31 bits for the drag/animation
      * encoding above (iui_slider_masked_id also avoids a zero ID).
@@ -383,6 +406,9 @@ float iui_slider(iui_context *ctx,
     value = clamp_float(min, max, value);
 
     bool disabled = options && options->disabled;
+    /* A slider disabled in the middle of a drag or animation lets go of it */
+    if (disabled && (ctx->slider.active_id & IUI_SLIDER_ID_MASK) == slider_id)
+        ctx->slider.active_id = 0;
     slider_colors colors = slider_resolve_colors(ctx, options, disabled);
     slider_draw_labels(ctx, options, disabled);
 
@@ -409,6 +435,7 @@ float iui_slider(iui_context *ctx,
             ctx->slider.active_id = slider_id;
             ctx->slider.drag_offset = iui_hit_pos(ctx).x - thumb_x;
             is_dragging = true;
+            result.activated = true;
         } else if (track_state == IUI_STATE_PRESSED && !is_dragging) {
             /* Click on track: animate thumb to click position */
             ctx->slider.anim_start_x = thumb_x;
@@ -416,6 +443,7 @@ float iui_slider(iui_context *ctx,
                 clamp_float(track_rect.x, track_end, iui_hit_pos(ctx).x);
             ctx->slider.anim_t = 0.f;
             ctx->slider.active_id = slider_id | IUI_SLIDER_ANIM_FLAG;
+            result.activated = true;
         }
 
         /* Advance this slider's track-click animation */
@@ -424,6 +452,7 @@ float iui_slider(iui_context *ctx,
             if (ctx->slider.anim_t >= 1.f) {
                 ctx->slider.anim_t = 1.f;
                 ctx->slider.active_id = 0;
+                result.committed = true; /* the thumb has arrived */
             }
             thumb_x =
                 lerp_float(ctx->slider.anim_start_x, ctx->slider.anim_target_x,
@@ -436,6 +465,7 @@ float iui_slider(iui_context *ctx,
         } else if (is_dragging) {
             ctx->slider.active_id = 0;
             is_dragging = false;
+            result.committed = true; /* released, wherever the pointer is */
         }
     }
 
@@ -462,7 +492,12 @@ float iui_slider(iui_context *ctx,
 
     slider_draw_thumb(ctx, thumb_x, center_y, half_size, colors.handle);
     iui_newline(ctx);
-    return value;
+
+    if (!disabled && slider_differs(value, orig, min, max, track_rect.width)) {
+        *value_ptr = value;
+        result.changed = true;
+    }
+    return result;
 }
 
 /* Range Slider - two-thumb variant for selecting a value range */
@@ -489,15 +524,17 @@ static bool range_slider_pick_high(float mouse_x,
     return mouse_x >= high_x;
 }
 
-bool iui_range_slider(iui_context *ctx,
-                      iui_range_slider_state *state,
-                      float min,
-                      float max,
-                      float step,
-                      const iui_slider_options *options)
+iui_value_result iui_range_slider(iui_context *ctx,
+                                  iui_range_slider_state *state,
+                                  float min,
+                                  float max,
+                                  float step,
+                                  const iui_slider_options *options)
 {
+    iui_value_result result = {0};
     if (!ctx || !ctx->current_window || !state || max <= min)
-        return false;
+        return result;
+    const float in_low = state->value_low, in_high = state->value_high;
 
     /* Clamp inputs and enforce low <= high */
     float low = clamp_float(min, max, state->value_low);
@@ -507,7 +544,6 @@ bool iui_range_slider(iui_context *ctx,
         low = high;
         high = tmp;
     }
-    float orig_low = low, orig_high = high;
 
     bool disabled = options && options->disabled;
     slider_colors colors = slider_resolve_colors(ctx, options, disabled);
@@ -524,6 +560,11 @@ bool iui_range_slider(iui_context *ctx,
     uint32_t id_high = iui_slider_masked_id(base_id ^ 0x12345678u);
     iui_register_slider(ctx, id_low);
     iui_register_slider(ctx, id_high);
+
+    /* A range slider disabled in the middle of a drag lets go of it */
+    if (disabled &&
+        (ctx->slider.active_id == id_low || ctx->slider.active_id == id_high))
+        ctx->slider.active_id = 0;
 
     bool dragging_low = slider_is_dragging(ctx, id_low);
     bool dragging_high = slider_is_dragging(ctx, id_high);
@@ -549,6 +590,7 @@ bool iui_range_slider(iui_context *ctx,
                 high_pressed = false;
         }
 
+        result.activated = low_pressed || high_pressed;
         if (low_pressed) {
             ctx->slider.active_id = id_low;
             ctx->slider.drag_offset = iui_hit_pos(ctx).x - low_x;
@@ -570,6 +612,7 @@ bool iui_range_slider(iui_context *ctx,
         if ((dragging_low || dragging_high) && !held) {
             ctx->slider.active_id = 0;
             dragging_low = dragging_high = false;
+            result.committed = true; /* released, wherever the pointer is */
         }
     }
 
@@ -612,9 +655,16 @@ bool iui_range_slider(iui_context *ctx,
     iui_md3_track(ctx, IUI_MD3_COMP_SLIDER, touch_low, touch_low.height * 0.5f);
     iui_newline(ctx);
 
-    state->value_low = low;
-    state->value_high = high;
-    return (low != orig_low) || (high != orig_high);
+    /* Like iui_slider(), write back only a value that moved */
+    result.changed =
+        !disabled &&
+        (slider_differs(low, in_low, min, max, track_rect.width) ||
+         slider_differs(high, in_high, min, max, track_rect.width));
+    if (result.changed) {
+        state->value_low = low;
+        state->value_high = high;
+    }
+    return result;
 }
 
 /* Buttons */

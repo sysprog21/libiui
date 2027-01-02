@@ -31,9 +31,9 @@ static void motion_draw(const demo_env_t *env)
     float eased = iui_ease(t, (enum iui_easing) easing_sel);
     iui_newline(ui);
 
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 50.f})) {
-        iui_rect_t track_area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 50.f})) {
+        iui_rect_t track_area = iui_layout_next(ui, NULL);
 
         float track_y = track_area.y + track_area.height * 0.5f;
         float track_left = track_area.x + 24.f;
@@ -54,12 +54,12 @@ static void motion_draw(const demo_env_t *env)
 
         iui_draw_circle(ui, track_left, track_y, 4.f, theme->outline, 0, 0);
         iui_draw_circle(ui, track_right, track_y, 4.f, theme->outline, 0, 0);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 160.f})) {
-        iui_rect_t graph_area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 160.f})) {
+        iui_rect_t graph_area = iui_layout_next(ui, NULL);
 
         float gx = graph_area.x + 20.f;
         float gy = graph_area.y + graph_area.height - 20.f;
@@ -90,37 +90,39 @@ static void motion_draw(const demo_env_t *env)
         float dot_x = gx + t * gw;
         float dot_y = gy - eased * gh;
         iui_draw_circle(ui, dot_x, dot_y, 6.f, theme->tertiary, 0, 0);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
-    if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
-        iui_box_next(ui);
+    if (iui_layout_begin(ui,
+                         &(iui_layout_opts_t) {.child_count = 2, .gap = 8})) {
+        iui_layout_next(ui, NULL);
         iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "t = %.2f",
                         t);
-        iui_box_next(ui);
+        iui_layout_next(ui, NULL);
         iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "y = %.2f",
                         eased);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
     iui_newline(ui);
 
-    if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
-        iui_box_next(ui);
+    if (iui_layout_begin(ui,
+                         &(iui_layout_opts_t) {.child_count = 2, .gap = 8})) {
+        iui_layout_next(ui, NULL);
         if (iui_button(
                 ui, &(iui_button_options) {.label = playing ? "Pause" : "Play",
                                            .alignment = IUI_ALIGN_CENTER,
                                            .style = IUI_BUTTON_FILLED})) {
             playing = !playing;
         }
-        iui_box_next(ui);
+        iui_layout_next(ui, NULL);
         if (iui_button(ui,
                        &(iui_button_options) {.label = "Reset",
                                               .alignment = IUI_ALIGN_CENTER,
                                               .style = IUI_BUTTON_OUTLINED})) {
             motion_timer = 0.f;
         }
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
     demo_window_end(env);

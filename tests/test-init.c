@@ -219,17 +219,18 @@ static void test_box_children_limit(void)
     iui_begin_window(ctx, "Test", 0, 0, 800, 600, 0);
 
     /* child_count > IUI_MAX_BOX_CHILDREN should be rejected */
-    ASSERT_FALSE(iui_box_begin(
-        ctx, &(iui_box_config_t) {.child_count = 32, .cross = 30.0f}));
+    ASSERT_FALSE(iui_layout_begin(
+        ctx, &(iui_layout_opts_t) {.child_count = 32, .cross = 30.0f}));
     ASSERT_EQ(ctx->box_depth, 0);
 
     /* Valid count should work */
-    iui_box_begin(ctx, &(iui_box_config_t) {.child_count = IUI_MAX_BOX_CHILDREN,
-                                            .cross = 30.0f,
-                                            .gap = 4.0f});
+    iui_layout_begin(
+        ctx,
+        &(iui_layout_opts_t) {
+            .child_count = IUI_MAX_BOX_CHILDREN, .cross = 30.0f, .gap = 4.0f});
     for (int i = 0; i < IUI_MAX_BOX_CHILDREN; i++)
-        iui_box_next(ctx);
-    iui_box_end(ctx);
+        iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -279,8 +280,8 @@ static void test_slider_format_overflow(void)
     long_fmt[sizeof(long_fmt) - 1] = '\0';
 
     float value = 50.0f;
-    value = iui_slider(
-        ctx, value, 0.0f, 100.0f, 1.0f,
+    iui_slider(
+        ctx, &value, 0.0f, 100.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = long_fmt});
     ASSERT_NEAR(value, 50.0f, 0.001f);
 

@@ -79,21 +79,21 @@ float demo_panel_height(void)
 static void draw_menu_bar(iui_context *ui)
 {
     iui_sizing_t menu_sizes[] = {IUI_FIXED(60), IUI_FIXED(60)};
-    if (!iui_box_begin(ui,
-                       &(iui_box_config_t) {
-                           .child_count = 2, .sizes = menu_sizes, .gap = 4}))
+    if (!iui_layout_begin(ui,
+                          &(iui_layout_opts_t) {
+                              .child_count = 2, .sizes = menu_sizes, .gap = 4}))
         return;
-    iui_rect_t file_slot = iui_box_next(ui);
+    iui_rect_t file_slot = iui_layout_next(ui, NULL);
     if (iui_button(ui, &(iui_button_options) {.label = "File",
                                               .alignment = IUI_ALIGN_CENTER,
                                               .style = IUI_BUTTON_TEXT}))
         overlay_open_menu(true, file_slot.x, file_slot.y + file_slot.height);
-    iui_rect_t edit_slot = iui_box_next(ui);
+    iui_rect_t edit_slot = iui_layout_next(ui, NULL);
     if (iui_button(ui, &(iui_button_options) {.label = "Edit",
                                               .alignment = IUI_ALIGN_CENTER,
                                               .style = IUI_BUTTON_TEXT}))
         overlay_open_menu(false, edit_slot.x, edit_slot.y + edit_slot.height);
-    iui_box_end(ui);
+    iui_layout_end(ui);
 }
 #endif
 
@@ -102,35 +102,46 @@ static void draw_toggles(iui_context *ui, bool *dark)
 {
     const float pad = PANEL_TOGGLE_GRID_PAD;
     const float cell_w = (iui_get_layout_rect(ui).width - pad) * 0.5f;
-    iui_grid_begin(ui, 2, cell_w, PANEL_TOGGLE_CELL_HEIGHT, pad);
+    iui_layout_begin(ui,
+                     &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                           .cols = 2,
+                                           .cell_w = cell_w,
+                                           .cell_h = PANEL_TOGGLE_CELL_HEIGHT,
+                                           .pad = pad});
     for (size_t i = 0; i < demo_count(); i++) {
         const demo_t *demo = demo_at(i);
         bool *flag = demo_shown(i);
         if (iui_switch(ui, demo->label ? demo->label : demo->title, flag, NULL,
-                       NULL) &&
+                       NULL)
+                .changed &&
             *flag)
             demo_show_only(i);
-        iui_grid_next(ui);
+        iui_layout_next(ui, NULL);
     }
-    if (iui_switch(ui, "Dark mode", dark, NULL, NULL))
+    if (iui_switch(ui, "Dark mode", dark, NULL, NULL).changed)
         iui_set_theme(ui, *dark ? iui_theme_dark() : iui_theme_light());
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 }
 
 static void draw_actions(iui_context *ui)
 {
     const float pad = PANEL_ACTION_GRID_PAD;
     const float cell_w = (iui_get_layout_rect(ui).width - pad) * 0.5f;
-    iui_grid_begin(ui, 2, cell_w, PANEL_ACTION_CELL_HEIGHT, pad);
+    iui_layout_begin(ui,
+                     &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                           .cols = 2,
+                                           .cell_w = cell_w,
+                                           .cell_h = PANEL_ACTION_CELL_HEIGHT,
+                                           .pad = pad});
     for (int i = 0; i < ACTION_COUNT; i++) {
         if (i > 0)
-            iui_grid_next(ui);
+            iui_layout_next(ui, NULL);
         if (iui_button(ui, &(iui_button_options) {.label = actions[i].label,
                                                   .alignment = IUI_ALIGN_CENTER,
                                                   .style = actions[i].style}))
             actions[i].run();
     }
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 }
 
 void panel_draw(const demo_env_t *env, bool *dark, float fps)

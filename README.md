@@ -149,23 +149,23 @@ void frame(float dt)
             {.type = IUI_SIZE_FIXED, .value = 120.f},
             {.type = IUI_SIZE_GROW, .value = 1.f},
         };
-        iui_box_begin(ctx, &(iui_box_config_t) {
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {
             .child_count = 2,
             .sizes = sizes,
             .gap = 8.f,
         });
 
-        iui_box_next(ctx);
+        iui_layout_next(ctx, NULL);
         iui_button(ctx, &(iui_button_options) {.label = "General", .alignment = IUI_ALIGN_LEFT});
-        iui_box_next(ctx);
+        iui_layout_next(ctx, NULL);
         static bool enabled = true;
         iui_checkbox(ctx, "Enable feature", &enabled);
 
         static float volume = 50.f;
-        volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
-                            &(iui_slider_options) {.start_text = "Volume"});
+        iui_slider(ctx, &volume, 0.f, 100.f, 1.f,
+                   &(iui_slider_options) {.start_text = "Volume"});
 
-        iui_box_end(ctx);
+        iui_layout_end(ctx);
         iui_end_window(ctx);
     }
     iui_end_frame(ctx);
@@ -218,21 +218,21 @@ iui_button(ctx, &(iui_button_options) {.label = "Second", .alignment = IUI_ALIGN
 
 /* Box: one grow share, a fixed 100px slot, two grow shares */
 const iui_sizing_t sizes[] = {IUI_GROW(1), IUI_FIXED(100), IUI_GROW(2)};
-iui_box_begin(ctx, &(iui_box_config_t) {
+iui_layout_begin(ctx, &(iui_layout_opts_t) {
     .direction = IUI_DIR_ROW, .child_count = 3, .sizes = sizes, .gap = 4,
 });
-iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "1/3", .alignment = IUI_ALIGN_LEFT});
-iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "100px", .alignment = IUI_ALIGN_LEFT});
-iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "2/3", .alignment = IUI_ALIGN_LEFT});
-iui_box_end(ctx);
+iui_layout_next(ctx, NULL); iui_button(ctx, &(iui_button_options) {.label = "1/3", .alignment = IUI_ALIGN_LEFT});
+iui_layout_next(ctx, NULL); iui_button(ctx, &(iui_button_options) {.label = "100px", .alignment = IUI_ALIGN_LEFT});
+iui_layout_next(ctx, NULL); iui_button(ctx, &(iui_button_options) {.label = "2/3", .alignment = IUI_ALIGN_LEFT});
+iui_layout_end(ctx);
 
 /* Grid: 4 cols, 60x40 cells, 4px gap */
-iui_grid_begin(ctx, 4, 60, 40, 4);
+iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID, .cols = 4, .cell_w = 60, .cell_h = 40, .pad = 4});
 for (int i = 0; i < 12; i++) {
     iui_button(ctx, &(iui_button_options) {.label = labels[i], .alignment = IUI_ALIGN_CENTER});
-    iui_grid_next(ctx);
+    iui_layout_next(ctx, NULL);
 }
-iui_grid_end(ctx);
+iui_layout_end(ctx);
 ```
 
 ## Vector Graphics

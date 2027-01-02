@@ -31,9 +31,9 @@ static void vector_draw(const demo_env_t *env)
     const uint32_t COLOR_GRAY = 0xFF455A64;
     const uint32_t COLOR_WHITE = 0xFFFFFFFF;
 
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 220.f})) {
-        iui_rect_t area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 220.f})) {
+        iui_rect_t area = iui_layout_next(ui, NULL);
 
         /* Multi-ring progress indicator */
         float cx1 = area.x + 55.f;
@@ -187,7 +187,7 @@ static void vector_draw(const demo_env_t *env)
             prev_y = y;
         }
 
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
     demo_window_end(env);
 }

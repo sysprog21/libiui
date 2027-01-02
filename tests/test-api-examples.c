@@ -70,9 +70,9 @@ static void test_api_examples_run(void)
 static void test_api_examples_standalone(void)
 {
     TEST(api_examples_standalone);
-    api_example_frame();
-    api_example_lifecycle();
-    api_example_embedding();
+    ASSERT_TRUE(api_example_frame());
+    ASSERT_TRUE(api_example_lifecycle());
+    ASSERT_TRUE(api_example_embedding());
     PASS();
 }
 

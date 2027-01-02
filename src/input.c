@@ -585,16 +585,16 @@ static void radio_draw(iui_context *ctx,
     }
 }
 
-static bool toggle_base(iui_context *ctx,
-                        const char *label,
-                        iui_rect_t widget_rect,
-                        iui_rect_t hit_rect,
-                        float corner,
-                        void *value,
-                        int radio_value,
-                        bool is_radio,
-                        iui_toggle_draw_fn draw_fn,
-                        void *draw_user_data)
+static iui_value_result toggle_base(iui_context *ctx,
+                                    const char *label,
+                                    iui_rect_t widget_rect,
+                                    iui_rect_t hit_rect,
+                                    float corner,
+                                    void *value,
+                                    int radio_value,
+                                    bool is_radio,
+                                    iui_toggle_draw_fn draw_fn,
+                                    void *draw_user_data)
 {
     uint32_t widget_id = iui_widget_register(ctx, label, widget_rect);
     bool is_focused = iui_widget_is_focused(ctx, widget_id);
@@ -606,16 +606,19 @@ static bool toggle_base(iui_context *ctx,
         ctx->key_pressed = IUI_KEY_NONE;
     }
 
-    bool toggled = false;
+    iui_value_result result = {.activated = should_toggle};
     bool is_active = false;
 
     if (should_toggle) {
-        toggled = true;
         if (is_radio) {
+            /* Choosing the chosen button is an activation, not a change */
+            result.changed = *(int *) value != radio_value;
             *(int *) value = radio_value;
         } else {
+            result.changed = true;
             *(bool *) value = !(*(bool *) value);
         }
+        result.committed = result.changed; /* a click or key is one step */
     }
 
     if (is_radio) {
@@ -634,7 +637,7 @@ static bool toggle_base(iui_context *ctx,
     iui_internal_draw_text(ctx, text_x, text_y, label, ctx->colors.on_surface);
 
     iui_newline(ctx);
-    return toggled;
+    return result;
 }
 
 /* Switch Widget */
@@ -642,16 +645,15 @@ static bool toggle_base(iui_context *ctx,
 /* @on_icon: optional "check" glyph
  * @off_icon: optional "x" glyph
  */
-bool iui_switch(iui_context *ctx,
-                const char *label,
-                bool *value,
-                const char *on_icon,
-                const char *off_icon)
+iui_value_result iui_switch(iui_context *ctx,
+                            const char *label,
+                            bool *value,
+                            const char *on_icon,
+                            const char *off_icon)
 {
+    iui_value_result result = {0};
     if (!ctx || !ctx->current_window || !label || !value)
-        return false;
-
-    bool toggled = false;
+        return result;
 
     /* Calculate switch dimensions using MD3 proportions scaled to row
      *
@@ -707,7 +709,7 @@ bool iui_switch(iui_context *ctx,
 
     if (should_toggle) {
         *value = !(*value);
-        toggled = true;
+        result.activated = result.changed = result.committed = true;
         /* Animation setup for smooth transition */
         ctx->animation = (iui_animation) {
             .value_key0 = *value ? thumb_x_on : thumb_x_off,
@@ -786,16 +788,18 @@ bool iui_switch(iui_context *ctx,
     iui_md3_track(ctx, IUI_MD3_COMP_SWITCH, touch_rect, corner);
 
     iui_newline(ctx);
-    return toggled;
+    return result;
 }
 
 
 /* Checkbox and Radio Widgets */
 
-bool iui_checkbox(iui_context *ctx, const char *label, bool *checked)
+iui_value_result iui_checkbox(iui_context *ctx,
+                              const char *label,
+                              bool *checked)
 {
     if (!ctx || !ctx->current_window || !label || !checked)
-        return false;
+        return (iui_value_result) {0};
 
     float box_size = ctx->font_height;
     float corner = box_size * 0.15f;
@@ -820,13 +824,13 @@ bool iui_checkbox(iui_context *ctx, const char *label, bool *checked)
                        false, checkbox_draw, NULL);
 }
 
-bool iui_radio(iui_context *ctx,
-               const char *label,
-               int *group_value,
-               int button_value)
+iui_value_result iui_radio(iui_context *ctx,
+                           const char *label,
+                           int *group_value,
+                           int button_value)
 {
     if (!ctx || !ctx->current_window || !label || !group_value)
-        return false;
+        return (iui_value_result) {0};
 
     float circle_size = ctx->font_height;
     float corner = circle_size * 0.5f; /* Full circle */

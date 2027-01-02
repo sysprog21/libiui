@@ -1847,36 +1847,37 @@ static void test_table_layout(void)
     iui_rect_t row = iui_get_layout_rect(ctx);
     iui_table_state t;
     memset(&t, 0xff, sizeof(t));
-    iui_table_begin(ctx, &t, 3, (const float[]) {-1.f, 100.f, -2.f});
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                              .kind = IUI_LAYOUT_TABLE,
+                              .table = &t,
+                              .cols = 3,
+                              .widths = (const float[]) {-1.f, 100.f, -2.f},
+                              .header = true});
     ASSERT_EQ(t.cols, 3);
     float flex = (row.width - 100.f) / 3.f;
     ASSERT_NEAR(t.widths[0], flex, 0.001f);
     ASSERT_NEAR(t.widths[1], 100.f, 0.001f);
     ASSERT_NEAR(t.widths[2], flex * 2.f, 0.001f);
 
-    iui_table_header(ctx, &t, "Name");
-    iui_table_header(ctx, &t, "Age");
-    iui_table_header(ctx, &t, "Mail");
-    iui_table_header(ctx, &t, "Extra"); /* beyond the columns: ignored */
+    iui_layout_next(ctx, "Name");
+    iui_layout_next(ctx, "Age");
+    iui_layout_next(ctx, "Mail");
     for (int i = 0; i < 2; i++) {
-        iui_table_row_begin(ctx, &t);
-        iui_table_cell(ctx, &t, "row%d", i);
-        iui_table_cell(ctx, &t, "%d", 40 + i);
+        iui_layout_next(ctx, "row%d", i);
+        iui_layout_next(ctx, "%d", 40 + i);
         reset_counters();
-        iui_table_cell(ctx, &t, "%s@x", i ? "b" : "a");
-        /* Odd rows get a stripe behind each cell */
-        ASSERT_EQ(g_draw_box_calls, i);
-        iui_table_cell(ctx, &t, "ignored");
-        iui_table_row_end(ctx, &t);
+        iui_layout_next(ctx, "%s@x", i ? "b" : "a");
+        /* Odd rows get a stripe behind each cell, and the last cell of a row
+         * adds the divider below it
+         */
+        ASSERT_EQ(g_draw_box_calls, i + 1);
     }
-    iui_table_end(ctx, &t);
+    iui_layout_end(ctx);
 
     float pad = IUI_TABLE_CELL_PADDING;
     const test_text_entry *e = test_find_logged_text("Name");
     ASSERT_NOT_NULL(e);
     ASSERT_NEAR(e->x, row.x + pad, 0.001f);
-    ASSERT_NULL(test_find_logged_text("Extra"));
-    ASSERT_NULL(test_find_logged_text("ignored"));
     e = test_find_logged_text("Mail");
     ASSERT_NOT_NULL(e);
     ASSERT_NEAR(e->x, row.x + flex + 100.f + pad, 0.001f);
@@ -1893,27 +1894,45 @@ static void test_table_layout(void)
     ASSERT_NEAR(iui_get_layout_rect(ctx).y, end_y + ctx->padding, 0.001f);
 
     /* Zero widths share what fixed columns leave */
-    iui_table_begin(ctx, &t, 3, (const float[]) {0.f, 60.f, 0.f});
+    ASSERT_TRUE(iui_layout_begin(
+        ctx,
+        &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                              .table = &t,
+                              .cols = 3,
+                              .widths = (const float[]) {0.f, 60.f, 0.f}}));
     ASSERT_NEAR(t.widths[0], (row.width - 60.f) * 0.5f, 0.001f);
     ASSERT_NEAR(t.widths[2], (row.width - 60.f) * 0.5f, 0.001f);
 
-    /* Invalid arguments leave an empty table that draws nothing */
+    /* A row left partly filled still takes its height at the end */
+    float before_y = ctx->layout.y;
+    iui_layout_next(ctx, "lone");
+    iui_layout_end(ctx);
+    ASSERT_NEAR(ctx->layout.y, before_y + IUI_TABLE_ROW_HEIGHT + ctx->padding,
+                0.001f);
+
+    /* Invalid arguments open nothing, so there is nothing to end */
     int bad_cols[] = {0, -1, IUI_MAX_TABLE_COLS + 1};
-    for (int i = 0; i < 3; i++) {
-        iui_table_begin(ctx, &t, bad_cols[i], (const float[]) {1.f});
-        ASSERT_EQ(t.cols, 0);
-    }
-    iui_table_begin(ctx, &t, 2, NULL);
-    ASSERT_EQ(t.cols, 0);
+    for (int i = 0; i < 3; i++)
+        ASSERT_FALSE(iui_layout_begin(
+            ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                       .table = &t,
+                                       .cols = bad_cols[i],
+                                       .widths = (const float[]) {1.f}}));
+    ASSERT_FALSE(iui_layout_begin(
+        ctx,
+        &(iui_layout_opts_t) {
+            .kind = IUI_LAYOUT_TABLE, .table = &t, .cols = 2, .widths = NULL}));
+    ASSERT_FALSE(iui_layout_begin(
+        ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                   .table = NULL,
+                                   .cols = 2,
+                                   .widths = (const float[]) {1.f, 1.f}}));
     reset_counters();
-    iui_table_header(ctx, &t, "H");
-    iui_table_row_begin(ctx, &t);
-    iui_table_cell(ctx, &t, "C");
+    iui_layout_next(ctx, "H");
     ASSERT_EQ(g_draw_box_calls, 0);
     ASSERT_EQ(g_draw_text_calls, 0);
-    /* Its end leaves the layout alone instead of jumping to a stale row */
     float y = ctx->layout.y;
-    iui_table_end(ctx, &t);
+    iui_layout_end(ctx);
     ASSERT_NEAR(ctx->layout.y, y, 0.001f);
 
     END_TEST_WINDOW();

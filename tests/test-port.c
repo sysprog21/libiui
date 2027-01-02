@@ -1206,9 +1206,9 @@ static bool cb_frame_clean(const bench_scene_t *sc,
     iui_status_detail_t detail = iui_get_status_detail(buffered);
     if (st != iui_get_status(direct) || detail != iui_get_status_detail(direct))
         return false;
-    return st == IUI_OK || (sc->windows > IUI_MAX_WINDOWS &&
-                            st == IUI_ERR_CAPACITY &&
-                            detail == IUI_DETAIL_WINDOWS);
+    return st == IUI_OK ||
+           (sc->windows > IUI_MAX_WINDOWS && st == IUI_ERR_CAPACITY &&
+            detail == IUI_DETAIL_WINDOWS);
 }
 
 /* Every scene, vector text on the software rasterizer: the framebuffer of a

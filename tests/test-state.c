@@ -129,9 +129,13 @@ static void test_unclosed_layout_at_window_end(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_grid_begin(ctx, 2, 50.0f, 30.0f, 5.0f);
-    iui_box_begin(ctx, &(iui_box_config_t) {
-                           .child_count = 2, .cross = 30.0f, .gap = 4.0f});
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                              .child_count = 2, .cross = 30.0f, .gap = 4.0f});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -215,9 +219,10 @@ static void test_layout_contamination_between_windows(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
 
     iui_begin_window(ctx, "Window1", 0, 0, 200, 200, 0);
-    iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 3, .cross = 30.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx,
+                     &(iui_layout_opts_t) {.child_count = 3, .cross = 30.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
     iui_end_window(ctx);
 
     iui_begin_window(ctx, "Window2", 250, 0, 200, 200, 0);

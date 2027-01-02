@@ -6,8 +6,11 @@
  * and run by tests/test-api-examples.c, so it cannot drift from the API.
  */
 
-static void api_example_frame(void)
+/* Returns true when each of the 3 frames drew its label */
+static bool api_example_frame(void)
 {
+    host_watch = "Clicked";
+    host_watch_hits = 0;
     /* skeleton */
     /* 1. Init, once: the caller owns the buffer and frees it after the context */
     void *buffer = malloc(iui_min_memory_size());
@@ -23,7 +26,7 @@ static void api_example_frame(void)
     iui_context *ctx = iui_init(&config); /* NULL: iui_init_result() says why */
     if (!ctx) {
         free(buffer);
-        return;
+        return false;
     }
     int clicks = 0;
 
@@ -53,9 +56,12 @@ static void api_example_frame(void)
     }
     free(buffer);
     /* end */
+    host_watch = NULL;
+    return host_watch_hits == 3; /* a status that stops the loop draws fewer */
 }
 
-static void api_example_lifecycle(void)
+/* Returns true when the calls behaved as their comments say */
+static bool api_example_lifecycle(void)
 {
     void *buffer = malloc(iui_min_memory_size());
     iui_config_t config = {
@@ -81,7 +87,7 @@ static void api_example_lifecycle(void)
     /* end */
     if (!ctx) {
         free(buffer);
-        return;
+        return false;
     }
 
     /* example: iui_set_renderer_ext */
@@ -91,13 +97,14 @@ static void api_example_lifecycle(void)
     iui_renderer_ext_t ext = {.size = sizeof(ext),
                               .version = IUI_RENDERER_EXT_VERSION,
                               .caps = 0};
-    if (!iui_set_renderer_ext(ctx, &ext))
+    bool ext_accepted = iui_set_renderer_ext(ctx, &ext);
+    if (!ext_accepted)
         puts("extension refused: size below the header");
     /* end */
 
     /* example: iui_get_memory_stats */
     /* after some frames: how full did the fixed tables get? */
-    iui_memory_stats_t stats;
+    iui_memory_stats_t stats = {0};
     if (iui_get_memory_stats(ctx, &stats, false))
         printf("focusable widgets: peak %u of %u\n",
                (unsigned) stats.focus_widgets.peak,
@@ -122,5 +129,8 @@ static void api_example_lifecycle(void)
     iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = 'a'});
     iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = 0.f, .y = -1.f});
     /* end */
+    bool ok = bytes > 0 && ext_accepted && iui_get_status(ctx) == IUI_OK &&
+              stats.focus_widgets.capacity > 0;
     free(buffer);
+    return ok;
 }

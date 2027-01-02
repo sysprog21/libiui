@@ -35,9 +35,9 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | Limit macro | Location | Behavior today | New behavior | Kind | Test |
 |-------------|----------|----------------|--------------|------|------|
 | `IUI_MAX_WINDOWS` | `src/layout.c` `iui_begin_window` | returns false for a new window | also `IUI_ERR_CAPACITY` / `IUI_DETAIL_WINDOWS` | error | `test_capacity_windows` |
-| `IUI_MAX_BOX_DEPTH` | `src/layout.c` `iui_box_begin` | returns false | also `IUI_DETAIL_BOX_DEPTH` | error | `test_capacity_box` |
-| `IUI_MAX_BOX_CHILDREN` | `src/layout.c` `iui_box_begin` | returns false for more children | also `IUI_DETAIL_BOX_CHILDREN` (a count below 1 is a bad argument, not reported) | error | `test_capacity_box` |
-| `IUI_MAX_TABLE_COLS` | `src/container.c` `iui_table_begin` | empty table (`cols = 0`) | also `IUI_DETAIL_TABLE_COLS` | error | `test_capacity_table_cols` |
+| `IUI_MAX_BOX_DEPTH` | `src/layout.c` `iui_layout_begin` | returns false | also `IUI_DETAIL_BOX_DEPTH` | error | `test_capacity_box` |
+| `IUI_MAX_BOX_CHILDREN` | `src/layout.c` `iui_layout_begin` | returns false for more children | also `IUI_DETAIL_BOX_CHILDREN` (a count below 1 is a bad argument, not reported) | error | `test_capacity_box` |
+| `IUI_MAX_TABLE_COLS` | `src/layout.c` `iui_layout_begin` | returns false, no table begun | also `IUI_DETAIL_TABLE_COLS` | error | `test_capacity_table_cols` |
 | `IUI_MAX_INPUT_LAYERS` | `src/core.c` `iui_push_layer` | returns false | also `IUI_DETAIL_INPUT_LAYERS` | error | `test_capacity_input_layers` |
 | `IUI_MAX_BLOCKING_REGIONS` | `src/core.c` `iui_register_region` | returns false, region not stored | also `IUI_DETAIL_BLOCKING_REGIONS` | error | `test_capacity_blocking_regions` |
 | `IUI_MAX_FOCUSABLE_WIDGETS` | `src/core.c` `register_focusable` | widget skipped by Tab navigation | also `IUI_DETAIL_FOCUSABLE_WIDGETS` (not when a modal blocks input: nothing is stored then by design) | error | `test_capacity_focus_and_frame_ids` |
@@ -161,7 +161,7 @@ owns the `_state` structures (static or stack), not the context.
 - `iui_time_picker_state`: 16
 - `iui_fullscreen_dialog_state`: 24
 - `iui_search_view_state`: 280
-- `iui_table_state`: 88
+- `iui_table_state`: 92
 - `iui_nav_rail_state`: 28
 - `iui_nav_bar_state`: 28
 - `iui_nav_drawer_state`: 36
@@ -176,14 +176,14 @@ owns the `_state` structures (static or stack), not the context.
 The core needs no `printf` and no double arithmetic when `FEATURE_PRINTF` is
 off (`tiny_defconfig` turns it off):
 
-- `iui_text()`, `iui_table_cell()`, slider value text, date and time picker
+- `iui_text()`, table cells (`iui_layout_next()`), slider value text, date and time picker
   labels, badge counts and the accessibility value text are formatted by the
   built-in formatter (`src/format.inc`), which does integers, strings,
   characters and fixed-point `%f` with integer arithmetic. A double argument is
   read as bits. `%e`, `%g`, `%a` and `%p` are not supported and print as
   written; `%f` prints `inf` from 2^128 up and is exact below, with the rounding
   of glibc.
-  With `FEATURE_PRINTF` on, `iui_text()`, `iui_table_cell()` and slider values
+  With `FEATURE_PRINTF` on, `iui_text()`, table cells (`iui_layout_next()`) and slider values
   use the C library's `vsnprintf()`, so every conversion works.
 - The indeterminate progress clock is a 64-bit count of 2^-32 s ticks, and the
   phase is computed with integers, so there is no `fmod` and no `double` in the
@@ -230,7 +230,7 @@ behave the same in both builds.
 |------|--------|-----------|------|
 | No `iui_scroll_begin()` inside a scroll region | `IUI_DETAIL_NESTED_SCROLL` | returns an empty rect, outer region untouched | `test_misuse_scroll_and_grid` |
 | Scroll `view_w` must fit the layout width (NaN does not) | `IUI_DETAIL_SCROLL_WIDTH` | returns an empty rect, no region begun | `test_misuse_scroll_and_grid` |
-| Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | returns an empty rect, no grid begun | `test_misuse_scroll_and_grid` |
+| Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | `iui_layout_begin` returns false, no grid begun | `test_misuse_scroll_and_grid` |
 | No open scroll region at `iui_end_window()` | `IUI_DETAIL_UNBALANCED_SCROLL` | region dropped | `test_misuse_unbalanced_at_window_and_frame_end` |
 | Clip pushes and pops balance at window end and frame end | `IUI_DETAIL_UNBALANCED_CLIP` | stack reset to the window (or to empty) | `test_misuse_unbalanced_at_window_and_frame_end` |
 | Clip pushes and pops balance at the end of a full-screen dialog | `IUI_DETAIL_UNBALANCED_CLIP` | leaked clips dropped, stack back to what it was at the surface begin | `test_misuse_surface_leaked_clip` |

@@ -21,9 +21,9 @@ static void clock_draw(const demo_env_t *env)
     iui_context *ui = env->ui;
     iui_port_ctx *port = env->port;
     demo_window_begin(env, &demo_clock);
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 200.f})) {
-        iui_rect_t rect = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 200.f})) {
+        iui_rect_t rect = iui_layout_next(ui, NULL);
 
         struct timeval tv;
         gettimeofday(&tv, NULL);
@@ -76,7 +76,7 @@ static void clock_draw(const demo_env_t *env)
         iui_draw_circle(ui, cx, cy, 6.f, CLOCK_BORDER, 0, 0);
         iui_draw_circle(ui, cx, cy, 4.f, CLOCK_SECOND, 0, 0);
 
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
     demo_window_end(env);
     (void) port;

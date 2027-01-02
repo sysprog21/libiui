@@ -9,73 +9,85 @@ void components_tab_buttons(iui_context *ui)
 {
     /* Buttons Tab */
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BUTTON STYLES");
-    iui_grid_begin(ui, 2, 170, 30, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 2,
+                                               .cell_w = 170,
+                                               .cell_h = 30,
+                                               .pad = 4});
     iui_button(ui, &(iui_button_options) {.label = "Filled",
                                           .alignment = IUI_ALIGN_CENTER,
                                           .style = IUI_BUTTON_FILLED});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui, &(iui_button_options) {.label = "Tonal",
                                           .alignment = IUI_ALIGN_CENTER,
                                           .style = IUI_BUTTON_TONAL});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui, &(iui_button_options) {.label = "Elevated",
                                           .alignment = IUI_ALIGN_CENTER,
                                           .style = IUI_BUTTON_ELEVATED});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui, &(iui_button_options) {.label = "Text",
                                           .alignment = IUI_ALIGN_CENTER,
                                           .style = IUI_BUTTON_TEXT});
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
 #ifdef CONFIG_MODULE_ACTION
     iui_divider(ui);
 
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "ICON BUTTONS");
-    iui_grid_begin(ui, 6, 60, 44, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 6,
+                                               .cell_w = 60,
+                                               .cell_h = 44,
+                                               .pad = 4});
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "settings",
                                       .icon_style = IUI_ICON_BUTTON_STANDARD});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "search",
                                       .icon_style = IUI_ICON_BUTTON_STANDARD});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "menu",
                                       .icon_style = IUI_ICON_BUTTON_STANDARD});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "favorite",
                                       .icon_style = IUI_ICON_BUTTON_FILLED});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                           .icon = "share",
                                           .icon_style = IUI_ICON_BUTTON_TONAL});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "add",
                                       .icon_style = IUI_ICON_BUTTON_OUTLINED});
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     static bool icon_toggle_1 = false;
     static bool icon_toggle_2 = true;
-    iui_grid_begin(ui, 2, 60, 44, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 2,
+                                               .cell_w = 60,
+                                               .cell_h = 44,
+                                               .pad = 4});
     iui_button(ui,
                &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                       .icon = "favorite",
                                       .icon_style = IUI_ICON_BUTTON_STANDARD,
                                       .selected = &icon_toggle_1});
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
                                           .icon = "bookmark",
                                           .icon_style = IUI_ICON_BUTTON_FILLED,
                                           .selected = &icon_toggle_2});
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     iui_divider(ui);
 
@@ -97,10 +109,10 @@ void components_tab_buttons(iui_context *ui)
                                           .icon = "compose",
                                           .label = "New"});
 
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 64.f})) {
-        iui_box_next(ui);
-        iui_box_end(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 64.f})) {
+        iui_layout_next(ui, NULL);
+        iui_layout_end(ui);
     }
 #endif /* CONFIG_MODULE_ACTION */
 }
@@ -118,13 +130,17 @@ void components_tab_widgets(iui_context *ui)
     iui_checkbox(ui, "Remember me", &chk1);
 
     static int radio_val = 1;
-    iui_grid_begin(ui, 3, 115, 24, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 3,
+                                               .cell_w = 115,
+                                               .cell_h = 24,
+                                               .pad = 4});
     iui_radio(ui, "Small", &radio_val, 0);
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_radio(ui, "Medium", &radio_val, 1);
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_radio(ui, "Large", &radio_val, 2);
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     iui_divider(ui);
 
@@ -136,58 +152,58 @@ void components_tab_widgets(iui_context *ui)
 
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CHIPS");
 
-    iui_box_begin(
-        ui, &(iui_box_config_t) {
+    iui_layout_begin(
+        ui, &(iui_layout_opts_t) {
                 .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Add event", IUI_CHIP_ASSIST, "add", NULL);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Settings", IUI_CHIP_ASSIST, "settings", NULL);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Search", IUI_CHIP_ASSIST, "search", NULL);
-    iui_box_end(ui);
+    iui_layout_end(ui);
 
     static bool filter1 = false, filter2 = true, filter3 = false;
-    iui_box_begin(
-        ui, &(iui_box_config_t) {
+    iui_layout_begin(
+        ui, &(iui_layout_opts_t) {
                 .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Active", IUI_CHIP_FILTER, NULL, &filter1);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Pending", IUI_CHIP_FILTER, NULL, &filter2);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Archived", IUI_CHIP_FILTER, NULL, &filter3);
-    iui_box_end(ui);
+    iui_layout_end(ui);
 
     static bool input1_vis = true, input2_vis = true;
     bool input1_removed = false, input2_removed = false;
-    iui_box_begin(
-        ui, &(iui_box_config_t) {
+    iui_layout_begin(
+        ui, &(iui_layout_opts_t) {
                 .child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     if (input1_vis) {
         iui_chip(ui, "user@mail.com", IUI_CHIP_INPUT, NULL, &input1_removed);
         if (input1_removed)
             input1_vis = false;
     }
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     if (input2_vis) {
         iui_chip(ui, "tag:important", IUI_CHIP_INPUT, NULL, &input2_removed);
         if (input2_removed)
             input2_vis = false;
     }
-    iui_box_end(ui);
+    iui_layout_end(ui);
 
-    iui_box_begin(
-        ui, &(iui_box_config_t) {
+    iui_layout_begin(
+        ui, &(iui_layout_opts_t) {
                 .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Popular", IUI_CHIP_SUGGESTION, NULL, NULL);
-    iui_box_next(ui);
+    iui_layout_next(ui, NULL);
     iui_chip(ui, "Recent", IUI_CHIP_SUGGESTION, NULL, NULL);
-    iui_box_end(ui);
+    iui_layout_end(ui);
 #endif /* CONFIG_MODULE_SELECTION */
 
     iui_divider(ui);

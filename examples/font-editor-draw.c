@@ -226,9 +226,9 @@ void fe_draw_char_grid(iui_context *ui, fe_state_t *st)
     int rows = (total_chars + cols - 1) / cols;
     float total_h = (float) rows * cell_h;
 
-    if (iui_box_begin(
-            ui, &(iui_box_config_t) {.child_count = 1, .cross = total_h})) {
-        iui_rect_t area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = total_h})) {
+        iui_rect_t area = iui_layout_next(ui, NULL);
 
         /* Recompute cell_w to fill the allocated width evenly */
         cell_w = area.width / (float) cols;
@@ -263,7 +263,7 @@ void fe_draw_char_grid(iui_context *ui, fe_state_t *st)
                 st->selected_char = ch;
             }
         }
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 }
 

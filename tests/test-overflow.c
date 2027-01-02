@@ -271,7 +271,7 @@ static void test_slider_tracking_overflow(void)
     float values[42];
 
     for (int i = 0; i < 42; i++) {
-        values[i] = iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+        values[i] = test_slider_value(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
         iui_newline(ctx);
     }
     (void) values; /* suppress unused warning - test only checks for crashes */
@@ -351,9 +351,10 @@ static void test_status_semantics(void)
     /* The first error wins, and it is readable after iui_end_frame() */
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    ASSERT_FALSE(iui_box_begin(ctx, &(iui_box_config_t) {
-                                        .child_count = IUI_MAX_BOX_CHILDREN + 1,
-                                    }));
+    ASSERT_FALSE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                                  .child_count = IUI_MAX_BOX_CHILDREN + 1,
+                              }));
     for (int i = 0; i < IUI_CLIP_STACK_SIZE + 1; i++)
         iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
     ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
@@ -419,12 +420,12 @@ static void test_capacity_box(void)
     ASSERT_NOT_NULL(ctx);
 
     /* Children: the limit works, one past does not */
-    iui_box_config_t cfg = {.child_count = IUI_MAX_BOX_CHILDREN};
-    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
-    iui_box_end(ctx);
+    iui_layout_opts_t cfg = {.child_count = IUI_MAX_BOX_CHILDREN};
+    ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
+    iui_layout_end(ctx);
     ASSERT_STATUS_OK(ctx);
     cfg.child_count = IUI_MAX_BOX_CHILDREN + 1;
-    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_FALSE(iui_layout_begin(ctx, &cfg));
     ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
     ASSERT_EQ(ctx->box_depth, 0);
 
@@ -435,11 +436,11 @@ static void test_capacity_box(void)
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
     cfg.child_count = IUI_MAX_BOX_CHILDREN;
-    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
-    iui_box_end(ctx);
+    ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
+    iui_layout_end(ctx);
     ASSERT_STATUS_OK(ctx);
     cfg.child_count = 0;
-    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_FALSE(iui_layout_begin(ctx, &cfg));
     ASSERT_STATUS_OK(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -449,21 +450,21 @@ static void test_capacity_box(void)
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
     cfg.child_count = 1;
     for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++) {
-        ASSERT_TRUE(iui_box_begin(ctx, &cfg));
-        iui_box_next(ctx);
+        ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
+        iui_layout_next(ctx, NULL);
     }
     ASSERT_STATUS_OK(ctx);
-    ASSERT_FALSE(iui_box_begin(ctx, &cfg));
+    ASSERT_FALSE(iui_layout_begin(ctx, &cfg));
     ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_DEPTH);
     ASSERT_EQ(ctx->box_depth, IUI_MAX_BOX_DEPTH);
     for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++)
-        iui_box_end(ctx);
+        iui_layout_end(ctx);
     iui_end_window(ctx);
 
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    ASSERT_TRUE(iui_box_begin(ctx, &cfg));
-    iui_box_end(ctx);
+    ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
+    iui_layout_end(ctx);
     ASSERT_STATUS_OK(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -482,17 +483,29 @@ static void test_capacity_table_cols(void)
     for (int i = 0; i <= IUI_MAX_TABLE_COLS; i++)
         widths[i] = 10.f;
     iui_table_state table = {0};
-    iui_table_begin(ctx, &table, IUI_MAX_TABLE_COLS, widths);
+    ASSERT_TRUE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                    .table = &table,
+                                                    .cols = IUI_MAX_TABLE_COLS,
+                                                    .widths = widths}));
     ASSERT_EQ(table.cols, IUI_MAX_TABLE_COLS);
     ASSERT_STATUS_OK(ctx);
-    iui_table_begin(ctx, &table, IUI_MAX_TABLE_COLS + 1, widths);
-    ASSERT_EQ(table.cols, 0);
+    iui_layout_end(ctx);
+    ASSERT_FALSE(iui_layout_begin(
+        ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                   .table = &table,
+                                   .cols = IUI_MAX_TABLE_COLS + 1,
+                                   .widths = widths}));
     ASSERT_CAPACITY(ctx, IUI_DETAIL_TABLE_COLS);
 
     iui_end_window(ctx);
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    iui_table_begin(ctx, &table, 2, widths);
+    ASSERT_TRUE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                    .table = &table,
+                                                    .cols = 2,
+                                                    .widths = widths}));
     ASSERT_EQ(table.cols, 2);
     ASSERT_STATUS_OK(ctx);
     iui_end_window(ctx);
@@ -1058,7 +1071,7 @@ static void test_md3_tracking_limit_is_not_an_error(void)
     iui_context *ctx = begin_tall(buffer);
     ASSERT_NOT_NULL(ctx);
     for (int i = 0; i < IUI_MD3_MAX_TRACKED + 8; i++) {
-        iui_slider(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
+        test_slider_value(ctx, 50.f, 0.f, 100.f, 1.f, NULL);
         iui_newline(ctx);
     }
     ASSERT_EQ(ctx->md3.count, IUI_MD3_MAX_TRACKED);
@@ -1176,20 +1189,27 @@ static void test_misuse_scroll_and_grid(void)
 
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    iui_rect_t cell = iui_grid_begin(ctx, 4, ctx->layout.width, 24.f, 4.f);
+    ASSERT_FALSE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                    .cols = 4,
+                                                    .cell_w = ctx->layout.width,
+                                                    .cell_h = 24.f,
+                                                    .pad = 4.f}));
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_GRID_WIDTH);
     ASSERT_FALSE(ctx->in_grid);
-    ASSERT_EQ(cell.width, 0.f);
-    iui_grid_end(ctx);
     iui_end_window(ctx);
 
     /* The same grid fits once it is narrower */
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    iui_grid_begin(ctx, 2, 40.f, 24.f, 4.f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 40.f,
+                                                .cell_h = 24.f,
+                                                .pad = 4.f});
     ASSERT_TRUE(ctx->in_grid);
     ASSERT_STATUS_OK(ctx);
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     free(buffer);

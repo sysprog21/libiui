@@ -19,7 +19,7 @@
  *                well-formed, reports no error at all.
  *
  * Out of scope, because the API does not promise to survive them: calling
- * iui_end_window(), iui_scroll_end(), iui_box_end(), iui_pop_id() or
+ * iui_end_window(), iui_scroll_end(), iui_layout_end(), iui_pop_id() or
  * iui_overlay_end() with nothing to end, ending a scope other than the
  * innermost one, calling a widget outside a window, a NULL or freed context,
  * and an enum with a value that is not one of its constants. The script never
@@ -146,7 +146,7 @@ static void close_top(script_t *s)
         iui_pop_clip(ctx);
         break;
     case S_BOX:
-        iui_box_end(ctx);
+        iui_layout_end(ctx);
         break;
     case S_ID:
         iui_pop_id(ctx);
@@ -192,7 +192,7 @@ static void widget(script_t *s, fz_in *in)
         break;
     case 7: {
         float v = fz_float(in), lo = fz_float(in), hi = fz_float(in);
-        iui_slider(ctx, v, lo, hi, fz_float(in), NULL);
+        iui_slider(ctx, &v, lo, hi, fz_float(in), NULL);
         break;
     }
     case 8: {
@@ -274,16 +274,17 @@ static void op(script_t *s, fz_in *in)
             iui_sizing_t sizes[3] = {IUI_FIXED(fz_float(in)),
                                      IUI_GROW(fz_float(in)),
                                      IUI_PERCENT(fz_float(in))};
-            iui_box_config_t box = {.direction = fz_u8(in) & 1,
+            iui_layout_opts_t box = {.kind = IUI_LAYOUT_BOX,
+                                    .direction = fz_u8(in) & 1,
                                     .child_count = (int) (fz_u8(in) % 5) - 1,
                                     .sizes = sizes,
                                     .cross = fz_float(in),
                                     .gap = fz_float(in)};
             if (box.child_count > 3)
                 box.sizes = NULL;
-            if (iui_box_begin(ctx, &box)) {
+            if (iui_layout_begin(ctx, &box)) {
                 push(s, S_BOX);
-                iui_box_next(ctx);
+                iui_layout_next(ctx, NULL);
             }
         }
         break;

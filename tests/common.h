@@ -404,4 +404,18 @@ void run_port_tests(void);
 void run_replay_tests(void);
 void run_example_tests(void);
 
+/* Draw a slider holding @value and return the value it leaves: for tests that
+ * look at the value and have no variable to keep it in
+ */
+static inline float test_slider_value(iui_context *ctx,
+                                      float value,
+                                      float min,
+                                      float max,
+                                      float step,
+                                      const iui_slider_options *options)
+{
+    iui_slider(ctx, &value, min, max, step, options);
+    return value;
+}
+
 #endif /* TEST_COMMON_H */

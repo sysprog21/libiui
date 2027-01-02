@@ -25,8 +25,10 @@ static void api_example_widgets(iui_context *ctx)
     /* example: iui_slider iui_range_slider */
     static float volume = 40.f;
     static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
-    volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f, NULL);
-    if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL))
+    /* changed: the value moved this frame; committed: the drag ended */
+    if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f, NULL).committed)
+        printf("volume %.0f\n", volume);
+    if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL).changed)
         printf("range %.0f-%.0f\n", price.value_low, price.value_high);
     /* end */
 

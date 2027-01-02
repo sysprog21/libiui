@@ -204,11 +204,12 @@ static void test_widget_strings(void)
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "Table", 0, 0, 400, 300, 0);
     static const float widths[] = {100.f, 100.f};
-    iui_table_begin(ctx, &table, 2, widths);
-    iui_table_row_begin(ctx, &table);
-    iui_table_cell(ctx, &table, "row%d", 3);
-    iui_table_cell(ctx, &table, "%.1f", 2.55);
-    iui_table_row_end(ctx, &table);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                .table = &table,
+                                                .cols = 2,
+                                                .widths = widths});
+    iui_layout_next(ctx, "row%d", 3);
+    iui_layout_next(ctx, "%.1f", 2.55);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_NOT_NULL(test_find_logged_text("row3"));

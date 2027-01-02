@@ -15,9 +15,9 @@ void components_tab_elevation(iui_context *ui)
                     "Shadow depth increases with level");
 
     uint32_t panel_bg = 0xFFE8E4E0;
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 200.f})) {
-        iui_rect_t panel = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 200.f})) {
+        iui_rect_t panel = iui_layout_next(ui, NULL);
         iui_draw_elevated_box(ui, panel, 12.f, IUI_ELEVATION_0, panel_bg);
 
         float gx = panel.x + 12.f;
@@ -33,29 +33,33 @@ void components_tab_elevation(iui_context *ui)
             iui_draw_elevated_box(ui, box, 8.f, (enum iui_elevation) i,
                                   0xFFFFFFFF);
         }
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
-    iui_grid_begin(ui, 3, 115, 20, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 3,
+                                               .cell_w = 115,
+                                               .cell_h = 20,
+                                               .pad = 4});
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "0: Flat");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "1: Cards");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "2: Buttons");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "3: Dialogs");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "4: Drawers");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "5: Modals");
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     iui_divider(ui);
 
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CARD STYLES");
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 80.f})) {
-        iui_rect_t cp = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 80.f})) {
+        iui_rect_t cp = iui_layout_next(ui, NULL);
         iui_draw_elevated_box(ui, cp, 12.f, IUI_ELEVATION_0, panel_bg);
 
         float cardw = 100.f, cardh = 45.f, gap = 12.f;
@@ -69,16 +73,20 @@ void components_tab_elevation(iui_context *ui)
 
         iui_rect_t c3 = {sx + 2 * (cardw + gap), sy, cardw, cardh};
         iui_draw_elevated_box(ui, c3, 8.f, IUI_ELEVATION_0, 0xFFFFFFFF);
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
-    iui_grid_begin(ui, 3, 115, 20, 4);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 3,
+                                               .cell_w = 115,
+                                               .cell_h = 20,
+                                               .pad = 4});
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Elevated");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Filled");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER, "Outlined");
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 }
 
 void components_tab_progress(iui_context *ui, float delta_time)
@@ -90,9 +98,9 @@ void components_tab_progress(iui_context *ui, float delta_time)
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SLIDERS");
 
     static float slider_val = 50.f;
-    slider_val = iui_slider(ui, slider_val, 0, 100, 1,
-                            &(iui_slider_options) {.start_text = "Progress",
-                                                   .value_format = "%.0f%%"});
+    iui_slider(ui, &slider_val, 0, 100, 1,
+               &(iui_slider_options) {.start_text = "Progress",
+                                      .value_format = "%.0f%%"});
 
     static float slider_ex1 = 70.f;
     iui_slider_options opts1 = {
@@ -101,7 +109,7 @@ void components_tab_progress(iui_context *ui, float delta_time)
         .show_value_indicator = true,
         .value_format = "%.0f%%",
     };
-    slider_ex1 = iui_slider(ui, slider_ex1, 0.f, 100.f, 5.f, &opts1);
+    iui_slider(ui, &slider_ex1, 0.f, 100.f, 5.f, &opts1);
 
     static float slider_ex2 = 30.f;
     iui_slider_options opts2 = {
@@ -111,7 +119,7 @@ void components_tab_progress(iui_context *ui, float delta_time)
         .show_value_indicator = true,
         .value_format = "%.1f",
     };
-    slider_ex2 = iui_slider(ui, slider_ex2, 0.f, 100.f, 0.5f, &opts2);
+    iui_slider(ui, &slider_ex2, 0.f, 100.f, 0.5f, &opts2);
 
     iui_divider(ui);
 
@@ -128,15 +136,19 @@ void components_tab_progress(iui_context *ui, float delta_time)
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
                     "CIRCULAR PROGRESS");
     if (iui_has_vector_primitives(ui)) {
-        iui_grid_begin(ui, 4, 85, 50, 4);
+        iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                   .cols = 4,
+                                                   .cell_w = 85,
+                                                   .cell_h = 50,
+                                                   .pad = 4});
         iui_progress_circular(ui, slider_val, 100, 40, false);
-        iui_grid_next(ui);
+        iui_layout_next(ui, NULL);
         iui_progress_circular(ui, animated_progress, 100, 40, false);
-        iui_grid_next(ui);
+        iui_layout_next(ui, NULL);
         iui_progress_circular(ui, 100 - animated_progress, 100, 40, false);
-        iui_grid_next(ui);
+        iui_layout_next(ui, NULL);
         iui_progress_circular(ui, 0, 100, 40, true);
-        iui_grid_end(ui);
+        iui_layout_end(ui);
     } else {
         iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                         "Requires vector primitives");
@@ -150,13 +162,17 @@ void components_tab_extras(iui_context *ui)
 
     /* Tooltip demo */
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "TOOLTIPS");
-    iui_grid_begin(ui, 2, 170, 36, 8);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                               .cols = 2,
+                                               .cell_w = 170,
+                                               .cell_h = 36,
+                                               .pad = 8});
     if (iui_button(ui, &(iui_button_options) {.label = "Hover for tip",
                                               .alignment = IUI_ALIGN_CENTER,
                                               .style = IUI_BUTTON_FILLED}))
         (void) 0;
     iui_tooltip(ui, "This is a plain tooltip");
-    iui_grid_next(ui);
+    iui_layout_next(ui, NULL);
     if (iui_button(ui, &(iui_button_options) {.label = "Rich tooltip",
                                               .alignment = IUI_ALIGN_CENTER,
                                               .style = IUI_BUTTON_TONAL}))
@@ -164,16 +180,16 @@ void components_tab_extras(iui_context *ui)
     if (iui_tooltip_rich(ui, "Rich Tooltip", "Detailed explanation here",
                          "Learn more"))
         printf("Tooltip action clicked\n");
-    iui_grid_end(ui);
+    iui_layout_end(ui);
 
     iui_divider(ui);
 
     /* Badge demo */
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BADGES");
-    if (iui_box_begin(ui, &(iui_box_config_t) {
-                              .child_count = 4, .cross = 50.f, .gap = 8})) {
+    if (iui_layout_begin(ui, &(iui_layout_opts_t) {
+                                 .child_count = 4, .cross = 50.f, .gap = 8})) {
         /* Badge dot */
-        iui_rect_t notif_slot = iui_box_next(ui);
+        iui_rect_t notif_slot = iui_layout_next(ui, NULL);
         float notif_cx = notif_slot.x + notif_slot.width * 0.5f;
         float notif_cy = notif_slot.y + notif_slot.height * 0.5f;
         if (iui_button(ui, &(iui_button_options) {
@@ -184,7 +200,7 @@ void components_tab_extras(iui_context *ui)
         iui_badge_dot(ui, notif_cx + 12.f, notif_cy - 12.f);
 
         /* Badge with count */
-        iui_rect_t mail_slot = iui_box_next(ui);
+        iui_rect_t mail_slot = iui_layout_next(ui, NULL);
         float mail_cx = mail_slot.x + mail_slot.width * 0.5f;
         float mail_cy = mail_slot.y + mail_slot.height * 0.5f;
         if (iui_button(ui, &(iui_button_options) {
@@ -195,7 +211,7 @@ void components_tab_extras(iui_context *ui)
         iui_badge_number(ui, mail_cx + 12.f, mail_cy - 12.f, 7, 99);
 
         /* Badge with large count (clamped) */
-        iui_rect_t chat_slot = iui_box_next(ui);
+        iui_rect_t chat_slot = iui_layout_next(ui, NULL);
         float chat_cx = chat_slot.x + chat_slot.width * 0.5f;
         float chat_cy = chat_slot.y + chat_slot.height * 0.5f;
         if (iui_button(ui, &(iui_button_options) {
@@ -206,7 +222,7 @@ void components_tab_extras(iui_context *ui)
         iui_badge_number(ui, chat_cx + 12.f, chat_cy - 12.f, 150, 99);
 
         /* Badge with count 0 (hidden) */
-        iui_rect_t inbox_slot = iui_box_next(ui);
+        iui_rect_t inbox_slot = iui_layout_next(ui, NULL);
         float inbox_cx = inbox_slot.x + inbox_slot.width * 0.5f;
         float inbox_cy = inbox_slot.y + inbox_slot.height * 0.5f;
         if (iui_button(ui, &(iui_button_options) {
@@ -216,7 +232,7 @@ void components_tab_extras(iui_context *ui)
             (void) 0;
         iui_badge_number(ui, inbox_cx + 12.f, inbox_cy - 12.f, 0, 99);
 
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
 
     iui_divider(ui);
@@ -250,29 +266,27 @@ void components_tab_extras(iui_context *ui)
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "DATA TABLE");
     static iui_table_state table = {0}; /* user-provided state */
     const float col_widths[] = {-1.f, 80.f, 60.f};
-    iui_table_begin(ui, &table, 3, col_widths);
+    iui_layout_begin(ui, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                               .table = &table,
+                                               .cols = 3,
+                                               .widths = col_widths,
+                                               .header = true});
 
-    iui_table_header(ui, &table, "Name");
-    iui_table_header(ui, &table, "Role");
-    iui_table_header(ui, &table, "ID");
+    iui_layout_next(ui, "Name");
+    iui_layout_next(ui, "Role");
+    iui_layout_next(ui, "ID");
 
-    iui_table_row_begin(ui, &table);
-    iui_table_cell(ui, &table, "Alice");
-    iui_table_cell(ui, &table, "Admin");
-    iui_table_cell(ui, &table, "001");
-    iui_table_row_end(ui, &table);
+    iui_layout_next(ui, "Alice");
+    iui_layout_next(ui, "Admin");
+    iui_layout_next(ui, "001");
 
-    iui_table_row_begin(ui, &table);
-    iui_table_cell(ui, &table, "Bob");
-    iui_table_cell(ui, &table, "User");
-    iui_table_cell(ui, &table, "002");
-    iui_table_row_end(ui, &table);
+    iui_layout_next(ui, "Bob");
+    iui_layout_next(ui, "User");
+    iui_layout_next(ui, "002");
 
-    iui_table_row_begin(ui, &table);
-    iui_table_cell(ui, &table, "Carol");
-    iui_table_cell(ui, &table, "Guest");
-    iui_table_cell(ui, &table, "003");
-    iui_table_row_end(ui, &table);
+    iui_layout_next(ui, "Carol");
+    iui_layout_next(ui, "Guest");
+    iui_layout_next(ui, "003");
 
-    iui_table_end(ui, &table);
+    iui_layout_end(ui);
 }

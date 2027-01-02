@@ -423,20 +423,24 @@ static void test_utf8_stray_continuation(void)
 /* Layout */
 
 /* Layout y after a 3-column grid of 40px cells (pad 5) holding @cells cells,
- * each followed by iui_grid_next(), relative to where the grid began.
+ * each followed by iui_layout_next(), relative to where the grid began.
  */
 static float core_grid_height(iui_context *ctx, int cells)
 {
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
     float top = iui_get_layout_rect(ctx).y;
-    iui_grid_begin(ctx, 3, 80.f, 40.f, 5.f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 80.f,
+                                                .cell_h = 40.f,
+                                                .pad = 5.f});
     for (int i = 0; i < cells; i++) {
         iui_button(ctx, &(iui_button_options) {.label = "X",
                                                .alignment = IUI_ALIGN_CENTER});
-        iui_grid_next(ctx);
+        iui_layout_next(ctx, NULL);
     }
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     float h = iui_get_layout_rect(ctx).y - top;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -451,16 +455,20 @@ static float core_grid_last_cell_height(iui_context *ctx)
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
     float top = iui_get_layout_rect(ctx).y;
-    iui_grid_begin(ctx, 2, 80.f, 40.f, 5.f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 80.f,
+                                                .cell_h = 40.f,
+                                                .pad = 5.f});
     iui_button(ctx, &(iui_button_options) {.label = "A",
                                            .alignment = IUI_ALIGN_CENTER});
-    iui_grid_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_button(ctx, &(iui_button_options) {.label = "B",
                                            .alignment = IUI_ALIGN_CENTER});
-    iui_grid_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_button(ctx, &(iui_button_options) {.label = "C",
                                            .alignment = IUI_ALIGN_CENTER});
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     float h = iui_get_layout_rect(ctx).y - top;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -468,7 +476,7 @@ static float core_grid_last_cell_height(iui_context *ctx)
 }
 
 /* A grid ends below its last row of cells, not below an empty row the trailing
- * iui_grid_next() began; a row whose first cell was drawn into counts.
+ * iui_layout_next() began; a row whose first cell was drawn into counts.
  */
 static void test_grid_end_skips_empty_row(void)
 {
@@ -578,7 +586,7 @@ static void test_null_context_entry_points(void)
     ASSERT_EQ(iui_get_focused_id(NULL), 0u);
     ASSERT_NEAR(iui_get_layout_rect(NULL).width, 0.f, 0.001f);
     ASSERT_NEAR(iui_get_window_rect(NULL).width, 0.f, 0.001f);
-    ASSERT_NEAR(iui_box_next(NULL).width, 0.f, 0.001f);
+    ASSERT_NEAR(iui_layout_next(NULL, NULL).width, 0.f, 0.001f);
     PASS();
 }
 

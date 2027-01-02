@@ -305,7 +305,7 @@ config FEATURE_PRINTF
     bool "printf-style text formatting from the C library"
     default y
     help
-      Format iui_text(), iui_table_cell() and slider values with the C
+      Format iui_text(), table cells and slider values with the C
       library's vsnprintf(): every conversion, exact for any double.
       Disable to use the built-in formatter instead, which handles integers,
       strings, characters and fixed-point %f with integer arithmetic only, so

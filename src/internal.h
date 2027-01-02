@@ -242,7 +242,18 @@ typedef struct {
     iui_rect_t saved_layout; /* parent layout to restore */
     float saved_row_height;  /* row_height before grid overwrite */
     unsigned cell_draws;     /* draw_count when the current cell began */
+    int box_level;           /* box_depth when the grid began */
 } iui_grid_state;
+
+/* The box members of iui_layout_opts_t that a box entry keeps */
+typedef struct {
+    iui_direction_t direction;
+    int child_count;
+    const iui_sizing_t *sizes;
+    float cross, gap;
+    iui_padding_t padding;
+    iui_cross_align_t align;
+} iui_box_config_t;
 
 typedef struct {
     iui_box_config_t config;
@@ -492,6 +503,8 @@ struct iui_context {
 
     /* COOL PATH - Layout Systems */
     iui_grid_state grid;
+    iui_table_state *table; /* the open table, or NULL */
+    int table_level;        /* box_depth when the table began */
     iui_box_entry_t box_stack[IUI_MAX_BOX_DEPTH];
     int box_depth; /* 0 = no active box */
     float
@@ -556,6 +569,7 @@ struct iui_context {
         int saved_clip_depth; /* window_clip_depth before begin */
         /* Scroll region the surface was begun in, suspended while it draws */
         iui_scroll_state *saved_scroll;
+        iui_table_state *saved_table; /* the caller's open table */
         iui_rect_t saved_scroll_viewport;
         float saved_scroll_start[3]; /* scroll_content_start_x/y/width */
         bool active;

@@ -13,26 +13,48 @@ static void api_example_layout(iui_context *ctx)
     iui_newline(ctx);
     /* end */
 
-    /* example: iui_box_begin iui_box_next iui_box_end */
+    /* example: iui_layout_begin iui_layout_next iui_layout_end */
+    /* a box: children sized along a row or column */
     iui_sizing_t sizes[] = {IUI_FIXED(80), IUI_GROW(1)};
-    if (iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_ROW,
-                                                .child_count = 2,
-                                                .sizes = sizes,
-                                                .gap = 8.f})) {
-        iui_rect_t label_cell = iui_box_next(ctx);
-        iui_rect_t field_cell = iui_box_next(ctx);
+    if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.direction = IUI_DIR_ROW,
+                                                    .child_count = 2,
+                                                    .sizes = sizes,
+                                                    .gap = 8.f})) {
+        iui_rect_t label_cell = iui_layout_next(ctx, NULL);
+        iui_rect_t field_cell = iui_layout_next(ctx, NULL);
         (void) label_cell, (void) field_cell; /* draw into the cells */
-        iui_box_end(ctx);
+        iui_layout_end(ctx);
     }
-    /* end */
 
-    /* example: iui_grid_begin iui_grid_next iui_grid_end */
-    iui_grid_begin(ctx, 3, 64.f, 32.f, 8.f); /* 3 columns of 64x32 cells */
-    for (int i = 0; i < 6; i++) {
-        iui_rect_t cell = iui_grid_next(ctx);
-        (void) cell;
+    /* a grid: 3 columns of 64x32 cells; the first cell is the layout on begin */
+    if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                    .cols = 3,
+                                                    .cell_w = 64.f,
+                                                    .cell_h = 32.f,
+                                                    .pad = 8.f})) {
+        for (int i = 0; i < 6; i++) {
+            /* draw the cell's widget, then move on */
+            iui_rect_t cell = iui_layout_next(ctx, NULL);
+            (void) cell;
+        }
+        iui_layout_end(ctx);
     }
-    iui_grid_end(ctx);
+
+    /* a table: each next draws one cell of printf-style text, and a row ends
+     * after its last column
+     */
+    iui_table_state table;
+    if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                    .table = &table,
+                                                    .cols = 2,
+                                                    .widths = (float[]) {-1, 80},
+                                                    .header = true})) {
+        iui_layout_next(ctx, "Name");
+        iui_layout_next(ctx, "Qty");
+        iui_layout_next(ctx, "Apples");
+        iui_layout_next(ctx, "%d", 3);
+        iui_layout_end(ctx);
+    }
     /* end */
 
     /* example: iui_layout_metrics */
@@ -50,18 +72,6 @@ static void api_example_layout(iui_context *ctx)
 
     /* example: iui_require_content_width */
     iui_require_content_width(ctx, 240.f); /* an AUTO_WIDTH window grows to fit */
-    /* end */
-
-    /* example: iui_table_begin iui_table_header iui_table_row_begin iui_table_cell iui_table_row_end iui_table_end */
-    iui_table_state table;
-    iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-    iui_table_header(ctx, &table, "Name");
-    iui_table_header(ctx, &table, "Qty");
-    iui_table_row_begin(ctx, &table);
-    iui_table_cell(ctx, &table, "Apples");
-    iui_table_cell(ctx, &table, "%d", 3);
-    iui_table_row_end(ctx, &table);
-    iui_table_end(ctx, &table);
     /* end */
 
     /* example: iui_scroll_begin iui_scroll_end iui_scroll_by iui_scroll_to */

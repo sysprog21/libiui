@@ -92,11 +92,11 @@ static results_t run_frame(iui_context *ctx, scene_t *scene, show_t show)
             &(iui_button_options) {.label = "B", .alignment = IUI_ALIGN_LEFT});
     }
     if (show == SHOW_SWITCH || show == SHOW_ALL)
-        res.sw = iui_switch(ctx, "S", &scene->sw_value, NULL, NULL);
+        res.sw = iui_switch(ctx, "S", &scene->sw_value, NULL, NULL).changed;
     if (show == SHOW_CHECKBOX || show == SHOW_ALL)
-        res.check = iui_checkbox(ctx, "C", &scene->check_value);
+        res.check = iui_checkbox(ctx, "C", &scene->check_value).changed;
     if (show == SHOW_RADIO || show == SHOW_ALL)
-        res.radio = iui_radio(ctx, "R", &scene->radio_value, 1);
+        res.radio = iui_radio(ctx, "R", &scene->radio_value, 1).activated;
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return res;
@@ -239,8 +239,8 @@ static float slider_frame(iui_context *ctx,
     iui_begin_window(ctx, "W", 0, 0, SCREEN_W, SCREEN_H, 0);
     if (row)
         *row = iui_get_layout_rect(ctx);
-    value = iui_slider(ctx, value, 0.f, 100.f, 1.f,
-                       &(iui_slider_options) {.disabled = disabled});
+    iui_slider(ctx, &value, 0.f, 100.f, 1.f,
+               &(iui_slider_options) {.disabled = disabled});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return value;
@@ -324,7 +324,7 @@ static void dialog_frame(iui_context *ctx,
     iui_begin_window(ctx, "W", 0, 0, SCREEN_W, SCREEN_H, 0);
     res->button_a = iui_button(
         ctx, &(iui_button_options) {.label = "A", .alignment = IUI_ALIGN_LEFT});
-    res->sw = iui_switch(ctx, "S", &scene->sw_value, NULL, NULL);
+    res->sw = iui_switch(ctx, "S", &scene->sw_value, NULL, NULL).changed;
     iui_end_window(ctx);
     iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
                                                   .state = dialog,

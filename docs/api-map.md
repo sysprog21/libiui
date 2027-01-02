@@ -26,7 +26,7 @@ iui_config_t config = {
 iui_context *ctx = iui_init(&config); /* NULL: iui_init_result() says why */
 if (!ctx) {
     free(buffer);
-    return;
+    return false;
 }
 int clicks = 0;
 
@@ -116,7 +116,8 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext);
 iui_renderer_ext_t ext = {.size = sizeof(ext),
                           .version = IUI_RENDERER_EXT_VERSION,
                           .caps = 0};
-if (!iui_set_renderer_ext(ctx, &ext))
+bool ext_accepted = iui_set_renderer_ext(ctx, &ext);
+if (!ext_accepted)
     puts("extension refused: size below the header");
 ```
 
@@ -130,7 +131,7 @@ bool iui_get_memory_stats(iui_context *ctx, iui_memory_stats_t *out, bool reset)
 
 ```c
 /* after some frames: how full did the fixed tables get? */
-iui_memory_stats_t stats;
+iui_memory_stats_t stats = {0};
 if (iui_get_memory_stats(ctx, &stats, false))
     printf("focusable widgets: peak %u of %u\n",
            (unsigned) stats.focus_widgets.peak,
@@ -362,118 +363,160 @@ iui_layout_metrics_t metrics = iui_layout_metrics(600.f);
 /* columns, margin and gutter for the window-size class of a 600 wide screen */
 ```
 
-### `iui_box_begin`
+### `iui_layout_begin`
 
-Start a row or column of fixed, growing or percent-sized children.
+Open a box (a row or column of sized children), a grid of equal cells or a table; false when it could not open.
 
 ```c
-bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config);
+bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts);
 ```
 
 ```c
+/* a box: children sized along a row or column */
 iui_sizing_t sizes[] = {IUI_FIXED(80), IUI_GROW(1)};
-if (iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_ROW,
-                                            .child_count = 2,
-                                            .sizes = sizes,
-                                            .gap = 8.f})) {
-    iui_rect_t label_cell = iui_box_next(ctx);
-    iui_rect_t field_cell = iui_box_next(ctx);
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.direction = IUI_DIR_ROW,
+                                                .child_count = 2,
+                                                .sizes = sizes,
+                                                .gap = 8.f})) {
+    iui_rect_t label_cell = iui_layout_next(ctx, NULL);
+    iui_rect_t field_cell = iui_layout_next(ctx, NULL);
     (void) label_cell, (void) field_cell; /* draw into the cells */
-    iui_box_end(ctx);
+    iui_layout_end(ctx);
+}
+
+/* a grid: 3 columns of 64x32 cells; the first cell is the layout on begin */
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 64.f,
+                                                .cell_h = 32.f,
+                                                .pad = 8.f})) {
+    for (int i = 0; i < 6; i++) {
+        /* draw the cell's widget, then move on */
+        iui_rect_t cell = iui_layout_next(ctx, NULL);
+        (void) cell;
+    }
+    iui_layout_end(ctx);
+}
+
+/* a table: each next draws one cell of printf-style text, and a row ends
+ * after its last column
+ */
+iui_table_state table;
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                .table = &table,
+                                                .cols = 2,
+                                                .widths = (float[]) {-1, 80},
+                                                .header = true})) {
+    iui_layout_next(ctx, "Name");
+    iui_layout_next(ctx, "Qty");
+    iui_layout_next(ctx, "Apples");
+    iui_layout_next(ctx, "%d", 3);
+    iui_layout_end(ctx);
 }
 ```
 
-### `iui_box_next`
+### `iui_layout_next`
 
-Rectangle of the next box child.
+Rectangle of the next box child or grid cell; draws the next cell of a table from printf-style text.
 
 ```c
-iui_rect_t iui_box_next(iui_context *ctx);
+iui_rect_t iui_layout_next(iui_context *ctx, const char *text, ...);
 ```
 
 ```c
+/* a box: children sized along a row or column */
 iui_sizing_t sizes[] = {IUI_FIXED(80), IUI_GROW(1)};
-if (iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_ROW,
-                                            .child_count = 2,
-                                            .sizes = sizes,
-                                            .gap = 8.f})) {
-    iui_rect_t label_cell = iui_box_next(ctx);
-    iui_rect_t field_cell = iui_box_next(ctx);
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.direction = IUI_DIR_ROW,
+                                                .child_count = 2,
+                                                .sizes = sizes,
+                                                .gap = 8.f})) {
+    iui_rect_t label_cell = iui_layout_next(ctx, NULL);
+    iui_rect_t field_cell = iui_layout_next(ctx, NULL);
     (void) label_cell, (void) field_cell; /* draw into the cells */
-    iui_box_end(ctx);
+    iui_layout_end(ctx);
+}
+
+/* a grid: 3 columns of 64x32 cells; the first cell is the layout on begin */
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 64.f,
+                                                .cell_h = 32.f,
+                                                .pad = 8.f})) {
+    for (int i = 0; i < 6; i++) {
+        /* draw the cell's widget, then move on */
+        iui_rect_t cell = iui_layout_next(ctx, NULL);
+        (void) cell;
+    }
+    iui_layout_end(ctx);
+}
+
+/* a table: each next draws one cell of printf-style text, and a row ends
+ * after its last column
+ */
+iui_table_state table;
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                .table = &table,
+                                                .cols = 2,
+                                                .widths = (float[]) {-1, 80},
+                                                .header = true})) {
+    iui_layout_next(ctx, "Name");
+    iui_layout_next(ctx, "Qty");
+    iui_layout_next(ctx, "Apples");
+    iui_layout_next(ctx, "%d", 3);
+    iui_layout_end(ctx);
 }
 ```
 
-### `iui_box_end`
+### `iui_layout_end`
 
-End the box.
+Close the innermost open layout.
 
 ```c
-void iui_box_end(iui_context *ctx);
+void iui_layout_end(iui_context *ctx);
 ```
 
 ```c
+/* a box: children sized along a row or column */
 iui_sizing_t sizes[] = {IUI_FIXED(80), IUI_GROW(1)};
-if (iui_box_begin(ctx, &(iui_box_config_t) {.direction = IUI_DIR_ROW,
-                                            .child_count = 2,
-                                            .sizes = sizes,
-                                            .gap = 8.f})) {
-    iui_rect_t label_cell = iui_box_next(ctx);
-    iui_rect_t field_cell = iui_box_next(ctx);
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.direction = IUI_DIR_ROW,
+                                                .child_count = 2,
+                                                .sizes = sizes,
+                                                .gap = 8.f})) {
+    iui_rect_t label_cell = iui_layout_next(ctx, NULL);
+    iui_rect_t field_cell = iui_layout_next(ctx, NULL);
     (void) label_cell, (void) field_cell; /* draw into the cells */
-    iui_box_end(ctx);
+    iui_layout_end(ctx);
 }
-```
 
-### `iui_grid_begin`
-
-Start a grid of equal cells.
-
-```c
-iui_rect_t iui_grid_begin(iui_context *ctx, int cols, float cell_w, float cell_h, float pad);
-```
-
-```c
-iui_grid_begin(ctx, 3, 64.f, 32.f, 8.f); /* 3 columns of 64x32 cells */
-for (int i = 0; i < 6; i++) {
-    iui_rect_t cell = iui_grid_next(ctx);
-    (void) cell;
+/* a grid: 3 columns of 64x32 cells; the first cell is the layout on begin */
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 64.f,
+                                                .cell_h = 32.f,
+                                                .pad = 8.f})) {
+    for (int i = 0; i < 6; i++) {
+        /* draw the cell's widget, then move on */
+        iui_rect_t cell = iui_layout_next(ctx, NULL);
+        (void) cell;
+    }
+    iui_layout_end(ctx);
 }
-iui_grid_end(ctx);
-```
 
-### `iui_grid_next`
-
-Rectangle of the next grid cell.
-
-```c
-iui_rect_t iui_grid_next(iui_context *ctx);
-```
-
-```c
-iui_grid_begin(ctx, 3, 64.f, 32.f, 8.f); /* 3 columns of 64x32 cells */
-for (int i = 0; i < 6; i++) {
-    iui_rect_t cell = iui_grid_next(ctx);
-    (void) cell;
+/* a table: each next draws one cell of printf-style text, and a row ends
+ * after its last column
+ */
+iui_table_state table;
+if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE,
+                                                .table = &table,
+                                                .cols = 2,
+                                                .widths = (float[]) {-1, 80},
+                                                .header = true})) {
+    iui_layout_next(ctx, "Name");
+    iui_layout_next(ctx, "Qty");
+    iui_layout_next(ctx, "Apples");
+    iui_layout_next(ctx, "%d", 3);
+    iui_layout_end(ctx);
 }
-iui_grid_end(ctx);
-```
-
-### `iui_grid_end`
-
-End the grid.
-
-```c
-void iui_grid_end(iui_context *ctx);
-```
-
-```c
-iui_grid_begin(ctx, 3, 64.f, 32.f, 8.f); /* 3 columns of 64x32 cells */
-for (int i = 0; i < 6; i++) {
-    iui_rect_t cell = iui_grid_next(ctx);
-    (void) cell;
-}
-iui_grid_end(ctx);
 ```
 
 ### `iui_get_layout_rect`
@@ -674,126 +717,6 @@ if (iui_carousel_item(ctx, &carousel, "Mountain", "Alps"))
     puts("Alps chosen");
 iui_carousel_item(ctx, &carousel, "Sea", "Coast");
 iui_carousel_end(ctx, &carousel);
-```
-
-### `iui_table_begin`
-
-Begin a table with column widths.
-
-```c
-void iui_table_begin(iui_context *ctx, iui_table_state *state, int cols, const float *widths);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
-```
-
-### `iui_table_header`
-
-Add a header cell.
-
-```c
-void iui_table_header(iui_context *ctx, iui_table_state *state, const char *text);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
-```
-
-### `iui_table_row_begin`
-
-Begin a data row.
-
-```c
-void iui_table_row_begin(iui_context *ctx, iui_table_state *state);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
-```
-
-### `iui_table_cell`
-
-Add a printf-style cell to the row.
-
-```c
-void iui_table_cell(iui_context *ctx, iui_table_state *state, const char *text, ...);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
-```
-
-### `iui_table_row_end`
-
-End the row.
-
-```c
-void iui_table_row_end(iui_context *ctx, iui_table_state *state);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
-```
-
-### `iui_table_end`
-
-End the table.
-
-```c
-void iui_table_end(iui_context *ctx, const iui_table_state *state);
-```
-
-```c
-iui_table_state table;
-iui_table_begin(ctx, &table, 2, (float[]) {-1, 80});
-iui_table_header(ctx, &table, "Name");
-iui_table_header(ctx, &table, "Qty");
-iui_table_row_begin(ctx, &table);
-iui_table_cell(ctx, &table, "Apples");
-iui_table_cell(ctx, &table, "%d", 3);
-iui_table_row_end(ctx, &table);
-iui_table_end(ctx, &table);
 ```
 
 ### `iui_list_item`
@@ -1006,7 +929,7 @@ iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 260.f, 
 Draw a checkbox bound to a bool.
 
 ```c
-bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
+iui_value_result iui_checkbox(iui_context *ctx, const char *label, bool *checked);
 ```
 
 ```c
@@ -1024,7 +947,7 @@ iui_switch(ctx, "Wi-Fi", &wifi, NULL, NULL);
 Draw a radio button bound to a group value.
 
 ```c
-bool iui_radio(iui_context *ctx, const char *label, int *group_value, int button_value);
+iui_value_result iui_radio(iui_context *ctx, const char *label, int *group_value, int button_value);
 ```
 
 ```c
@@ -1042,7 +965,7 @@ iui_switch(ctx, "Wi-Fi", &wifi, NULL, NULL);
 Draw a switch bound to a bool.
 
 ```c
-bool iui_switch(iui_context *ctx, const char *label, bool *value, const char *on_icon, const char *off_icon);
+iui_value_result iui_switch(iui_context *ctx, const char *label, bool *value, const char *on_icon, const char *off_icon);
 ```
 
 ```c
@@ -1057,33 +980,37 @@ iui_switch(ctx, "Wi-Fi", &wifi, NULL, NULL);
 
 ### `iui_slider`
 
-Draw a slider; returns the new value.
+Draw a slider bound to a float; returns an iui_value_result.
 
 ```c
-float iui_slider(iui_context *ctx, float value, float min, float max, float step, const iui_slider_options *options);
+iui_value_result iui_slider(iui_context *ctx, float *value, float min, float max, float step, const iui_slider_options *options);
 ```
 
 ```c
 static float volume = 40.f;
 static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
-volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f, NULL);
-if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL))
+/* changed: the value moved this frame; committed: the drag ended */
+if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f, NULL).committed)
+    printf("volume %.0f\n", volume);
+if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL).changed)
     printf("range %.0f-%.0f\n", price.value_low, price.value_high);
 ```
 
 ### `iui_range_slider`
 
-Draw a two-thumb range slider; returns true when changed.
+Draw a two-thumb range slider; returns an iui_value_result.
 
 ```c
-bool iui_range_slider(iui_context *ctx, iui_range_slider_state *state, float min, float max, float step, const iui_slider_options *options);
+iui_value_result iui_range_slider(iui_context *ctx, iui_range_slider_state *state, float min, float max, float step, const iui_slider_options *options);
 ```
 
 ```c
 static float volume = 40.f;
 static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
-volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f, NULL);
-if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL))
+/* changed: the value moved this frame; committed: the drag ended */
+if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f, NULL).committed)
+    printf("volume %.0f\n", volume);
+if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL).changed)
     printf("range %.0f-%.0f\n", price.value_low, price.value_high);
 ```
 
@@ -1092,7 +1019,7 @@ if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL))
 Draw a segmented button row bound to a selected index.
 
 ```c
-void iui_segmented(iui_context *ctx, const char *const *entries, uint32_t num_entries, uint32_t *selected);
+iui_value_result iui_segmented(iui_context *ctx, const char *const *entries, uint32_t num_entries, uint32_t *selected);
 ```
 
 ```c

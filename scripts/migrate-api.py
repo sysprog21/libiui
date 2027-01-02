@@ -6,7 +6,10 @@ Usage: scripts/migrate-api.py FILE...
 Each FILE is rewritten in place. The rules are the ones in docs/migration.md:
 input events go through iui_input(), overlays through iui_overlay_*(),
 navigation through iui_nav_*(), buttons through iui_button() with an options
-structure, and accessibility notifications through iui_a11y_notify().
+structure, accessibility notifications through iui_a11y_notify(), and boxes,
+grids and tables through iui_layout_begin(), iui_layout_next() and
+iui_layout_end(), and the value widgets through the iui_value_result they
+return.
 
 The rewrite is textual. A call it cannot parse (unbalanced parentheses, or too
 few arguments) is left as it is, so review the diff and build afterwards. Calls
@@ -435,6 +438,178 @@ def migrate_a11y(text):
     return text
 
 
+# Layouts -----------------------------------------------------------------
+
+
+def statement_lhs(text, start):
+    """The "name = " or "type name = " that starts the statement ending at start."""
+    line_start = text.rfind("\n", 0, start) + 1
+    match = re.fullmatch(r"(\s*)((?:\w+\s+)?\w+)\s*=\s*", text[line_start:start])
+    return (match.group(1), match.group(2)) if match else None
+
+
+def table_has_header(text, state, start):
+    """True if a header cell of the table @state comes before its first row."""
+    end = text.find("iui_table_end(", start)
+    body = text[start : end if end >= 0 else len(text)]
+    rows = body.find("iui_table_row_begin(")
+    head = body.find("iui_table_header(")
+    return head >= 0 and (rows < 0 or head < rows)
+
+
+def migrate_layouts(text):
+    def begin_box(args, _text, _start):
+        return f"iui_layout_begin({', '.join(args)})"
+
+    text = rewrite(text, "iui_box_begin", begin_box)
+    text = rewrite(
+        text, "iui_box_next", lambda a, t, s: f"iui_layout_next({a[0]}, NULL)"
+    )
+    text = rewrite(text, "iui_box_end", lambda a, t, s: f"iui_layout_end({a[0]})")
+    text = re.sub(r"\biui_box_config_t\b", "iui_layout_opts_t", text)
+
+    def begin_grid(args, text, start):
+        if len(args) != 5:
+            return None
+        ctx, cols, w, h, pad = args
+        opts = literal(
+            "iui_layout_opts_t",
+            kind="IUI_LAYOUT_GRID",
+            cols=cols,
+            cell_w=w,
+            cell_h=h,
+            pad=pad,
+        )
+        call = f"iui_layout_begin({ctx}, {opts})"
+        lhs = statement_lhs(text, start)
+        if lhs:  # the first cell was the return value
+            indent, name = lhs
+            return f"{call};\n{indent}{name} = iui_get_layout_rect({ctx})"
+        return call
+
+    text = rewrite(text, "iui_grid_begin", begin_grid)
+    # the rewrite left the assignment in front of the begin: drop it there
+    text = re.sub(
+        r"^([ \t]*)(?:\w+\s+)?\w+ = (iui_layout_begin\([^\n]*\);\n\1(?:\w+\s+)?\w+ = iui_get_layout_rect)",
+        r"\1\2",
+        text,
+        flags=re.M,
+    )
+    text = rewrite(
+        text, "iui_grid_next", lambda a, t, s: f"iui_layout_next({a[0]}, NULL)"
+    )
+    text = rewrite(text, "iui_grid_end", lambda a, t, s: f"iui_layout_end({a[0]})")
+
+    def begin_table(args, text, start):
+        if len(args) != 4:
+            return None
+        ctx, state, cols, widths = args
+        members = dict(kind="IUI_LAYOUT_TABLE", table=state, cols=cols, widths=widths)
+        if table_has_header(text, state, start):
+            members["header"] = "true"
+        return f"iui_layout_begin({ctx}, {literal('iui_layout_opts_t', **members)})"
+
+    def header(args, _text, _start):
+        name = args[2]
+        if re.fullmatch(r'"[^"%\\]*"', name):
+            return f"iui_layout_next({args[0]}, {name})"
+        return f'iui_layout_next({args[0]}, "%s", {name})'
+
+    text = rewrite(text, "iui_table_begin", begin_table)
+    text = rewrite(text, "iui_table_header", header)
+    text = rewrite(
+        text,
+        "iui_table_cell",
+        lambda a, t, s: f"iui_layout_next({a[0]}, {', '.join(a[2:])})",
+    )
+    text = rewrite(text, "iui_table_end", lambda a, t, s: f"iui_layout_end({a[0]})")
+    # a row ends by itself after its last cell
+    return re.sub(
+        r"^[ \t]*iui_table_row_(?:begin|end)\([^;]*\);[ \t]*\n", "", text, flags=re.M
+    )
+
+
+# Value widgets ------------------------------------------------------------
+
+LVALUE = r"\*?[A-Za-z_]\w*(?:(?:->|\.)\w+|\[[^\]]*\])*"
+
+# old boolean result -> the member that keeps its meaning
+VALUE_MEMBER = [
+    ("iui_range_slider", "changed"),
+    ("iui_checkbox", "changed"),
+    ("iui_switch", "changed"),
+    ("iui_radio", "activated"),
+]
+
+
+def is_statement(text, start):
+    """True if the call at start stands alone, so its result is ignored."""
+    line_start = text.rfind("\n", 0, start) + 1
+    before = text[line_start:start].strip()
+    if before:
+        return before in ("else", "(void)") or before.endswith((";", "{", "}"))
+    # alone on its line: a statement unless the line before leaves an
+    # expression open
+    previous = text[:line_start].rstrip()
+    return not previous.endswith(("&&", "||", "(", ",", "=", "!", "?", ":"))
+
+
+def slider_pointer(lvalue):
+    """The address of an lvalue. Keeping the & on *p leaves the call alone on a
+    later pass, which would otherwise take the pointer p for a float."""
+    return "&" + lvalue
+
+
+def migrate_slider(text):
+    """The value moves into a pointer: v = iui_slider(ctx, v, ...) edits v."""
+    out, last = [], 0
+    for start, end, args in find_calls(text, "iui_slider"):
+        if start < last or len(args) != 6 or args[1].startswith("&"):
+            continue
+        line_start = text.rfind("\n", 0, start) + 1
+        head = text[line_start:start]
+        ctx, value, rest = args[0], args[1], args[2:]
+        tail = ", ".join(rest)
+        match = re.fullmatch(r"(\s*)(?:float\s+)?(" + LVALUE + r")\s*=\s*", head)
+        if not match:
+            if is_statement(text, start):
+                if re.fullmatch(LVALUE, value):
+                    out += [
+                        text[last:start],
+                        f"iui_slider({ctx}, {slider_pointer(value)}, {tail})",
+                    ]
+                    last = end
+            continue
+        indent, lhs = match.groups()
+        if re.fullmatch(LVALUE, value) and lhs == value:
+            call = f"iui_slider({ctx}, {slider_pointer(value)}, {tail})"
+            out += [text[last:line_start], indent, call]
+        elif head.lstrip().startswith("float "):  # a declaration with a value
+            call = f"iui_slider({ctx}, &{lhs}, {tail})"
+            out += [text[last:start], f"{value};\n{indent}{call}"]
+        else:
+            continue
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def migrate_values(text):
+    text = migrate_slider(text)
+    for name, member in VALUE_MEMBER:
+        out, last = [], 0
+        for start, end, args in find_calls(text, name):
+            if start < last or is_statement(text, start):
+                continue
+            if text.startswith(".", end):  # already a member access
+                continue
+            out += [text[last:end], f".{member}"]
+            last = end
+        out.append(text[last:])
+        text = "".join(out)
+    return text
+
+
 def migrate(text):
     for step in (
         migrate_input,
@@ -442,6 +617,8 @@ def migrate(text):
         migrate_nav,
         migrate_buttons,
         migrate_a11y,
+        migrate_layouts,
+        migrate_values,
     ):
         # a call nested in another call's arguments is rewritten on a later pass
         for _ in range(3):

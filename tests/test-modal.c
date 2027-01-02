@@ -3401,7 +3401,7 @@ static void drag_app_frame(iui_context *ctx, drag_app *app)
     app->origin = drag_window(ctx, "Background", 20.f, 20.f, &app->scroll);
     iui_begin_window(ctx, "Slider", 300, 300, 300, 150, IUI_WINDOW_PINNED);
     app->slider_row = iui_get_layout_rect(ctx);
-    app->value = iui_slider(ctx, app->value, 0.f, 100.f, 1.f, NULL);
+    iui_slider(ctx, &app->value, 0.f, 100.f, 1.f, NULL);
     iui_end_window(ctx);
     if (app->dialog.open)
         iui_overlay_begin(ctx,

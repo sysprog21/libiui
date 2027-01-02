@@ -260,6 +260,8 @@ static bool surface_content_begin(iui_context *ctx,
 
     ctx->surface.saved_window = ctx->current_window;
     ctx->surface.saved_layout = ctx->layout;
+    ctx->surface.saved_table = ctx->table;
+    ctx->table = NULL;
     ctx->surface.saved_clip_depth = ctx->window_clip_depth;
     ctx->surface.saved_scroll = ctx->active_scroll;
     ctx->surface.saved_scroll_viewport = ctx->scroll_viewport;
@@ -289,6 +291,7 @@ static void surface_content_end(iui_context *ctx)
     if (!ctx->surface.active)
         return;
 
+    ctx->table = ctx->surface.saved_table; /* drops one the content left open */
     ctx->current_window = ctx->surface.saved_window;
     ctx->layout = ctx->surface.saved_layout;
     ctx->active_scroll = ctx->surface.saved_scroll;

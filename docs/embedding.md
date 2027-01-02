@@ -25,7 +25,7 @@ The code below is compiled and run by the test suite (`tests/api-examples/`).
 2. `iui_begin_frame(ctx, delta_time)`. This clears the status.
 3. Begin windows, draw widgets, end windows. Call an `_end` only
    for a begin that reported success and has an end: `iui_begin_window()` and
-   `iui_box_begin()` returned true, or `iui_overlay_begin()` returned 1 for a
+   `iui_layout_begin()` returned true, or `iui_overlay_begin()` returned 1 for a
    kind with content (modal, menu, sheets, full-screen dialog, search view; a
    dialog, snackbar or picker needs no end). A begin left open at the end of
    the frame, or a nested one the library rejects, sets `IUI_ERR_MISUSE` and

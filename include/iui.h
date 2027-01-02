@@ -208,6 +208,29 @@ typedef struct {
     bool trailing_icon_clicked; /* trailing icon was clicked */
 } iui_textfield_result;
 
+/* Result of a value widget: a slider, range slider, checkbox, radio button,
+ * switch or segmented control. Every member is false on a frame the widget was
+ * not used, and always false for a disabled widget.
+ */
+typedef struct {
+    /* The value differs from the one passed in. Reported on each frame it
+     * differs, so a drag reports on the frames that move the thumb and not on
+     * the frames that hold it still.
+     */
+    bool changed;
+    /* The user finished a change: once when a drag ends (released over the
+     * widget or outside it) and when a track click has moved the thumb to its
+     * target, and at once for a click or a key press, which is a change in one
+     * step.
+     */
+    bool committed;
+    /* The user pressed or clicked the widget, or pressed Enter on it while it
+     * had focus, whether or not that changed the value: a press on a slider's
+     * thumb or track, a click on the radio button that is already chosen.
+     */
+    bool activated;
+} iui_value_result;
+
 /* Text field editing state, kept by the caller across frames
  *
  * Reference: https://m3.material.io/components/text-fields/guidelines#selection
@@ -679,8 +702,32 @@ typedef struct {
 
 #define IUI_PAD_ALL(v) ((iui_padding_t) {(v), (v), (v), (v)})
 
-/* Box container configuration */
+/* Table layout state, kept by the caller across frames; see iui_layout_begin().
+ * Every field is managed by the library, so treat them as read-only.
+ */
 typedef struct {
+    int cols;                         /* number of columns */
+    float widths[IUI_MAX_TABLE_COLS]; /* computed column widths */
+    float start_x;                    /* table start x position */
+    float current_x;                  /* current cell x position */
+    float row_y;                      /* current row y position */
+    int current_col;                  /* current column index */
+    int row_index;                    /* current data row index */
+    bool in_header;                   /* the next cells fill the header row */
+} iui_table_state;
+
+/* What iui_layout_begin() opens */
+typedef enum iui_layout_kind {
+    IUI_LAYOUT_BOX = 0, /* flexbox-like row or column (default) */
+    IUI_LAYOUT_GRID,    /* equal cells filled left to right */
+    IUI_LAYOUT_TABLE,   /* columns of text cells in rows */
+} iui_layout_kind_t;
+
+/* Layout options: set the members of the chosen @kind, leave the rest zero */
+typedef struct {
+    iui_layout_kind_t kind;
+
+    /* IUI_LAYOUT_BOX */
     iui_direction_t direction; /* ROW (default) or COLUMN */
     int child_count;           /* number of children */
     const iui_sizing_t *sizes; /* main-axis sizes (NULL = all GROW(1)) */
@@ -688,7 +735,19 @@ typedef struct {
     float gap;                 /* spacing between children (snapped to 4dp) */
     iui_padding_t padding;     /* inner padding (snapped to 4dp) */
     iui_cross_align_t align;   /* cross-axis child alignment */
-} iui_box_config_t;
+
+    /* IUI_LAYOUT_GRID and IUI_LAYOUT_TABLE */
+    int cols; /* number of columns */
+
+    /* IUI_LAYOUT_GRID */
+    float cell_w, cell_h; /* size of each cell */
+    float pad;            /* padding between cells */
+
+    /* IUI_LAYOUT_TABLE */
+    iui_table_state *table; /* state the caller keeps (may be a local) */
+    const float *widths; /* per column: positive fixed, negative flex ratio */
+    bool header;         /* the first row of cells is the header */
+} iui_layout_opts_t;
 
 /* Renderer callbacks.
  *
@@ -1171,31 +1230,67 @@ bool iui_push_id(iui_context *ctx, const void *data, size_t size);
 /* Pop an identifier from the ID stack */
 void iui_pop_id(iui_context *ctx);
 
-/* Box container layout (nestable, flexbox-like)
+/* Layout: boxes, grids and tables
  *
- * Supports FIXED, GROW, and PERCENT sizing with min/max constraints. Nests up
- * to IUI_MAX_BOX_DEPTH levels. Gap and padding snap to 4dp grid.
+ * One lifecycle opens each: iui_layout_begin(), then iui_layout_next() for each
+ * cell, then iui_layout_end(). The kind in iui_layout_opts_t picks the layout.
+ * iui_layout_begin() returns false, pushing nothing, outside a window, for
+ * options the kind cannot use, and past a capacity (see docs/capacity.md). Like
+ * iui_push_id(), pair only a successful begin with iui_layout_end(). An end
+ * closes the innermost layout that is open.
  *
- * iui_box_begin() returns false, pushing nothing, outside a window, for a
- * child_count outside 1..IUI_MAX_BOX_CHILDREN or past IUI_MAX_BOX_DEPTH. Like
- * iui_push_id(), pair only a successful begin with iui_box_end().
+ * IUI_LAYOUT_BOX: flexbox-like, supports FIXED, GROW and PERCENT sizing with
+ * min/max constraints. Boxes nest up to IUI_MAX_BOX_DEPTH levels; gap and
+ * padding snap to 4dp. Fails for a child_count outside 1..IUI_MAX_BOX_CHILDREN.
+ * Each iui_layout_next() returns the next child's rect and makes it the layout.
  *
- * Usage:
  *   iui_sizing_t sizes[] = { IUI_FIXED(200), IUI_GROW(1) };
- *   if (iui_box_begin(ctx, &(iui_box_config_t){
+ *   if (iui_layout_begin(ctx, &(iui_layout_opts_t){
  *           .direction = IUI_DIR_ROW, .child_count = 2,
  *           .sizes = sizes, .gap = 8,
  *       })) {
- *       iui_rect_t left = iui_box_next(ctx);
+ *       iui_rect_t left = iui_layout_next(ctx, NULL);
  *       // ... draw widgets in left ...
- *       iui_rect_t right = iui_box_next(ctx);
+ *       iui_rect_t right = iui_layout_next(ctx, NULL);
  *       // ... draw widgets in right ...
- *       iui_box_end(ctx);
+ *       iui_layout_end(ctx);
  *   }
+ *
+ * IUI_LAYOUT_GRID: cols columns of cell_w by cell_h cells, pad apart. Begin
+ * makes the first cell the layout, so read it with iui_get_layout_rect();
+ * iui_layout_next() moves to the following cell (call it after each cell's
+ * widget, the last one included or not) and returns it. End returns to normal
+ * row layout below the last row that holds a cell: a row begun by the final
+ * next takes no space while nothing has been drawn in it. Fails when a grid or
+ * a table is already open, for cols below 1, and for a grid wider than the
+ * window (IUI_DETAIL_GRID_WIDTH; an auto-sized window grows instead).
+ *
+ * IUI_LAYOUT_TABLE: cols columns in the caller's iui_table_state, widths per
+ * column positive for fixed pixels and negative for a flex ratio. Each
+ * iui_layout_next() draws one cell of text, printf-style, left to right, and
+ * returns its rect; a row ends, and the next begins, after cols cells. With
+ * header set the first row is the header. End moves the layout below the last
+ * row, and finishes a row left partly filled. Fails when a table or a grid is
+ * already open, and for cols outside 1..IUI_MAX_TABLE_COLS.
+ *
+ *   static iui_table_state table;
+ *   if (iui_layout_begin(ctx, &(iui_layout_opts_t){
+ *           .kind = IUI_LAYOUT_TABLE, .table = &table, .cols = 2,
+ *           .widths = (float[]){-1, 80}, .header = true})) {
+ *       iui_layout_next(ctx, "Name");
+ *       iui_layout_next(ctx, "Qty");
+ *       iui_layout_next(ctx, "Apples");
+ *       iui_layout_next(ctx, "%d", 3);
+ *       iui_layout_end(ctx);
+ *   }
+ *
+ * @text is the cell text of a table and is ignored by a box and a grid, so
+ * pass NULL there. An empty rect comes back when nothing is open, a box has no
+ * child left, or a table cell has no text.
  */
-bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config);
-iui_rect_t iui_box_next(iui_context *ctx);
-void iui_box_end(iui_context *ctx);
+bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts);
+iui_rect_t iui_layout_next(iui_context *ctx, const char *text, ...);
+void iui_layout_end(iui_context *ctx);
 
 /* MD3 adaptive layout metrics for a viewport width in dp. */
 typedef struct {
@@ -1261,11 +1356,14 @@ void iui_divider(iui_context *ctx);
  * @entries: array of strings, must have a size of num_entries
  * @num_entries: number of entries in the array
  * @selected: pointer to the index of the active segment
+ *
+ * Returns an iui_value_result: choosing another segment changes and commits at
+ * once, and pressing the chosen one only activates.
  */
-void iui_segmented(iui_context *ctx,
-                   const char *const *entries,
-                   uint32_t num_entries,
-                   uint32_t *selected);
+iui_value_result iui_segmented(iui_context *ctx,
+                               const char *const *entries,
+                               uint32_t num_entries,
+                               uint32_t *selected);
 
 /* Horizontal MD3 slider
  *
@@ -1273,23 +1371,31 @@ void iui_segmented(iui_context *ctx,
  *
  * Reference: https://m3.material.io/components/sliders/specs
  * @ctx: current UI context
- * @value: current slider value
+ * @value: the value, read and written back when it changes; a value outside
+ *         [min, max] or off the step is brought onto it and reported as changed
  * @min: minimum allowed value
  * @max: maximum allowed value
  * @step: increment step (0 = continuous)
  * @options: configuration options (NULL = use defaults); a field label goes
  *           in options->start_text
  *
- * Returns the updated value:
- *   volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f,
- *                       &(iui_slider_options) {.start_text = "Volume"});
+ * Returns an iui_value_result: activated on the frame a press lands on the
+ * thumb or the track, changed on each frame the value moves (a track click
+ * glides the thumb over several frames), committed once when the drag ends or
+ * the thumb reaches the clicked point. A disabled slider reports nothing and
+ * lets go of a drag. Nothing happens, and nothing is reported, for a NULL
+ * @value or a range with max <= min.
+ *
+ *   if (iui_slider(ctx, &volume, 0.f, 100.f, 1.f,
+ *                  &(iui_slider_options) {.start_text = "Volume"}).committed)
+ *       save_volume(volume);
  */
-float iui_slider(iui_context *ctx,
-                 float value,
-                 float min,
-                 float max,
-                 float step,
-                 const iui_slider_options *options);
+iui_value_result iui_slider(iui_context *ctx,
+                            float *value,
+                            float min,
+                            float max,
+                            float step,
+                            const iui_slider_options *options);
 
 /* Range slider with two thumbs for selecting a value range
  * @state: range slider state (value_low/value_high updated by widget)
@@ -1298,24 +1404,28 @@ float iui_slider(iui_context *ctx,
  * @step: quantization step (0 = continuous)
  * @options: optional slider appearance/behavior (NULL for defaults)
  *
- * Returns true if either value changed this frame
+ * Returns an iui_value_result with the meanings of iui_slider(): changed when
+ * either value moved, committed when a thumb is let go.
  */
-bool iui_range_slider(iui_context *ctx,
-                      iui_range_slider_state *state,
-                      float min,
-                      float max,
-                      float step,
-                      const iui_slider_options *options);
+iui_value_result iui_range_slider(iui_context *ctx,
+                                  iui_range_slider_state *state,
+                                  float min,
+                                  float max,
+                                  float step,
+                                  const iui_slider_options *options);
 
 /* Displays a checkbox with a label
  * @ctx: current UI context
  * @label: text displayed next to the checkbox
  * @checked: pointer to the boolean state
  *
- * Returns true if the checkbox was toggled this frame. Draws nothing and
- * returns false when @label or @checked is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, flips the
+ * state and reports changed, committed and activated together. Draws nothing
+ * and reports nothing when @label or @checked is NULL.
  */
-bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
+iui_value_result iui_checkbox(iui_context *ctx,
+                              const char *label,
+                              bool *checked);
 
 /* Displays a radio button with a label
  * @ctx: current UI context
@@ -1323,40 +1433,15 @@ bool iui_checkbox(iui_context *ctx, const char *label, bool *checked);
  * @group_value: pointer to the group's selected value
  * @button_value: value this button represents
  *
- * Returns true if this radio button was selected this frame. Draws nothing and
- * returns false when @label or @group_value is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, activates the
+ * button; it changes and commits only if another button was chosen before.
+ * Draws nothing and reports nothing when @label or @group_value is NULL.
  */
-bool iui_radio(iui_context *ctx,
-               const char *label,
-               int *group_value,
-               int button_value);
+iui_value_result iui_radio(iui_context *ctx,
+                           const char *label,
+                           int *group_value,
+                           int button_value);
 
-/* Begins a grid layout for placing widgets in a grid pattern
- * @ctx: current UI context
- * @cols: number of columns
- * @cell_w: width of each cell
- * @cell_h: height of each cell
- * @pad: padding between cells
- */
-iui_rect_t iui_grid_begin(iui_context *ctx,
-                          int cols,
-                          float cell_w,
-                          float cell_h,
-                          float pad);
-
-/* Advances to the next cell in the grid. Call it after each cell's widget, the
- * last one included or not.
- *
- * Returns the new cell.
- */
-iui_rect_t iui_grid_next(iui_context *ctx);
-
-/* Ends the grid layout and returns to normal row layout below the last row that
- * holds a cell. A row begun by the final iui_grid_next() call takes no space
- * while nothing has been drawn in it; once a widget is drawn in its first cell,
- * it counts.
- */
-void iui_grid_end(iui_context *ctx);
 
 
 /* Returns the current layout rect (value copy), useful for custom rendering */
@@ -2093,14 +2178,15 @@ iui_textfield_result iui_textfield(iui_context *ctx,
  *
  * @value: the on/off state, flipped when the switch is toggled
  *
- * Returns true if the switch was toggled this frame. Draws nothing and returns
- * false when @label or @value is NULL.
+ * Returns an iui_value_result: a click, or Enter while focused, flips the
+ * state and reports changed, committed and activated together. Draws nothing
+ * and reports nothing when @label or @value is NULL.
  */
-bool iui_switch(iui_context *ctx,
-                const char *label,
-                bool *value,
-                const char *on_icon,   /* optional: "check" glyph */
-                const char *off_icon); /* optional: "x" glyph */
+iui_value_result iui_switch(iui_context *ctx,
+                            const char *label,
+                            bool *value,
+                            const char *on_icon,   /* optional: "check" glyph */
+                            const char *off_icon); /* optional: "x" glyph */
 
 /* Card container: draws the card at an absolute position and moves the layout
  * inside its padding for the card content. There is no end call: the layout
@@ -2257,88 +2343,11 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options);
  *
  * Reference: https://m3.material.io/components/data-tables
  *
- * Data tables display sets of data in a tabular format.
- *
- * Usage:
- *   static iui_table_state table = {0};  // user-provided state
- *   iui_table_begin(ctx, &table, 3, (float[]){-1, 100, -1});
- *   iui_table_header(ctx, &table, "Name");
- *   iui_table_header(ctx, &table, "Age");
- *   iui_table_header(ctx, &table, "Email");
- *   for (int i = 0; i < row_count; i++) {
- *       iui_table_row_begin(ctx, &table);
- *       iui_table_cell(ctx, &table, data[i].name);
- *       iui_table_cell(ctx, &table, "%d", data[i].age);
- *       iui_table_cell(ctx, &table, data[i].email);
- *       iui_table_row_end(ctx, &table);
- *   }
- *   iui_table_end(ctx, &table);
+ * Data tables display sets of data in a tabular format: IUI_LAYOUT_TABLE of
+ * iui_layout_begin(). The iui_table_state is the caller's, so several tables
+ * can be drawn in a frame, each with a state of its own. Sorting and selection,
+ * if needed, are application state.
  */
-
-/* Table layout state
- *
- * User must provide this struct to table functions for proper state tracking.
- * This enables multiple tables, nested tables, and thread-safe rendering. All
- * fields are managed by the iui_table_* functions; treat them as read-only.
- * Sorting and selection, if needed, are application state.
- */
-typedef struct {
-    int cols;                         /* number of columns */
-    float widths[IUI_MAX_TABLE_COLS]; /* computed column widths */
-    float start_x;                    /* table start x position */
-    float current_x;                  /* current cell x position */
-    float row_y;                      /* current row y position */
-    int current_col;                  /* current column index */
-    int row_index;                    /* current data row index */
-} iui_table_state;
-
-/* Begin a data table with specified columns
- * @ctx: current UI context
- * @state: table state (user-provided, enables multiple/nested tables)
- * @cols: number of columns (max IUI_MAX_TABLE_COLS)
- * @widths: column widths (positive=fixed, negative=flex ratio)
- */
-void iui_table_begin(iui_context *ctx,
-                     iui_table_state *state,
-                     int cols,
-                     const float *widths);
-
-/* Render a table header cell
- * @ctx: current UI context
- * @state: table state from iui_table_begin
- * @text: header text
- */
-void iui_table_header(iui_context *ctx,
-                      iui_table_state *state,
-                      const char *text);
-
-/* Begin a table data row
- * @ctx: current UI context
- * @state: table state from iui_table_begin
- */
-void iui_table_row_begin(iui_context *ctx, iui_table_state *state);
-
-/* Render a table cell with formatted text
- * @ctx: current UI context
- * @state: table state from iui_table_begin
- * @text: cell content (supports printf-style formatting)
- */
-void iui_table_cell(iui_context *ctx,
-                    iui_table_state *state,
-                    const char *text,
-                    ...);
-
-/* End the current table row
- * @ctx: current UI context
- * @state: table state from iui_table_begin
- */
-void iui_table_row_end(iui_context *ctx, iui_table_state *state);
-
-/* End the data table
- * @ctx: current UI context
- * @state: table state from iui_table_begin
- */
-void iui_table_end(iui_context *ctx, const iui_table_state *state);
 
 /* Scrollable Container
  *
@@ -3017,7 +3026,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
  *       apply_suggestion();
  *
  * Note: Chips participate in layout and advance the cursor. For horizontal chip
- * rows, use iui_box_begin() with IUI_DIR_ROW.
+ * rows, use iui_layout_begin() with IUI_DIR_ROW.
  */
 
 typedef enum iui_chip_type {

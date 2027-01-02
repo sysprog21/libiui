@@ -261,14 +261,14 @@ static void test_memory_high_water_marks(void)
     /* Two windows, two nested boxes, three nested IDs, two clips, three
      * buttons in the first frame, one in the next
      */
-    iui_box_config_t box = {.child_count = 1};
+    iui_layout_opts_t box = {.child_count = 1};
     for (int frame = 0; frame < 2; frame++) {
         iui_begin_frame(ctx, 1.f / 60.f);
         ASSERT_TRUE(iui_begin_window(ctx, "A", 0, 0, 300, 300, 0));
         if (frame == 0) {
             for (int i = 0; i < BOXES; i++) {
-                ASSERT_TRUE(iui_box_begin(ctx, &box));
-                iui_box_next(ctx);
+                ASSERT_TRUE(iui_layout_begin(ctx, &box));
+                iui_layout_next(ctx, NULL);
             }
             for (int i = 0; i < IDS; i++)
                 ASSERT_TRUE(iui_push_id(ctx, &i, sizeof(i)));
@@ -280,7 +280,7 @@ static void test_memory_high_water_marks(void)
             for (int i = 0; i < CLIPS; i++)
                 iui_pop_clip(ctx);
             for (int i = 0; i < BOXES; i++)
-                iui_box_end(ctx);
+                iui_layout_end(ctx);
             for (int i = 0; i < BUTTONS; i++) {
                 char label[8];
                 snprintf(label, sizeof(label), "B%d", i);

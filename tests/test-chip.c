@@ -236,15 +236,15 @@ static void test_chip_in_box_layout(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_box_begin(
-        ctx, &(iui_box_config_t) {.child_count = 3, .cross = 40, .gap = 8});
-    iui_box_next(ctx);
+    iui_layout_begin(
+        ctx, &(iui_layout_opts_t) {.child_count = 3, .cross = 40, .gap = 8});
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "One", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "Two", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "Three", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_end(ctx);
+    iui_layout_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);

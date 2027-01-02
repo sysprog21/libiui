@@ -133,9 +133,9 @@ static void nyancat_draw(const demo_env_t *env)
     iui_context *ui = env->ui;
     iui_port_ctx *port = env->port;
     demo_window_begin(env, &demo_nyancat);
-    if (iui_box_begin(ui,
-                      &(iui_box_config_t) {.child_count = 1, .cross = 280.f})) {
-        iui_rect_t area = iui_box_next(ui);
+    if (iui_layout_begin(
+            ui, &(iui_layout_opts_t) {.child_count = 1, .cross = 280.f})) {
+        iui_rect_t area = iui_layout_next(ui, NULL);
 
         float pixel_width = area.width / NYANCAT_FRAME_WIDTH;
         float pixel_height = area.height / NYANCAT_FRAME_HEIGHT;
@@ -176,7 +176,7 @@ static void nyancat_draw(const demo_env_t *env)
             }
         }
 
-        iui_box_end(ui);
+        iui_layout_end(ui);
     }
     (void) port; /* Suppress unused parameter warning */
     demo_window_end(env);
