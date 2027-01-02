@@ -46,6 +46,7 @@
 
 /* clock_gettime() and getrusage() are POSIX, hidden by -std=c99 */
 #define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE /* syscall() */
 
 #include <errno.h>
 #include <math.h>
@@ -55,6 +56,14 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <time.h>
+#include <unistd.h>
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<linux/perf_event.h>)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+#define BENCH_PERF 1
+#endif
+#endif
 
 #include "bench-scenes.h"
 #include "iui.h"
@@ -326,8 +335,48 @@ static void *g_mem;
 static size_t g_mem_size;
 static uint64_t *g_samples;
 
+/* User-mode instructions retired, when the kernel lets this process count them.
+ * The count does not depend on the clock or on what else the host runs, so it
+ * shows a change in the raster work that the noisy times cannot. Without it (no
+ * perf_event_open, or a restricted host) nothing is reported.
+ */
+static int g_perf_fd = -1;
+static bool g_count_instr; /* the samples of this run are instructions */
+static bool g_perf_bad;    /* a read failed or the counter was descheduled */
+
+static void perf_open(void)
+{
+#if defined(BENCH_PERF) && defined(SYS_perf_event_open)
+    struct perf_event_attr a;
+    memset(&a, 0, sizeof(a));
+    a.type = PERF_TYPE_HARDWARE;
+    a.size = sizeof(a);
+    a.config = PERF_COUNT_HW_INSTRUCTIONS;
+    a.exclude_kernel = 1;
+    a.exclude_hv = 1;
+    a.pinned = 1; /* never multiplexed out; the read checks the times */
+    a.read_format =
+        PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
+    g_perf_fd = (int) syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
+#endif
+}
+
+/* Clock reading, or the instruction count in an instruction run */
+static uint64_t sample_now(void)
+{
+    uint64_t v[3]; /* count, time enabled, time running */
+    if (!g_count_instr)
+        return now_ns();
+    if (read(g_perf_fd, v, sizeof(v)) != (ssize_t) sizeof(v) || v[1] != v[2]) {
+        g_perf_bad = true;
+        return 0;
+    }
+    return v[0];
+}
+
 typedef struct {
     double median_ns, p95_ns;
+    double instr;           /* median per frame; < 0 when not counted */
     double setup_us;        /* iui_init + first frame, cold */
     op_counts_t n;          /* totals over the measured frames */
     op_pixels_t px;         /* same; real runs only */
@@ -401,6 +450,7 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
 
     run_t r;
     memset(&r, 0, sizeof(r));
+    r.instr = -1;
     uint64_t changed = 0, bbox = 0;
     uint32_t checksum = 2166136261u; /* FNV-1a over every measured frame */
     iui_context *ctx = NULL;
@@ -423,7 +473,7 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
             px0 = sink.px;
         }
 
-        uint64_t t0 = now_ns();
+        uint64_t t0 = sample_now();
         if (i == 0) {
             ctx = iui_init(&cfg);
             if (!ctx) {
@@ -432,7 +482,7 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
             }
         }
         sc->fn(ctx, (unsigned) i);
-        uint64_t dt = now_ns() - t0;
+        uint64_t dt = sample_now() - t0;
 
         if (i == 0)
             r.setup_us = (double) dt / 1e3;
@@ -504,11 +554,30 @@ static bool measure(const bench_scene_t *sc, bool real, run_t *out)
     return true;
 }
 
+/* Instructions per frame of one run. The timed runs do not read the counter,
+ * whose system call would be inside their samples.
+ */
+static bool measure_instr(const bench_scene_t *sc, bool real, run_t *out)
+{
+    if (g_perf_fd < 0)
+        return true;
+    run_t r;
+    g_count_instr = true;
+    g_perf_bad = false;
+    bool ok = run_once(sc, real, &r);
+    g_count_instr = false;
+    if (ok && !g_perf_bad && r.median_ns > 0)
+        out->instr = r.median_ns;
+    return ok;
+}
+
 static bool measure_row(const bench_scene_t *sc, const char *mode, row_t *row)
 {
     row->scene = sc->name;
     row->mode = mode;
-    if (!measure(sc, false, &row->nop) || !measure(sc, true, &row->real))
+    if (!measure(sc, false, &row->nop) || !measure(sc, true, &row->real) ||
+        !measure_instr(sc, false, &row->nop) ||
+        !measure_instr(sc, true, &row->real))
         return false;
     row->counts_match = !memcmp(&row->nop.n, &row->real.n, sizeof(op_counts_t));
     return true;
@@ -534,6 +603,15 @@ static double ui_share(const row_t *r)
 static double raster_ns(const row_t *r)
 {
     double d = r->real.median_ns - r->nop.median_ns;
+    return d > 0 ? d : 0;
+}
+
+/* Instructions the rasterizer adds to a frame, or < 0 when not counted */
+static double raster_instr(const row_t *r)
+{
+    if (r->real.instr < 0 || r->nop.instr < 0)
+        return -1;
+    double d = r->real.instr - r->nop.instr;
     return d > 0 ? d : 0;
 }
 
@@ -615,6 +693,19 @@ static void print_tables(const row_t *rows, size_t n, size_t n_scenes)
                r->real.median_ns / 1e3, r->real.p95_ns / 1e3,
                r->nop.median_ns / 1e3, raster_ns(r) / 1e3, ui_share(r) * 100,
                r->real.changed_px * 100. / (double) PIXELS);
+    }
+
+    if (g_perf_fd >= 0) {
+        printf("\n  Instructions per frame (user mode; no clock involved)\n");
+        printf("  %-10s %12s %12s %12s\n", "scene", "ui", "raster", "total");
+        for (size_t i = 0; i < n_scenes; i++) {
+            const row_t *r = &rows[i];
+            double ri = raster_instr(r);
+            if (ri < 0)
+                continue;
+            printf("  %-10s %12.0f %12.0f %12.0f\n", r->scene, r->nop.instr, ri,
+                   r->real.instr);
+        }
     }
 
     printf("\n  Callbacks per frame (stroke = one vector-font path stroke)\n");
@@ -701,6 +792,12 @@ static void print_csv(const row_t *rows, size_t n)
         csv_row(r, "ui_median_ns", r->nop.median_ns);
         csv_row(r, "ui_p95_ns", r->nop.p95_ns);
         csv_row(r, "raster_median_ns", raster_ns(r));
+        double ri = raster_instr(r);
+        if (ri >= 0) {
+            csv_row(r, "ui_instr", r->nop.instr);
+            csv_row(r, "raster_instr", ri);
+            csv_row(r, "real_instr", x->instr);
+        }
         csv_row(r, "ui_share", ui_share(r));
         csv_row(r, "cb_box", PF(x->n.box));
         csv_row(r, "cb_line", PF(x->n.line));
@@ -1669,6 +1766,7 @@ int main(int argc, char **argv)
     g_mem = malloc(g_mem_size);
     g_fb = malloc((size_t) PIXELS * sizeof(*g_fb));
     g_prev = malloc((size_t) PIXELS * sizeof(*g_prev));
+    perf_open();
     g_samples = malloc((size_t) g_frames * sizeof(*g_samples));
     size_t cap = bench_scene_count() + 4;
     row_t *rows = calloc(cap, sizeof(*rows));

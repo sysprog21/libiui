@@ -47,6 +47,12 @@ reported, so its p95 belongs to its median.
   `full` changes every progress bar, slider and switch. `cpu_ns_iter` is the
   median real time per frame. `setup_us` is `iui_init` plus the first frame in a
   fresh context (the fastest of the repeats), apart from steady state.
+- **Instructions**: user-mode instructions retired per frame (`ui_instr`,
+  `real_instr`, and `raster_instr`, their difference), counted by
+  `perf_event_open` in a separate run so the system call is not in any timed
+  sample. They do not move with the host's load. Where the kernel does not allow
+  the counter (not Linux, or `perf_event_open` is refused), the table and the
+  CSV leave them out.
 - **Checksum**: FNV-1a over every measured framebuffer. It is identical
   between runs of the same binary and `--frames`; it may change with the
   compiler or flags.
@@ -151,6 +157,20 @@ python3 scripts/bench-compare.py before.csv after.csv --metric median --scene li
 
 It prints `after / before` for each metric, and whether the checksums match.
 Timing is not gated by CI.
+
+The instruction counts (`raster_instr`, `real_instr`) are gated: a scene is
+`SLOWER`, and the exit status 1, when `after` exceeds `before` by more than
+`--floor` (default 1%). With `--control`, a second run of the binary that made
+`before.csv`, the total frame time (`real_median_ns`) is gated as well:
+
+```shell
+python3 scripts/bench-compare.py before.csv after.csv --control before2.csv
+```
+
+The control's difference from `before.csv` is the noise of the host, and a
+scene is `SLOWER` when `after` exceeds `before` by more than `--margin`
+(default 2) times that noise and by more than the floor. Two runs of identical
+builds therefore report no scene slower.
 
 ## Getting stable numbers
 

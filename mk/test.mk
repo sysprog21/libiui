@@ -33,6 +33,7 @@ check-unit: $(T)/libiui_test $(T)/vtext-scale
 	@echo "=== Running C unit tests ==="
 	@$(T)/libiui_test
 	@$(T)/vtext-scale
+	@python3 scripts/test-bench-compare.py
 
 # The extent of a recorded vector text with a font scale other than the default
 # (libiui_test checks the default one), built from the library sources
