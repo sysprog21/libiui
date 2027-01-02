@@ -515,6 +515,51 @@ void iui_set_theme(iui_context *ctx, const iui_theme_t *theme)
     ctx->colors = *theme;
 }
 
+/* A table of floats (a token struct) holds distances or sizes in px: finite,
+ * not negative, at most 4096, and above zero from the field @positive_from on
+ */
+static bool style_table_valid(const void *table,
+                              size_t bytes,
+                              size_t positive_from)
+{
+    for (size_t i = 0; i < bytes / sizeof(float); i++) {
+        float v;
+        memcpy(&v, (const char *) table + i * sizeof(float), sizeof(v));
+        if (!isfinite(v) || v < 0.f || v > 4096.f ||
+            (i >= positive_from && v == 0.f))
+            return false;
+    }
+    return true;
+}
+
+bool iui_set_style(iui_context *ctx, const iui_style *style)
+{
+    if (!ctx || !style || style->version != IUI_STYLE_VERSION ||
+        style->size < sizeof(*style))
+        return false;
+
+    /* Check every table first, so a bad one leaves the context as it was. The
+     * ten roles of iui_text_style_t are the last ten sizes of the scale; the
+     * five display and headline sizes before them may stay 0.
+     */
+    if ((style->typography &&
+         !style_table_valid(style->typography, sizeof(*style->typography),
+                            5)) ||
+        (style->shapes &&
+         !style_table_valid(style->shapes, sizeof(*style->shapes), SIZE_MAX)) ||
+        (style->spacing &&
+         !style_table_valid(style->spacing, sizeof(*style->spacing), SIZE_MAX)))
+        return false;
+
+    if (style->typography)
+        ctx->typography = *style->typography;
+    if (style->shapes)
+        ctx->shapes = *style->shapes;
+    if (style->spacing)
+        ctx->spacing = *style->spacing;
+    return true;
+}
+
 void iui_status_report(iui_context *ctx,
                        iui_status status,
                        iui_status_detail_t detail)

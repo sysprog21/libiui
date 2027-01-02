@@ -16,7 +16,7 @@ stale.
 | Widget styles | one widget instance | `style`, `kind` and similar fields of the options |
 | Component dimensions (`IUI_*` macros of `iui-spec.h`) | the whole build | define the macro before including `iui.h`, or `-D` |
 | Base size | one context, at init | `font_height` of `iui_config_t` |
-| Type scale, shape and spacing tokens | fixed | no setter (see the end of this page) |
+| Type scale, shape and spacing tokens | one context, at run time | `iui_set_style()` with an `iui_style` descriptor |
 | Motion durations | the whole build | the `IUI_DURATION_*` macros (few are used inside the library) |
 
 ## Color roles
@@ -69,8 +69,9 @@ if (failures == 0)
 ## Typography
 
 `iui_text_styled()` draws text in one role of the type scale. The sizes come
-from the context's `iui_typography_scale`, fixed at init; the layout moves down
-by 1.2 times the role's size. Without `FEATURE_TYPOGRAPHY` the call draws at the
+from the context's `iui_typography_scale`, which `iui_set_style()` can replace
+(see [Style descriptor](#style-descriptor)); the layout moves down by 1.2 times
+the role's size. Without `FEATURE_TYPOGRAPHY` the call draws at the
 context font size and leaves the layout in place.
 
 | Role | Field | Size (px) |
@@ -128,9 +129,10 @@ component dimensions in dp stay as specified.
 The context holds `iui_shape_tokens` (`none`, `extra_small`, `small`, `medium`,
 `large`, `extra_large`, `full`: 0, 2, 4, 8, 12 and 16 px; `full` is 0, meant to
 be computed from the element's height) and `iui_spacing_tokens` (`none`, `xxs`,
-`xs`, `sm`, `md`, `lg`, `xl`, `xxl`: 0, 4, 8, 12, 16, 24, 32 and 48 px). The
-public API has no way to replace either. Widgets read the spacing tokens in a few
-places; no widget reads the shape tokens today, and corner radii come from the
+`xs`, `sm`, `md`, `lg`, `xl`, `xxl`: 0, 4, 8, 12, 16, 24, 32 and 48 px).
+`iui_set_style()` replaces either (see [Style descriptor](#style-descriptor)).
+Widgets read the spacing tokens in a few places (the snackbar padding, and the
+text insets of a dropdown: label, value and helper text); no widget reads the shape tokens today, and corner radii come from the
 dimension macros below (`IUI_SHAPE_FULL` and `IUI_SHAPE_EXTRA_LARGE` among
 them). `iui_spacing_snap()` rounds a value to the 4 dp grid. Elevation has the
 levels `IUI_ELEVATION_0` (flat), `IUI_ELEVATION_1`, `IUI_ELEVATION_2`,
@@ -143,6 +145,50 @@ The dimension of each component (`IUI_SLIDER_TRACK_HEIGHT`,
 with its default in [config.md](config.md). A build sets one with
 `-DIUI_SLIDER_TRACK_HEIGHT=6.f` or a `#define` before `iui.h`. It applies to
 every context of that build.
+
+## Style descriptor
+
+`iui_style` gathers the type scale, the shape tokens and the spacing tokens of
+one context in a versioned struct: `version` is `IUI_STYLE_VERSION` and `size`
+is `sizeof(iui_style)`, so a later library can accept this layout by its size.
+`iui_set_style()` copies the tables it is given into the context; a NULL table
+keeps the context's own, and nothing else is touched: another context, the
+built-in defaults and the widget options keep their values.
+
+- A context starts with the defaults in the tables above. Passing the defaults
+  back draws exactly what a context draws without the call (the unit tests
+  compare the drawn frames, and the goldens do not change).
+- The call returns false and changes nothing if the context or descriptor is
+  NULL, the version is not `IUI_STYLE_VERSION`, `size` is smaller than
+  `sizeof(iui_style)`, or any value is negative, above 4096 or not finite. The ten sizes
+  that have a text role must also be above zero.
+- The change applies from the next draw call. It is a copy of a few dozen
+  floats, so call it when the style changes, not every frame.
+- A type role sets the font height the library lays out and clips with; it is
+  the renderer's `draw_text` that decides the glyph size it draws.
+- Without `FEATURE_TYPOGRAPHY` the type scale is stored but no text uses it.
+  The shape tokens are stored too; no widget reads them today.
+
+### Recipe: a dense style for one context
+
+<!-- example: recipe-style -->
+```c
+/* A denser type scale and tighter gaps for this context. Tables that the
+ * descriptor leaves NULL keep their values, and other contexts are not
+ * touched. Call it once, not per frame.
+ */
+iui_typography_scale dense = {
+    .headline_small = 20.f, .title_large = 18.f,  .title_medium = 14.f,
+    .title_small = 12.f,    .body_large = 14.f,   .body_medium = 12.f,
+    .body_small = 11.f,     .label_large = 12.f,  .label_medium = 11.f,
+    .label_small = 10.f,
+};
+iui_spacing_tokens tight = {0.f, 2.f, 4.f, 6.f, 8.f, 12.f, 16.f, 24.f};
+bool ok = iui_set_style(ctx, &(iui_style) {.version = IUI_STYLE_VERSION,
+                                           .size = sizeof(iui_style),
+                                           .typography = &dense,
+                                           .spacing = &tight});
+```
 
 ## Motion
 
@@ -205,9 +251,10 @@ iui_button(ctx, &(iui_button_options) {.label = "Save",
 
 ## What is not there
 
-- No style descriptor: the overrides above are separate mechanisms (the theme,
-  widget options, build macros), not one versioned struct, and no test pins the
-  defaults against an override of that kind.
-- No setter for the type scale, the shape tokens or the spacing tokens; a
-  custom type scale needs one added to the library.
-- Only the slider options carry per-instance colors.
+- The style descriptor covers the type scale, the shape tokens and the spacing
+  tokens; colors stay in the theme, and there is no getter for the tokens
+  (keep the tables you passed).
+- The overrides are separate mechanisms (the theme, the style descriptor, widget
+  options, build macros), not one struct.
+- Only the slider options carry per-instance colors; the style descriptor is per
+  context, not per widget.

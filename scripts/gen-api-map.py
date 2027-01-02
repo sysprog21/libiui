@@ -261,6 +261,10 @@ CATEGORIES = [
             ("iui_theme_dark", "The built-in dark theme."),
             ("iui_set_theme", "Copy a theme into the context."),
             (
+                "iui_set_style",
+                "Replace the type scale, shape and spacing tokens of the context.",
+            ),
+            (
                 "iui_theme_from_seed",
                 "A theme from one seed color (needs FEATURE_DYNAMIC_COLOR).",
             ),

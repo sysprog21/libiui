@@ -16,7 +16,8 @@
 #    98  box, grid and table folded into iui_layout_begin/_next/_end
 #   103  loading indicator
 #   104  button group: connected, standard and split in one entry point
+#   105  iui_set_style: type scale, shape and spacing tokens in one descriptor
 #
 # The budget keeps a little room above the count for the functions that the
 # renderer extension and the memory statistics add.
-budget 104
+budget 105

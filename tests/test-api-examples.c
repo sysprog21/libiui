@@ -181,6 +181,42 @@ static void test_recipe_restyle(void)
     PASS();
 }
 
+/* The style recipe changes its own context: the headline and the layout below
+ * it follow the dense scale, and a second context keeps the defaults
+ */
+static void test_recipe_style(void)
+{
+    TEST(recipe_style);
+    void *buffer = malloc(iui_min_memory_size());
+    void *other_buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    iui_context *other = create_test_context(other_buffer, false);
+    ASSERT_TRUE(ctx && other);
+    ASSERT_TRUE(recipe_style(ctx));
+
+    float advance[2];
+    iui_context *pair[2] = {ctx, other};
+    for (int i = 0; i < 2; i++) {
+        iui_begin_frame(pair[i], 1.f / 60.f);
+        iui_begin_window(pair[i], "W", 0, 0, 320, 400, IUI_WINDOW_PINNED);
+        float y0 = iui_get_layout_rect(pair[i]).y;
+        iui_text_styled(pair[i], IUI_TEXT_HEADLINE_SMALL, IUI_ALIGN_LEFT, "Hi");
+        advance[i] = iui_get_layout_rect(pair[i]).y - y0;
+        iui_end_window(pair[i]);
+        iui_end_frame(pair[i]);
+    }
+#ifdef CONFIG_FEATURE_TYPOGRAPHY
+    ASSERT_NEAR(advance[0], 1.2f * 20.f, 0.01f);
+    ASSERT_NEAR(advance[1], 1.2f * 24.f, 0.01f);
+#else
+    (void) advance;
+#endif
+    ASSERT_NEAR(ctx->spacing.md, 8.f, 0.f);
+    ASSERT_NEAR(other->spacing.md, 16.f, 0.f);
+    free(buffer), free(other_buffer);
+    PASS();
+}
+
 void run_api_example_tests(void)
 {
     SECTION_BEGIN("API Examples");
@@ -191,5 +227,6 @@ void run_api_example_tests(void)
 #endif
     test_recipe_type_and_size();
     test_recipe_restyle();
+    test_recipe_style();
     SECTION_END();
 }

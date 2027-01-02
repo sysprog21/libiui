@@ -1426,6 +1426,22 @@ iui_set_theme(ctx, iui_theme_light());
 (void) current;
 ```
 
+### `iui_set_style`
+
+Replace the type scale, shape and spacing tokens of the context.
+
+```c
+bool iui_set_style(iui_context *ctx, const iui_style *style);
+```
+
+```c
+/* Tighter gaps in this context only; NULL tables keep what they have */
+iui_spacing_tokens tight = {0.f, 2.f, 4.f, 6.f, 8.f, 12.f, 16.f, 24.f};
+iui_set_style(ctx, &(iui_style) {.version = IUI_STYLE_VERSION,
+                                 .size = sizeof(iui_style),
+                                 .spacing = &tight});
+```
+
 ### `iui_theme_from_seed`
 
 A theme from one seed color (needs FEATURE_DYNAMIC_COLOR).

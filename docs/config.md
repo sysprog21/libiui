@@ -173,7 +173,7 @@ match between the library and its clients (`IUI_CONFIG_SIGNATURE`).
 | `IUI_TEXT_CACHE_KEY_SIZE` | `32` | `CONFIG_IUI_TEXT_CACHE_KEY_SIZE` |  |
 | `IUI_MAX_DAMAGE_RECTS` | `8` |  | Damage rectangles the context keeps (CONFIG_FEATURE_DAMAGE). When more are added, the one that grows least ... |
 
-Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACITY_CHECK_()`, `IUI_FIXED()`, `IUI_GROW()`, `IUI_PERCENT()`, `IUI_PAD_ALL()`, `IUI_RENDERER_EXT_VERSION`, `IUI_RENDERER_CAP_VECTOR_TEXT`, `IUI_CONFIG_TERM_()`, `IUI_CONFIG_SIGNATURE_OF()`, `IUI_CONFIG_SIGNATURE`.
+Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACITY_CHECK_()`, `IUI_FIXED()`, `IUI_GROW()`, `IUI_PERCENT()`, `IUI_PAD_ALL()`, `IUI_RENDERER_EXT_VERSION`, `IUI_RENDERER_CAP_VECTOR_TEXT`, `IUI_CONFIG_TERM_()`, `IUI_CONFIG_SIGNATURE_OF()`, `IUI_CONFIG_SIGNATURE`, `IUI_STYLE_VERSION`.
 
 ### `include/iui-spec.h`
 

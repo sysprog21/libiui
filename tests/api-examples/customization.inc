@@ -66,3 +66,25 @@ static void recipe_restyle(iui_context *ctx, float *first, float *second)
                                            .style = IUI_BUTTON_FILLED});
     /* end */
 }
+
+static bool recipe_style(iui_context *ctx)
+{
+    /* example: recipe-style */
+    /* A denser type scale and tighter gaps for this context. Tables that the
+     * descriptor leaves NULL keep their values, and other contexts are not
+     * touched. Call it once, not per frame.
+     */
+    iui_typography_scale dense = {
+        .headline_small = 20.f, .title_large = 18.f,  .title_medium = 14.f,
+        .title_small = 12.f,    .body_large = 14.f,   .body_medium = 12.f,
+        .body_small = 11.f,     .label_large = 12.f,  .label_medium = 11.f,
+        .label_small = 10.f,
+    };
+    iui_spacing_tokens tight = {0.f, 2.f, 4.f, 6.f, 8.f, 12.f, 16.f, 24.f};
+    bool ok = iui_set_style(ctx, &(iui_style) {.version = IUI_STYLE_VERSION,
+                                               .size = sizeof(iui_style),
+                                               .typography = &dense,
+                                               .spacing = &tight});
+    /* end */
+    return ok;
+}

@@ -136,4 +136,12 @@ static void api_example_context(iui_context *ctx)
     iui_a11y_describe(&hint, text, sizeof(text)); /* "Volume, slider, ..." */
     /* end */
 #endif
+
+    /* example: iui_set_style */
+    /* Tighter gaps in this context only; NULL tables keep what they have */
+    iui_spacing_tokens tight = {0.f, 2.f, 4.f, 6.f, 8.f, 12.f, 16.f, 24.f};
+    iui_set_style(ctx, &(iui_style) {.version = IUI_STYLE_VERSION,
+                                     .size = sizeof(iui_style),
+                                     .spacing = &tight});
+    /* end */
 }

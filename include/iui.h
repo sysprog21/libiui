@@ -1270,6 +1270,43 @@ bool iui_theme_from_seed(uint32_t argb, bool dark, iui_theme_t *out);
  */
 void iui_set_theme(iui_context *ctx, const iui_theme_t *theme);
 
+/* Style descriptor: the type scale, shape and spacing tokens of one context.
+ *
+ * Set @version to IUI_STYLE_VERSION and @size to sizeof(iui_style). A later
+ * library version will accept this layout by its @size, so a client built
+ * against this header keeps working. A NULL table keeps the context's current
+ * one, so a descriptor can change a single kind of token.
+ *
+ *   iui_spacing_tokens tight = {0.f, 2.f, 4.f, 6.f, 8.f, 12.f, 16.f, 24.f};
+ *   iui_set_style(ctx, &(iui_style) {.version = IUI_STYLE_VERSION,
+ *                                    .size = sizeof(iui_style),
+ *                                    .spacing = &tight});
+ */
+#define IUI_STYLE_VERSION 1u
+
+typedef struct {
+    uint32_t version; /* IUI_STYLE_VERSION */
+    uint32_t size;    /* sizeof(iui_style) of the caller */
+    const iui_typography_scale *typography; /* sizes in px; NULL keeps */
+    const iui_shape_tokens *shapes;         /* corner radii in px; NULL keeps */
+    const iui_spacing_tokens *spacing;      /* gaps in px; NULL keeps */
+} iui_style;
+
+/* Replaces the tokens the descriptor names in @ctx; other contexts and the
+ * built-in defaults are untouched. A context starts with the defaults listed in
+ * docs/customization.md, and a descriptor that repeats them changes no pixel.
+ * The change applies to the next draw call. No widget reads the shape tokens
+ * yet; they are stored for the application.
+ *
+ * Every size and distance must be finite, from 0 to 4096, and the ten roles of
+ * iui_text_style_t must be above zero.
+ *
+ * Returns false, leaving the context as it was, if @ctx or @style is NULL, the
+ * version is not 1, @size is smaller than the version 1 layout or a value is
+ * out of range.
+ */
+bool iui_set_style(iui_context *ctx, const iui_style *style);
+
 /* Widget identity
  *
  * Labeled controls (buttons, checkboxes, radios, switches) are identified by
