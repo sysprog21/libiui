@@ -43,7 +43,7 @@ MCU_PROBES := $(T)/probe-builtin.elf $(T)/probe-newlib.elf $(T)/probe-newlib-flo
 # The host render: same sources and configuration, the host compiler
 HOSTCC ?= cc
 MCU_REF := $(T)/mcu-reference
-MCU_REF_DEPS := $(wildcard include/*.h src/*.h ports/*.h $(MCU_DIR)/*.h $(MCU_DIR)/fixture/*.h)
+MCU_REF_DEPS := $(wildcard include/*.h src/*.h src/*.inc ports/*.h $(MCU_DIR)/*.h $(MCU_DIR)/fixture/*.h)
 $(eval $(call cc-stamp,$(T),hostcc,HOSTCC,))
 $(MCU_REF): $(MCU_DIR)/fixture/reference.c $(MCU_LIB_SRCS) $(MCU_REF_DEPS) $(CONFIG_HEADER) $(T)/hostcc.stamp
 	@echo "  HOSTCC  $@"

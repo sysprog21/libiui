@@ -39,7 +39,9 @@ libiui_example: $(T)/libiui_example
 	@:
 
 # Install the library, its headers and a pkg-config file. The file records
-# PREFIX, not DESTDIR, so staged installs stay relocatable.
+# PREFIX, not DESTDIR, so staged installs stay relocatable. iui_config.h is the
+# configuration the library was built with: a client includes it before iui.h,
+# or iui_init() refuses a client with other capacities.
 PREFIX ?= /usr/local
 DESTDIR ?=
 LIBDIR ?= $(PREFIX)/lib
@@ -48,10 +50,10 @@ LIBDIR ?= $(PREFIX)/lib
 # the command line overrides it.
 VERSION ?= $(or $(shell scripts/git-version.sh 2>/dev/null),0.0.0-unknown)
 
-install: $(T)/libiui.a
+install: $(T)/libiui.a $(CONFIG_HEADER)
 	install -d '$(DESTDIR)$(LIBDIR)/pkgconfig' '$(DESTDIR)$(PREFIX)/include'
 	install -m 644 $(T)/libiui.a '$(DESTDIR)$(LIBDIR)/libiui.a'
-	install -m 644 include/iui.h include/iui-spec.h ports/port.h \
+	install -m 644 include/iui.h include/iui-spec.h ports/port.h $(CONFIG_HEADER) \
 	    '$(DESTDIR)$(PREFIX)/include'
 	printf '%s\n' \
 	    'prefix=$(PREFIX)' \
@@ -97,9 +99,9 @@ ifeq ($(CONFIG_DEMO_EXAMPLE),y)
 $(T)/libiui_example: mk/sources.mk ports/wasm-exports.h
 $(eval $(call wasm-companion,$(T)/libiui_example))
 wasm-install: $(T)/libiui_example.wasm
-endif
 wasm-install: $(filter-out $(T)/libiui.a,$(ALL_TARGETS))
 all: wasm-install
+endif
 endif
 
 .PHONY: all libiui.a libiui_example install wasm-install
