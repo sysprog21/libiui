@@ -364,6 +364,52 @@ static void run_demo_sheets(void)
     PASS();
 }
 
+#ifdef CONFIG_DEMO_THEME
+static void theme_frame(iui_context *ui)
+{
+    demo_env_t env = {.ui = ui};
+    iui_begin_frame(ui, 1.f / 60.f);
+    demo_theme.draw(&env);
+    iui_end_frame(ui);
+}
+
+/* Dragging the corner of the color viewer narrower than its swatch grids stops
+ * at the width they need, rather than opening no grid and drawing swatches
+ * outside it
+ */
+static void run_theme_narrow(void)
+{
+    TEST(theme_demo_keeps_grid_width_when_resized);
+
+    void *buffer = NULL;
+    iui_config_t cfg = {.renderer = {.draw_box = test_log_draw_box,
+                                     .draw_text = test_log_draw_text,
+                                     .set_clip_rect = mock_set_clip,
+                                     .text_width = mock_text_width}};
+    iui_context *ui = test_make_ctx(&buffer, &cfg);
+    ASSERT_NOT_NULL(ui);
+
+    /* The demo window opens at (380, 30); its resize handle is the corner */
+    const float right = 380.f + demo_theme.width;
+    const float bottom = 30.f + demo_panel_height();
+    theme_frame(ui);
+    ASSERT_TRUE(test_frame_status_ok(ui, "theme demo"));
+    test_mouse_pos(ui, right - 2.f, bottom - 2.f);
+    test_mouse_buttons(ui, IUI_MOUSE_LEFT, 0);
+    theme_frame(ui);
+    test_mouse_pos(ui, 380.f + 80.f, bottom - 2.f);
+    for (int i = 0; i < 3; i++) {
+        theme_frame(ui);
+        ASSERT_TRUE(test_frame_status_ok(ui, "theme demo, narrowed"));
+    }
+    test_mouse_buttons(ui, 0, IUI_MOUSE_LEFT);
+    theme_frame(ui);
+    ASSERT_TRUE(test_frame_status_ok(ui, "theme demo, released"));
+    free(buffer);
+    PASS();
+}
+#endif
+
 #ifdef CONFIG_DEMO_FONT_EDITOR
 /* A glyph with a descender sits inside the canvas: its top, ascent above the
  * baseline, and its bottom, descent below it, both fall within the canvas
@@ -462,6 +508,9 @@ void run_example_tests(void)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
     run_demo_sheets();
+#ifdef CONFIG_DEMO_THEME
+    run_theme_narrow();
+#endif
 #ifdef CONFIG_DEMO_FONT_EDITOR
     run_font_editor_origin();
 #endif
