@@ -5,7 +5,8 @@
 #   warn:<file>:<name>  unused static function, macro or variable, from a
 #                       -Wunused-function -Wunused-macros -Wunused-variable
 #                       build of src/, tests/, examples/ and the headless port (and
-#                       with emcc, the WebAssembly port and its replay adapter)
+#                       with emcc, the WebAssembly port and its replay adapter,
+#                       with pkg-config sdl2, the SDL2 port)
 #   macro:<name>        IUI_* macro that nothing references outside its own
 #                       #define/#ifndef/#undef line
 #   kconfig:<name>      Kconfig symbol with no CONFIG_<name> user and no other
@@ -24,7 +25,8 @@
 #
 # Environment: CC selects the compiler (default cc). DEAD_REQUIRE_WASM=1 makes a
 # missing emcc a failure (the WebAssembly job sets it); without it the
-# WebAssembly port is scanned only when emcc is installed.
+# WebAssembly port is scanned only when emcc is installed. DEAD_REQUIRE_SDL2=1
+# does the same for ports/sdl2.c and pkg-config's sdl2.
 
 set -eu
 export LC_ALL=C
@@ -39,6 +41,11 @@ allow=scripts/dead-allow.txt
 	exit 2
 }
 
+if [ -n "${DEAD_REQUIRE_SDL2:-}" ] && ! pkg-config --exists sdl2 2>/dev/null; then
+	echo "find-dead: SDL2 not found, and DEAD_REQUIRE_SDL2 asks to scan ports/sdl2.c" >&2
+	exit 2
+fi
+
 if [ -n "${DEAD_REQUIRE_WASM:-}" ] && ! command -v emcc >/dev/null 2>&1; then
 	echo "find-dead: emcc not found, and DEAD_REQUIRE_WASM asks to scan ports/wasm.c" >&2
 	exit 2
@@ -47,26 +54,47 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/find-dead.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-# Strip C comments, keeping line structure.
+# Strip C comments, keeping line structure. A comment opener inside a string or
+# a character constant ("http://...") starts nothing.
 strip_comments() {
 	awk '
+    !inc && $0 !~ /["\047\/]/ { print; next }
     {
-        out = ""; s = $0
-        while (s != "") {
+        out = ""; q = ""; n = length($0); i = 1
+        while (i <= n) {
+            c = substr($0, i, 1); d = substr($0, i, 2)
             if (inc) {
-                i = index(s, "*/")
-                if (!i) { s = ""; break }
-                s = substr(s, i + 2); inc = 0
+                if (d == "*/") { inc = 0; i += 2 } else i++
+            } else if (q != "") {
+                out = out c
+                if (c == "\\") { out = out substr($0, i + 1, 1); i += 2; continue }
+                if (c == q) q = ""
+                i++
+            } else if (c == "\"" || c == "\047") {
+                q = c; out = out c; i++
+            } else if (d == "//") {
+                break
+            } else if (d == "/*") {
+                inc = 1; out = out " "; i += 2
             } else {
-                i = index(s, "/*"); j = index(s, "//")
-                if (j && (!i || j < i)) { out = out substr(s, 1, j - 1); s = ""; break }
-                if (!i) { out = out s; s = ""; break }
-                out = out substr(s, 1, i - 1) " "
-                s = substr(s, i + 2); inc = 1
+                out = out c; i++
             }
         }
         print out
     }' "$@"
+}
+
+# Kconfig with the help text of every symbol removed: prose is not a reference.
+kconfig_code() {
+	awk '
+    BEGIN { help = -1 }
+    function indent(s) { match(s, /^[ \t]*/); return RLENGTH }
+    help >= 0 {
+        if ($0 ~ /^[ \t]*$/ || indent($0) > help) next
+        help = -1
+    }
+    /^[ \t]*help[ \t]*$/ { help = indent($0); next }
+    { print }' "$@"
 }
 
 existing() {
@@ -95,8 +123,11 @@ cat $other_files >"$tmp/other"
 cc=${CC:-cc}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 # shellcheck disable=SC2016
-# diff-pixman.c needs pixman's headers, which CI does not install
-find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c ! -name diff-pixman.c | sort |
+# diff-pixman.c needs pixman's headers, which CI does not install; the SDL2 test
+# needs SDL's, like the port
+# shellcheck disable=SC2046
+find src tests $(existing examples) ports/headless.c -name '*.c' ! -name replay-wasm.c ! -name diff-pixman.c \
+	! -name test-sdl2-texture.c | sort |
 	xargs -P "$jobs" -I{} sh -c '
     if ! out=$("$1" -std=c99 -c -o /dev/null -Wunused-function \
         -Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION \
@@ -111,11 +142,28 @@ find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c ! -na
 # same scan with emcc when it is installed (the WebAssembly CI job requires it)
 if command -v emcc >/dev/null 2>&1; then
 	for f in ports/wasm.c tests/replay-wasm.c; do
+		[ -f "$f" ] || continue
 		if ! out=$(emcc -std=gnu99 -c -o /dev/null -Wunused-function \
 			-Wunused-macros -Wunused-variable -DREPLAY_WASM -I"$cfgdir" -Iinclude \
 			-Isrc -Itests -Iports "$f" 2>&1); then
 			echo "$f:0:0: error: compile failed" >>"$tmp/warn"
 			printf "%s\n" "$out" | grep -E "error" >&2
+		fi
+		printf "%s\n" "$out" | grep -E "warning: .*(unused|not used)" >>"$tmp/warn" || true
+	done
+fi
+
+# The SDL2 port needs SDL's headers: the same scan with the flags of pkg-config
+# when SDL2 is installed (the SDL2 CI job requires it)
+if sdl_flags=$(pkg-config --cflags sdl2 2>/dev/null); then
+	for f in ports/sdl2.c tests/test-sdl2-texture.c; do
+		[ -f "$f" ] || continue
+		# shellcheck disable=SC2086
+		if ! out=$("$cc" -std=c99 -c -o /dev/null -Wunused-function \
+			-Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION -I"$cfgdir" -Iinclude -Isrc -Itests \
+			-Iports $sdl_flags "$f" 2>&1); then
+			echo "$f:0:0: error: compile failed" >>"$tmp/warn"
+			printf "%s\n" "$out" | grep -E "error" >&2 || true
 		fi
 		printf "%s\n" "$out" | grep -E "warning: .*(unused|not used)" >>"$tmp/warn" || true
 	done
@@ -155,11 +203,11 @@ comm -23 "$tmp/macro-defs" "$tmp/macro-refs" | comm -23 - "$tmp/guards" |
 sed -nE 's/^(menu)?config[[:space:]]+([A-Za-z0-9_]+).*/\2/p' configs/Kconfig |
 	sort -u >"$tmp/kc-defs"
 # Users: CONFIG_<name> outside Kconfig/defconfigs, or the bare name on any
-# Kconfig line that does not define it.
+# Kconfig line that does not define it (help text excluded).
 {
 	grep -aoE 'CONFIG_[A-Za-z0-9_]+' "$tmp/code" "$tmp/other" |
 		sed 's/^[^:]*://; s/^CONFIG_//'
-	grep -vE '^[[:space:]]*(menu)?config[[:space:]]' configs/Kconfig |
+	kconfig_code configs/Kconfig | grep -vE '^[[:space:]]*(menu)?config[[:space:]]' |
 		grep -oE '[A-Z][A-Z0-9_]+'
 } | sort -u >"$tmp/kc-refs"
 comm -23 "$tmp/kc-defs" "$tmp/kc-refs" | sed 's/^/kconfig:/' >>"$tmp/found"

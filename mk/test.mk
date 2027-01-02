@@ -60,6 +60,7 @@ golden-update: $(T)/libiui.a
 check-dead: $(CONFIG_HEADER) $(NYANCAT_DATA)
 	@echo "=== Scanning for dead code ==="
 	@sh scripts/find-dead.sh $(T)
+	@sh scripts/test-find-dead.sh
 
 # Every capacity macro is in docs/capacity.md and every row has its test
 check-capacity:
