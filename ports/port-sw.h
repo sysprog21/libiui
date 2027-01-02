@@ -177,6 +177,11 @@ static inline uint32_t iui_blend_aa(uint32_t dst,
 typedef struct {
     uint32_t *framebuffer;
     int width, height;
+    /* Bytes between the starts of two rows: at least width * 4 and a multiple
+     * of 4, or 0 for packed rows. Bytes of a row past its width * 4 are padding
+     * and are never written.
+     */
+    size_t stride_bytes;
     int clip_min_x, clip_min_y;
     int clip_max_x, clip_max_y;
     uint64_t pixels_drawn; /* Optional counter for profiling */
@@ -208,7 +213,37 @@ static inline bool iui_raster_span(float a,
     return *lo < *hi;
 }
 
-/* Initialize raster context with full-screen clipping */
+/* Whether a framebuffer of @a w by @a h pixels with rows @a stride_bytes apart
+ * is a valid layout: a positive size, a stride that holds a row and keeps every
+ * pixel 4-byte aligned, and a total size that fits in size_t.
+ */
+static inline bool iui_raster_layout_valid(int w, int h, size_t stride_bytes)
+{
+    if (w <= 0 || h <= 0 || (size_t) w > SIZE_MAX / sizeof(uint32_t))
+        return false;
+    if (stride_bytes < (size_t) w * sizeof(uint32_t) ||
+        stride_bytes % sizeof(uint32_t) != 0)
+        return false;
+    return stride_bytes <= SIZE_MAX / (size_t) h;
+}
+
+/* Bytes a framebuffer of @a h rows spaced @a stride_bytes apart occupies */
+static inline size_t iui_raster_buffer_bytes(int h, size_t stride_bytes)
+{
+    return stride_bytes * (size_t) h;
+}
+
+/* Start of row @a y; @a y must be inside the framebuffer. A stride of 0 means
+ * packed rows, so a context filled in by hand still draws correctly.
+ */
+static inline uint32_t *iui_raster_row(const iui_raster_ctx_t *r, int y)
+{
+    size_t stride = r->stride_bytes ? r->stride_bytes
+                                    : (size_t) r->width * sizeof(uint32_t);
+    return (uint32_t *) ((uint8_t *) r->framebuffer + (size_t) y * stride);
+}
+
+/* Initialize raster context with full-screen clipping and packed rows */
 static inline void iui_raster_init(iui_raster_ctx_t *r,
                                    uint32_t *fb,
                                    int w,
@@ -217,11 +252,33 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->framebuffer = fb;
     r->width = w;
     r->height = h;
+    r->stride_bytes = w > 0 ? (size_t) w * sizeof(uint32_t) : 0;
     r->clip_min_x = 0;
     r->clip_min_y = 0;
     r->clip_max_x = w;
     r->clip_max_y = h;
     r->pixels_drawn = 0;
+}
+
+/* Like iui_raster_init() with rows @a stride_bytes apart; 0 means packed rows.
+ * The buffer must hold iui_raster_buffer_bytes().
+ *
+ * Returns false, leaving @a r as it was, when @a fb is NULL or the layout is
+ * not valid.
+ */
+static inline bool iui_raster_setup(iui_raster_ctx_t *r,
+                                    uint32_t *fb,
+                                    int w,
+                                    int h,
+                                    size_t stride_bytes)
+{
+    if (w > 0 && stride_bytes == 0 && (size_t) w <= SIZE_MAX / sizeof(uint32_t))
+        stride_bytes = (size_t) w * sizeof(uint32_t);
+    if (!fb || !iui_raster_layout_valid(w, h, stride_bytes))
+        return false;
+    iui_raster_init(r, fb, w, h);
+    r->stride_bytes = stride_bytes;
+    return true;
 }
 
 /* Set clipping rectangle */
@@ -256,8 +313,8 @@ static inline void iui_raster_pixel(iui_raster_ctx_t *r,
         y >= r->clip_max_y)
         return;
 
-    size_t idx = (size_t) y * (size_t) r->width + (size_t) x;
-    r->framebuffer[idx] = iui_blend_pixel(r->framebuffer[idx], color);
+    uint32_t *px = iui_raster_row(r, y) + x;
+    *px = iui_blend_pixel(*px, color);
     r->pixels_drawn++;
 }
 
@@ -274,8 +331,8 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
         y >= r->clip_max_y)
         return;
 
-    size_t idx = (size_t) y * (size_t) r->width + (size_t) x;
-    r->framebuffer[idx] = iui_blend_aa(r->framebuffer[idx], color, brightness);
+    uint32_t *px = iui_raster_row(r, y) + x;
+    *px = iui_blend_aa(*px, color, brightness);
     r->pixels_drawn++;
 }
 
@@ -306,7 +363,7 @@ static inline void iui_raster_hline(iui_raster_ctx_t *r,
         return;
 
     int count = end - start + 1;
-    uint32_t *row = &r->framebuffer[(size_t) y * (size_t) r->width];
+    uint32_t *row = iui_raster_row(r, y);
 
     if (sa == 255) {
         for (int x = start; x <= end; x++)
@@ -495,10 +552,10 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
     float fx_start = (float) min_x + 0.5f;
     float fx_x0 = fx_start - x0;
 
-    uint32_t *row_base = r->framebuffer + (size_t) min_y * (size_t) r->width;
 
     /* For each pixel, compute distance to line segment */
     for (int py = min_y; py < max_y; py++) {
+        uint32_t *row_base = iui_raster_row(r, py);
         float fy = (float) py + 0.5f;
         float fy_y0 = fy - y0;
 
@@ -545,7 +602,6 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
             dot_base += dx_scaled;
             fx += 1.0f;
         }
-        row_base += r->width;
     }
 }
 
@@ -800,9 +856,11 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 /* Clear framebuffer to a solid color */
 static inline void iui_raster_clear(iui_raster_ctx_t *r, uint32_t color)
 {
-    size_t count = (size_t) r->width * (size_t) r->height;
-    for (size_t i = 0; i < count; i++)
-        r->framebuffer[i] = color;
+    for (int y = 0; y < r->height; y++) {
+        uint32_t *row = iui_raster_row(r, y);
+        for (int x = 0; x < r->width; x++)
+            row[x] = color;
+    }
 }
 
 /* Vector Path State and Bezier Tessellation */
@@ -1012,9 +1070,10 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 /* Framebuffer Surface for Presenting Ports
  *
  * A surface is a plain ARGB32 buffer in physical pixels, with no padding
- * between rows: the pitch is iui_sw_surface_pitch(). The renderer and vector
- * callbacks take logical coordinates and scale them by the HiDPI factor, so a
- * port only uploads the pixels (SDL_UpdateTexture, putImageData).
+ * between rows: the pitch is iui_sw_surface_pitch(), the stride of its raster.
+ * The renderer and vector callbacks take logical coordinates and scale them by
+ * the HiDPI factor, so a port only uploads the pixels (SDL_UpdateTexture,
+ * putImageData).
  */
 typedef struct {
     uint32_t *pixels;
@@ -1027,7 +1086,7 @@ typedef struct {
 /* Bytes between the starts of two rows of pixels */
 static inline int iui_sw_surface_pitch(const iui_sw_surface_t *s)
 {
-    return s->width * (int) sizeof(uint32_t);
+    return s->pixels ? (int) s->raster.stride_bytes : 0;
 }
 
 /* Give the surface a size in physical pixels and a scale; a new size drops the
@@ -1040,18 +1099,18 @@ static inline bool iui_sw_surface_resize(iui_sw_surface_t *s,
                                          float scale)
 {
     if (w <= 0 || h <= 0 || w > INT_MAX / (int) sizeof(uint32_t) ||
-        (size_t) w > SIZE_MAX / sizeof(uint32_t) / (size_t) h)
+        !iui_raster_layout_valid(w, h, (size_t) w * sizeof(uint32_t)))
         return false;
     if (!s->pixels || w != s->width || h != s->height) {
-        uint32_t *pixels =
-            (uint32_t *) calloc((size_t) w * (size_t) h, sizeof(uint32_t));
+        size_t stride = (size_t) w * sizeof(uint32_t);
+        uint32_t *pixels = (uint32_t *) calloc(1, stride * (size_t) h);
         if (!pixels)
             return false;
         free(s->pixels);
         s->pixels = pixels;
         s->width = w;
         s->height = h;
-        iui_raster_init(&s->raster, s->pixels, w, h);
+        iui_raster_setup(&s->raster, s->pixels, w, h, stride);
     }
     s->scale = scale > 0.f ? scale : 1.f;
     iui_path_reset(&s->path);

@@ -477,6 +477,217 @@ static void test_raster_far_coords(void)
     PASS();
 }
 
+/* Framebuffer layouts: a row holds its pixels, stays 4-byte aligned, and the
+ * buffer size fits in size_t
+ */
+static void test_raster_layout_checked(void)
+{
+    TEST(raster_layout_checked);
+    uint32_t fb[64];
+    iui_raster_ctx_t r;
+    memset(&r, 0, sizeof(r));
+
+    ASSERT_TRUE(iui_raster_layout_valid(4, 4, 16));
+    ASSERT_TRUE(iui_raster_layout_valid(4, 4, 20));
+    ASSERT_TRUE(iui_raster_layout_valid(1, 1, 4));
+    ASSERT_FALSE(iui_raster_layout_valid(0, 4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 0, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(-4, 4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, -4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 12)); /* stride < width * 4 */
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 0));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 17)); /* not a multiple of 4 */
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 18));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 19));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, SIZE_MAX & ~(size_t) 3));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 2, SIZE_MAX / 2 + 1));
+    ASSERT_TRUE(iui_raster_layout_valid(4, 1, SIZE_MAX & ~(size_t) 3));
+
+    /* A rejected layout leaves the context as it was */
+    ASSERT_FALSE(iui_raster_setup(&r, fb, 4, 4, 12));
+    ASSERT_FALSE(iui_raster_setup(&r, fb, 0, 4, 0));
+    ASSERT_FALSE(iui_raster_setup(&r, NULL, 4, 4, 16));
+    ASSERT_NULL(r.framebuffer);
+    ASSERT_EQ(r.width, 0);
+
+    /* Stride 0 means packed rows */
+    ASSERT_TRUE(iui_raster_setup(&r, fb, 5, 3, 0));
+    ASSERT_EQ(r.stride_bytes, 20u);
+    ASSERT_TRUE(iui_raster_setup(&r, fb, 5, 3, 32));
+    ASSERT_EQ(r.stride_bytes, 32u);
+    ASSERT_TRUE(iui_raster_row(&r, 2) == fb + 16);
+
+    ASSERT_NULL(iui_headless_init_stride(8, 8, 28));
+    ASSERT_NULL(iui_headless_init_stride(8, 8, 30));
+    ASSERT_NULL(iui_headless_init_stride(8, 8, SIZE_MAX & ~(size_t) 3));
+    iui_port_ctx *port = iui_headless_init_stride(8, 8, 0);
+    ASSERT_NOT_NULL(port);
+    ASSERT_EQ(iui_headless_get_framebuffer_stride(port), 32u);
+    g_iui_port.shutdown(port);
+    PASS();
+}
+
+#define STRIDE_GUARD 64 /* bytes of canary before and after the buffer */
+#define STRIDE_CANARY 0xA5u
+
+/* Draw every primitive, some past the edges, into a framebuffer of @a w by
+ * @a h pixels with rows @a stride_bytes apart inside a canary-filled buffer.
+ * Copies the packed pixels to @a out and returns 0 if no byte outside the
+ * pixels of a row changed.
+ */
+static int stride_draw(int w, int h, size_t stride_bytes, uint32_t *out)
+{
+    size_t total = stride_bytes * (size_t) h;
+    uint8_t *mem = malloc(total + 2 * STRIDE_GUARD);
+    if (!mem)
+        return 1;
+    memset(mem, STRIDE_CANARY, total + 2 * STRIDE_GUARD);
+    uint32_t *fb = (uint32_t *) (void *) (mem + STRIDE_GUARD);
+
+    iui_raster_ctx_t r;
+    int bad = !iui_raster_setup(&r, fb, w, h, stride_bytes);
+    if (!bad) {
+        const float fw = (float) w, fh = (float) h;
+        iui_raster_clear(&r, 0xFF102030);
+        iui_raster_fill_rect(&r, -3, -3, w + 6, 2, 0xFFFF0000);
+        iui_raster_fill_rect(&r, 1, 1, w - 2, h - 2, 0x80FFFFFF);
+        iui_raster_hline(&r, -5, w + 5, h - 1, 0xFF00FF00);
+        iui_raster_hline(&r, w - 1, -5, 0, 0x8000FF00);
+        iui_raster_hline(&r, 0, w, h, 0xFFFFFFFF);
+        iui_raster_hline(&r, 0, w, -1, 0xFFFFFFFF);
+        iui_raster_pixel(&r, 0, 0, 0xFFFFFFFF);
+        iui_raster_pixel(&r, w - 1, h - 1, 0x80FF00FF);
+        iui_raster_pixel(&r, w, h - 1, 0xFFFFFFFF);
+        iui_raster_pixel(&r, w - 1, h, 0xFFFFFFFF);
+        iui_raster_pixel(&r, -1, 0, 0xFFFFFFFF);
+        iui_raster_pixel_aa(&r, w - 1, 0, 0xFF0000FF, 0.5f);
+        iui_raster_rounded_rect(&r, -4.f, -4.f, fw + 8.f, fh + 8.f, 6.f,
+                                0x400000FF);
+        iui_raster_capsule(&r, -5.f, -5.f, fw + 5.f, fh + 5.f, 2.f, 0xFFFFFF00);
+        iui_raster_line(&r, fw, 0.f, 0.f, fh, 1.5f, 0xC0FF00FF);
+        iui_raster_circle_fill(&r, fw - 1.f, fh - 1.f, 7.f, 0xC000FFFF);
+        iui_raster_circle_stroke(&r, 1.f, 1.f, 6.f, 2.f, 0xFFFFFFFF);
+        iui_raster_arc(&r, fw / 2.f, fh / 2.f, fw, 0.f, 4.f, 3.f, 0xFF808080);
+        iui_raster_set_clip(&r, 2, 2, w - 2, h - 2);
+        iui_raster_fill_rect(&r, 0, 0, w, h, 0x80FF8000);
+        iui_raster_reset_clip(&r);
+        iui_raster_clear(&r, 0xFF102030);
+        iui_raster_circle_fill(&r, fw / 2.f, fh / 2.f, fh, 0xFF204060);
+    }
+
+    for (size_t i = 0; i < STRIDE_GUARD; i++)
+        if (mem[i] != STRIDE_CANARY ||
+            mem[STRIDE_GUARD + total + i] != STRIDE_CANARY)
+            bad = 1;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *row = mem + STRIDE_GUARD + (size_t) y * stride_bytes;
+        for (size_t i = (size_t) w * 4; i < stride_bytes; i++)
+            if (row[i] != STRIDE_CANARY)
+                bad = 1;
+        memcpy(out + (size_t) y * (size_t) w, row, (size_t) w * 4);
+    }
+    free(mem);
+    return bad;
+}
+
+/* Odd widths and heights, strides past the width, single pixel rows and
+ * columns: the pixels equal the packed ones and nothing else is written
+ */
+static void test_raster_stride_guarded(void)
+{
+    TEST(raster_stride_guarded);
+    static const int dims[][2] = {{1, 1},   {1, 9},   {9, 1}, {7, 5},
+                                  {13, 11}, {32, 17}, {31, 3}};
+    static const size_t extra[] = {0, 4, 8, 12, 36, 132};
+    for (size_t d = 0; d < sizeof(dims) / sizeof(dims[0]); d++) {
+        int w = dims[d][0], h = dims[d][1];
+        uint32_t *ref = malloc((size_t) w * (size_t) h * 4);
+        uint32_t *got = malloc((size_t) w * (size_t) h * 4);
+        ASSERT_NOT_NULL(ref);
+        ASSERT_NOT_NULL(got);
+        ASSERT_EQ(stride_draw(w, h, (size_t) w * 4, ref), 0);
+        for (size_t e = 0; e < sizeof(extra) / sizeof(extra[0]); e++) {
+            ASSERT_EQ(stride_draw(w, h, (size_t) w * 4 + extra[e], got), 0);
+            ASSERT_EQ(memcmp(ref, got, (size_t) w * (size_t) h * 4), 0);
+        }
+        free(ref);
+        free(got);
+    }
+    PASS();
+}
+
+/* A strided surface of the headless port exports the pixels a packed one does
+ * and leaves the padding of its rows alone
+ */
+static void test_headless_stride_export(void)
+{
+    TEST(headless_stride_export);
+    enum { W = 21, H = 9, STRIDE = W * 4 + 20 };
+    iui_port_ctx *packed = iui_headless_init_stride(W, H, 0);
+    iui_port_ctx *strided = iui_headless_init_stride(W, H, STRIDE);
+    ASSERT_NOT_NULL(packed);
+    ASSERT_NOT_NULL(strided);
+    ASSERT_EQ(iui_headless_get_framebuffer_stride(strided), (size_t) STRIDE);
+
+    uint8_t *raw =
+        (uint8_t *) (uintptr_t) iui_headless_get_framebuffer(strided);
+    for (size_t i = 0; i < (size_t) STRIDE * H; i++)
+        raw[i] = STRIDE_CANARY;
+
+    iui_port_ctx *ports[2] = {packed, strided};
+    for (int i = 0; i < 2; i++) {
+        g_iui_port.configure(ports[i]);
+        g_iui_port.begin_frame(ports[i]);
+        iui_renderer_t ops = g_iui_port.get_renderer_callbacks(ports[i]);
+        ops.draw_box((iui_rect_t) {-2, -2, W + 4, 5}, 3.f, 0xFF3366CC, ops.user);
+        ops.draw_box((iui_rect_t) {4, 3, W, H}, 2.f, 0x80FFFFFF, ops.user);
+        g_iui_port.end_frame(ports[i]);
+    }
+
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++)
+            ASSERT_EQ(iui_headless_get_pixel(strided, x, y),
+                      iui_headless_get_pixel(packed, x, y));
+        for (size_t i = (size_t) W * 4; i < (size_t) STRIDE; i++)
+            ASSERT_EQ(raw[(size_t) y * STRIDE + i], STRIDE_CANARY);
+    }
+    ASSERT_EQ(iui_headless_get_pixel(strided, W, 0), 0u);
+    ASSERT_EQ(iui_headless_get_pixel(strided, 0, H), 0u);
+
+    /* The PNGs hold packed rows: the same bytes */
+    bool same = true;
+#ifndef _WIN32
+    char top[] = "/tmp/libiui_test_strideXXXXXX";
+    same = mkdtemp(top) != NULL;
+    char a[sizeof(top) + 16], b[sizeof(top) + 16];
+    snprintf(a, sizeof(a), "%s/a.png", top);
+    snprintf(b, sizeof(b), "%s/b.png", top);
+    if (same)
+        same = iui_headless_save_screenshot(packed, a) &&
+               iui_headless_save_screenshot(strided, b);
+    FILE *fa = same ? fopen(a, "rb") : NULL, *fb = same ? fopen(b, "rb") : NULL;
+    same = same && fa && fb;
+    while (same) {
+        int ca = fgetc(fa), cb = fgetc(fb);
+        if (ca != cb)
+            same = false;
+        if (ca == EOF || cb == EOF)
+            break;
+    }
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    remove(a);
+    remove(b);
+    rmdir(top);
+#endif
+    g_iui_port.shutdown(packed);
+    g_iui_port.shutdown(strided);
+    ASSERT_TRUE(same);
+    PASS();
+}
+
 /* The port key queue keeps order and drops only on overflow */
 static void test_port_key_queue(void)
 {
@@ -757,6 +968,9 @@ void run_port_tests(void)
     test_shm_click_after_text();
 #endif
     test_raster_far_coords();
+    test_raster_layout_checked();
+    test_raster_stride_guarded();
+    test_headless_stride_export();
     test_path_overflow_flag();
     test_path_overflow_reaches_status();
     test_sw_surface_path_overflow();
