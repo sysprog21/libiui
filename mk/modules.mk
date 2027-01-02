@@ -49,6 +49,7 @@ CORE_TESTS := \
     tests/test-layout.c \
     tests/test-box.c \
     tests/test-theme.c \
+    tests/test-spec.c \
     tests/test-state.c \
     tests/test-demo.c \
     tests/test-examples.c \
@@ -95,8 +96,7 @@ MODULE_SRCS.SEARCH := src/searchbar.c
 MODULE_SRCS.ACTION := src/fab.c src/buttongroup.c
 MODULE_TESTS.ACTION := tests/test-buttongroup.c
 
-FEATURES := ACCESSIBILITY FOCUS DYNAMIC_COLOR DAMAGE
-FEATURE_TESTS.ACCESSIBILITY := tests/test-spec.c
+FEATURES := FOCUS DYNAMIC_COLOR DAMAGE
 FEATURE_TESTS.FOCUS := tests/test-focus.c
 FEATURE_TESTS.DYNAMIC_COLOR := tests/test-dynamic-color.c
 FEATURE_TESTS.DAMAGE := tests/test-damage.c

@@ -93,6 +93,16 @@ static uint32_t sweep_seed(uint32_t step, uint32_t top)
     return 0xFF000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
 }
 
+/* The contrast check is part of the accessibility feature; without it the
+ * seeded themes are still built, only their readability goes unchecked
+ */
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
+#define ASSERT_THEME_READABLE(theme) \
+    ASSERT_EQ(iui_theme_validate_contrast(theme), 0)
+#else
+#define ASSERT_THEME_READABLE(theme) ((void) (theme))
+#endif
+
 static void test_dynamic_color_contrast(void)
 {
     TEST(dynamic_color_contrast);
@@ -101,7 +111,7 @@ static void test_dynamic_color_contrast(void)
     for (size_t i = 0; i < sizeof(g_ref) / sizeof(g_ref[0]); i++) {
         iui_theme_t theme;
         ASSERT_TRUE(iui_theme_from_seed(g_ref[i].seed, g_ref[i].dark, &theme));
-        ASSERT_EQ(iui_theme_validate_contrast(&theme), 0);
+        ASSERT_THEME_READABLE(&theme);
     }
     for (uint32_t step = 0; step < 72; step++) {
         static const uint32_t tops[] = {0x60, 0xB0, 0xFF};
@@ -111,7 +121,7 @@ static void test_dynamic_color_contrast(void)
                 iui_theme_t theme;
                 ASSERT_TRUE(iui_theme_from_seed(sweep_seed(step, top),
                                                 dark != 0, &theme));
-                ASSERT_EQ(iui_theme_validate_contrast(&theme), 0);
+                ASSERT_THEME_READABLE(&theme);
             }
         }
     }
@@ -157,7 +167,7 @@ static void test_dynamic_color_gray_seed(void)
     for (size_t i = 0; i < sizeof(grays) / sizeof(grays[0]); i++) {
         iui_theme_t theme;
         ASSERT_TRUE(iui_theme_from_seed(grays[i], false, &theme));
-        ASSERT_EQ(iui_theme_validate_contrast(&theme), 0);
+        ASSERT_THEME_READABLE(&theme);
     }
     PASS();
 }

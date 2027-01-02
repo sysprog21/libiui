@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [tiny, desktop, no_animation, no_shadows]
+        preset: [tiny, desktop, no_accessibility, no_animation, no_shadows]
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies

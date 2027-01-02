@@ -1,5 +1,6 @@
 /* The recipes of docs/customization.md. Each returns what its test checks. */
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
 static int recipe_theme(iui_context *ctx)
 {
     /* example: recipe-theme */
@@ -17,6 +18,7 @@ static int recipe_theme(iui_context *ctx)
     /* end */
     return failures;
 }
+#endif
 
 static void recipe_type(iui_context *ctx)
 {

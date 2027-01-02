@@ -100,51 +100,51 @@ writes `.config` from `configs/<name>_defconfig` (`default` is
 a preset and prints `sizeof(iui_context)` of that test build (see
 [capacity.md](capacity.md) for the shipped sizes).
 
-| Symbol | Kconfig | default | core | desktop | headless | no_animation | no_shadows | tiny | wasm |
-|---|---|---|---|---|---|---|---|---|---|
-| `CONFIG_PORT_SDL2` | `y` | `y` | `n` | `y` | - | - | - | `n` | - |
-| `CONFIG_PORT_WASM` | `y if CC_IS_EMCC` | - | - | - | - | - | - | - | `y` |
-| `CONFIG_PORT_HEADLESS` | `n` | `n` | `y` | `n` | `y` | `y` | `y` | `y` | - |
-| `CONFIG_IUI_MAX_WINDOWS` | `16` | `16` | - | `32` | - | - | - | `2` | - |
-| `CONFIG_IUI_MAX_FOCUSABLE_WIDGETS` | `256` | `256` | - | `512` | - | - | - | `32` | - |
-| `CONFIG_IUI_FRAME_ID_SLOTS` | `512` | `512` | - | `1024` | - | - | - | `64` | - |
-| `CONFIG_IUI_STRING_BUFFER_SIZE` | `2048` | `2048` | - | `4096` | - | - | - | `256` | - |
-| `CONFIG_IUI_SEARCH_QUERY_SIZE` | `256` | `256` | - | `256` | - | - | - | `64` | - |
-| `CONFIG_IUI_MAX_BLOCKING_REGIONS` | `32` | `32` | - | `48` | - | - | - | `18` | - |
-| `CONFIG_IUI_MAX_INPUT_LAYERS` | `8` | `8` | - | `8` | - | - | - | `4` | - |
-| `CONFIG_IUI_TEXT_CACHE_SIZE` | `64` | `64` | - | `128` | - | - | - | `8` | - |
-| `CONFIG_IUI_TEXT_CACHE_KEY_SIZE` | `32` | `32` | - | `64` | - | - | - | `32` | - |
-| `CONFIG_MODULE_BASIC` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_INPUT` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_CONTAINER` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_LIST` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_NAVIGATION` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_OVERLAY` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_SELECTION` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_PICKER` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_SEARCH` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_MODULE_ACTION` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_FEATURE_ACCESSIBILITY` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_FEATURE_ANIMATION` | `y` | `y` | `y` | `y` | - | `n` | - | `y` | - |
-| `CONFIG_FEATURE_SHADOWS` | `y` | `y` | `y` | `y` | - | - | `n` | `y` | - |
-| `CONFIG_FEATURE_TYPOGRAPHY` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_FEATURE_PRINTF` | `y` | `y` | `n` | `y` | - | - | - | `n` | - |
-| `CONFIG_FEATURE_FOCUS` | `y` | `y` | `y` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_EXAMPLE` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_CALCULATOR` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_VECTOR` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_CLOCK` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_NYANCAT` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_MOTION` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_ACCESSIBILITY` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_THEME` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_FONT_EDITOR` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_PIXELWALL` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_DEMO_FORTHSALON` | `y` | `y` | `n` | `y` | - | - | - | `y` | - |
-| `CONFIG_OPTIMIZE_SIZE` | `n` | `n` | `y` | `n` | - | - | - | `y` | `y` |
-| `CONFIG_DEBUG_SYMBOLS` | `n` | `n` | `n` | `n` | - | - | - | `n` | - |
-| `CONFIG_LTO` | `n` | `n` | `n` | `n` | - | - | - | `n` | - |
-| `CONFIG_SANITIZERS` | `n` | `n` | `n` | `n` | - | - | - | `n` | - |
+| Symbol | Kconfig | default | core | desktop | headless | no_accessibility | no_animation | no_shadows | tiny | wasm |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `CONFIG_PORT_SDL2` | `y` | `y` | `n` | `y` | - | - | - | - | `n` | - |
+| `CONFIG_PORT_WASM` | `y if CC_IS_EMCC` | - | - | - | - | - | - | - | - | `y` |
+| `CONFIG_PORT_HEADLESS` | `n` | `n` | `y` | `n` | `y` | `y` | `y` | `y` | `y` | - |
+| `CONFIG_IUI_MAX_WINDOWS` | `16` | `16` | - | `32` | - | - | - | - | `2` | - |
+| `CONFIG_IUI_MAX_FOCUSABLE_WIDGETS` | `256` | `256` | - | `512` | - | - | - | - | `32` | - |
+| `CONFIG_IUI_FRAME_ID_SLOTS` | `512` | `512` | - | `1024` | - | - | - | - | `64` | - |
+| `CONFIG_IUI_STRING_BUFFER_SIZE` | `2048` | `2048` | - | `4096` | - | - | - | - | `256` | - |
+| `CONFIG_IUI_SEARCH_QUERY_SIZE` | `256` | `256` | - | `256` | - | - | - | - | `64` | - |
+| `CONFIG_IUI_MAX_BLOCKING_REGIONS` | `32` | `32` | - | `48` | - | - | - | - | `18` | - |
+| `CONFIG_IUI_MAX_INPUT_LAYERS` | `8` | `8` | - | `8` | - | - | - | - | `4` | - |
+| `CONFIG_IUI_TEXT_CACHE_SIZE` | `64` | `64` | - | `128` | - | - | - | - | `8` | - |
+| `CONFIG_IUI_TEXT_CACHE_KEY_SIZE` | `32` | `32` | - | `64` | - | - | - | - | `32` | - |
+| `CONFIG_MODULE_BASIC` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_INPUT` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_CONTAINER` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_LIST` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_NAVIGATION` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_OVERLAY` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_SELECTION` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_PICKER` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_SEARCH` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_MODULE_ACTION` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_FEATURE_ACCESSIBILITY` | `y` | `y` | `y` | `y` | - | `n` | - | - | `y` | - |
+| `CONFIG_FEATURE_ANIMATION` | `y` | `y` | `y` | `y` | - | - | `n` | - | `y` | - |
+| `CONFIG_FEATURE_SHADOWS` | `y` | `y` | `y` | `y` | - | - | - | `n` | `y` | - |
+| `CONFIG_FEATURE_TYPOGRAPHY` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_FEATURE_PRINTF` | `y` | `y` | `n` | `y` | - | - | - | - | `n` | - |
+| `CONFIG_FEATURE_FOCUS` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_EXAMPLE` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_CALCULATOR` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_VECTOR` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_CLOCK` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_NYANCAT` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_MOTION` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_ACCESSIBILITY` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_THEME` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_FONT_EDITOR` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_PIXELWALL` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_DEMO_FORTHSALON` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
+| `CONFIG_OPTIMIZE_SIZE` | `n` | `n` | `y` | `n` | - | - | - | - | `y` | `y` |
+| `CONFIG_DEBUG_SYMBOLS` | `n` | `n` | `n` | `n` | - | - | - | - | `n` | - |
+| `CONFIG_LTO` | `n` | `n` | `n` | `n` | - | - | - | - | `n` | - |
+| `CONFIG_SANITIZERS` | `n` | `n` | `n` | `n` | - | - | - | - | `n` | - |
 
 ## Overridable IUI macros
 

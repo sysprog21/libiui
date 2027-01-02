@@ -233,6 +233,7 @@ static void test_format_slider_and_a11y_values(void)
     iui_format_float(buf, sizeof(buf), "%.2f", -0.004f);
     ASSERT_STR_EQ(buf, "-0.00");
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     iui_a11y_hint hint = {.label = "Volume",
                           .role = IUI_A11Y_ROLE_SLIDER,
                           .value_now = 50.f,
@@ -240,6 +241,7 @@ static void test_format_slider_and_a11y_values(void)
     char description[96];
     iui_a11y_describe(&hint, description, sizeof(description));
     ASSERT_TRUE(strstr(description, ", 50 of 100") != NULL);
+#endif
     PASS();
 }
 

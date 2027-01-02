@@ -77,6 +77,7 @@ static void test_api_examples_standalone(void)
     PASS();
 }
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
 /* The theme recipe installs a theme that passes the contrast check, and the
  * widgets then draw with its roles
  */
@@ -102,6 +103,7 @@ static void test_recipe_theme(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* A role's text is drawn at the role's size and moves the layout by 1.2 times
  * it; the base font height of the config scales the row height
@@ -184,7 +186,9 @@ void run_api_example_tests(void)
     SECTION_BEGIN("API Examples");
     test_api_examples_run();
     test_api_examples_standalone();
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     test_recipe_theme();
+#endif
     test_recipe_type_and_size();
     test_recipe_restyle();
     SECTION_END();

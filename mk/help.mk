@@ -89,12 +89,13 @@ PROFILE_HELP.fuzz := libFuzzer harnesses with AddressSanitizer and UBSan (clang)
 PROFILE_HELP.host := Engine host: the core alone, no port, no allocation
 PROFILE_HELP.wasm := WebAssembly library and example with the wasm preset (emcc)
 
-PRESETS := tiny desktop wasm headless core no_animation no_shadows
+PRESETS := tiny desktop wasm headless core no_accessibility no_animation no_shadows
 PRESET_HELP.tiny := Microcontroller capacities, no printf
 PRESET_HELP.desktop := SDL2 with roomy capacities
 PRESET_HELP.wasm := WebAssembly build (needs emcc)
 PRESET_HELP.headless := Memory-only rendering, no display library
 PRESET_HELP.core := Every module, no printf, no demo: for a host with its own renderer
+PRESET_HELP.no_accessibility := Headless, accessibility (contrast checks, notifications) off
 PRESET_HELP.no_animation := Headless, animation system off
 PRESET_HELP.no_shadows := Headless, elevation shadows off
 

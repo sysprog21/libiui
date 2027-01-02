@@ -28,12 +28,14 @@ static void api_example_context(iui_context *ctx)
         iui_set_theme(ctx, &seeded);
     /* end */
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     /* example: iui_relative_luminance iui_contrast_ratio iui_theme_validate_contrast */
     float luminance = iui_relative_luminance(0xff336699);
     float ratio = iui_contrast_ratio(0xff000000, 0xffffffff); /* 21:1 */
     int failures = iui_theme_validate_contrast(iui_theme_light());
     (void) luminance, (void) ratio, (void) failures;
     /* end */
+#endif
 
     /* example: iui_set_focus iui_has_focus iui_get_focused_id iui_clear_focus */
     iui_set_focus(ctx, "Name"); /* by label, before or after drawing it */
@@ -114,6 +116,7 @@ static void api_example_context(iui_context *ctx)
     /* end */
 #endif
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     /* example: iui_set_a11y_callbacks iui_announce */
     iui_set_a11y_callbacks(ctx, &(iui_a11y_callbacks) {.announce = NULL});
     iui_announce(ctx, "Saved", IUI_A11Y_LIVE_POLITE); /* ignored without a callback */
@@ -132,4 +135,5 @@ static void api_example_context(iui_context *ctx)
     char text[64];
     iui_a11y_describe(&hint, text, sizeof(text)); /* "Volume, slider, ..." */
     /* end */
+#endif
 }

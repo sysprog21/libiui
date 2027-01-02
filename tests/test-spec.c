@@ -443,6 +443,10 @@ static void test_easing_emphasized_midpoint(void)
     PASS();
 }
 
+/* The contrast and screen-reader tests need the accessibility feature; the
+ * dimension, state, motion and MD3 validation tests build without it
+ */
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
 /* WCAG Accessibility Contrast Tests
  *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
@@ -991,6 +995,8 @@ static void test_a11y_callbacks_enable_disable(void)
     PASS();
 }
 
+#endif /* CONFIG_FEATURE_ACCESSIBILITY */
+
 /* MD3 Validation API Tests
  *
  * Tests the validation functions in md3-validate.h
@@ -1474,6 +1480,7 @@ void run_spec_tests(void)
     test_easing_emphasized_midpoint();
     SECTION_END();
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     SECTION_BEGIN("Spec: WCAG Luminance");
     test_relative_luminance_black();
     test_relative_luminance_white();
@@ -1517,6 +1524,7 @@ void run_spec_tests(void)
     test_accessibility_functions();
     test_wcag_contrast_functions();
     SECTION_END();
+#endif
 
     /* MD3 Validation Tests - always run (header provides stubs when disabled)
      */
