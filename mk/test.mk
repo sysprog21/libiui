@@ -111,6 +111,22 @@ check-parity: $(T)/libiui.a
 	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)' \
 	    --wasm-dir $(O)/wasm --m4-dir $(O)/mcu --qemu '$(QEMU)' --m4-cc $(MCU_CROSS)gcc --size-tool $(MCU_CROSS)size
 
+# The WebAssembly port in a headless Chromium (Playwright, see docs/replay.md):
+# the replay scene presented on a canvas and compared with the headless port,
+# and the example page through changes of the device pixel ratio. Skipped with
+# a message when emcc, node, Playwright or its Chromium is missing;
+# BROWSER_REQUIRE=1 makes that a failure.
+BROWSER_REQUIRE ?=
+check-wasm-browser: $(T)/libiui.a
+	@echo ""
+	@echo "=== Presenting WebAssembly in a browser ==="
+	@if command -v emcc >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then \
+	    $(MAKE) -f mk/profile.mk PROFILE=wasm O=$(O) CC=emcc AR=emar CFLAGS= LDFLAGS= wasm-browser || exit 1; \
+	fi
+	@python3 scripts/check-wasm-browser.py --wasm-dir $(O)/wasm --build-dir $(T) \
+	    --cc '$(CC)' --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' \
+	    $(if $(BROWSER_REQUIRE),--require)
+
 # The browser glue of assets/web/iui-wasm.js, run under node without a browser.
 # Skipped with a message when node is not installed.
 check-wasm-glue:

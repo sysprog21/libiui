@@ -50,6 +50,23 @@ $(WASM_REPLAY_RGB565:.js=.wasm): $(WASM_REPLAY_RGB565) ;
 WASM_REPLAYS := $(WASM_REPLAY_ARGB) $(WASM_REPLAY_RGB565) \
                 $(WASM_REPLAY_ARGB:.js=.wasm) $(WASM_REPLAY_RGB565:.js=.wasm)
 
+# The same replay program for a browser page (tests/wasm-browser-page.js): the
+# web environment, its files in memory, the surface format of the example
+WASM_REPLAY_BROWSER := $(T)/replay-browser.js
+REPLAY_BROWSER_LIBS := -sMODULARIZE=1 -sEXPORT_NAME=createIuiModule -sENVIRONMENT=web \
+                       -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 \
+                       -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS \
+                       -sEXPORTED_FUNCTIONS='$(call WASM_EXPORTS_JSON,$(WASM_EXPORT_NAMES))'
+$(eval $(call build-tree,$(T),replay-browser,$(WASM_REPLAY_BROWSER),$(REPLAY_SRCS),-DREPLAY_WASM -Oz,$(REPLAY_INCS),$(REPLAY_BROWSER_LIBS),$(REPLAY_OBJS),$(CONFIG_HEADER)))
+$(WASM_REPLAY_BROWSER:.js=.wasm): $(WASM_REPLAY_BROWSER) ;
+
+# What the browser check (mk/test.mk) loads: the replay program above and the
+# example page
+wasm-browser: $(WASM_REPLAY_BROWSER) $(WASM_REPLAY_BROWSER:.js=.wasm) $(T)/libiui_example $(T)/libiui_example.wasm
+	@:
+
+.PHONY: wasm-browser
+
 # The programs alone, for scripts/check-parity.py
 wasm-replay: $(WASM_REPLAYS)
 	@:

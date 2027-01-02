@@ -12,7 +12,8 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
-              check-parity check-wasm-glue check-wasm wasm-replay check-claim check-syms check-mcu size size-cost mcu-replay check-host check-gen \
+              check-parity check-wasm-glue check-wasm-browser check-wasm wasm-replay \
+              wasm-browser check-claim check-syms check-mcu size size-cost mcu-replay check-host check-gen \
               check-help check-cc-stamp check-comments \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
@@ -41,6 +42,8 @@ HELP.check-module-matrix := Build the library with each module off alone
 HELP.check-parity := Replay scripted input on each port (SDL2, RGB565, WebAssembly, Cortex-M4 in QEMU) and compare frames and logs
 HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
 HELP.check-wasm := Replay the scenes on WebAssembly under node and check the example memory (needs emcc)
+HELP.check-wasm-browser := Present the WebAssembly port in a headless Chromium and compare the canvas with headless (skipped without emcc, node or Playwright; BROWSER_REQUIRE=1 fails)
+HELP.wasm-browser := Build the programs the browser check loads, the replay program and the example (needs emcc)
 HELP.wasm-replay := Build the replay programs for the WebAssembly port, ARGB8888 and RGB565 (needs emcc)
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers

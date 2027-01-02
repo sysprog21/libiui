@@ -150,9 +150,10 @@ def m4_program(args):
     return path
 
 
-def build(args, work):
+def build(args, work, headless_only=False):
     """Build the replay programs into work/<name>/replay. Returns {port: path}
-    with the reason, as a string, for a port that cannot be built here."""
+    with the reason, as a string, for a port that cannot be built here. With
+    @headless_only, only the headless one (scripts/check-wasm-browser.py)."""
     build_dir = Path(args.build_dir).resolve()
     lib = build_dir / "libiui.a"
     cc = shlex.split(args.cc)
@@ -178,6 +179,8 @@ def build(args, work):
         "headless", sources + [str(ROOT / "tests/replay-headless.c"), str(lib)]
     )
     exes = {"headless": headless, "headless-rgb565": headless}
+    if headless_only:
+        return exes
     exes.update(wasm_programs(args))
     exes["m4"] = m4_program(args)
 

@@ -13,6 +13,7 @@
 "use strict";
 const path = require("path");
 const { install } = require("./wasm-dom.js");
+const { makeSenders } = require("./replay-events.js");
 
 const [, , file, ...args] = process.argv;
 if (!file || args.length !== 3) {
@@ -20,72 +21,19 @@ if (!file || args.length !== 3) {
     process.exit(1);
 }
 
-/* Bits of iui_mouse_button_t (and of MouseEvent.buttons) and the number of the
- * same button in MouseEvent.button
- */
-const BUTTONS = [[1, 0], [2, 2], [4, 1]];
-
 const Module = { arguments: args };
 const page = install(Module);
 Module.page = page;
 
-/* iui_key_code_t and the name a browser reports for the key, written out here
- * rather than read back from the glue's own table, so that a wrong entry there
- * is seen
- */
-const key_names = {
-    8: "Backspace", 9: "Tab", 13: "Enter", 27: "Escape", 127: "Delete",
-    256: "ArrowLeft", 257: "ArrowRight", 258: "ArrowUp", 259: "ArrowDown",
-    260: "Home", 261: "End",
-};
-
-let held = 0; /* buttons down, as MouseEvent.buttons */
-let x = 0, y = 0; /* the pointer */
 const noop = () => {};
-const fail = (message) => { throw new Error(message); };
 
-/* Event numbers of tests/replay-wasm.c. Returns 1 if a listener took it. */
-const senders = [
-    /* MOVE */ (a, b) => {
-        x = a; y = b;
-        return send("mousemove", { clientX: x, clientY: y, buttons: held });
-    },
-    /* PRESS */ (bits) => {
-        let taken = 1;
-        for (const [bit, button] of BUTTONS) {
-            if (!(bits & bit))
-                continue;
-            held |= bit;
-            taken &= send("mousedown", { clientX: x, clientY: y, button, buttons: held,
-                                         preventDefault: noop });
-        }
-        return taken;
-    },
-    /* RELEASE */ (bits) => {
-        let taken = 1;
-        for (const [bit, button] of BUTTONS) {
-            if (!(bits & bit))
-                continue;
-            held &= ~bit;
-            taken &= send("mouseup", { clientX: x, clientY: y, button, buttons: held });
-        }
-        return taken;
-    },
-    /* KEY */ (code, modifiers) => send("keydown", {
-        key: key_names[code] || fail("no browser key name for code " + code), preventDefault: noop,
-        ctrlKey: !!(modifiers & 1), shiftKey: !!(modifiers & 2), altKey: !!(modifiers & 4),
-    }),
-    /* CHAR */ (cp) => send("keypress", {
-        key: String.fromCodePoint(cp), ctrlKey: false, metaKey: false,
-    }),
-    /* TEXT */ (a, b, text) => send("compositionend", { data: text, target: page.canvas }),
-    /* WHEEL: steps of IUI_PORT_WHEEL_STEP; a browser reports 100 pixels a step
-     * and the opposite sign
-     */
-    /* WHEEL */ (dx, dy) => send("wheel", {
-        deltaMode: 0, deltaX: -dx * 100, deltaY: -dy * 100, preventDefault: noop,
-    }),
-];
+/* Event numbers of tests/replay-wasm.c. The DOM events are fakes that carry
+ * what the glue reads; a listener that took one makes the result 1.
+ */
+const senders = makeSenders((name, init) => send(name, Object.assign({
+    preventDefault: noop,
+    target: name === "compositionend" ? page.canvas : undefined,
+}, init)));
 
 /* The port reports a key or a code point its queue has no room for through the
  * result of its export; the glue ignores it, so note it here

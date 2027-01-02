@@ -24,7 +24,43 @@ python3 scripts/check-parity.py --keep /tmp/parity --wasm-dir .build/wasm    # k
 | `m4` (RGB565) | the Cortex-M4 firmware in QEMU (`ports/mcu-m4/replay.c`, `docs/mcu.md`): the script packed by `replay pack`, read through semihosting and queued with the helpers of `ports/port.h`; the bytes are what the firmware's bands held, written to a host file | bytes equal to `headless-rgb565` (no tolerance) | runs when `qemu-system-arm` and `arm-none-eabi-gcc` are installed |
 
 The action logs must be identical for every port. Browser presentation is not
-part of this comparison.
+part of this comparison; `make check-wasm-browser` does it (below).
+
+## Browser
+
+`make check-wasm-browser` runs the same scripts on the WebAssembly port in a
+headless Chromium, driven by Playwright (`tests/wasm-browser.js`). The page is
+the glue `assets/web/iui-wasm.js` unchanged and a replay program built for the
+web (`tests/wasm-browser-page.js`); the events are real DOM events dispatched on
+the page, and the frame read after each step is `getImageData` of the canvas,
+so the whole presentation path is compared. The frames must equal the headless
+frames byte for byte and the logs must be identical, with no tolerance: the
+framebuffer is opaque, the canvas has the default sRGB color space, and at
+device pixel ratio 1 it has one pixel per framebuffer pixel, so `putImageData`
+and `getImageData` return the bytes they were given. (A translucent framebuffer
+would come back premultiplied and rounded; the port never presents one.) The
+RGB565 format is not run in the browser.
+
+The same run loads the example page (`assets/web/index.html`) and changes the
+device pixel ratio under it, 1, 2, 3, 4, 2, 1, as a zoom or a move to another
+display does. At each ratio the canvas must have the physical size with its CSS
+size unchanged, must show after every frame the bytes of the framebuffer the
+module handed over (converted again in the test, not with the glue's code), and
+the WebAssembly memory must stay at its initial size. The example is animated, so
+it is compared with its own framebuffer and not with headless.
+
+Playwright is not a dependency of the repository and nothing is downloaded by
+`make`. Install it where the check looks:
+
+```
+npm install --prefix .build/browser-tools playwright
+npx --prefix .build/browser-tools playwright install chromium
+make check-wasm-browser
+```
+
+`IUI_BROWSER_TOOLS` names another directory that holds `node_modules/playwright`.
+Without emcc, node, Playwright or its Chromium the goal prints why and succeeds;
+`make check-wasm-browser BROWSER_REQUIRE=1` makes that a failure.
 
 `PARITY_REQUIRE` makes a port that cannot run a failure: `sdl2`, `wasm` (both
 WebAssembly formats) and `m4`. CI requires `m4` in its Cortex-M4 job.
