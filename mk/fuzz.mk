@@ -10,10 +10,9 @@
 #   FUZZ_CC    the compiler (default clang)
 #   FUZZ_ARGS  more libFuzzer arguments
 #
-# Each run keeps its working corpus in $(T)/corpus/<binary>, starting from the
-# seeds of tests/fuzz/corpus/<name>, which it never writes. A crash input is
-# saved in $(T)/crash; keep it out of the tree and turn it into a named
-# regression test.
+# Each run keeps its working corpus in $(T)/corpus/<binary>, starting empty: no
+# seeds are checked in. A crash input is saved in $(T)/crash; keep it out of
+# the tree and turn it into a named regression test.
 
 FUZZ_TIME ?= 10
 FUZZ_CC ?= clang
@@ -61,16 +60,14 @@ $(eval $(call build-tree,$(T),obj-text,$(T)/fuzz-text,tests/fuzz/fuzz-text.c,$(F
 $(eval $(call build-tree,$(T),obj-frame,$(T)/fuzz-frame,tests/fuzz/fuzz-frame.c,$(FUZZ_DEBUG),$(FUZZ_INCS),$(FUZZ_LINK),$(T)/libiui.a,$(CONFIG_HEADER)))
 $(eval $(call build-tree,$(T),obj-frame-rel,$(T)/fuzz-frame-rel,tests/fuzz/fuzz-frame.c,$(FUZZ_RELEASE),$(FUZZ_INCS),$(FUZZ_LINK),$(T)/libiui-rel.a,$(CONFIG_HEADER)))
 
-# Working corpora are per binary: the release frame build starts from the same
-# seeds as the debug one but grows its own
+# Working corpora are per binary: the release frame build grows its own
 fuzz: $(addprefix $(T)/,$(FUZZ_BINS))
 	@mkdir -p $(T)/crash
 	@for bin in $(FUZZ_BINS); do \
-	    seeds=tests/fuzz/corpus/$$(echo $$bin | sed 's/^fuzz-//; s/-rel$$//'); \
 	    echo "=== $$bin: $(FUZZ_TIME) s ==="; \
 	    mkdir -p $(T)/corpus/$$bin; \
 	    $(T)/$$bin -max_total_time=$(FUZZ_TIME) -timeout=2 \
 	        -artifact_prefix=$(T)/crash/$$bin- $(FUZZ_ARGS) \
-	        $(T)/corpus/$$bin $$seeds || exit 1; \
+	        $(T)/corpus/$$bin || exit 1; \
 	done
 endif

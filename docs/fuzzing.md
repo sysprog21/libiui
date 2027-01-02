@@ -7,8 +7,8 @@ variables. The harnesses are `fuzz-raster`, `fuzz-text` and `fuzz-frame`; the
 frame harness is built twice, with the validation define of the test profiles
 (`fuzz-frame`) and without it (`fuzz-frame-rel`).
 
-Seeds live in `tests/fuzz/corpus/<name>` and are never written by a run. A
-run grows its own corpus in `.build/fuzz/corpus/<binary>`. A crash input is
+No seeds are checked in. A run starts from an empty corpus and grows it in
+`.build/fuzz/corpus/<binary>`. A crash input is
 saved in `.build/fuzz/crash`; keep it out of the tree and turn it into a
 named regression test.
 

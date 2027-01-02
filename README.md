@@ -366,8 +366,8 @@ an all-modules configuration (`configs/test_defconfig`) and never read or modify
 `make fuzz` runs the libFuzzer harnesses of `tests/fuzz` (rasterizer, text
 editing, frame API) for `FUZZ_TIME` seconds each, 10 by default, under
 AddressSanitizer and UBSan; it needs clang with libFuzzer and is not part of
-`make check`. Each harness starts from the seeds in `tests/fuzz/corpus/<name>`
-and keeps what it finds under `.build/fuzz`. A crash input is saved in
+`make check`. Each harness starts from an empty corpus
+and keeps what it finds under `.build/fuzz`; no seeds are checked in. A crash input is saved in
 `.build/fuzz/crash`: fix the bug and add a named regression test; do not commit
 the input.
 
