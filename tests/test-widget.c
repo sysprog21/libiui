@@ -178,6 +178,45 @@ static void test_segmented_empty_entries(void)
     PASS();
 }
 
+/* Hover layers drawn while the pointer sweeps a row of three segments */
+static int segmented_hover_layers(iui_context *ctx, uint32_t selected)
+{
+    const char *entries[] = {"A", "B", "C"};
+    uint32_t layer = test_hover_layer_color(ctx);
+    int total = 0;
+    for (int x = 20; x < 400; x += 20) {
+        test_mouse_pos(ctx, (float) x, 60.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 100, 0);
+        g_box_log_count = 0;
+        iui_segmented(ctx, entries, 3, &selected);
+        total += test_count_boxes_of(layer);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    return total;
+}
+
+/* Only an unselected segment shows the hover layer: with one of the three
+ * selected the sweep meets fewer layers than with none
+ */
+static void test_segmented_hover_skips_selected(void)
+{
+    TEST(segmented_hover_skips_selected);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    int none = segmented_hover_layers(ctx, 100);
+    int one = segmented_hover_layers(ctx, 1);
+    ASSERT_TRUE(one > 0);
+    ASSERT_TRUE(none > one);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_segmented_selected_out_of_range(void)
 {
     TEST(segmented_selected_out_of_range);
@@ -519,12 +558,13 @@ static void test_same_label_buttons_hover_independently(void)
     ASSERT_NOT_NULL(ctx);
 
     uint32_t idle_bg = iui_get_theme(ctx)->surface_container;
-    uint32_t hovered_bg = 0;
+    uint32_t hovered_bg = 0, twin_bg = 0;
     for (int frame = 0; frame < 3; frame++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
         iui_button(ctx, &(iui_button_options) {.label = "Same",
                                                .alignment = IUI_ALIGN_LEFT});
+        twin_bg = g_last_box_color;
         iui_newline(ctx);
         /* Hover the second button, placed after the first in the frame */
         iui_rect_t row = iui_get_layout_rect(ctx);
@@ -536,6 +576,7 @@ static void test_same_label_buttons_hover_independently(void)
         iui_end_frame(ctx);
     }
     ASSERT_TRUE(hovered_bg != idle_bg);
+    ASSERT_EQ(twin_bg, idle_bg);
 
     free(buffer);
     PASS();
@@ -655,6 +696,7 @@ void run_widget_tests(void)
     test_slider_step_anchored_at_min();
     test_segmented_empty_entries();
     test_segmented_selected_out_of_range();
+    test_segmented_hover_skips_selected();
 #if defined(CONFIG_MODULE_INPUT)
     test_edit_cursor_beyond_length();
     test_edit_empty_buffer();

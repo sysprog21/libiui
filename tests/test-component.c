@@ -1750,6 +1750,8 @@ static void test_top_app_bar_shadow_under_bar(void)
         }
     }
     ASSERT_TRUE(bar >= 0);
+    /* Fully scrolled, the bar has moved from surface to its container tone */
+    ASSERT_EQ(g_box_log[bar].color, ctx->colors.surface_container);
 #ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_TRUE(shadows > 0);
 #else
@@ -2324,6 +2326,43 @@ static int banner_frame(iui_context *ctx)
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return r;
+}
+
+/* The message of a banner is clipped to the room the actions leave: a second
+ * action takes more of it
+ */
+static uint16_t banner_message_clip_right(iui_context *ctx, const char *action2)
+{
+    static char message[128];
+    memset(message, 'm', 100); /* 800px at 8px per character */
+    message[100] = '\0';
+    g_text_clip[2] = 0;
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_banner(ctx,
+               &(iui_banner_options) {
+                   .message = message, .action1 = "Retry", .action2 = action2});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return g_text_clip[2];
+}
+
+static void test_banner_second_action_narrows_message(void)
+{
+    TEST(banner_second_action_narrows_message);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_capture_text_clip;
+    g_text_clip_first = 'm';
+
+    uint16_t one = banner_message_clip_right(ctx, NULL);
+    uint16_t two = banner_message_clip_right(ctx, "Dismiss");
+    ASSERT_TRUE(one > 0);
+    ASSERT_TRUE(two > 0 && two < one);
+
+    free(buffer);
+    PASS();
 }
 
 /* A banner draws its message and both actions, and reports which action was
@@ -3151,6 +3190,7 @@ void run_new_component_tests(void)
     test_tooltip_hidden_under_sheet();
     test_banner_message_with_full_clip_stack();
     test_banner_actions();
+    test_banner_second_action_narrows_message();
     test_card_style_containers();
 #if defined(CONFIG_MODULE_LIST)
     test_list_item_lines_drawn();

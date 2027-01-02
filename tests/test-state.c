@@ -165,7 +165,7 @@ static void test_nested_window_prevention(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Outer", 0, 0, 400, 300, 0);
 
-    iui_begin_window(ctx, "Inner", 50, 50, 200, 200, 0);
+    ASSERT_FALSE(iui_begin_window(ctx, "Inner", 50, 50, 200, 200, 0));
     iui_end_window(ctx);
 
     iui_end_window(ctx);

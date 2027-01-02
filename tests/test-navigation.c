@@ -419,19 +419,21 @@ static void test_nav_drawer_closed(void)
 
     int initial_box_calls = g_draw_box_calls;
 
-    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
-                                          .state = &drawer,
-                                          .x = 0,
-                                          .y = 0,
-                                          .size = 300});
-    iui_nav_item(
-        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
-        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
-    iui_nav_end(ctx,
-                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
+    /* A closed drawer refuses to begin, and its items are left out */
+    if (iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                              .state = &drawer,
+                                              .x = 0,
+                                              .y = 0,
+                                              .size = 300})) {
+        iui_nav_item(
+            ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+            &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+        iui_nav_end(
+            ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
+    }
 
-    /* When closed, minimal or no draw calls for drawer content */
-    (void) initial_box_calls; /* Silence unused warning */
+    /* A closed drawer draws nothing */
+    ASSERT_EQ(g_draw_box_calls, initial_box_calls);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -484,6 +486,49 @@ static void test_nav_rail_basic(void)
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Hover layers drawn while the pointer sweeps down a rail of three items */
+static int rail_hover_layers(iui_context *ctx, int selected)
+{
+    iui_nav_rail_state rail = {.selected = selected};
+    iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .size = 300};
+    uint32_t layer = test_hover_layer_color(ctx);
+    int total = 0;
+    for (int y = 0; y < 300; y += 6) {
+        test_mouse_pos(ctx, 40.f, (float) y);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+        g_box_log_count = 0;
+        iui_nav_begin(ctx, &nav);
+        for (int i = 0; i < 3; i++)
+            iui_nav_item(ctx, &nav,
+                         &(iui_nav_item_t) {
+                             .icon = "home", .label = "Item", .index = i});
+        iui_nav_end(ctx, &nav);
+        total += test_count_boxes_of(layer);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    return total;
+}
+
+/* A selected rail item has its indicator instead of a hover layer */
+static void test_nav_rail_hover_skips_selected(void)
+{
+    TEST(nav_rail_hover_skips_selected);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    int none = rail_hover_layers(ctx, -1);
+    int one = rail_hover_layers(ctx, 1);
+    ASSERT_TRUE(one > 0);
+    ASSERT_TRUE(none > one);
 
     free(buffer);
     PASS();
@@ -1274,6 +1319,7 @@ void run_navigation_tests(void)
     /* Nav Rail tests */
     test_nav_rail_basic();
     test_nav_rail_fab();
+    test_nav_rail_hover_skips_selected();
     test_nav_rail_expanded();
     test_nav_rail_collapsed_and_expanded_widths();
 #if defined(CONFIG_MODULE_CONTAINER)

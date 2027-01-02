@@ -36,11 +36,14 @@ static void test_box_fixed_grow(void)
     iui_layout_begin(ctx,
                      &(iui_layout_opts_t) {.child_count = 3, .sizes = sizes});
 
-    iui_layout_next(ctx, NULL);
+    iui_rect_t first = iui_layout_next(ctx, NULL);
     iui_rect_t center = iui_layout_next(ctx, NULL);
-    iui_layout_next(ctx, NULL);
+    iui_rect_t last = iui_layout_next(ctx, NULL);
 
     ASSERT_NEAR(center.width, 100.0f, 1.0f);
+    /* The rest is shared 1:2 */
+    ASSERT_TRUE(first.width > 0.f);
+    ASSERT_NEAR(last.width, 2.f * first.width, 1.0f);
 
     iui_layout_end(ctx);
 
@@ -406,6 +409,23 @@ static void test_box_fixed_max_grow_redistribute(void)
 
     iui_layout_end(ctx);
 
+    /* A FIXED(100) leaves the GROW child room in a wide container, so the first
+     * row does not reach the weight fallback. PERCENT(1.0) takes all of it: the
+     * GROW child starts at zero and gets back what the clamp frees
+     */
+    iui_sizing_t full[] = {
+        {IUI_SIZE_PERCENT, 1.0f, 0, 50},
+        {IUI_SIZE_GROW, 1, 0, 0},
+    };
+    iui_layout_begin(ctx,
+                     &(iui_layout_opts_t) {.child_count = 2, .sizes = full});
+    r1 = iui_layout_next(ctx, NULL);
+    r2 = iui_layout_next(ctx, NULL);
+    parent_w = ctx->box_stack[ctx->box_depth - 1].saved_layout.width;
+    ASSERT_NEAR(r1.width, 50.0f, 1.0f);
+    ASSERT_NEAR(r2.width, parent_w - 50.0f, 2.0f);
+    iui_layout_end(ctx);
+
     END_TEST_WINDOW();
 }
 
@@ -646,13 +666,13 @@ static void test_box_grow_no_negative(void)
 {
     BEGIN_TEST_WINDOW(box_grow_no_negative);
 
-    /* GROW(1) + PERCENT(1.0, min=200) in ~384px container. PERCENT(1.0) wants
-     * 384 but min=200 forces 200 => deficit pulls from GROW. Without the floor
-     * clamp the GROW child goes negative.
+    /* GROW(1) + PERCENT(1.0, min=2000): PERCENT(1.0) takes the whole container
+     * and its min is far above it, so the deficit is taken from a GROW child
+     * that has nothing left. Without the floor clamp it goes negative.
      */
     iui_sizing_t sizes[] = {
         {IUI_SIZE_GROW, 1, 0, 0},
-        {IUI_SIZE_PERCENT, 1.0f, 200, 0},
+        {IUI_SIZE_PERCENT, 1.0f, 2000, 0},
     };
 
     iui_layout_begin(ctx,
@@ -664,7 +684,7 @@ static void test_box_grow_no_negative(void)
     /* GROW child must never be negative */
     ASSERT_TRUE(grow_r.width >= 0.f);
     /* PERCENT child honoured its min */
-    ASSERT_TRUE(pct_r.width >= 200.f - 1.f);
+    ASSERT_TRUE(pct_r.width >= 2000.f - 1.f);
 
     END_TEST_WINDOW();
 }

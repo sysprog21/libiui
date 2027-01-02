@@ -188,6 +188,7 @@ static void test_scroll_update_input(void)
 
     iui_scroll_state scroll = {0};
     scroll.content_h = 500.f;
+    scroll.scroll_y = 100.f;
 
     test_scroll(ctx, 0.f, 30.f);
 
@@ -200,7 +201,8 @@ static void test_scroll_update_input(void)
 
     iui_scroll_begin(ctx, &scroll, 200.f, 150.f, NULL);
 
-    ASSERT_TRUE(scroll.scroll_y >= 0.f);
+    /* The wheel moved the content: a positive delta scrolls up by its size */
+    ASSERT_NEAR(scroll.scroll_y, 70.f, 0.001f);
 
     iui_scroll_end(ctx, &scroll);
 
@@ -297,11 +299,9 @@ static void test_scroll_wheel_sign(void)
     float seen[4];
 
     for (int f = 0; f < 4; f++) {
-        iui_input(ctx, &(iui_input_t) {
-                           .type = IUI_INPUT_MOUSE_POS, .x = 100.f, .y = 60.f});
+        test_mouse_pos(ctx, 100.f, 60.f);
         if (deltas[f] != 0.f)
-            iui_input(
-                ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .y = deltas[f]});
+            test_scroll(ctx, 0.f, deltas[f]);
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
         iui_scroll_begin(ctx, &scroll, 200.f, 100.f, NULL);
@@ -364,6 +364,8 @@ static void test_scroll_horizontal(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_scroll_state scroll = {0};
+    scroll.content_w = 300.f;
+    scroll.scroll_x = 100.f;
 
     /* Simulate horizontal scroll input */
     test_scroll(ctx, 50.f, 0.f);
@@ -374,18 +376,14 @@ static void test_scroll_horizontal(void)
     test_mouse_pos(ctx, 110.f, 110.f);
 
     iui_scroll_begin(ctx, &scroll, 100.f, 100.f, NULL);
-    /* Wide content that should enable horizontal scrolling */
+    /* The wheel moved the content by its delta, inside [0, content_w - view] */
+    ASSERT_NEAR(scroll.scroll_x, 50.f, 0.001f);
     iui_text(ctx, IUI_ALIGN_LEFT,
              "Very long text content that extends beyond the viewport width");
     iui_scroll_end(ctx, &scroll);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
-
-    /* Horizontal scroll should be tracked
-     *
-     * Note: actual horizontal scroll behavior depends on implementation
-     */
 
     free(buffer);
     PASS();

@@ -27,17 +27,19 @@ static bool run_text(const char *text,
     }
     FILE *f = tmpfile();
     *res = (replay_result) {.log = f};
+    if (!f) {
+        replay_script_free(&script);
+        log[0] = '\0';
+        return false;
+    }
     const char *reason = "";
     bool ok =
         replay_run(replay_adapter_headless(format), &script, res, &reason);
     replay_script_free(&script);
-    log[0] = '\0';
-    if (f) {
-        rewind(f);
-        size_t n = fread(log, 1, LOG_SIZE - 1, f);
-        log[n] = '\0';
-        fclose(f);
-    }
+    rewind(f);
+    size_t n = fread(log, 1, LOG_SIZE - 1, f);
+    log[n] = '\0';
+    fclose(f);
     return ok;
 }
 

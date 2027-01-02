@@ -84,6 +84,13 @@ static inline void test_scroll(iui_context *ctx, float dx, float dy)
     iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = dx, .y = dy});
 }
 
+/* Color of the state layer a hovered widget draws over on_surface */
+static inline uint32_t test_hover_layer_color(const iui_context *ctx)
+{
+    return iui_state_layer(ctx->colors.on_surface,
+                           iui_state_get_alpha(IUI_STATE_HOVERED));
+}
+
 /* Test Macros */
 
 #define TEST(name)                             \

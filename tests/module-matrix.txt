@@ -2,14 +2,14 @@
 # module on. Written by scripts/check-module-matrix.sh --update; the script
 # fails when a combination differs, which is how a guard that hides too much
 # is noticed.
-without BASIC: 206
+without BASIC: 207
 without INPUT: 207
-without CONTAINER: 236
+without CONTAINER: 237
 without LIST: 26
-without NAVIGATION: 100
+without NAVIGATION: 101
 without OVERLAY: 101
 without SELECTION: 44
 without PICKER: 15
 without SEARCH: 73
-without ACTION: 72
-no modules: 554
+without ACTION: 73
+no modules: 558

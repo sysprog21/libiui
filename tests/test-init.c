@@ -194,12 +194,12 @@ static void test_window_limit(void)
     char name[32];
     for (int i = 0; i < IUI_MAX_WINDOWS; i++) {
         snprintf(name, sizeof(name), "Window%d", i);
-        iui_begin_window(ctx, name, (float) (i * 10), (float) (i * 10), 100,
-                         100, 0);
+        ASSERT_TRUE(iui_begin_window(ctx, name, (float) (i * 10),
+                                     (float) (i * 10), 100, 100, 0));
         iui_end_window(ctx);
     }
 
-    iui_begin_window(ctx, "Overflow", 0, 0, 100, 100, 0);
+    ASSERT_FALSE(iui_begin_window(ctx, "Overflow", 0, 0, 100, 100, 0));
     iui_end_window(ctx);
 
     iui_end_frame(ctx);

@@ -125,6 +125,39 @@ static void test_group_multi_select(void)
     PASS();
 }
 
+/* The pointer over a button tints it with the state layer: the boxes of the row
+ * differ from those of an idle frame
+ */
+static void test_group_hover_tints_button(void)
+{
+    TEST(group_hover_tints_button);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    iui_button_group_options opts = {.labels = g_labels, .count = 3};
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    geometry(ctx, g_labels, 3, IUI_BUTTON_GROUP_GAP);
+    int idle_count = g_box_log_count;
+    uint32_t idle[64];
+    ASSERT_TRUE(idle_count > 0 && idle_count <= 64);
+    for (int i = 0; i < idle_count; i++)
+        idle[i] = g_box_log[i].color;
+
+    test_mouse_pos(ctx, center_x(1), center_y());
+    g_box_log_count = 0;
+    group_frame(ctx, &opts, -1.f, 0.f);
+    bool differs = g_box_log_count != idle_count;
+    for (int i = 0; !differs && i < idle_count; i++)
+        differs = g_box_log[i].color != idle[i];
+    ASSERT_TRUE(differs);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_group_actions_keep_no_state(void)
 {
     TEST(group_actions_keep_no_state);
@@ -242,8 +275,12 @@ static void test_group_elevated_shadow(void)
                 casts[k] += (g_box_log[i].color & 0x00FFFFFFu) == shadow;
         }
         ASSERT_EQ(casts[0], 0);
+#ifdef CONFIG_FEATURE_SHADOWS
         /* At least one box of shadow per button */
         ASSERT_TRUE(casts[1] >= (split ? 2 : 3));
+#else
+        ASSERT_EQ(casts[1], 0);
+#endif
     }
 
     free(buffer);
@@ -593,6 +630,7 @@ void run_button_group_tests(void)
     test_group_single_select();
     test_group_multi_select();
     test_group_actions_keep_no_state();
+    test_group_hover_tints_button();
     test_group_corners_and_colors();
     test_split_button();
     test_group_elevated_shadow();

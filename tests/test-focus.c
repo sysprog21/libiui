@@ -252,9 +252,7 @@ static void test_focus_cleared_on_mouse_click(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    /* Mouse interaction typically clears keyboard focus (implementation may
-     * vary - check actual behavior)
-     */
+    ASSERT_EQ(iui_get_focused_id(ctx), 0);
 
     free(buffer);
     PASS();
