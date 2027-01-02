@@ -1,10 +1,12 @@
 /*
  * Settings-screen fixture
  *
- * One frame of a scrollable list with toggles, radios, section headers and two
+ * One frame of a long list with toggles, radios, section headers and two
  * buttons. The benchmarks draw it at 480x800 and the Cortex-M4 port (see
- * ports/mcu-m4/) at 320x240, so both measure the same widgets. It is header
- * only and uses no printf: every label is a constant string.
+ * ports/mcu-m4/) at 320x240, so both measure the same widgets. The list is
+ * taller than the 320x240 frame and does not scroll: the rows below the window
+ * are clipped, and the port records only the commands of the rows that show. It
+ * is header only and uses no printf: every label is a constant string.
  */
 
 #ifndef FIXTURE_SETTINGS_H

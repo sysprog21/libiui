@@ -2,7 +2,7 @@
  * Benchmark Scenes
  *
  * Scenes mirror real application screens (480x800 mobile form factor):
- *   settings : scrollable list with toggles, radios, section headers
+ *   settings : long list with toggles, radios, section headers
  *   dashboard: metric cards, chip filters, progress bars, action buttons
  *   form     : sliders, checkboxes, buttons with varied label strings
  *   dialog   : small confirm overlay (partial-screen update)
