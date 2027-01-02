@@ -11,6 +11,8 @@
  */
 
 #include "common.h"
+#include "bench-scenes.h"
+#include "port-cmd.h"
 #include "port-sw.h"
 
 #define SW 160
@@ -717,6 +719,473 @@ static void test_damage_idle_and_small_changes_write_little(void)
     PASS();
 }
 
+/* Damage from the difference of two recorded frames (iui_cmdbuf_diff()) */
+
+#define DIFF_STORAGE_CMDS 64u
+
+typedef struct {
+    iui_cmdbuf_t buf;
+    iui_cmd_t cmds[DIFF_STORAGE_CMDS];
+    iui_cmd_clip_t clips[8];
+    char text[64];
+} diff_frame_t;
+
+static void diff_frame_open(diff_frame_t *f)
+{
+    iui_cmdbuf_init(&f->buf, f->cmds, DIFF_STORAGE_CMDS, f->clips, 8, f->text,
+                    sizeof(f->text));
+}
+
+/* Whether @r holds the pixel rectangle [x0, x1) x [y0, y1) */
+static bool diff_covers(const iui_rect_t *r,
+                        size_t n,
+                        float x0,
+                        float y0,
+                        float x1,
+                        float y1)
+{
+    for (size_t i = 0; i < n; i++)
+        if (r[i].x <= x0 && r[i].y <= y0 && r[i].x + r[i].width >= x1 &&
+            r[i].y + r[i].height >= y1)
+            return true;
+    return false;
+}
+
+static void test_cmdbuf_diff_basics(void)
+{
+    TEST(cmdbuf_diff_basics);
+    static diff_frame_t a, b;
+    iui_rect_t out[4];
+    iui_renderer_t none = {0};
+    iui_vector_t vec = {0};
+    diff_frame_open(&a);
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&a.buf, &none, &vec);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+
+    /* Two empty frames, and the same frame twice, are equal: no damage */
+    ASSERT_TRUE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    ASSERT_EQ(iui_cmdbuf_diff(&a.buf, &b.buf, out, 4), 0u);
+    diff_frame_t *fr[2] = {&a, &b};
+    for (int k = 0; k < 2; k++) {
+        iui_cmdbuf_rec_clip(0, 0, 100, 100, &fr[k]->buf);
+        iui_cmdbuf_rec_box((iui_rect_t) {10, 10, 20, 20}, 0.f, 0xFF112233u,
+                           &fr[k]->buf);
+        iui_cmdbuf_rec_text(5.f, 5.f, "same", 0xFF000000u, &fr[k]->buf);
+        iui_cmdbuf_rec_box((iui_rect_t) {60, 60, 10, 10}, 0.f, 0xFF445566u,
+                           &fr[k]->buf);
+    }
+    /* The clip tables hold equal rectangles under different indexes */
+    b.buf.clips[0] = a.buf.clips[0];
+    ASSERT_TRUE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    ASSERT_EQ(iui_cmdbuf_diff(&a.buf, &b.buf, out, 4), 0u);
+
+    /* One box changes color: its area, and nothing else */
+    b.buf.cmds[1].color = 0xFF998877u;
+    ASSERT_FALSE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    size_t n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(n >= 1);
+    ASSERT_TRUE(diff_covers(out, n, 10, 10, 30, 30));
+    ASSERT_FALSE(diff_covers(out, n, 60, 60, 70, 70));
+    b.buf.cmds[1].color = a.buf.cmds[1].color;
+
+    /* A text is compared by what it says, and the whole clip is its area */
+    b.buf.text[0] = 'X';
+    ASSERT_FALSE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 0, 0, 100, 100));
+    b.buf.text[0] = 's';
+
+    /* A box that moved: the old and the new place. A table of 1 holds both in
+     * one rectangle
+     */
+    b.buf.cmds[3].u.box.rect.x = 80.f;
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 1);
+    ASSERT_EQ(n, 1u);
+    ASSERT_TRUE(diff_covers(out, n, 60, 60, 90, 70));
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 60, 60, 70, 70));
+    ASSERT_TRUE(diff_covers(out, n, 80, 60, 90, 70));
+    ASSERT_FALSE(diff_covers(out, n, 10, 10, 30, 30));
+    ASSERT_EQ(iui_cmdbuf_diff(&a.buf, &b.buf, out, 0), 0u);
+    ASSERT_EQ(iui_cmdbuf_diff(&a.buf, &b.buf, NULL, 4), 0u);
+    b.buf.cmds[3].u.box.rect.x = 60.f;
+
+    /* A frame that is longer or shorter: the extra commands are damage */
+    b.buf.cmd_count--;
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 60, 60, 70, 70));
+    n = iui_cmdbuf_diff(&b.buf, &a.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 60, 60, 70, 70));
+    b.buf.cmd_count++;
+
+    /* A new clip changes every command after it, though the calls are equal */
+    b.buf.clips[0].max_x = 40;
+    ASSERT_FALSE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 10, 10, 30, 30)); /* a box under both */
+    ASSERT_TRUE(diff_covers(out, n, 60, 60, 70, 70)); /* clipped away in b */
+    b.buf.clips[0].max_x = 100;
+    ASSERT_TRUE(iui_cmdbuf_equal(&a.buf, &b.buf));
+
+    /* A path is damage as a whole, whichever of its points moved */
+    iui_cmdbuf_reset(&a.buf);
+    iui_cmdbuf_reset(&b.buf);
+    for (int k = 0; k < 2; k++) {
+        iui_cmdbuf_rec_move(10.f, 10.f, &fr[k]->buf);
+        iui_cmdbuf_rec_path_line(50.f, 10.f, &fr[k]->buf);
+        iui_cmdbuf_rec_path_line(k ? 50.f : 40.f, 30.f, &fr[k]->buf);
+        iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &fr[k]->buf);
+    }
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 10, 10, 50, 30));
+
+    /* A box between the points of a path does not cut the path in two: the move
+     * that stays reaches the changed line
+     */
+    iui_cmdbuf_reset(&a.buf);
+    iui_cmdbuf_reset(&b.buf);
+    for (int k = 0; k < 2; k++) {
+        iui_cmdbuf_rec_move(10.f, 20.f, &fr[k]->buf);
+        iui_cmdbuf_rec_box((iui_rect_t) {80, 80, 5, 5}, 0.f, 0xFF102030u,
+                           &fr[k]->buf);
+        iui_cmdbuf_rec_path_line(50.f, k ? 40.f : 20.f, &fr[k]->buf);
+        iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &fr[k]->buf);
+    }
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 10, 20, 50, 40));
+    ASSERT_FALSE(diff_covers(out, n, 80, 80, 85, 85));
+
+    /* A path is drawn under the clip at its stroke, not at its first point */
+    iui_cmdbuf_reset(&a.buf);
+    iui_cmdbuf_reset(&b.buf);
+    for (int k = 0; k < 2; k++) {
+        iui_cmdbuf_rec_clip(0, 0, 5, 5, &fr[k]->buf);
+        iui_cmdbuf_rec_move(k ? 30.f : 20.f, 20.f, &fr[k]->buf);
+        iui_cmdbuf_rec_path_line(60.f, 20.f, &fr[k]->buf);
+        iui_cmdbuf_rec_clip(0, 0, 100, 100, &fr[k]->buf);
+        iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &fr[k]->buf);
+    }
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 20, 19, 60, 21));
+
+    /* A clip that resets the clip (UINT16_MAX) is not a 65535-pixel limit: at a
+     * small scale the box far out is reached
+     */
+    static uint16_t rows_a[8][2], rows_b[8][2];
+    iui_cmdbuf_reset(&a.buf);
+    iui_cmdbuf_reset(&b.buf);
+    iui_cmdbuf_set_extents(&a.buf, rows_a, 1.f / 128.f);
+    iui_cmdbuf_set_extents(&b.buf, rows_b, 1.f / 128.f);
+    for (int k = 0; k < 2; k++) {
+        iui_cmdbuf_rec_clip(0, 0, UINT16_MAX, UINT16_MAX, &fr[k]->buf);
+        iui_cmdbuf_rec_box((iui_rect_t) {70000.f, 8000.f, 2000.f, 1000.f}, 0.f,
+                           k ? 0xFF102030u : 0xFF405060u, &fr[k]->buf);
+    }
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 550, 62, 563, 70));
+
+    /* The same calls at another scale are another frame */
+    iui_cmdbuf_set_extents(&b.buf, rows_b, 1.f / 64.f);
+    ASSERT_FALSE(iui_cmdbuf_equal(&a.buf, &b.buf));
+    ASSERT_EQ(iui_cmdbuf_diff(&a.buf, &b.buf, out, 4), 1u);
+    ASSERT_TRUE(diff_covers(out, 1, 0, 0, 4000, 4000));
+    PASS();
+}
+
+/* Record a box of color @color at (@x, 10), 10 by 10, into @f */
+static void diff_box(diff_frame_t *f, float x, uint32_t color)
+{
+    iui_cmdbuf_rec_box((iui_rect_t) {x, 10.f, 10.f, 10.f}, 0.f, color, &f->buf);
+}
+
+/* A command inserted or deleted in the middle of a frame is damage by itself,
+ * the calls after it are compared with their old selves; a clip change, a moved
+ * box and an insertion too far ahead stay the comparison by position
+ */
+static void test_cmdbuf_diff_insert(void)
+{
+    TEST(cmdbuf_diff_insert);
+    static diff_frame_t a, b;
+    iui_rect_t out[4];
+    iui_renderer_t none = {0};
+    iui_vector_t vec = {0};
+    const uint32_t red = 0xFFFF0000u, blue = 0xFF0000FFu;
+    diff_frame_open(&a);
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&a.buf, &none, &vec);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+
+    /* One box inserted: exactly one rectangle, the box with the pixel the edge
+     * of a box may touch around it
+     */
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &a.buf);
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &b.buf);
+    diff_box(&a, 10.f, red);
+    diff_box(&b, 10.f, red);
+    diff_box(&b, 100.f, blue); /* the inserted one */
+    diff_box(&a, 40.f, red);
+    diff_box(&b, 40.f, red);
+    diff_box(&a, 70.f, red);
+    diff_box(&b, 70.f, red);
+    size_t n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_EQ(n, 1u);
+    ASSERT_NEAR(out[0].x, 99.f, 0.001f);
+    ASSERT_NEAR(out[0].y, 9.f, 0.001f);
+    ASSERT_NEAR(out[0].width, 12.f, 0.001f);
+    ASSERT_NEAR(out[0].height, 12.f, 0.001f);
+
+    /* The same box deleted: the same rectangle */
+    n = iui_cmdbuf_diff(&b.buf, &a.buf, out, 4);
+    ASSERT_EQ(n, 1u);
+    ASSERT_NEAR(out[0].x, 99.f, 0.001f);
+    ASSERT_NEAR(out[0].width, 12.f, 0.001f);
+
+    /* One inserted at the front, and two at once */
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &b.buf);
+    diff_box(&b, 130.f, blue);
+    diff_box(&b, 150.f, blue);
+    diff_box(&b, 10.f, red);
+    diff_box(&b, 40.f, red);
+    diff_box(&b, 70.f, red);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(n >= 1);
+    ASSERT_TRUE(diff_covers(out, n, 130, 10, 140, 20));
+    ASSERT_TRUE(diff_covers(out, n, 150, 10, 160, 20));
+    ASSERT_FALSE(diff_covers(out, n, 10, 10, 20, 20));
+    ASSERT_FALSE(diff_covers(out, n, 70, 10, 80, 20));
+
+    /* Boxes of one color that moved are not taken for an insertion: the old and
+     * the new place are damage, the boxes around them are not
+     */
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &b.buf);
+    diff_box(&b, 10.f, red);
+    diff_box(&b, 41.f, red);
+    diff_box(&b, 70.f, red);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(n >= 1);
+    ASSERT_TRUE(diff_covers(out, n, 40, 10, 51, 20));
+    ASSERT_FALSE(diff_covers(out, n, 10, 10, 20, 20));
+    ASSERT_FALSE(diff_covers(out, n, 70, 10, 80, 20));
+
+    /* A clip call in one frame only changes the clip of every call after it:
+     * the comparison by position stays, and damages the boxes that are the same
+     */
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &b.buf);
+    iui_cmdbuf_rec_clip(0, 0, 60, 200, &b.buf);
+    diff_box(&b, 10.f, red);
+    diff_box(&b, 40.f, red);
+    diff_box(&b, 70.f, red);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 40, 10, 50, 20));
+    ASSERT_TRUE(diff_covers(out, n, 70, 10, 80, 20));
+
+    /* An insertion of more than the lookahead is not followed either: what
+     * comes after it is compared by position, and damaged
+     */
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_clip(0, 0, 200, 200, &b.buf);
+    for (int k = 0; k < (int) IUI_CMD_BUF_DIFF_LOOKAHEAD + 1; k++)
+        diff_box(&b, 100.f + (float) k * 10.f, blue);
+    diff_box(&b, 10.f, red);
+    diff_box(&b, 40.f, red);
+    diff_box(&b, 70.f, red);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 70, 10, 80, 20));
+
+    /* A path stays whole: a box inserted inside one is not skipped over */
+    diff_frame_open(&a);
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&a.buf, &none, &vec);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_move(10.f, 50.f, &a.buf);
+    iui_cmdbuf_rec_path_line(50.f, 50.f, &a.buf);
+    iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &a.buf);
+    iui_cmdbuf_rec_move(10.f, 50.f, &b.buf);
+    diff_box(&b, 100.f, blue);
+    iui_cmdbuf_rec_path_line(50.f, 50.f, &b.buf);
+    iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &b.buf);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 100, 10, 110, 20));
+
+    /* Inside a path nothing is skipped: the line moved by the insertion is not
+     * paired with another stroke
+     */
+    diff_frame_open(&a);
+    diff_frame_open(&b);
+    iui_cmdbuf_wrap(&a.buf, &none, &vec);
+    iui_cmdbuf_wrap(&b.buf, &none, &vec);
+    iui_cmdbuf_rec_move(10.f, 50.f, &a.buf);
+    iui_cmdbuf_rec_path_line(30.f, 50.f, &a.buf);
+    diff_box(&a, 100.f, red);
+    iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &a.buf);
+    iui_cmdbuf_rec_path_line(60.f, 60.f, &a.buf);
+    iui_cmdbuf_rec_path_line(90.f, 60.f, &a.buf);
+    iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &a.buf);
+    iui_cmdbuf_rec_move(10.f, 50.f, &b.buf);
+    iui_cmdbuf_rec_path_line(30.f, 50.f, &b.buf);
+    diff_box(&b, 140.f, blue);
+    diff_box(&b, 100.f, red);
+    diff_box(&b, 160.f, blue);
+    iui_cmdbuf_rec_path_line(60.f, 60.f, &b.buf);
+    iui_cmdbuf_rec_path_line(90.f, 60.f, &b.buf);
+    iui_cmdbuf_rec_stroke(2.f, 0xFF000000u, &b.buf);
+    n = iui_cmdbuf_diff(&a.buf, &b.buf, out, 4);
+    ASSERT_TRUE(diff_covers(out, n, 10, 50, 90, 60));
+    PASS();
+}
+
+#ifdef CONFIG_FEATURE_RENDER_BUFFERED
+/* The pixels of the rectangles copied from @src to @dst (ARGB8888 or RGB565,
+ * the same layout), cut to the surface; the bytes copied
+ */
+static size_t diff_flush(uint8_t *dst,
+                         const iui_sw_surface_t *src,
+                         size_t bpp,
+                         const iui_rect_t *r,
+                         size_t n)
+{
+    size_t bytes = 0, pitch = iui_sw_surface_pitch(src);
+    for (size_t i = 0; i < n; i++) {
+        int x0 = (int) fmaxf(r[i].x, 0.f), y0 = (int) fmaxf(r[i].y, 0.f);
+        int x1 = (int) fminf(r[i].x + r[i].width, (float) src->width);
+        int y1 = (int) fminf(r[i].y + r[i].height, (float) src->height);
+        for (int y = y0; y < y1 && x0 < x1; y++) {
+            size_t at = (size_t) y * pitch + (size_t) x0 * bpp;
+            memcpy(dst + at, (const uint8_t *) src->pixels + at,
+                   (size_t) (x1 - x0) * bpp);
+            bytes += (size_t) (x1 - x0) * bpp;
+        }
+    }
+    return bytes;
+}
+
+#define DIFF_FRAMES 16u
+#define DIFF_CMDS (1u << 13)
+#define DIFF_RECTS IUI_MAX_DAMAGE_RECTS
+
+/* Every benchmark scene, every frame, in both formats: a display updated only
+ * with the rectangles of the command diff, one page and two, equals a full
+ * redraw; a frame equal to the last one flushes nothing, and it is not
+ * rasterized. The recorder and the frame on the display swap after each frame.
+ */
+static void test_cmdbuf_diff_scenes(void)
+{
+    TEST(cmdbuf_diff_scenes);
+    static const iui_pixel_format_t formats[] = {IUI_PIXEL_ARGB8888,
+                                                 IUI_PIXEL_RGB565};
+    const uint32_t bg = 0xFFFEF7FFu;
+    bench_scenes_init();
+    bench_live_set_mode(BENCH_LIVE_IDLE);
+    unsigned idle_live = 0;
+    for (size_t f = 0; f < 2; f++) {
+        size_t bpp = f == 0 ? 4 : 2;
+        for (size_t i = 0; i < bench_scene_count(); i++) {
+            const bench_scene_t *sc = bench_scene_at(i);
+            iui_sw_surface_t ref = {0};
+            ASSERT_TRUE(iui_sw_surface_resize_format(
+                &ref, BENCH_SCREEN_W, BENCH_SCREEN_H, 1.f, formats[f]));
+            iui_renderer_t rr;
+            iui_vector_t rv;
+            iui_sw_surface_bind(&ref, &rr, &rv);
+            size_t size = iui_sw_surface_pitch(&ref) * (size_t) ref.height;
+            uint8_t *disp = calloc(3, size); /* one page, then two pages */
+            iui_cmd_t *cmds = calloc(2 * DIFF_CMDS, sizeof(*cmds));
+            iui_cmd_clip_t *clips = calloc(2 * 64u, sizeof(*clips));
+            char *text = calloc(2, 16);
+            ASSERT_TRUE(disp && cmds && clips && text);
+            iui_cmdbuf_t rec, shown; /* recording, and the last frame */
+            iui_cmdbuf_init(&rec, cmds, DIFF_CMDS, clips, 64, text, 16);
+            iui_cmdbuf_init(&shown, cmds + DIFF_CMDS, DIFF_CMDS, clips + 64u,
+                            64, text + 16, 16);
+            iui_cmdbuf_wrap(&rec, &rr, &rv);
+            void *mem;
+            iui_context *ui =
+                test_make_ctx(&mem, &(iui_config_t) {.renderer = rec.renderer,
+                                                     .vector = rec.vector_ops});
+            ASSERT_NOT_NULL(ui);
+            iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+            ASSERT_TRUE(iui_set_renderer_ext(ui, &ext));
+
+            iui_rect_t last[DIFF_RECTS], now[DIFF_RECTS], both[2 * DIFF_RECTS];
+            size_t n_last = 0, idle = 0;
+            bool ok = true;
+            for (unsigned k = 0; k < DIFF_FRAMES && ok; k++) {
+                iui_cmdbuf_reset(&rec);
+                sc->fn(ui, k);
+                ok = rec.dropped_total == 0;
+                iui_sw_surface_begin(&ref, bg);
+                ok = ok && iui_cmdbuf_replay(&rec, &rr, &rv);
+                uint8_t *page = disp + size;
+                uint8_t *one = disp;
+                uint8_t *two = page + (size_t) (k % 2) * size;
+                size_t n = 0, bytes = 0;
+                bool equal = k > 0 && iui_cmdbuf_equal(&shown, &rec);
+                if (k < 2) {
+                    /* a page starts blank: a full copy */
+                    iui_rect_t all = {0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H};
+                    diff_flush(two, &ref, bpp, &all, 1);
+                    if (k == 0)
+                        diff_flush(one, &ref, bpp, &all, 1);
+                }
+                if (k > 0) {
+                    n = iui_cmdbuf_diff(&shown, &rec, now, DIFF_RECTS);
+                    ok = ok && n <= DIFF_RECTS && (!equal || n == 0);
+                    bytes = diff_flush(one, &ref, bpp, now, n);
+                    if (k >= 2) {
+                        memcpy(both, now, n * sizeof(*now));
+                        memcpy(both + n, last, n_last * sizeof(*last));
+                        diff_flush(two, &ref, bpp, both, n + n_last);
+                    }
+                }
+                if (equal) {
+                    ok = ok && bytes == 0;
+                    idle++;
+                }
+                ok = ok && memcmp(one, ref.pixels, size) == 0 &&
+                     memcmp(two, ref.pixels, size) == 0;
+                if (!ok)
+                    printf(
+                        "  [scene %s format %zu frame %u: %zu rects, %zu "
+                        "bytes]\n",
+                        sc->name, f, k, n, bytes);
+                memcpy(last, now, n * sizeof(*now));
+                n_last = n;
+                iui_cmdbuf_swap_frames(&rec, &shown);
+            }
+            if (g_verbose && f == 0)
+                printf("\n    %-9s %2zu of %u frames equal to the last",
+                       sc->name, idle, DIFF_FRAMES);
+            if (!strcmp(sc->name, "live"))
+                idle_live += (unsigned) idle;
+            free(mem);
+            free(disp);
+            free(cmds);
+            free(clips);
+            free(text);
+            iui_sw_surface_free(&ref);
+            if (!ok)
+                FAIL(
+                    "a display updated from the command diff differs from a "
+                    "full redraw");
+            if (!ok)
+                return;
+        }
+    }
+    bench_live_set_mode(BENCH_LIVE_SUBSET);
+    /* The idle live scene records the same frame every time */
+    ASSERT_EQ(idle_live, 2u * (DIFF_FRAMES - 1));
+    PASS();
+}
+#endif /* CONFIG_FEATURE_RENDER_BUFFERED */
+
 void run_damage_tests(void)
 {
     SECTION_BEGIN("Damage Rectangles");
@@ -732,6 +1201,11 @@ void run_damage_tests(void)
     test_damage_forgotten_extent_leaves_stale_pixels();
     test_damage_repaint_touches_only_the_damage();
     test_damage_idle_and_small_changes_write_little();
+    test_cmdbuf_diff_basics();
+    test_cmdbuf_diff_insert();
+#ifdef CONFIG_FEATURE_RENDER_BUFFERED
+    test_cmdbuf_diff_scenes();
+#endif
 
     SECTION_END();
 }

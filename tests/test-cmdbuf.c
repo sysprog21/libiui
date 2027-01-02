@@ -266,7 +266,7 @@ static void test_cmdbuf_raster_equality(void)
                         st.buf.dropped_total == 0;
             used = used || st.buf.cmd_count > 0;
             /* Replay after the frame, with the port's own callbacks */
-            iui_cmdbuf_replay(&st.buf, &rr, rv);
+            status_ok = status_ok && iui_cmdbuf_replay(&st.buf, &rr, rv);
             same = memcmp(iui_headless_get_framebuffer(direct),
                           iui_headless_get_framebuffer(replay), bytes) == 0;
         }
@@ -325,7 +325,7 @@ static void test_cmdbuf_call_stream_equality(void)
             /* Any frame may hold the text: a dropped window leaves none */
             for (uint32_t c = 0; c < st.buf.cmd_count; c++)
                 text_seen = text_seen || st.buf.cmds[c].kind == IUI_CMD_TEXT;
-            iui_cmdbuf_replay(&st.buf, &rr, &g_log_vector);
+            ok = ok && iui_cmdbuf_replay(&st.buf, &rr, &g_log_vector);
         }
         bool same = direct_log.hash == replay_log.hash &&
                     direct_log.calls == replay_log.calls;
@@ -531,7 +531,7 @@ static void test_cmdbuf_overflow_reaches_status(void)
     ASSERT_EQ(iui_get_status_detail(ui), IUI_DETAIL_COMMAND_BUFFER);
     ASSERT_EQ(st.buf.cmd_count, 16u);
     ASSERT_TRUE(st.buf.dropped_total > 0);
-    iui_cmdbuf_replay(&st.buf, &real, NULL);
+    ASSERT_TRUE(iui_cmdbuf_replay(&st.buf, &real, NULL));
     ASSERT_TRUE(log.calls > 0);
 
     /* An empty window fits: the flag was taken, so the status is clear */
@@ -1052,7 +1052,13 @@ static void test_cmdbuf_merge_scenes(void)
             cb_storage_close(&st);
             iui_sw_surface_free(&a);
             iui_sw_surface_free(&b);
-            if (!ok || !same || st.buf.dropped_total != 0 ||
+
+            /* The tiled scene is made of boxes that touch: the pass finds them
+             * (128 boxes fold into 16, one per row)
+             */
+            bool tiles_folded =
+                strcmp(sc->name, "tiles") != 0 || removed == 112;
+            if (!ok || !same || !tiles_folded || st.buf.dropped_total != 0 ||
                 st.buf.cmd_count != before - removed) {
                 printf("  [scene %s format %d] ok=%d same=%d\n", sc->name,
                        (int) formats[f], ok, same);
@@ -1384,6 +1390,78 @@ static void test_cmdbuf_extent_edges(void)
     PASS();
 }
 
+/* Two limits of the row extents. A stroked path reaches its control points
+ * widened by the stroke width and a pixel: the rasterizer draws no miter past
+ * that, so the tip of a sharp corner stays inside the extent (the band replay
+ * of a spike, whose miter would reach far beyond the stroke width, is the full
+ * replay byte for byte, so no miter is drawn). A text reaches the whole clip it
+ * was recorded under, whatever its size and its x: it is never culled on its
+ * own extent, and a text wider than its clip is cut by the clip, not by the
+ * extent.
+ */
+static void test_cmdbuf_extent_limits(void)
+{
+    TEST(cmdbuf_extent_limits);
+    enum { W = 64, H = 96, BAND = 8 };
+    const uint32_t bg = iui_make_color(40, 44, 52, 255);
+    const float width = 4.f;
+    iui_sw_surface_t full = {0}, part = {0};
+    ASSERT_TRUE(
+        iui_sw_surface_resize_format(&full, W, H, 1.f, IUI_PIXEL_ARGB8888));
+    ASSERT_TRUE(iui_sw_surface_resize_band_format(&part, W, H, BAND, 1.f,
+                                                  IUI_PIXEL_ARGB8888));
+    iui_renderer_t fr, pr;
+    iui_vector_t fv, pv;
+    iui_sw_surface_bind(&full, &fr, &fv);
+    iui_sw_surface_bind(&part, &pr, &pv);
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, 64, 8, 64));
+    iui_cmdbuf_t *cb = &st.buf;
+    iui_cmdbuf_wrap(cb, &pr, &pv);
+    iui_cmdbuf_set_extents(cb, st.rows, 1.f);
+
+    /* A spike: two long edges meeting at a very sharp angle, tip at row 80; a
+     * miter would run tens of rows past it
+     */
+    iui_cmdbuf_rec_move(28.f, 10.f, cb);
+    iui_cmdbuf_rec_path_line(32.f, 80.f, cb);
+    iui_cmdbuf_rec_path_line(36.f, 10.f, cb);
+    iui_cmdbuf_rec_stroke(width, 0xFFFFCC33u, cb);
+    ASSERT_EQ(cb->cmd_count, 4u);
+    /* Extents: the points' rows widened by width + 1, and a row each way */
+    ASSERT_EQ(st.rows[0][0], 4u);
+    ASSERT_EQ(st.rows[0][1], 86u);
+    ASSERT_EQ(st.rows[3][0], 4u);
+    ASSERT_EQ(st.rows[3][1], 86u);
+
+    iui_sw_surface_begin(&full, bg);
+    ASSERT_TRUE(iui_cmdbuf_replay(cb, &fr, &fv));
+    size_t bytes = iui_raster_buffer_bytes(H, full.raster.stride_bytes);
+    uint8_t *frame = calloc(1, bytes);
+    ASSERT_NOT_NULL(frame);
+    band_sink_t sink = {&part, frame, full.raster.stride_bytes, bg};
+    ASSERT_TRUE(iui_cmdbuf_replay_bands(cb, &pr, &pv, H, BAND, band_begin,
+                                        band_done, &sink));
+    bool same = memcmp(full.pixels, frame, bytes) == 0;
+    free(frame);
+    iui_sw_surface_free(&full);
+    iui_sw_surface_free(&part);
+    ASSERT_TRUE(same);
+
+    /* Text: rows of its clip, whatever it says and wherever it starts */
+    iui_cmdbuf_reset(cb);
+    iui_cmdbuf_rec_clip(0, 20, 10, 30, cb);
+    iui_cmdbuf_rec_text(500.f, 25.f, "a text much wider than its clip",
+                        0xFF000000u, cb);
+    ASSERT_EQ(cb->cmd_count, 2u);
+    ASSERT_EQ(st.rows[1][0], 20u);
+    ASSERT_EQ(st.rows[1][1], 30u);
+    ASSERT_TRUE(iui_cmdbuf_reaches(cb, 1, 24, 2));
+    ASSERT_FALSE(iui_cmdbuf_reaches(cb, 1, 60, 8));
+    cb_storage_close(&st);
+    PASS();
+}
+
 /* Bands that cover no rows or a bad target stop the replay */
 static bool band_refuse(int y0, int rows, void *user)
 {
@@ -1479,6 +1557,7 @@ void run_cmdbuf_tests(void)
     test_band_extents_equality();
     test_band_extents_random();
     test_cmdbuf_extent_edges();
+    test_cmdbuf_extent_limits();
     test_band_replay_stops();
     test_fixture_settings_command_storage();
     SECTION_END();

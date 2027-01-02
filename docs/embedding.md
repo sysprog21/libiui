@@ -181,8 +181,38 @@ the context keeps a list of up to `IUI_MAX_DAMAGE_RECTS` rectangles:
 - With two pages, flush the damage of this frame and of the two before it, as
   for the ink bounds above.
 
+Where the rectangles come from, in the order of what they cost:
+
+- The application's own `iui_damage_add()` calls. No extra RAM; the application
+  must know every old and new extent.
+- The difference of two recorded frames, for a port that records with
+  `ports/port-cmd.h` (see [Recording a frame](#recording-a-frame)):
+  `iui_cmdbuf_diff(prev, cur, rects, max)` compares the frame on the display
+  with the new one command by command and returns the pixels of every command
+  that is not the same call at the same place (its old and its new area, a path
+  as a whole, a text as its whole clip), merged by the table's policy above.
+  Nothing is marked by hand, and `iui_cmdbuf_equal(prev, cur)` says a frame is
+  identical to the last, so the port skips rasterizing and flushing it. It is
+  exact for a target that honors the clips and draws no miters, and it needs the
+  library built with `CONFIG_FEATURE_DAMAGE`. The cost is a second command
+  buffer for the frame on the display (36 bytes a command, 4 more with row
+  extents), swapped with the recorder by `iui_cmdbuf_swap_frames()` after each
+  frame; a frame of the benchmark scenes is 160 to 3,800 commands.
+  Commands are compared by position, but a draw call inserted in the frame or
+  deleted from it (a row that appears in a list) is found again within the next
+  eight commands, when only boxes, lines, circles, arcs and texts (vector texts too) lie between:
+  only those are damage. A clip call or a path in the way, or a shift of more
+  than eight, makes everything after it differ and the damage grows toward that
+  whole region; a frame with the same layout and changed values is exact and
+  small.
+  On a display of two pages, flush the rectangles of this frame and of the one
+  before it.
+
 `bench-raster` copies only these rectangles to the simulated display, checks the
-display against a full redraw byte for byte, and reports the bytes saved.
+display against a full redraw byte for byte, and reports the bytes saved, for
+the application's tiles (`damage`) and for the command diff (`cmd diff`).
+`test_cmdbuf_diff_scenes` does the same for every scene, in both pixel formats,
+one and two pages, and requires an idle frame to flush 0 bytes.
 
 <!-- example: embed-flush -->
 ```c
@@ -219,6 +249,24 @@ static iui_rect_t flush_region(iui_context *ctx,
     return region; /* copy this rectangle to the display */
 }
 ```
+
+## Recording a frame
+
+A port that draws in bands, or hands a frame to another thread, records the
+frame instead of drawing it (`ports/port-cmd.h`, capacities in
+`docs/capacity.md`) and replays it afterwards:
+
+- `iui_cmdbuf_reset()`, run the frame, then check `iui_get_status()`: with
+  `iui_cmdbuf_renderer_ext()` registered, a frame that did not fit is
+  `IUI_ERR_CAPACITY` with `IUI_DETAIL_COMMAND_BUFFER` (an earlier error of the
+  same frame can mask it), and what was dropped is missing from every replay.
+- `iui_cmdbuf_replay()`, `iui_cmdbuf_replay_range()` and
+  `iui_cmdbuf_replay_bands()` return a bool. Check it: false means the target
+  dropped path points (its path buffer was full), a band was refused, or the
+  band size was not positive, so the display would show an incomplete frame.
+  `iui_cmdbuf_replay_bands()` still calls `done` for a band with dropped points,
+  so a `done` that sends the band to the display sends it as drawn; keep the
+  result and present the frame only when it is true.
 
 ## A host with no port: the engine example
 

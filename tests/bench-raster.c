@@ -756,23 +756,28 @@ typedef struct {
 
 typedef struct {
     const char *name;
-    int pages;   /* 1 or 2 */
-    bool full;   /* copy the whole frame */
-    int history; /* previous frames whose ink bounds join this frame's */
-    bool gated;  /* must never leave a stale pixel: fails the run */
-    bool damage; /* regions from the library's damage list (history: frames
+    int pages;     /* 1 or 2 */
+    bool full;     /* copy the whole frame */
+    int history;   /* previous frames whose ink bounds join this frame's */
+    bool gated;    /* must never leave a stale pixel: fails the run */
+    bool damage;   /* regions from the library's damage list (history: frames
                   * before this one whose changed tiles are marked again)
                   */
+    bool cmd_diff; /* regions from the difference of the recorded frames
+                    * (history 1: the previous frame's too)
+                    */
 } flush_policy_t;
 
 static const flush_policy_t g_policies[] = {
-    {"full", 1, true, 0, true, false},
-    {"ink", 1, false, 0, false, false},
-    {"ink+prev", 1, false, 1, false, false},
-    {"2pg ink+prev", 2, false, 1, false, false},
-    {"2pg ink+2prev", 2, false, 2, true, false},
-    {"damage", 1, false, 0, true, true},
-    {"2pg damage", 2, false, 1, true, true},
+    {"full", 1, true, 0, true, false, false},
+    {"ink", 1, false, 0, false, false, false},
+    {"ink+prev", 1, false, 1, false, false, false},
+    {"2pg ink+prev", 2, false, 1, false, false, false},
+    {"2pg ink+2prev", 2, false, 2, true, false, false},
+    {"damage", 1, false, 0, true, true, false},
+    {"2pg damage", 2, false, 1, true, true, false},
+    {"cmd diff", 1, false, 0, true, false, true},
+    {"2pg cmd diff", 2, false, 1, true, false, true},
 };
 #define N_POLICIES (sizeof(g_policies) / sizeof(g_policies[0]))
 
@@ -876,6 +881,41 @@ static size_t damage_regions(iui_context *ctx,
     return n;
 }
 
+/* The recorded frames of the flush simulation: the damage the command diff
+ * gives for this frame and for the one before it. A frame equal to the last has
+ * none.
+ */
+typedef struct {
+    iui_rect_t now[IUI_MAX_DAMAGE_RECTS], last[IUI_MAX_DAMAGE_RECTS];
+    size_t n_now, n_last;
+} cmd_diff_t;
+
+/* The regions of the diff of this frame and, with @history, of the one before
+ * it, merged by the damage table's policy, as whole pixels on the screen
+ */
+static size_t diff_regions(const cmd_diff_t *diff, int history, irect_t *out)
+{
+    iui_rect_t tab[IUI_MAX_DAMAGE_RECTS];
+    size_t n = 0;
+    for (int h = 0; h <= history; h++) {
+        const iui_rect_t *r = h ? diff->last : diff->now;
+        size_t count = h ? diff->n_last : diff->n_now;
+        for (size_t i = 0; i < count; i++) {
+            float x0 = fmaxf(r[i].x, 0.f), y0 = fmaxf(r[i].y, 0.f);
+            float x1 = fminf(r[i].x + r[i].width, BENCH_SCREEN_W);
+            float y1 = fminf(r[i].y + r[i].height, BENCH_SCREEN_H);
+            if (x0 < x1 && y0 < y1)
+                iui_damage_insert(tab, &n, IUI_MAX_DAMAGE_RECTS,
+                                  (iui_rect_t) {x0, y0, x1 - x0, y1 - y0});
+        }
+    }
+    for (size_t i = 0; i < n; i++)
+        out[i] = (irect_t) {(int) tab[i].x, (int) tab[i].y,
+                            (int) (tab[i].x + tab[i].width),
+                            (int) (tab[i].y + tab[i].height)};
+    return n;
+}
+
 /* One frame for every policy; @ink is this frame's ink bounds, @changed the
  * tiles that changed in this frame and the ones before it
  */
@@ -884,6 +924,7 @@ static void flush_frame(flush_state_t *st,
                         unsigned frame,
                         irect_t ink,
                         uint8_t changed[][TILES],
+                        const cmd_diff_t *diff,
                         bool measured,
                         flush_row_t *row)
 {
@@ -892,10 +933,12 @@ static void flush_frame(flush_state_t *st,
         const flush_policy_t *pol = &g_policies[k];
         flush_state_t *s = &st[k];
         irect_t region = ink;
-        irect_t regions[IUI_MAX_DAMAGE_RECTS];
+        irect_t regions[2 * IUI_MAX_DAMAGE_RECTS];
         size_t n = 1;
         if (pol->damage) {
             n = damage_regions(ctx, changed, pol->history, regions);
+        } else if (pol->cmd_diff) {
+            n = diff_regions(diff, pol->history, regions);
         } else {
             for (int h = 0; h < pol->history; h++)
                 region = irect_union(region, s->hist[h]);
@@ -961,13 +1004,45 @@ static bool flush_scene(const bench_scene_t *sc, flush_row_t *row)
     };
     iui_context *ctx = iui_init(&cfg);
     uint32_t *prev = calloc((size_t) PIXELS, sizeof(*prev));
-    if (!ctx || !prev) {
+
+    /* The same scene recorded, for the command diff: the recorder and the frame
+     * before it (2 x 8192 commands)
+     */
+    enum { DIFF_CMDS = 8192, DIFF_CLIPS = 64, DIFF_TEXT = 1 << 16 };
+    iui_cmd_t *cmds = calloc(2 * DIFF_CMDS, sizeof(*cmds));
+    iui_cmd_clip_t *clips = calloc(2 * DIFF_CLIPS, sizeof(*clips));
+    char *text = calloc(2, DIFF_TEXT);
+    void *mem_rec = malloc(g_mem_size);
+    iui_cmdbuf_t rec, shown;
+    iui_context *ur = NULL;
+    if (cmds && clips && text && mem_rec) {
+        iui_cmdbuf_init(&rec, cmds, DIFF_CMDS, clips, DIFF_CLIPS, text,
+                        DIFF_TEXT);
+        iui_cmdbuf_init(&shown, cmds + DIFF_CMDS, DIFF_CMDS, clips + DIFF_CLIPS,
+                        DIFF_CLIPS, text + DIFF_TEXT, DIFF_TEXT);
+        iui_cmdbuf_wrap(&rec, &cfg.renderer, &g_real_vector);
+        iui_config_t cr = cfg;
+        cr.buffer = mem_rec;
+        cr.renderer = rec.renderer;
+        cr.vector = rec.vector_ops;
+        ur = iui_init(&cr);
+        iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+        if (ur && !iui_set_renderer_ext(ur, &ext))
+            ur = NULL;
+    }
+    if (!ctx || !prev || !ur) {
         fprintf(stderr, "iui_init failed\n");
         free(prev);
+        free(cmds);
+        free(clips);
+        free(text);
+        free(mem_rec);
         flush_free(st);
         return false;
     }
     iui_ink_bounds_enable(ctx, true);
+    cmd_diff_t diff;
+    memset(&diff, 0, sizeof(diff));
 
     /* Tiles changed in this frame [0] and the ones before [1], [2] */
     uint8_t changed[FLUSH_HISTORY_MAX + 1][TILES];
@@ -976,13 +1051,25 @@ static bool flush_scene(const bench_scene_t *sc, flush_row_t *row)
         iui_raster_clear(&sink.raster, SETUP_BG);
         iui_raster_reset_clip(&sink.raster);
         sc->fn(ctx, i);
+        iui_cmdbuf_reset(&rec);
+        sc->fn(ur, i);
+        memcpy(diff.last, diff.now, sizeof(diff.now));
+        diff.n_last = diff.n_now;
+        diff.n_now = i == 0 ? 0
+                            : iui_cmdbuf_diff(&shown, &rec, diff.now,
+                                              IUI_MAX_DAMAGE_RECTS);
+        iui_cmdbuf_swap_frames(&rec, &shown);
         changed_tiles(prev, changed[0]);
-        flush_frame(st, ctx, i, ink_pixels(ctx), changed, i >= FLUSH_WARMUP,
-                    row);
+        flush_frame(st, ctx, i, ink_pixels(ctx), changed, &diff,
+                    i >= FLUSH_WARMUP, row);
         memcpy(prev, g_fb, (size_t) PIXELS * sizeof(*prev));
         memmove(changed[1], changed[0], sizeof(changed) - sizeof(changed[0]));
     }
     free(prev);
+    free(cmds);
+    free(clips);
+    free(text);
+    free(mem_rec);
     for (size_t k = 0; k < N_POLICIES; k++) {
         row->bytes[k] /= FLUSH_FRAMES;
         row->stale_px[k] /= FLUSH_FRAMES;
@@ -1124,6 +1211,7 @@ static void print_flush_csv(const flush_row_t *rows, size_t n)
 typedef struct {
     const char *scene;
     uint32_t commands, clips, text_bytes; /* peak of a frame */
+    uint32_t merged;                      /* commands the box merge removes */
     size_t cmd_bytes;                     /* storage those use */
     size_t extent_bytes;   /* the row extents of those commands, more */
     size_t band_bytes;     /* one RGB565 band */
@@ -1319,6 +1407,12 @@ static bool buffered_scene(const bench_scene_t *sc, buffered_row_t *row)
     row->band_ext_ns = median_of(samples[4], BUF_FRAMES);
     row->walk = walk / BUF_FRAMES;
     row->walk_ext = walk_ext / BUF_FRAMES;
+    /* The merge pass on the last frame: same pixels, fewer commands */
+    row->merged = iui_cmdbuf_merge_boxes(&buf, 1.f);
+    iui_sw_surface_begin(&full, SETUP_BG);
+    if (!iui_cmdbuf_replay(&buf, &fr, &fv) ||
+        memcmp(ref, full.pixels, bytes) != 0)
+        goto out;
     ok = true;
 out:
     row->ok = ok;
@@ -1341,18 +1435,21 @@ static void print_buffered(const buffered_row_t *rows, size_t n)
     double band_kib = n ? (double) rows[0].band_bytes / 1024. : 0.;
     printf(
         "\n  Buffered rendering: command RAM and time per frame, drawn "
-        "directly or\n  recorded and replayed (%d frames, median). Bands are "
+        "directly or\n  recorded and replayed (%d frames, median). merged is "
+        "what the box merge "
+        "pass\n  removes from the frame's commands, pixels unchanged. Bands "
+        "are "
         "%d-row RGB565 (%.2f KiB) and\n  timed with their clear; 'ext' skips "
         "commands by row extents (+%zu bytes a\n  command). Replays are "
         "checked against the direct frame, the bands with and\n  without "
         "extents against each other; record is the UI alone.\n",
         BUF_FRAMES, BUF_BAND_ROWS, band_kib, iui_cmdbuf_extent_bytes(1));
-    printf("\n  %-10s %7s %6s %6s %9s %9s | %9s %9s %9s\n", "scene", "cmds",
-           "clips", "text B", "cmd KiB", "+ext KiB", "direct us", "record us",
-           "replay us");
+    printf("\n  %-10s %7s %7s %6s %6s %9s %9s | %9s %9s %9s\n", "scene", "cmds",
+           "merged", "clips", "text B", "cmd KiB", "+ext KiB", "direct us",
+           "record us", "replay us");
     for (size_t i = 0; i < n; i++)
-        printf("  %-10s %7u %6u %6u %9.1f %9.1f | %9.0f %9.0f %9.0f\n",
-               rows[i].scene, rows[i].commands, rows[i].clips,
+        printf("  %-10s %7u %7u %6u %6u %9.1f %9.1f | %9.0f %9.0f %9.0f\n",
+               rows[i].scene, rows[i].commands, rows[i].merged, rows[i].clips,
                rows[i].text_bytes, (double) rows[i].cmd_bytes / 1024.,
                (double) rows[i].extent_bytes / 1024., rows[i].direct_ns / 1e3,
                rows[i].record_ns / 1e3, rows[i].replay_ns / 1e3);
@@ -1373,6 +1470,7 @@ static void print_buffered_csv(const buffered_row_t *rows, size_t n)
     for (size_t i = 0; i < n; i++) {
         const buffered_row_t *r = &rows[i];
         printf("%s,buffered,commands,%u\n", r->scene, r->commands);
+        printf("%s,buffered,merged,%u\n", r->scene, r->merged);
         printf("%s,buffered,clips,%u\n", r->scene, r->clips);
         printf("%s,buffered,text_bytes,%u\n", r->scene, r->text_bytes);
         printf("%s,buffered,cmd_bytes,%zu\n", r->scene, r->cmd_bytes);

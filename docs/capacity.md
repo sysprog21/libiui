@@ -338,7 +338,26 @@ records `IUI_ERR_CAPACITY` / `IUI_DETAIL_COMMAND_BUFFER`; without it the
 buffer is the port's own business and nothing is reported. The flag is taken by
 the report, so the next frame starts clean.
 
-Not done here: a pass that merges adjacent boxes.
+Limits of the row extents (`iui_cmdbuf_set_extents()`), each pinned by
+`test_cmdbuf_extent_limits`:
+
+- A stroked path reaches its points' rows widened by the stroke width and a
+  pixel. The software rasterizer draws no miter past that, so the tip of a
+  sharp corner stays inside; a target that does draw miters must not use
+  extents (or must widen the stroke it records).
+- A text reaches every row of the clip it was recorded under, whatever it says
+  and wherever it starts: the recorder does not know its size, so it is never
+  culled on its own extent. The extents assume the target cuts a text wider
+  than its clip with the recorded clip, as every renderer does.
+
+`iui_cmdbuf_merge_boxes()` folds two consecutive square boxes that touch edge
+to edge, in one opaque color, with whole-number coordinates. The benchmark scenes of widgets have none
+(`settings`, `dashboard`, `form`, `dialog`, `table`, `live` and `vector` merge
+0 commands); the `tiles` scene, a background of 8 boxes to a row, goes from 163
+commands to 51 (`test_cmdbuf_merge_scenes` shows the counts with `-v` and checks
+the pixels are unchanged; `bench-raster` prints the same figure in its
+`merged` column). The caller of `iui_cmdbuf_replay()` must check the result:
+false means the target dropped path points, and the frame is not complete.
 
 ## Band rendering
 

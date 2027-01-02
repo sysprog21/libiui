@@ -88,6 +88,10 @@ the framebuffer: the pixels that differ are stale.
   frame, and on two pages also those of the frame before. Only these rectangles
   are copied, and the page that is shown must equal the frame byte for byte, or
   the run exits non-zero.
+- `cmd diff` and `2pg cmd diff`: the rectangles of `iui_cmdbuf_diff()` between
+  the recorded frame on the display and the new one (and, on two pages, the
+  previous frame's), with no tile oracle: the application marks nothing. An
+  idle frame has no rectangles, so it copies 0 bytes. Same gate as `damage`.
 
 `closing` (a dialog that appears and closes) and `shrinking` (a list that loses
 a row per frame) exist only for this simulation; `--scene` takes them, and

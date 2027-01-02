@@ -55,9 +55,13 @@ renderer. The guarantees:
   software rasterizer rounds them, that join without a gap and do not depend
   on whether the compiler fuses a multiply and an add. Translucent boxes
   (overlapping ones blend twice), rounded ones and anything with another
-  command between them stay as recorded. The benchmark scenes hold no such
-  pairs, so the pass removes nothing from them; it is checked on them for
-  byte equality all the same.
+  command between them stay as recorded. Only the `tiles` benchmark scene
+  holds such pairs (it goes from 163 commands to 51); the pass is checked on
+  every scene for byte equality.
+- `iui_cmdbuf_equal(prev, cur)` and `iui_cmdbuf_diff(prev, cur, rects, max)`
+  compare two recorded frames: identical, or the pixels that can differ, for a
+  port that skips an idle frame and flushes only what changed (see
+  `docs/embedding.md`).
 - Row extents (`iui_cmdbuf_set_extents(buf, rows, scale)`, one `uint16_t[2]`
   per command of storage) record the rows each command can draw on, cut to the
   clip in force; a path has one extent for all its commands, and text, whose

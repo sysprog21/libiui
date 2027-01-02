@@ -10,6 +10,7 @@
  *   mixed    : settings, dashboard, form and dialog in turn, one per frame
  *   live     : a dashboard where a scripted subset of widgets changes per frame
  *   vector   : many arcs and circles
+ *   tiles    : a tiled background, whole boxes that touch edge to edge
  */
 
 #include <stdbool.h>
@@ -320,6 +321,33 @@ static void scene_vector(iui_context *ctx, unsigned frame)
     iui_end_frame(ctx);
 }
 
+/* Tiles - a 480x800 background of 16 rows of 8 tiles (60 x 50 pixels), each row
+ * one color and the next rows other colors, so the boxes of a row touch edge to
+ * edge in one color: the command buffer's merge pass folds each row into one
+ * box. The colors shift with the frame.
+ */
+static void scene_tiles(iui_context *ctx, unsigned frame)
+{
+    static const uint32_t colors[] = {0xFF3366CC, 0xFFCC6633, 0xFF33AA66};
+    const float tile_w = BENCH_SCREEN_W / 8.f, tile_h = BENCH_SCREEN_H / 16.f;
+
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "tiles", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+
+    for (int row = 0; row < 16; row++) {
+        uint32_t color = colors[(frame + (unsigned) row) % 3u];
+        for (int col = 0; col < 8; col++)
+            iui_draw_elevated_box(
+                ctx,
+                (iui_rect_t) {(float) col * tile_w, (float) row * tile_h,
+                              tile_w, tile_h},
+                0.f, IUI_ELEVATION_0, color);
+    }
+
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
 static const bench_scene_t g_scenes[] = {
     {"settings", "Settings (16 toggles, 4 radios, labels)", scene_settings,
      false, 1},
@@ -333,6 +361,7 @@ static const bench_scene_t g_scenes[] = {
     {"live", "Live (8 bars, 4 sliders, 4 switches; a subset changes)",
      scene_live, false, 1},
     {"vector", "Vector (60 arcs, 60 circles)", scene_vector, true, 1},
+    {"tiles", "Tiles (16 rows of 8 touching boxes)", scene_tiles, false, 1},
 };
 
 size_t bench_scene_count(void)

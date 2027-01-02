@@ -31,7 +31,8 @@
  *   // every frame
  *   iui_cmdbuf_reset(&buf);
  *   iui_begin_frame(ctx, dt);  ...  iui_end_frame(ctx);
- *   iui_cmdbuf_replay(&buf, &real_renderer, real_vector);  // once, or per band
+ *   // once, or per band; false: the target dropped path points, check it
+ *   bool drew = iui_cmdbuf_replay(&buf, &real_renderer, real_vector);
  *
  * Capacity: each of the three tables (commands, distinct clip rectangles, text
  * bytes) has its own limit. A command that does not fit is dropped and the
@@ -977,6 +978,385 @@ static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
                                      const iui_vector_t *vector)
 {
     return iui_cmdbuf_replay_range(cb, 0, cb->cmd_count, renderer, vector);
+}
+
+/* Exchange the recorded frames of @a and @b: their tables, capacities and
+ * counts. A port that keeps the frame on the display for iui_cmdbuf_diff()
+ * records into @a (the one the context was wrapped with) and swaps it with @b
+ * after the frame, so @b then holds the frame just recorded, and @a the older
+ * one, ready for iui_cmdbuf_reset(). Nothing is copied; the marks and the drop
+ * counts stay where they are.
+ */
+static inline void iui_cmdbuf_swap_frames(iui_cmdbuf_t *a, iui_cmdbuf_t *b)
+{
+    iui_cmdbuf_t t = *a;
+    a->cmds = b->cmds, a->clips = b->clips, a->text = b->text;
+    a->rows = b->rows, a->scale = b->scale;
+    a->cmd_cap = b->cmd_cap, a->clip_cap = b->clip_cap;
+    a->text_cap = b->text_cap;
+    a->cmd_count = b->cmd_count, a->clip_count = b->clip_count;
+    a->text_len = b->text_len;
+    b->cmds = t.cmds, b->clips = t.clips, b->text = t.text, b->rows = t.rows,
+    b->scale = t.scale;
+    b->cmd_cap = t.cmd_cap, b->clip_cap = t.clip_cap, b->text_cap = t.text_cap;
+    b->cmd_count = t.cmd_count, b->clip_count = t.clip_count;
+    b->text_len = t.text_len;
+}
+
+/* Whether the recorded command @i of @a and the command @j of @b are the same
+ * call: the same kind and arguments, text compared by content, a clip call by
+ * its rectangle (the indexes into the two clip tables mean nothing across
+ * buffers)
+ */
+static inline bool iui_cmdbuf_same_command(const iui_cmdbuf_t *a,
+                                           uint32_t i,
+                                           const iui_cmdbuf_t *b,
+                                           uint32_t j)
+{
+    const iui_cmd_t *ca = &a->cmds[i], *cb = &b->cmds[j];
+    if (ca->kind != cb->kind)
+        return false;
+    if (ca->kind == IUI_CMD_CLIP)
+        return !memcmp(&a->clips[ca->aux], &b->clips[cb->aux],
+                       sizeof(iui_cmd_clip_t));
+    if (ca->kind == IUI_CMD_TEXT)
+        return ca->color == cb->color && ca->u.text.x == cb->u.text.x &&
+               ca->u.text.y == cb->u.text.y &&
+               !strcmp(a->text + ca->aux, b->text + cb->aux);
+
+    /* Unused bytes of the union are zero (iui_cmdbuf_push()), so the bytes say
+     * whether the arguments are the same, a NaN included
+     */
+    return !memcmp(ca, cb, sizeof(*ca));
+}
+
+/* True when @a and @b record the same frame: the same calls in the same order,
+ * so rasterizing the second draws what the first drew and a port can skip both
+ * the rasterizer and the flush. A frame that dropped commands compares as what
+ * it kept. Frames read at different scales (iui_cmdbuf_set_extents()) are not
+ * equal.
+ */
+static inline bool iui_cmdbuf_equal(const iui_cmdbuf_t *a,
+                                    const iui_cmdbuf_t *b)
+{
+    if (a->cmd_count != b->cmd_count || a->scale != b->scale)
+        return false;
+    for (uint32_t i = 0; i < a->cmd_count; i++)
+        if (!iui_cmdbuf_same_command(a, i, b, i))
+            return false;
+    return true;
+}
+
+/* Pixels beyond this (2^20) are where single precision cannot place an edge: a
+ * command out there reaches its whole clip, and a clip with no end stops here
+ */
+#define IUI_CMD_BUF_PIXEL_LIMIT 1048576.f
+
+/* The pixels the command @i can change, as the rectangle [*x0, *x1) x [*y0,
+ * *y1) at @scale pixels per unit, cut to @clip (NULL: no clip yet). A path is
+ * taken whole, from its first point to its stroke (@end is its last command, or
+ * @i), and a text reaches the whole clip, as the extents do.
+ *
+ * Returns false when the command changes nothing (a clip call, or nothing is
+ * left after the clip).
+ */
+static inline bool iui_cmdbuf_area(const iui_cmdbuf_t *cb,
+                                   uint32_t i,
+                                   float scale,
+                                   const iui_cmd_clip_t *clip,
+                                   uint32_t *end,
+                                   float *x0,
+                                   float *y0,
+                                   float *x1,
+                                   float *y1)
+{
+    const iui_cmd_t *cmd = &cb->cmds[i];
+    *end = i;
+    float lo_x = INFINITY, lo_y = INFINITY, hi_x = -INFINITY, hi_y = -INFINITY;
+    float pad = 0.f;
+    bool wide = false; /* reaches the clip */
+
+    switch ((iui_cmd_kind_t) cmd->kind) {
+    case IUI_CMD_CLIP:
+        return false;
+    case IUI_CMD_BOX:
+        lo_x = cmd->u.box.rect.x, hi_x = lo_x + cmd->u.box.rect.width;
+        lo_y = cmd->u.box.rect.y, hi_y = lo_y + cmd->u.box.rect.height;
+        break;
+    case IUI_CMD_LINE:
+        lo_x = fminf(cmd->u.line.x0, cmd->u.line.x1);
+        hi_x = fmaxf(cmd->u.line.x0, cmd->u.line.x1);
+        lo_y = fminf(cmd->u.line.y0, cmd->u.line.y1);
+        hi_y = fmaxf(cmd->u.line.y0, cmd->u.line.y1);
+        pad = fabsf(cmd->u.line.width) * .5f + 1.f;
+        /* fminf() and fmaxf() ignore a NaN */
+        wide = cmd->u.line.x0 != cmd->u.line.x0 ||
+               cmd->u.line.x1 != cmd->u.line.x1 ||
+               cmd->u.line.y0 != cmd->u.line.y0 ||
+               cmd->u.line.y1 != cmd->u.line.y1;
+        break;
+    case IUI_CMD_CIRCLE:
+        lo_x = hi_x = cmd->u.circle.cx, lo_y = hi_y = cmd->u.circle.cy;
+        pad = fabsf(cmd->u.circle.radius) + fabsf(cmd->u.circle.stroke_width) +
+              1.f;
+        break;
+    case IUI_CMD_ARC:
+        lo_x = hi_x = cmd->u.arc.cx, lo_y = hi_y = cmd->u.arc.cy;
+        pad = fabsf(cmd->u.arc.radius) + fabsf(cmd->u.arc.width) + 1.f;
+        break;
+    case IUI_CMD_TEXT:
+        wide = true;
+        break;
+    case IUI_CMD_PATH_MOVE:
+    case IUI_CMD_PATH_LINE:
+    case IUI_CMD_PATH_CURVE:
+    case IUI_CMD_PATH_STROKE: {
+        /* From the stroke before it to the stroke that draws it: other calls
+         * may sit between the points of a path, and the clip it is drawn under
+         * is the one at its stroke, so the clip is not used for it
+         */
+        uint32_t first = i, last = i;
+        clip = NULL;
+        while (first > 0 && cb->cmds[first - 1].kind != IUI_CMD_PATH_STROKE)
+            first--;
+        while (last + 1 < cb->cmd_count &&
+               cb->cmds[last].kind != IUI_CMD_PATH_STROKE)
+            last++;
+        *end = last;
+        for (uint32_t k = first; k <= last; k++) {
+            const iui_cmd_t *p = &cb->cmds[k];
+            if (p->kind < IUI_CMD_PATH_MOVE)
+                continue;
+            if (p->kind == IUI_CMD_PATH_STROKE) {
+                pad = fabsf(p->u.stroke.width) + 1.f;
+                continue;
+            }
+
+            /* A move or a line has one point, a curve three (the hull of its
+             * control points holds it); the fields a point does not use are 0
+             */
+            const float *pt = &p->u.path.x1;
+            for (int n = 0; n < (p->kind == IUI_CMD_PATH_CURVE ? 3 : 1); n++) {
+                wide = wide || pt[2 * n] != pt[2 * n] ||
+                       pt[2 * n + 1] != pt[2 * n + 1];
+                lo_x = fminf(lo_x, pt[2 * n]), hi_x = fmaxf(hi_x, pt[2 * n]);
+                lo_y = fminf(lo_y, pt[2 * n + 1]);
+                hi_y = fmaxf(hi_y, pt[2 * n + 1]);
+            }
+        }
+        break;
+    }
+    }
+
+    /* Beyond 2^20 pixels single precision is too coarse to say where the
+     * renderer's own rounding puts an edge: the command reaches the whole clip.
+     * A clip that ends at UINT16_MAX is the one that resets the clip (the
+     * software rasterizer takes it so), whatever the scale.
+     */
+    const float limit = IUI_CMD_BUF_PIXEL_LIMIT;
+    wide = wide || !(lo_x <= hi_x) || !(lo_y <= hi_y) ||
+           !(fabsf(lo_x * scale) <= limit) || !(fabsf(hi_x * scale) <= limit) ||
+           !(fabsf(lo_y * scale) <= limit) || !(fabsf(hi_y * scale) <= limit) ||
+           !(pad * scale <= limit);
+    float cx0 = 0.f, cy0 = 0.f, cx1 = limit, cy1 = limit;
+    if (clip) {
+        cx0 = floorf((float) clip->min_x * scale);
+        cy0 = floorf((float) clip->min_y * scale);
+        if (clip->max_x != UINT16_MAX)
+            cx1 = fminf(ceilf((float) clip->max_x * scale), limit);
+        if (clip->max_y != UINT16_MAX)
+            cy1 = fminf(ceilf((float) clip->max_y * scale), limit);
+    }
+    /* A row or column more each way for the edge pixels, as the extents add */
+    *x0 = wide ? cx0 : fmaxf(floorf((lo_x - pad) * scale) - 1.f, cx0);
+    *y0 = wide ? cy0 : fmaxf(floorf((lo_y - pad) * scale) - 1.f, cy0);
+    *x1 = wide ? cx1 : fminf(ceilf((hi_x + pad) * scale) + 1.f, cx1);
+    *y1 = wide ? cy1 : fminf(ceilf((hi_y + pad) * scale) + 1.f, cy1);
+    return *x0 < *x1 && *y0 < *y1;
+}
+
+/* The damage table of the library (src/damage.c), which iui_cmdbuf_diff() uses
+ * to merge rectangles
+ */
+#ifndef IUI_INTERNAL_H /* the library's own build declares it */
+void iui_damage_insert(iui_rect_t *tab,
+                       size_t *count,
+                       size_t cap,
+                       iui_rect_t r);
+#endif
+
+/* One side of iui_cmdbuf_diff(): the area of the command @i of @cb, if it
+ * changes anything, goes into the damage table. A path is added once: the other
+ * commands of it up to @done (the end of the last path added, UINT32_MAX for
+ * none) are already in.
+ */
+static inline void iui_cmdbuf_diff_add(const iui_cmdbuf_t *cb,
+                                       uint32_t i,
+                                       float scale,
+                                       const iui_cmd_clip_t *clip,
+                                       uint32_t *done,
+                                       iui_rect_t *rects,
+                                       size_t *count,
+                                       size_t max)
+{
+    float x0, y0, x1, y1;
+    uint32_t end;
+    if (cb->cmds[i].kind >= IUI_CMD_PATH_MOVE && *done != UINT32_MAX &&
+        i <= *done)
+        return;
+    if (iui_cmdbuf_area(cb, i, scale, clip, &end, &x0, &y0, &x1, &y1))
+        iui_damage_insert(rects, count, max,
+                          (iui_rect_t) {x0, y0, x1 - x0, y1 - y0});
+    if (cb->cmds[i].kind >= IUI_CMD_PATH_MOVE)
+        *done = end;
+}
+
+/* How far ahead iui_cmdbuf_diff() looks for a command that moved by an
+ * insertion or a deletion
+ */
+#define IUI_CMD_BUF_DIFF_LOOKAHEAD 8u
+
+/* A draw call that leaves no state behind: not a clip, not part of a path. A
+ * vector text is one: it builds and strokes paths of its own within the call.
+ */
+static inline bool iui_cmdbuf_stateless(const iui_cmd_t *cmd)
+{
+    return cmd->kind != IUI_CMD_CLIP && cmd->kind < IUI_CMD_PATH_MOVE;
+}
+
+/* Whether a path is being built after @cmd: its points open one, its stroke
+ * closes it
+ */
+static inline void iui_cmdbuf_track_path(const iui_cmd_t *cmd, bool *open)
+{
+    if (cmd->kind == IUI_CMD_PATH_STROKE)
+        *open = false;
+    else if (cmd->kind >= IUI_CMD_PATH_MOVE)
+        *open = true;
+}
+
+/* The distance k, 1 to IUI_CMD_BUF_DIFF_LOOKAHEAD, at which the command @ia + k
+ * of @a is the command @ib of @b, with the commands @ia up to it all stateless:
+ * those k commands of @a are the ones @b lacks. 0 when there is none.
+ */
+static inline uint32_t iui_cmdbuf_find_ahead(const iui_cmdbuf_t *a,
+                                             uint32_t ia,
+                                             const iui_cmdbuf_t *b,
+                                             uint32_t ib)
+{
+    if (ib >= b->cmd_count || !iui_cmdbuf_stateless(&b->cmds[ib]))
+        return 0;
+    for (uint32_t k = 0;
+         k <= IUI_CMD_BUF_DIFF_LOOKAHEAD && ia + k < a->cmd_count; k++) {
+        if (!iui_cmdbuf_stateless(&a->cmds[ia + k]))
+            return 0;
+        if (k > 0 && iui_cmdbuf_same_command(a, ia + k, b, ib))
+            return k;
+    }
+    return 0;
+}
+
+/* Compare two recorded frames, @prev the one on the display and @cur the new
+ * one, command by command and write the pixels that can differ between them to
+ * @rects (room for @max, whole pixels, in the pixels of the display at the
+ * scale of @cur, see iui_cmdbuf_set_extents()). A command counts when it is not
+ * the same call at the same place in both frames, or when the clip in force
+ * differs; both its old and its new area are added, a path as a whole, a text
+ * as the whole clip (a vector text as its box). A command inserted in one frame
+ * or deleted from it is found again: when the commands differ, and no path is
+ * being built in either frame, the next IUI_CMD_BUF_DIFF_LOOKAHEAD of either
+ * frame are searched for the other's command, and if only stateless draw calls
+ * lie between (no clip or path), only those are damage and the frames go on in
+ * step. A change of clips or paths stays the conservative comparison by
+ * position. Flushing these rectangles from a full redraw of @cur leaves the
+ * display equal to that redraw, provided a target that honors the clips and
+ * draws no miters. The rectangles are merged by the damage table's policy
+ * (src/damage.c), so with @max of 1 there is one bounding box; they are not cut
+ * to the screen, which a port does itself.
+ *
+ * Returns the number of rectangles, 0 for identical frames (see
+ * iui_cmdbuf_equal()) and also for @max of 0 or a NULL @rects, which hold
+ * nothing. It calls iui_damage_insert() of the library's damage table, so the
+ * library must be built with CONFIG_FEATURE_DAMAGE (a port that does not call
+ * this function links without it).
+ *
+ * The cost is the second frame: a port keeps the last recorded frame in a
+ * second buffer and swaps the two (iui_cmdbuf_swap_frames()), so the command
+ * storage doubles, 36 bytes a command (and 4 with extents).
+ */
+static inline size_t iui_cmdbuf_diff(const iui_cmdbuf_t *prev,
+                                     const iui_cmdbuf_t *cur,
+                                     iui_rect_t *rects,
+                                     size_t max)
+{
+    size_t count = 0;
+    if (!rects || max == 0)
+        return 0;
+    /* Frames at different scales have no pixels in common: all of them */
+    if (prev->scale != cur->scale) {
+        rects[0] = (iui_rect_t) {0.f, 0.f, IUI_CMD_BUF_PIXEL_LIMIT,
+                                 IUI_CMD_BUF_PIXEL_LIMIT};
+        return 1;
+    }
+    float scale = cur->scale > 0.f ? cur->scale : 1.f;
+    iui_cmd_clip_t clip_p, clip_c; /* the clip in force in each frame */
+    bool set_p = false, set_c = false;
+    uint32_t done_p = UINT32_MAX, done_c = UINT32_MAX; /* paths added */
+    uint32_t ip = 0, ic = 0;
+    bool open_p = false, open_c = false; /* a path is being built */
+    while (ip < prev->cmd_count || ic < cur->cmd_count) {
+        bool in_p = ip < prev->cmd_count, in_c = ic < cur->cmd_count;
+        if (in_p && in_c && prev->cmds[ip].kind != IUI_CMD_CLIP &&
+            set_p == set_c &&
+            (!set_p || !memcmp(&clip_p, &clip_c, sizeof(clip_p)))) {
+            /* Under one clip: the same call, or one that an insertion or a
+             * deletion moved
+             */
+            if (iui_cmdbuf_same_command(prev, ip, cur, ic)) {
+                iui_cmdbuf_track_path(&prev->cmds[ip], &open_p);
+                iui_cmdbuf_track_path(&cur->cmds[ic], &open_c);
+                ip++, ic++;
+                continue;
+            }
+            /* Not inside a path, whose strokes would pair up differently */
+            bool look = !open_p && !open_c;
+            uint32_t ins = look ? iui_cmdbuf_find_ahead(cur, ic, prev, ip) : 0;
+            uint32_t del = look ? iui_cmdbuf_find_ahead(prev, ip, cur, ic) : 0;
+            if (ins && (!del || ins <= del)) {
+                for (uint32_t k = 0; k < ins; k++)
+                    iui_cmdbuf_diff_add(cur, ic + k, scale,
+                                        set_c ? &clip_c : NULL, &done_c, rects,
+                                        &count, max);
+                ic += ins;
+                continue;
+            }
+            if (del) {
+                for (uint32_t k = 0; k < del; k++)
+                    iui_cmdbuf_diff_add(prev, ip + k, scale,
+                                        set_p ? &clip_p : NULL, &done_p, rects,
+                                        &count, max);
+                ip += del;
+                continue;
+            }
+        }
+        if (in_p)
+            iui_cmdbuf_diff_add(prev, ip, scale, set_p ? &clip_p : NULL,
+                                &done_p, rects, &count, max);
+        if (in_c)
+            iui_cmdbuf_diff_add(cur, ic, scale, set_c ? &clip_c : NULL, &done_c,
+                                rects, &count, max);
+        /* A clip call is state, and draws nothing itself */
+        if (in_p && prev->cmds[ip].kind == IUI_CMD_CLIP)
+            clip_p = prev->clips[prev->cmds[ip].aux], set_p = true;
+        if (in_c && cur->cmds[ic].kind == IUI_CMD_CLIP)
+            clip_c = cur->clips[cur->cmds[ic].aux], set_c = true;
+        if (in_p)
+            iui_cmdbuf_track_path(&prev->cmds[ip], &open_p);
+        if (in_c)
+            iui_cmdbuf_track_path(&cur->cmds[ic], &open_c);
+        ip += in_p, ic += in_c;
+    }
+    return count;
 }
 
 /* Called around the replay of each band of iui_cmdbuf_replay_bands(): @y0 is
