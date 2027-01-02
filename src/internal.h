@@ -500,6 +500,9 @@ struct iui_context {
      * cell holds anything
      */
     unsigned draw_count;
+#ifdef IUI_TEST_HOOKS
+    bool no_clip_cull; /* draw what the clip hides too (differential tests) */
+#endif
 
     /* COOL PATH - Layout Systems */
     iui_grid_state grid;
@@ -1596,72 +1599,58 @@ static inline void iui_ink_bounds_clip(iui_context *ctx, iui_clip_rect clip)
     ctx->ink_bounds.clip_y1 = clip.maxy;
 }
 
-/* Branchless accumulation: reset initializes bounds to FLT_MAX/-FLT_MAX so the
- * first extend unconditionally wins all comparisons. Eliminates the per-call
- * 'valid' branch on Arm Cortex-M pipeline.
+/* Logical pixels a primitive may write beyond the rectangle the library gives
+ * for it: the rounding of the renderer, a stroke raised to one pixel, edge
+ * coverage and a HiDPI scale of up to 3. A primitive is culled only when even
+ * this much more of it lies outside the clip.
  */
-static inline void iui_ink_bounds_extend(iui_context *ctx,
-                                         float x,
-                                         float y,
-                                         float w,
-                                         float h)
+#define IUI_CULL_MARGIN 4.f
+
+/* True when a primitive covering [x0, x1) by [y0, y1) writes nothing because it
+ * lies wholly outside the pixel clip the renderer has (ink_bounds.clip_*), so
+ * its callback is skipped, or the clip has no area. A rectangle with a NaN, or
+ * with x1 < x0 or y1 < y0, is not judged (unless the clip is empty): the
+ * renderer decides.
+ */
+static inline bool iui_clip_misses(const iui_context *ctx,
+                                   float x0,
+                                   float y0,
+                                   float x1,
+                                   float y1)
 {
-    /* Every box, line, circle and arc the library draws passes here */
-    ctx->draw_count++;
-    if (!ctx->ink_bounds.enabled)
-        return;
-
-    /* Reject NaN/Inf early: NaN silently fails all comparisons (leaving bounds
-     * untouched) and Inf corrupts the bounding box geometry. isfinite() is C99
-     * <math.h>, typically a compiler builtin on ARM.
-     */
-    float x1 = x + w, y1 = y + h;
-    if (!isfinite(x) || !isfinite(y) || !isfinite(x1) || !isfinite(y1))
-        return;
-
-    /* Normalize: handle negative width/height */
-    if (w < 0) {
-        float t = x;
-        x = x1;
-        x1 = t;
-    }
-    if (h < 0) {
-        float t = y;
-        y = y1;
-        y1 = t;
-    }
-
-    /* Only the part inside the active clip reaches the target */
-    const iui_ink_bounds_t *ink = &ctx->ink_bounds;
-    if (x < ink->clip_x0)
-        x = ink->clip_x0;
-    if (y < ink->clip_y0)
-        y = ink->clip_y0;
-    if (x1 > ink->clip_x1)
-        x1 = ink->clip_x1;
-    if (y1 > ink->clip_y1)
-        y1 = ink->clip_y1;
-    if (x >= x1 || y >= y1)
-        return;
-
-    if (x < ctx->ink_bounds.min_x)
-        ctx->ink_bounds.min_x = x;
-    if (y < ctx->ink_bounds.min_y)
-        ctx->ink_bounds.min_y = y;
-    if (x1 > ctx->ink_bounds.max_x)
-        ctx->ink_bounds.max_x = x1;
-    if (y1 > ctx->ink_bounds.max_y)
-        ctx->ink_bounds.max_y = y1;
-    ctx->ink_bounds.valid = true;
+#ifdef IUI_TEST_HOOKS
+    if (ctx->no_clip_cull)
+        return false;
+#endif
+    const iui_ink_bounds_t *c = &ctx->ink_bounds;
+    if (c->clip_x1 <= c->clip_x0 || c->clip_y1 <= c->clip_y0)
+        return true;
+    return x0 <= x1 && y0 <= y1 &&
+           (x0 - IUI_CULL_MARGIN >= c->clip_x1 ||
+            x1 + IUI_CULL_MARGIN <= c->clip_x0 ||
+            y0 - IUI_CULL_MARGIN >= c->clip_y1 ||
+            y1 + IUI_CULL_MARGIN <= c->clip_y0);
 }
+
+/* Count a primitive and grow the ink bounds by the part of it inside the clip
+ * (draw.c).
+ *
+ * Returns false when it is wholly outside the clip, so the caller skips the
+ * renderer callback: a box or stroke past the clip writes no pixel.
+ */
+bool iui_ink_bounds_extend(iui_context *ctx,
+                           float x,
+                           float y,
+                           float w,
+                           float h);
 
 static inline void iui_emit_box(iui_context *ctx,
                                 iui_rect_t rect,
                                 float radius,
                                 uint32_t color)
 {
-    iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height);
-    ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height))
+        ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
 
 /* Text formatter (format.inc, built into core.c): snprintf semantics (returns

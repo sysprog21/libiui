@@ -39,10 +39,11 @@ PROFILE_DEFCONFIG.fuzz := configs/test_defconfig
 PROFILE_DEFCONFIG.host := configs/core_defconfig
 
 # The tests track rendered dimensions; the benchmark would time that tracking.
+# IUI_TEST_HOOKS adds switches the tests flip (drawing what the clip hides).
 PROFILE_CFLAGS.default :=
-PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION
+PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS
 PROFILE_CFLAGS.bench :=
-PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION \
+PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS \
                        -fsanitize=address,undefined -fno-omit-frame-pointer
 # Cortex-M4 with the single-precision FPU; the mcu toolchain is arm-none-eabi-
 PROFILE_CFLAGS.mcu := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \

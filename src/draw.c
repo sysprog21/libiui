@@ -17,6 +17,64 @@ void iui_ink_bounds_reset(iui_context *ctx)
     ctx->ink_bounds.valid = false;
 }
 
+/* Count the primitive, report whether any of it reaches the clip, and grow the
+ * bounds. Reset initializes them to FLT_MAX/-FLT_MAX so the first extend wins
+ * all comparisons without a 'valid' branch (cheaper on Arm Cortex-M).
+ */
+bool iui_ink_bounds_extend(iui_context *ctx, float x, float y, float w, float h)
+{
+    /* Every box, line, circle and arc the library draws passes here */
+    ctx->draw_count++;
+    float x1 = x + w, y1 = y + h;
+    if (iui_clip_misses(ctx, x, y, x1, y1))
+        return false;
+    if (!ctx->ink_bounds.enabled)
+        return true;
+
+    /* Reject NaN/Inf early: NaN silently fails all comparisons (leaving bounds
+     * untouched) and Inf corrupts the bounding box geometry. isfinite() is C99
+     * <math.h>, typically a compiler builtin on ARM.
+     */
+    if (!isfinite(x) || !isfinite(y) || !isfinite(x1) || !isfinite(y1))
+        return true;
+
+    /* Normalize: handle negative width/height */
+    if (w < 0) {
+        float t = x;
+        x = x1;
+        x1 = t;
+    }
+    if (h < 0) {
+        float t = y;
+        y = y1;
+        y1 = t;
+    }
+
+    /* Only the part inside the active clip reaches the target */
+    const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+    if (x < ink->clip_x0)
+        x = ink->clip_x0;
+    if (y < ink->clip_y0)
+        y = ink->clip_y0;
+    if (x1 > ink->clip_x1)
+        x1 = ink->clip_x1;
+    if (y1 > ink->clip_y1)
+        y1 = ink->clip_y1;
+    if (x >= x1 || y >= y1)
+        return true;
+
+    if (x < ctx->ink_bounds.min_x)
+        ctx->ink_bounds.min_x = x;
+    if (y < ctx->ink_bounds.min_y)
+        ctx->ink_bounds.min_y = y;
+    if (x1 > ctx->ink_bounds.max_x)
+        ctx->ink_bounds.max_x = x1;
+    if (y1 > ctx->ink_bounds.max_y)
+        ctx->ink_bounds.max_y = y1;
+    ctx->ink_bounds.valid = true;
+    return true;
+}
+
 void iui_ink_bounds_enable(iui_context *ctx, bool enable)
 {
     if (!ctx)
@@ -239,31 +297,39 @@ void iui_internal_draw_text_w(iui_context *ctx,
         return;
     ctx->draw_count++; /* see iui_ink_bounds_extend() */
 
-    /* Track the text box (x, y) to (x + width, y + font height). Vector font
+    /* The text box is (x, y) to (x + width, y + font height). Vector font
      * strokes reach past it by half the pen width, plus up to a pixel where the
      * baseline and the glyph points snap to whole pixels.
      */
-    if (ctx->ink_bounds.enabled && *text) {
+    if (*text) {
         float pad = iui_text_is_raster(ctx)
                         ? 0.f
                         : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
         float top = y - pad, bottom = y + ctx->font_height + pad;
-        if (width < 0.f) {
-            /* Text runs right from x and is clipped at the clip's right edge.
-             * When the box from (x, y) to that edge is already inside the
-             * bounds, the width cannot grow them, so skip measuring it.
-             */
-            const iui_ink_bounds_t *ink = &ctx->ink_bounds;
-            float x0 = fmaxf(x - pad, ink->clip_x0);
-            float y0 = fmaxf(top, ink->clip_y0);
-            float y1 = fminf(bottom, ink->clip_y1);
-            if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
-                  ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
-                width = iui_get_text_width(ctx, text);
+        /* Text runs right from x when the width is not known, so only its left
+         * edge counts then
+         */
+        if (iui_clip_misses(ctx, x - pad, top,
+                            width >= 0.f ? x + width + pad : INFINITY, bottom))
+            return;
+        if (ctx->ink_bounds.enabled) {
+            if (width < 0.f) {
+                /* Text is clipped at the clip's right edge. When the box from
+                 * (x, y) to that edge is already inside the bounds, the width
+                 * cannot grow them, so skip measuring it.
+                 */
+                const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+                float x0 = fmaxf(x - pad, ink->clip_x0);
+                float y0 = fmaxf(top, ink->clip_y0);
+                float y1 = fminf(bottom, ink->clip_y1);
+                if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
+                      ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
+                    width = iui_get_text_width(ctx, text);
+            }
+            if (width >= 0.f)
+                iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
+                                      bottom - top);
         }
-        if (width >= 0.f)
-            iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
-                                  bottom - top);
     }
 
     if (iui_text_is_raster(ctx))
@@ -616,9 +682,10 @@ bool iui_draw_line(iui_context *ctx,
     if (!ctx || !ctx->renderer.draw_line)
         return false;
     float hw = width * 0.5f;
-    iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
-                          fabsf(x1 - x0) + width, fabsf(y1 - y0) + width);
-    ctx->renderer.draw_line(x0, y0, x1, y1, width, color, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
+                              fabsf(x1 - x0) + width, fabsf(y1 - y0) + width))
+        ctx->renderer.draw_line(x0, y0, x1, y1, width, color,
+                                ctx->renderer.user);
     return true;
 }
 
@@ -633,10 +700,10 @@ bool iui_draw_circle(iui_context *ctx,
     if (!ctx || !ctx->renderer.draw_circle)
         return false;
     float outer = radius + stroke_width;
-    iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                          outer * 2.f);
-    ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
-                              stroke_width, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
+                              outer * 2.f))
+        ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
+                                  stroke_width, ctx->renderer.user);
     return true;
 }
 
@@ -659,10 +726,10 @@ bool iui_draw_arc(iui_context *ctx,
     if (!ctx->renderer.draw_arc)
         return false;
     float outer = radius + width * 0.5f;
-    iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                          outer * 2.f);
-    ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width, color,
-                           ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
+                              outer * 2.f))
+        ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width,
+                               color, ctx->renderer.user);
     return true;
 }
 
