@@ -20,7 +20,7 @@ jobs:
       has_code_related_changes: ${{ steps.set_has_code_related_changes.outputs.has_code_related_changes }}
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Test changed files
         id: changed-files
         uses: tj-actions/changed-files@v47
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install formatting tools
         run: .ci/install-deps.sh format
       # commentflow ships no apt package; fetch the latest release and verify
@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh analysis
       - name: Scan for dead code and run scan-build
@@ -112,7 +112,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test
@@ -128,7 +128,7 @@ jobs:
       matrix:
         preset: [tiny, desktop, no_animation, no_shadows]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Unit suite on the ${{ matrix.preset }} preset
@@ -140,7 +140,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Run headless tests and visual regression (exact)
@@ -164,7 +164,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test with ASan and UBSan
@@ -176,7 +176,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Build the library with each module disabled alone
@@ -188,7 +188,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build with all demos, then with each demo disabled alone
@@ -200,7 +200,7 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install the Cortex-M toolchain
         run: .ci/install-deps.sh mcu
       - name: Check the core links without printf, fmod or double helpers
@@ -212,7 +212,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: .ci/install-deps.sh fuzz
       - name: Fuzz the rasterizer, text editing and frame API
@@ -224,14 +224,14 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Cache Emscripten
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: emsdk-cache
           key: emsdk-7.0.5-${{ runner.os }}
       - name: Setup Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+        uses: emscripten-core/setup-emsdk@v16
         with:
           version: 7.0.5
           actions-cache-folder: emsdk-cache
@@ -260,7 +260,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: .ci
       - name: Wait for automatic Pages build
@@ -269,16 +269,18 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
         run: .ci/wait-pages.sh
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           name: wasm-build
           path: deploy/
       - name: Disable Jekyll processing
         run: touch deploy/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: deploy/
+          # The .nojekyll marker is a dotfile, which the action skips by default
+          include-hidden-files: true
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
