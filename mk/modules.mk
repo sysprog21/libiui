@@ -54,6 +54,7 @@ CORE_TESTS := \
     tests/test-state.c \
     tests/test-demo.c \
     tests/test-examples.c \
+    tests/test-panel.c \
     tests/test-clip.c \
     tests/test-tracking.c \
     tests/test-overflow.c \

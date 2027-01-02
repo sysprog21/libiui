@@ -103,6 +103,7 @@ int main(int argc, char **argv)
 #endif
     run_replay_tests();
     run_example_tests();
+    run_panel_tests();
 
     /* Summary */
     if (g_tests_failed == 0) {

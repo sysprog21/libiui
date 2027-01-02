@@ -21,6 +21,15 @@
 #define PANEL_ACTION_GRID_PAD 4.f
 #define PANEL_ACTION_COLS 2
 
+/* Text rows besides the grids: welcome, gap, menu bar (overlay module only),
+ * gap and the FPS line
+ */
+#ifdef CONFIG_MODULE_OVERLAY
+#define PANEL_CONTENT_ROWS 5
+#else
+#define PANEL_CONTENT_ROWS 4
+#endif
+
 typedef struct {
     const char *label;
     iui_button_style_t style;
@@ -53,13 +62,14 @@ float demo_panel_height(void)
 {
     /* Window structure (top to bottom):
      * 1. Title bar area: padding + row_height + padding
-     * 2. "Welcome..." text, newline, divider, menu bar, newline, FPS text
+     * 2. "Welcome..." text, newline, divider, menu bar (overlay module only),
+     *    newline, FPS text
      * 3. Toggle grid: one cell per demo and the dark mode switch
      * 4. Action button grid
      * 5. Bottom padding
      */
     const float title_area = PANEL_PADDING + PANEL_ROW_HEIGHT + PANEL_PADDING;
-    const float content_rows = PANEL_ROW_HEIGHT * 5;
+    const float content_rows = PANEL_ROW_HEIGHT * PANEL_CONTENT_ROWS;
 
     int toggle_rows =
         (toggle_count() + PANEL_TOGGLE_COLS - 1) / PANEL_TOGGLE_COLS;

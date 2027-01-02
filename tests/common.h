@@ -429,6 +429,7 @@ void run_api_example_tests(void);
 void run_port_tests(void);
 void run_replay_tests(void);
 void run_example_tests(void);
+void run_panel_tests(void);
 
 /* Draw a slider holding @value and return the value it leaves: for tests that
  * look at the value and have no variable to keep it in
