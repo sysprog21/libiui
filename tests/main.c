@@ -68,6 +68,7 @@ int main(int argc, char **argv)
     run_chip_tests();
     run_spec_tests();
     run_focus_tests();
+    run_behavior_tests();
 #ifdef CONFIG_FEATURE_DYNAMIC_COLOR
     run_dynamic_color_tests();
 #endif

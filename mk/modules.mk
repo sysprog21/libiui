@@ -37,6 +37,8 @@ CORE_SRCS := \
     src/icons.c \
     src/modal.c
 
+# test-behavior.c spans modules (basic, input, overlay) and the focus feature on
+# purpose: the unit tests always build with every module enabled.
 CORE_TESTS := \
     tests/common.c \
     tests/test-init.c \
@@ -54,6 +56,7 @@ CORE_TESTS := \
     tests/test-vector.c \
     tests/test-blend.c \
     tests/test-core.c \
+    tests/test-behavior.c \
     tests/test-port.c \
     tests/test-api-examples.c \
     tests/test-replay.c \

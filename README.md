@@ -306,6 +306,9 @@ python3 scripts/headless-test.py --list   # List headless tests
 python3 scripts/headless-test.py -t button -s   # Run one test, save a PNG
 ```
 
+## Conformance
+[docs/conformance.md](docs/conformance.md) names the three layers (spec, pixel, behavioral), where each lives and the command that runs it.
+
 ## Claim status
 [docs/claim-status.md](docs/claim-status.md) lists the main claims made here, what holds today and which test (if any) proves it.
 `scripts/check-claim.sh` fails if a phrase from `scripts/claims.txt` appears in this README but not in that file; it does not check that the row is accurate.
