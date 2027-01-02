@@ -55,13 +55,13 @@ static void textfield_draw(const demo_env_t *env)
     {
         static char searchbar_text[256] = "";
         static size_t searchbar_cursor = 0;
-        iui_search_bar_result r = iui_search_bar(
+        iui_value_result r = iui_search_bar(
             ui, searchbar_text, sizeof(searchbar_text), &searchbar_cursor,
             &(iui_search_bar_options) {.placeholder = "Search anything..."});
-        if (r.submitted) {
+        if (r.committed) {
             printf("Search submitted: %s\n", searchbar_text);
         }
-        if (r.cleared) {
+        if (r.changed && r.activated && !r.committed) {
             printf("Search cleared\n");
         }
     }
@@ -78,9 +78,9 @@ static void textfield_draw(const demo_env_t *env)
                                  : IUI_TEXTFIELD_ICON_VISIBILITY_OFF,
             .password_mode = !password_visible,
         };
-        iui_textfield_result r = iui_textfield(
-            ui, password_text, sizeof(password_text), &password_edit, &opts);
-        if (r.trailing_icon_clicked) {
+        iui_textfield(ui, password_text, sizeof(password_text), &password_edit,
+                      &opts);
+        if (password_edit.trailing_icon_clicked) {
             password_visible = !password_visible;
         }
     }

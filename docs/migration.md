@@ -281,6 +281,58 @@ a slider declared from a value (`float v = iui_slider(ctx, 50.f, ...)`), and a
 boolean use of the other widgets; review a slider call that passes an
 expression, which has no address to write to.
 
+### Tabs, text field, dropdown and chip
+
+`iui_tabs()`, `iui_textfield()`, `iui_dropdown()` and `iui_chip()` return an
+`iui_value_result` too. Each widget documents its members in `iui.h`:
+
+- `iui_tabs()`: `activated` for a press on any tab, `changed` and `committed`
+  together when another tab is chosen. The selection is read and written
+  through a pointer, so `tab = iui_tabs(ctx, tab, ...)` becomes
+  `iui_tabs(ctx, &tab, ...)`. An index outside the tabs is brought onto them
+  and reported as `changed`.
+- `iui_textfield()`: `changed` when the text was edited (what `value_changed`
+  reported), `committed` on Enter while the field is editable (`submitted`),
+  `activated` for a press in the text and for each Enter. Text edit and submit
+  stay separate events. `iui_textfield_result` is gone: the icon clicks are
+  `leading_icon_clicked` and `trailing_icon_clicked` in the `iui_edit_state`
+  the caller already owns, set on each call and true only on the frame of the
+  click.
+- `iui_dropdown()`: `activated` for a press on the field or on an option,
+  `changed` and `committed` together when another option is picked (the old
+  `true`). The selection stays behind `selected_index`.
+- `iui_search_bar()`: returns an `iui_value_result` instead of
+  `iui_search_bar_result`. `changed` is the text edited (or emptied by the
+  clear icon), `committed` is Enter (`submitted`), and `activated` is Enter or
+  a click on the trailing icon. A custom `trailing_icon` reports `activated`
+  alone (`trailing_clicked`); the clear icon reports `changed` and `activated`
+  but not `committed` (`cleared`), so a submit handler does not run on a
+  clear. A press on the bar itself only focuses it.
+- `iui_chip()`: `activated` for a click on the body (the old `true`);
+  `changed` and `committed` when a filter chip toggled or an input chip was
+  removed. The remove icon of an input chip reports `changed` and `committed`
+  only, not `activated`.
+
+| Old | New | Note |
+|---|---|---|
+| `t = iui_tabs(ctx, t, ...)` | `iui_tabs(ctx, &t, ...)` | `.changed` is true when `t` moved |
+| `iui_textfield_result r = iui_textfield(...)` | `iui_value_result r = iui_textfield(...)` | |
+| `r.value_changed` | `r.changed` | |
+| `r.submitted` | `r.committed` | |
+| `iui_search_bar_result r` | `iui_value_result r` | |
+| `r.cleared` | `r.changed && r.activated && !r.committed` | the clear icon, with the buffer emptied |
+| `r.trailing_clicked` | `r.activated && !r.committed` | a custom trailing icon; `changed` stays false |
+| `r.leading_icon_clicked`, `r.trailing_icon_clicked` | `edit.leading_icon_clicked`, `edit.trailing_icon_clicked` | members of the caller's `iui_edit_state` |
+| `if (iui_dropdown(...))` | `if (iui_dropdown(...).changed)` | |
+| `if (iui_chip(...))` | `if (iui_chip(...).activated)` | `.changed` is true only for a toggled filter chip or a removal, and an input chip's removal is not `.activated`, so test `.changed` for the removal and `.activated` for the body |
+
+The migration script rewrites these uses, except the icon clicks of a text
+field, which need a look at the `iui_edit_state` the call was given, and the
+members read from a saved result (`r.value_changed`). A tabs call whose result
+was discarded now writes the chosen tab back too. The search bar's `cleared`
+and `trailing_clicked` are not converted: the build stops on them until they
+are rewritten as in the table.
+
 ## Layout capacity names
 
 The capacity macros of `iui_layout_begin()` no longer say "box": the box

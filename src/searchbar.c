@@ -61,13 +61,13 @@ static void search_draw_text(iui_context *ctx,
  * - Leading/trailing icon spacing: 16dp from edges
  */
 
-iui_search_bar_result iui_search_bar(iui_context *ctx,
-                                     char *buffer,
-                                     size_t size,
-                                     size_t *cursor,
-                                     const iui_search_bar_options *options)
+iui_value_result iui_search_bar(iui_context *ctx,
+                                char *buffer,
+                                size_t size,
+                                size_t *cursor,
+                                const iui_search_bar_options *options)
 {
-    iui_search_bar_result result = {0};
+    iui_value_result result = {0};
 
     /* The text is drawn and measured as a C string: without a terminator within
      * @size, that would read past the buffer.
@@ -145,12 +145,13 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
      * custom one is reported to the caller.
      */
     bool trail_pressed = (trail_state == IUI_STATE_PRESSED);
-    if (trail_pressed && trailing_icon) {
-        result.trailing_clicked = true;
-    } else if (trail_pressed) {
-        buffer[0] = '\0';
-        *cursor = 0;
-        result.cleared = true;
+    if (trail_pressed) {
+        result.activated = true;
+        if (!trailing_icon) {
+            buffer[0] = '\0';
+            *cursor = 0;
+            result.changed = true;
+        }
     }
 
     /* Focus handling, as for a text field (see iui_edit_has_focus()) */
@@ -168,12 +169,12 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
 
     /* Handle keyboard input when focused */
     if (has_focus) {
-        /* Handle Enter key (submit) first */
-        if (ctx->key_pressed == IUI_KEY_ENTER)
-            result.submitted = true;
-
-        result.value_changed =
-            iui_edit_process_cursor(ctx, buffer, size, cursor);
+        /* An icon click takes the frame: its keys are dropped, not applied */
+        if (!trail_pressed) {
+            if (ctx->key_pressed == IUI_KEY_ENTER)
+                result.committed = result.activated = true;
+            result.changed = iui_edit_process_cursor(ctx, buffer, size, cursor);
+        }
 
         /* Clear key/char after processing */
         ctx->key_pressed = IUI_KEY_NONE;

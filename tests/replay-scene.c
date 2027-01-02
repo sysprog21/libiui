@@ -213,7 +213,7 @@ static unsigned focus_order(uint32_t id)
 void replay_scene_frame(iui_context *ui)
 {
     bool save = false, chk = false, wifi = false, open = false;
-    iui_textfield_result field = {0};
+    iui_value_result field = {0};
 
     memset(target_drawn, 0, sizeof(target_drawn));
     if (iui_begin_window(ui, "Replay", 3.5f + shift_x, 2.25f + shift_y,
@@ -294,8 +294,8 @@ void replay_scene_frame(iui_context *ui)
     S.seen.wifi = wifi;
     S.seen.ok = ok;
     S.seen.cancel = cancel;
-    S.seen.value_changed = field.value_changed;
-    S.seen.submitted = field.submitted;
+    S.seen.value_changed = field.changed;
+    S.seen.submitted = field.committed;
     S.seen.focus = focus_order(iui_get_focused_id(ui));
 }
 

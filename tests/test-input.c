@@ -404,6 +404,45 @@ static void edit_key(iui_context *ctx,
     iui_edit_normalize(state);
 }
 
+/* Typing a character over a selection that holds exactly that character edits
+ * nothing: the text is the same, so it is not reported as modified
+ */
+static void test_edit_same_character_replace_is_not_a_change(void)
+{
+    TEST(edit_same_character_replace_is_not_a_change);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[64] = "abc";
+    size_t len = 3;
+    iui_edit_state sel = {
+        .cursor = 2, .selection_start = 1, .selection_end = 2};
+    ctx->key_pressed = IUI_KEY_NONE;
+    ctx->char_input = 'b';
+    ASSERT_FALSE(iui_edit_process(ctx, text, sizeof(text), &len, &sel));
+    ASSERT_STR_EQ(text, "abc");
+    ASSERT_EQ(len, 3);
+    ASSERT_EQ(sel.cursor, 2);
+    ASSERT_EQ(sel.selection_start, sel.selection_end);
+
+    /* A different character, and a longer one, still change the text */
+    sel = (iui_edit_state) {
+        .cursor = 2, .selection_start = 1, .selection_end = 2};
+    ctx->char_input = 'x';
+    ASSERT_TRUE(iui_edit_process(ctx, text, sizeof(text), &len, &sel));
+    ASSERT_STR_EQ(text, "axc");
+    sel = (iui_edit_state) {
+        .cursor = 2, .selection_start = 1, .selection_end = 2};
+    ctx->char_input = 0xE9;
+    ASSERT_TRUE(iui_edit_process(ctx, text, sizeof(text), &len, &sel));
+    ASSERT_EQ(len, 4);
+    ctx->char_input = 0;
+
+    free(buffer);
+    PASS();
+}
+
 /* Found by fuzz-text: a delete that leaves a lead byte beside continuation
  * bytes that were cut off from it joins them into one code point. The caret
  * that sat between them must not stay inside the new one.
@@ -531,8 +570,8 @@ static void test_delete_selection(void)
     test_key(ctx, IUI_KEY_BACKSPACE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
-                        .value_changed;
+    bool modified =
+        iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL).changed;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -582,8 +621,8 @@ static void test_type_replaces_selection(void)
     test_char(ctx, 'X');
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
-                        .value_changed;
+    bool modified =
+        iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL).changed;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -599,7 +638,7 @@ static void test_type_replaces_selection(void)
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
     ASSERT_FALSE(
         iui_textfield(ctx, text_buf, strlen(text_buf) + 1, &state, NULL)
-            .value_changed);
+            .changed);
     ASSERT_STR_EQ(text_buf, "X World");
     ASSERT_EQ(state.selection_start, 0);
     ASSERT_EQ(state.selection_end, 1);
@@ -611,8 +650,8 @@ static void test_type_replaces_selection(void)
     test_char(ctx, 127);
     iui_begin_frame(ctx, 1.f / 60.f);
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
-    ASSERT_FALSE(iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
-                     .value_changed);
+    ASSERT_FALSE(
+        iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL).changed);
     ASSERT_STR_EQ(text_buf, "X World");
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -695,7 +734,7 @@ static void test_textfield_with_selection(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_textfield_result result =
+    iui_value_result result =
         iui_textfield(ctx, text_buf, sizeof(text_buf), &state, &opts);
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1128,7 +1167,7 @@ static void test_dropdown_consumes_field_and_outside_clicks(void)
         iui_rect_t row = iui_get_layout_rect(ctx);
         test_mouse_pos(ctx, row.x + 5.f, frame == 3 ? 280.f : row.y + 5.f);
         test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
-        ASSERT_FALSE(iui_dropdown(ctx, &options));
+        ASSERT_FALSE(iui_dropdown(ctx, &options).changed);
         ASSERT_EQ(iui_overlay_is_open(
                       ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}),
                   frame % 2 == 0);
@@ -1169,12 +1208,12 @@ static void test_modal_blocks_background_textfield(void)
 
     test_char(ctx, 'x');
     ASSERT_FALSE(
-        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).changed);
     ASSERT_EQ(value[0], '\0');
 
     iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     ASSERT_TRUE(
-        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
+        iui_textfield(ctx, value, sizeof(value), &cursor, NULL).changed);
     ASSERT_EQ(value[0], 'x');
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1389,6 +1428,72 @@ static void test_dropdown_menu_draws_on_open(void)
     dropdown_frame(ctx, &selected, NULL);
     ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
     ASSERT_EQ(selected, 0);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a three-option dropdown; @field gets its layout rect */
+static iui_value_result dropdown_result_frame(iui_context *ctx,
+                                              int *selected,
+                                              iui_rect_t *field)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 800, 0);
+    if (field)
+        *field = iui_get_layout_rect(ctx);
+    iui_value_result r =
+        iui_dropdown(ctx, &(iui_dropdown_options) {.options = g_dropdown_items,
+                                                   .option_count = 3,
+                                                   .selected_index = selected});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* Opening the menu only activates; picking another option activates, changes
+ * and commits at once; picking the chosen one only activates; an index outside
+ * the options is brought onto them and reported as changed
+ */
+static void test_dropdown_value_result(void)
+{
+    TEST(dropdown_value_result);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    int selected = 0;
+    iui_rect_t field;
+    iui_value_result r = dropdown_result_frame(ctx, &selected, &field);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+
+    float x = field.x + 20.f, item_h = IUI_DROPDOWN_ITEM_HEIGHT;
+    float menu_y = field.y + IUI_DROPDOWN_HEIGHT;
+    for (int pass = 0; pass < 2; pass++) {
+        test_mouse_pos(ctx, x, field.y + 20.f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        r = dropdown_result_frame(ctx, &selected, NULL);
+        ASSERT_TRUE(r.activated);
+        ASSERT_FALSE(r.changed || r.committed);
+        test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        dropdown_result_frame(ctx, &selected, NULL);
+
+        test_mouse_pos(ctx, x, menu_y + item_h * 2.5f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+        r = dropdown_result_frame(ctx, &selected, NULL);
+        ASSERT_EQ(selected, 2);
+        ASSERT_TRUE(r.activated);
+        ASSERT_EQ(r.changed, pass == 0);
+        ASSERT_EQ(r.committed, pass == 0);
+        test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+        dropdown_result_frame(ctx, &selected, NULL);
+    }
+
+    selected = -4;
+    r = dropdown_result_frame(ctx, &selected, NULL);
+    ASSERT_EQ(selected, 0);
+    ASSERT_TRUE(r.changed);
+    ASSERT_FALSE(r.activated || r.committed);
 
     free(buffer);
     PASS();
@@ -1903,14 +2008,14 @@ static void test_textfield_caret_past_string_buffer(void)
 }
 
 /* Click the search bar's trailing icon in a 400px window */
-static iui_search_bar_result click_search_trailing(iui_context *ctx,
-                                                   char *buf,
-                                                   size_t size,
-                                                   size_t *cursor,
-                                                   const char *trailing)
+static iui_value_result click_search_trailing(iui_context *ctx,
+                                              char *buf,
+                                              size_t size,
+                                              size_t *cursor,
+                                              const char *trailing)
 {
     iui_search_bar_options opts = {.trailing_icon = trailing};
-    iui_search_bar_result r = {0};
+    iui_value_result r = {0};
     for (int frame = 0; frame < 2; frame++) {
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
@@ -1940,17 +2045,18 @@ static void test_search_bar_custom_trailing_icon(void)
 
     char text[64] = "query";
     size_t cursor = 5;
-    iui_search_bar_result r =
+    iui_value_result r =
         click_search_trailing(ctx, text, sizeof(text), &cursor, "mic");
-    ASSERT_TRUE(r.trailing_clicked);
-    ASSERT_FALSE(r.cleared);
+    ASSERT_TRUE(r.activated);
+    ASSERT_FALSE(r.committed);
+    ASSERT_FALSE(r.changed);
     ASSERT_STR_EQ(text, "query");
     ASSERT_EQ(cursor, 5);
 
     /* The default icon still clears */
     r = click_search_trailing(ctx, text, sizeof(text), &cursor, NULL);
-    ASSERT_TRUE(r.cleared);
-    ASSERT_FALSE(r.trailing_clicked);
+    ASSERT_TRUE(r.changed && r.activated);
+    ASSERT_FALSE(r.committed);
     ASSERT_STR_EQ(text, "");
 
     free(buffer);
@@ -2281,6 +2387,7 @@ void run_input_tests(void)
     test_mouse_negative_coords();
     test_mouse_large_coords();
     test_keyboard_edit_navigation();
+    test_edit_same_character_replace_is_not_a_change();
     test_keyboard_word_navigation();
     test_keyboard_delete_at_end();
     test_keyboard_backspace_at_start();
@@ -2289,6 +2396,7 @@ void run_input_tests(void)
     test_button_state_sequence();
     test_input_update_functions();
     test_dropdown_consumes_field_and_outside_clicks();
+    test_dropdown_value_result();
     test_modal_blocks_background_textfield();
     test_dropdown_long_list_scrolls();
     test_dropdown_draws_arrow();

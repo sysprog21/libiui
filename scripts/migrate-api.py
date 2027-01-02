@@ -8,8 +8,8 @@ input events go through iui_input(), overlays through iui_overlay_*(),
 navigation through iui_nav_*(), buttons through iui_button() with an options
 structure, accessibility notifications through iui_a11y_notify(), and boxes,
 grids and tables through iui_layout_begin(), iui_layout_next() and
-iui_layout_end(), and the value widgets through the iui_value_result they
-return.
+iui_layout_end(), and the value widgets (tabs, dropdown, chip and text field
+too) through the iui_value_result they return.
 
 The rewrite is textual. A call it cannot parse (unbalanced parentheses, or too
 few arguments) is left as it is, so review the diff and build afterwards. Calls
@@ -539,7 +539,13 @@ VALUE_MEMBER = [
     ("iui_checkbox", "changed"),
     ("iui_switch", "changed"),
     ("iui_radio", "activated"),
+    ("iui_dropdown", "changed"),
+    ("iui_chip", "activated"),
 ]
+
+# fields of the old iui_textfield_result that keep their meaning in the
+# iui_value_result of the call
+TEXTFIELD_MEMBER = {"value_changed": "changed", "submitted": "committed"}
 
 
 def is_statement(text, start):
@@ -560,32 +566,31 @@ def slider_pointer(lvalue):
     return "&" + lvalue
 
 
-def migrate_slider(text):
-    """The value moves into a pointer: v = iui_slider(ctx, v, ...) edits v."""
+def migrate_pointer(text, name, ctype):
+    """The value moves into a pointer: v = name(ctx, v, ...) edits v."""
     out, last = [], 0
-    for start, end, args in find_calls(text, "iui_slider"):
+    for start, end, args in find_calls(text, name):
         if start < last or len(args) != 6 or args[1].startswith("&"):
             continue
         line_start = text.rfind("\n", 0, start) + 1
         head = text[line_start:start]
         ctx, value, rest = args[0], args[1], args[2:]
         tail = ", ".join(rest)
-        match = re.fullmatch(r"(\s*)(?:float\s+)?(" + LVALUE + r")\s*=\s*", head)
+        match = re.fullmatch(
+            r"(\s*)(?:" + ctype + r"\s+)?(" + LVALUE + r")\s*=\s*", head
+        )
         if not match:
-            if is_statement(text, start):
-                if re.fullmatch(LVALUE, value):
-                    out += [
-                        text[last:start],
-                        f"iui_slider({ctx}, {slider_pointer(value)}, {tail})",
-                    ]
-                    last = end
+            if is_statement(text, start) and re.fullmatch(LVALUE, value):
+                call = f"{name}({ctx}, {slider_pointer(value)}, {tail})"
+                out += [text[last:start], call]
+                last = end
             continue
         indent, lhs = match.groups()
         if re.fullmatch(LVALUE, value) and lhs == value:
-            call = f"iui_slider({ctx}, {slider_pointer(value)}, {tail})"
+            call = f"{name}({ctx}, {slider_pointer(value)}, {tail})"
             out += [text[last:line_start], indent, call]
-        elif head.lstrip().startswith("float "):  # a declaration with a value
-            call = f"iui_slider({ctx}, &{lhs}, {tail})"
+        elif head.lstrip().startswith(ctype + " "):  # a declaration with a value
+            call = f"{name}({ctx}, {slider_pointer(lhs)}, {tail})"
             out += [text[last:start], f"{value};\n{indent}{call}"]
         else:
             continue
@@ -594,7 +599,38 @@ def migrate_slider(text):
     return "".join(out)
 
 
+def migrate_slider(text):
+    return migrate_pointer(text, "iui_slider", "float")
+
+
+def migrate_tabs(text):
+    return migrate_pointer(text, "iui_tabs", "int")
+
+
+def migrate_textfield(text):
+    """The result's fields are members of the iui_value_result the call returns.
+    The icon clicks of a text field moved to the edit state and need a review,
+    and so do the clear and trailing-icon clicks of a search bar."""
+    # the search bar returns the same type; its clear and trailing-icon clicks
+    # (cleared, trailing_clicked) have no member of the same name and stop the
+    # build until they are rewritten by hand
+    for call in ("iui_textfield", "iui_search_bar"):
+        for start, end, args in reversed(find_calls(text, call)):
+            match = re.match(r"\s*\.(value_changed|submitted)\b", text[end:])
+            if match:
+                name = match.group(1)
+                text = (
+                    text[:end]
+                    + "."
+                    + TEXTFIELD_MEMBER[name]
+                    + text[end + match.end() :]
+                )
+    return re.sub(r"\biui_(?:textfield|search_bar)_result\b", "iui_value_result", text)
+
+
 def migrate_values(text):
+    text = migrate_tabs(text)
+    text = migrate_textfield(text)
     text = migrate_slider(text)
     for name, member in VALUE_MEMBER:
         out, last = [], 0

@@ -2,21 +2,24 @@
 
 #include "internal.h"
 
-int iui_tabs(iui_context *ctx,
-             int selected,
-             int count,
-             const char *const *labels,
-             const char *const *icons,
-             iui_tab_style_t style)
+iui_value_result iui_tabs(iui_context *ctx,
+                          int *selected_ptr,
+                          int count,
+                          const char *const *labels,
+                          const char *const *icons,
+                          iui_tab_style_t style)
 {
-    if (!ctx || !ctx->current_window || !labels || count <= 0)
-        return selected;
+    iui_value_result result = {0};
+    if (!ctx || !ctx->current_window || !selected_ptr || !labels || count <= 0)
+        return result;
 
-    /* Clamp selected to valid range */
+    /* A selection outside the tabs is brought onto them, and reported */
+    int selected = *selected_ptr;
     if (selected < 0)
         selected = 0;
     if (selected >= count)
         selected = count - 1;
+    result.changed = selected != *selected_ptr;
 
     /* Calculate tab dimensions */
     float tab_height = IUI_TAB_HEIGHT;
@@ -59,8 +62,9 @@ int iui_tabs(iui_context *ctx,
         indicator_x = tabs_x + tab_width * selected;
     }
 
-    /* Draw each tab */
-    int new_selected = selected;
+    /* Draw each tab; the indicator of this frame still follows the old choice
+     */
+    int chosen = selected;
     float tab_x = tabs_x;
     float selected_label_w = 0.f; /* for the primary indicator */
 
@@ -124,7 +128,8 @@ int iui_tabs(iui_context *ctx,
         if (clipped)
             iui_pop_clip(ctx);
 
-        /* Handle click to change selection */
+        /* A press on a tab activates it; on another one it also chooses it */
+        result.activated |= state == IUI_STATE_PRESSED;
         if (state == IUI_STATE_PRESSED && !is_selected) {
             /* Start animation for indicator sliding */
             ctx->animation = (iui_animation) {
@@ -133,7 +138,8 @@ int iui_tabs(iui_context *ctx,
                 .widget = anim_id,
                 .t = 0.f,
             };
-            new_selected = i;
+            chosen = i;
+            result.changed = result.committed = true;
         }
 
         tab_x += tab_width;
@@ -176,5 +182,6 @@ int iui_tabs(iui_context *ctx,
     /* Advance layout cursor */
     ctx->layout.y += tab_height + ctx->padding;
 
-    return new_selected;
+    *selected_ptr = chosen;
+    return result;
 }

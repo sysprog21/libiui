@@ -199,15 +199,21 @@ CATEGORIES = [
                 "Draw a two-thumb range slider; returns an iui_value_result.",
             ),
             ("iui_segmented", "Draw a segmented button row bound to a selected index."),
-            ("iui_tabs", "Draw a tab row; returns the selected tab."),
-            ("iui_chip", "Draw an assist, filter, input or suggestion chip."),
+            (
+                "iui_tabs",
+                "Draw a tab row bound to a selected index; returns an iui_value_result.",
+            ),
+            (
+                "iui_chip",
+                "Draw an assist, filter, input or suggestion chip; returns an iui_value_result.",
+            ),
             (
                 "iui_dropdown",
-                "Draw an exposed dropdown menu; returns true when the choice changed.",
+                "Draw an exposed dropdown menu; returns an iui_value_result.",
             ),
             (
                 "iui_textfield",
-                "Draw an editable text field over a caller-owned buffer.",
+                "Draw an editable text field over a caller-owned buffer; returns an iui_value_result.",
             ),
             ("iui_search_bar", "Draw a search bar over a caller-owned buffer."),
         ],

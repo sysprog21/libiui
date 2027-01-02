@@ -57,7 +57,7 @@ The table records no per-item size cost or accessibility entry.
 | Slider | tick marks | done | iui_slider_options | slider_tick | slider_ticks | test-slider.c::slider_ticks | horizontal only; dots at steps no closer than 8dp, none for a continuous slider |
 | Slider | vertical | out-of-scope | - | - | - | - | the track, thumb and pointer mapping are horizontal only; a vertical slider would need a second axis in the drawing and the pointer mapping, and no supported layout asks for one |
 | Range slider | two thumbs | done | iui_range_slider, iui_range_slider_state | range_slider | sliders | test-slider.c::range_slider_tracks_final_thumb | |
-| Chip | assist, filter, input, suggestion | done | iui_chip, IUI_CHIP_ASSIST, IUI_CHIP_FILTER, IUI_CHIP_INPUT, IUI_CHIP_SUGGESTION | chip | chips | test-chip.c::chip_assist_click, test-chip.c::chip_filter_toggle, test-chip.c::chip_input_removal, test-chip.c::chip_suggestion_basic | |
+| Chip | assist, filter, input, suggestion | done | iui_chip, IUI_CHIP_ASSIST, IUI_CHIP_FILTER, IUI_CHIP_INPUT, IUI_CHIP_SUGGESTION | chip | chips | test-chip.c::chip_assist_click, test-chip.c::chip_filter_toggle, test-chip.c::chip_input_removal, test-chip.c::chip_input_body_click, test-chip.c::chip_input_remove_click, test-chip.c::chip_suggestion_basic | |
 | Tabs | primary | done | iui_tabs, IUI_TAB_PRIMARY | tab | tabs | test-component.c::tabs_with_icons_click | |
 | Tabs | secondary | done | iui_tabs, IUI_TAB_SECONDARY | tab | tabs_secondary | test-component.c::tab_indicator_styles | |
 | Text field | filled | done | iui_textfield, IUI_TEXTFIELD_FILLED | textfield | textfield | test-component.c::textfield_variants | |

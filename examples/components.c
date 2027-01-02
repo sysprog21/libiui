@@ -262,7 +262,7 @@ static void components_draw(const demo_env_t *env)
     static int tab_sel = 0;
     static const char *tab_labels[] = {"Buttons", "Widgets", "Elevation",
                                        "Progress", "Extras"};
-    tab_sel = iui_tabs(ui, tab_sel, 5, tab_labels, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ui, &tab_sel, 5, tab_labels, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     switch (tab_sel) {

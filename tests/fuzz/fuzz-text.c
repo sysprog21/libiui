@@ -26,8 +26,8 @@
  * that size, so AddressSanitizer sees the write); the cursor and the selection
  * satisfy cursor <= len and selection_start <= selection_end <= len, on unit
  * boundaries; a buffer that was valid UTF-8 is still valid; the text changes
- * only when value_changed says so, and never in a read-only or disabled field
- * or when nothing has the focus.
+ * only when the result says it changed, and never in a read-only or disabled
+ * field or when nothing has the focus.
  */
 
 #include <stdio.h>
@@ -230,9 +230,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
             bool changed = false, has_focus;
             if (search) {
                 size_t pos = cursor;
-                iui_search_bar_result res =
+                iui_value_result res =
                     iui_search_bar(ctx, buffer, size, &pos, NULL);
-                changed = res.value_changed || res.cleared;
+                changed = res.changed;
                 cursor = pos;
                 has_focus = iui_edit_has_focus(ctx, buffer);
             } else {
@@ -248,9 +248,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
                  * that was editing is not focused at the end of it
                  */
                 bool escape = ctx->key_pressed == IUI_KEY_ESCAPE;
-                iui_textfield_result res =
+                iui_value_result res =
                     iui_textfield(ctx, buffer, size, &state, &opts);
-                changed = res.value_changed;
+                changed = res.changed;
                 cursor = state.cursor;
                 has_focus = escape || iui_edit_has_focus(ctx, buffer);
             }
@@ -262,7 +262,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
              * it was yet report a change, so only this direction holds
              */
             if (differs && !changed)
-                fail("the text changed without value_changed");
+                fail("the text changed without a reported change");
             if (differs &&
                 ((!search && (read_only || disabled || !has_focus)) ||
                  !terminated))

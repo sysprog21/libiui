@@ -583,12 +583,12 @@ static void test_textfield_basic(void)
     static char text[64] = "Hello";
     static iui_edit_state cursor = {.cursor = 5};
 
-    iui_textfield_result result =
+    iui_value_result result =
         iui_textfield(ctx, text, sizeof(text), &cursor, NULL);
-    ASSERT_FALSE(result.value_changed);
-    ASSERT_FALSE(result.submitted);
-    ASSERT_FALSE(result.leading_icon_clicked);
-    ASSERT_FALSE(result.trailing_icon_clicked);
+    ASSERT_FALSE(result.changed);
+    ASSERT_FALSE(result.committed);
+    ASSERT_FALSE(cursor.leading_icon_clicked);
+    ASSERT_FALSE(cursor.trailing_icon_clicked);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -618,11 +618,11 @@ static void test_textfield_with_icons(void)
         .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR,
     };
 
-    iui_textfield_result result =
+    iui_value_result result =
         iui_textfield(ctx, text, sizeof(text), &cursor, &opts);
-    ASSERT_FALSE(result.value_changed);
-    ASSERT_FALSE(result.leading_icon_clicked);
-    ASSERT_FALSE(result.trailing_icon_clicked);
+    ASSERT_FALSE(result.changed);
+    ASSERT_FALSE(cursor.leading_icon_clicked);
+    ASSERT_FALSE(cursor.trailing_icon_clicked);
 
     ASSERT_TRUE(g_draw_box_calls > 0);
 
@@ -653,9 +653,9 @@ static void test_textfield_password_mode(void)
         .password_mode = true,
     };
 
-    iui_textfield_result result =
+    iui_value_result result =
         iui_textfield(ctx, password, sizeof(password), &cursor, &opts);
-    ASSERT_FALSE(result.value_changed);
+    ASSERT_FALSE(result.changed);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -675,15 +675,15 @@ static void test_textfield_null_safety(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     iui_edit_state cursor = {0};
-    iui_textfield_result result = iui_textfield(ctx, NULL, 64, &cursor, NULL);
-    ASSERT_FALSE(result.value_changed);
+    iui_value_result result = iui_textfield(ctx, NULL, 64, &cursor, NULL);
+    ASSERT_FALSE(result.changed);
 
     char text[64] = "test";
     result = iui_textfield(ctx, text, sizeof(text), NULL, NULL);
-    ASSERT_FALSE(result.value_changed);
+    ASSERT_FALSE(result.changed);
 
     result = iui_textfield(ctx, text, 0, &cursor, NULL);
-    ASSERT_FALSE(result.value_changed);
+    ASSERT_FALSE(result.changed);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1659,7 +1659,7 @@ static bool fullscreen_dropdown_frame(iui_context *ctx,
             .option_count = 4,
             .selected_index = selected,
         };
-        changed = iui_dropdown(ctx, &options);
+        changed = iui_dropdown(ctx, &options).changed;
         iui_overlay_end(
             ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
                                         .state = dialog});

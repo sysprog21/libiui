@@ -1084,15 +1084,15 @@ static uint32_t view;
 static int tab;
 const char *views[] = {"Day", "Week", "Month"};
 iui_segmented(ctx, views, 3, &view);
-tab = iui_tabs(ctx, tab, 3, views, NULL, IUI_TAB_PRIMARY);
+iui_tabs(ctx, &tab, 3, views, NULL, IUI_TAB_PRIMARY);
 ```
 
 ### `iui_tabs`
 
-Draw a tab row; returns the selected tab.
+Draw a tab row bound to a selected index; returns an iui_value_result.
 
 ```c
-int iui_tabs(iui_context *ctx, int selected, int count, const char *const *labels, const char *const *icons, iui_tab_style_t style);
+iui_value_result iui_tabs(iui_context *ctx, int *selected, int count, const char *const *labels, const char *const *icons, iui_tab_style_t style);
 ```
 
 ```c
@@ -1100,15 +1100,15 @@ static uint32_t view;
 static int tab;
 const char *views[] = {"Day", "Week", "Month"};
 iui_segmented(ctx, views, 3, &view);
-tab = iui_tabs(ctx, tab, 3, views, NULL, IUI_TAB_PRIMARY);
+iui_tabs(ctx, &tab, 3, views, NULL, IUI_TAB_PRIMARY);
 ```
 
 ### `iui_chip`
 
-Draw an assist, filter, input or suggestion chip.
+Draw an assist, filter, input or suggestion chip; returns an iui_value_result.
 
 ```c
-bool iui_chip(iui_context *ctx, const char *label, iui_chip_type_t type, const char *icon, bool *value);
+iui_value_result iui_chip(iui_context *ctx, const char *label, iui_chip_type_t type, const char *icon, bool *value);
 ```
 
 ```c
@@ -1118,10 +1118,10 @@ iui_chip(ctx, "Open", IUI_CHIP_FILTER, NULL, &filter_on);
 
 ### `iui_dropdown`
 
-Draw an exposed dropdown menu; returns true when the choice changed.
+Draw an exposed dropdown menu; returns an iui_value_result.
 
 ```c
-bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
+iui_value_result iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
 ```
 
 ```c
@@ -1130,25 +1130,25 @@ const char *fruits[] = {"Apple", "Pear", "Plum"};
 if (iui_dropdown(ctx, &(iui_dropdown_options) {.options = fruits,
                                                .option_count = 3,
                                                .selected_index = &choice,
-                                               .label = "Fruit"}))
+                                               .label = "Fruit"}).changed)
     printf("picked %s\n", fruits[choice]);
 ```
 
 ### `iui_textfield`
 
-Draw an editable text field over a caller-owned buffer.
+Draw an editable text field over a caller-owned buffer; returns an iui_value_result.
 
 ```c
-iui_textfield_result iui_textfield(iui_context *ctx, char *buffer, size_t size, iui_edit_state *state, const iui_textfield_options *options);
+iui_value_result iui_textfield(iui_context *ctx, char *buffer, size_t size, iui_edit_state *state, const iui_textfield_options *options);
 ```
 
 ```c
 static char name[32] = "";
 static iui_edit_state name_edit;
-iui_textfield_result field = iui_textfield(
+iui_value_result field = iui_textfield(
     ctx, name, sizeof(name), &name_edit,
     &(iui_textfield_options) {.placeholder = "Your name"});
-if (field.submitted)
+if (field.committed)
     printf("hello %s\n", name);
 ```
 
@@ -1157,16 +1157,16 @@ if (field.submitted)
 Draw a search bar over a caller-owned buffer.
 
 ```c
-iui_search_bar_result iui_search_bar(iui_context *ctx, char *buffer, size_t size, size_t *cursor, const iui_search_bar_options *options);
+iui_value_result iui_search_bar(iui_context *ctx, char *buffer, size_t size, size_t *cursor, const iui_search_bar_options *options);
 ```
 
 ```c
 static char query[64] = "";
 static size_t query_cursor;
-iui_search_bar_result found = iui_search_bar(
+iui_value_result found = iui_search_bar(
     ctx, query, sizeof(query), &query_cursor,
     &(iui_search_bar_options) {.placeholder = "Search"});
-if (found.submitted)
+if (found.committed)
     printf("search %s\n", query);
 ```
 

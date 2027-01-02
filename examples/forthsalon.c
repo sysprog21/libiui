@@ -213,9 +213,9 @@ static void forthsalon_draw(const demo_env_t *env)
         labels_init = true;
     }
 
-    int new_tab =
-        iui_tabs(ui, fs->tab, FS_EXAMPLE_COUNT, labels, NULL, IUI_TAB_PRIMARY);
-    if (new_tab != fs->tab) {
+    int new_tab = fs->tab;
+    if (iui_tabs(ui, &new_tab, FS_EXAMPLE_COUNT, labels, NULL, IUI_TAB_PRIMARY)
+            .changed) {
         fs_switch_example(fs, new_tab);
         fs->tab = new_tab;
     }

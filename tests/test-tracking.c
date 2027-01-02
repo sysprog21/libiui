@@ -450,13 +450,12 @@ static void test_read_only_field_ignores_typing(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield_options opts = {.read_only = true};
-    iui_textfield_result r =
-        iui_textfield(ctx, buf, sizeof(buf), &cursor, &opts);
+    iui_value_result r = iui_textfield(ctx, buf, sizeof(buf), &cursor, &opts);
     ASSERT_EQ(ctx->char_input, 'x');
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    ASSERT_FALSE(r.value_changed);
+    ASSERT_FALSE(r.changed);
     ASSERT_STR_EQ(buf, "Text");
     ASSERT_EQ(ctx->focused_edit, buf);
 

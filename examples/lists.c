@@ -11,7 +11,7 @@ static void lists_draw(const demo_env_t *env)
 
     static int list_tab = 0;
     static const char *list_tabs[] = {"Simple", "Two-line", "Controls"};
-    list_tab = iui_tabs(ui, list_tab, 3, list_tabs, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ui, &list_tab, 3, list_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     static iui_scroll_state list_scroll = {0};

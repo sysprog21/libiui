@@ -302,7 +302,7 @@ void overlay_draw(iui_context *ui, int win_w, int win_h)
             .helper_text = "Choose one of the options above",
             .disabled = false,
         };
-        if (iui_dropdown(ui, &opts)) {
+        if (iui_dropdown(ui, &opts).changed) {
             printf("Dropdown selected: %s\n",
                    dropdown_options[dropdown_selected]);
         }

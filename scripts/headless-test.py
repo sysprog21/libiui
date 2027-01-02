@@ -238,7 +238,7 @@ static iui_edit_state cur = {0};""",
         description="Tab switching",
         state_vars="""static int active = 0;
 static const char *labels[] = {"One", "Two", "Three"};""",
-        code="active = iui_tabs(ctx, active, 3, labels, NULL, IUI_TAB_PRIMARY);",
+        code="iui_tabs(ctx, &active, 3, labels, NULL, IUI_TAB_PRIMARY);",
         inject_code="""
         if (frame == 1) {
             /* Click second tab (approximately 1/3 across) */
@@ -623,7 +623,7 @@ static iui_range_slider_state rs = {20.0f, 70.0f};""",
         name="tabs_secondary",
         description="Secondary tabs with the second selected",
         state_vars="""static const char *labels[] = {"One", "Two", "Three"};""",
-        code="iui_tabs(ctx, 1, 3, labels, NULL, IUI_TAB_SECONDARY);",
+        code="static int selected = 1;\n        iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_SECONDARY);",
         validate_code="test_passed = 1;",
         min_box_calls=2,
     ),
@@ -1483,7 +1483,7 @@ int main(int argc, char **argv) {
 
         static int tab_index = 0;
         static const char *tab_labels[] = {"One", "Two", "Three"};
-        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
+        iui_tabs(ctx, &tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
 
         static int radio_sel = 0;
         iui_radio(ctx, "Radio A", &radio_sel, 0);

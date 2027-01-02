@@ -315,7 +315,7 @@ static bool textfield_pointer(iui_context *ctx,
                               iui_edit_state *state,
                               const iui_textfield_options *opts,
                               const textfield_geom_t *g,
-                              iui_textfield_result *result,
+                              iui_value_result *result,
                               bool *hovered_out)
 {
     bool pressed =
@@ -334,16 +334,17 @@ static bool textfield_pointer(iui_context *ctx,
     }
 
     if (pressed) {
-        result->leading_icon_clicked =
+        state->leading_icon_clicked =
             opts->leading_icon != IUI_TEXTFIELD_ICON_NONE &&
             iui_pointer_in(ctx, g->leading);
-        result->trailing_icon_clicked =
+        state->trailing_icon_clicked =
             opts->trailing_icon != IUI_TEXTFIELD_ICON_NONE &&
             iui_pointer_in(ctx, g->trailing);
     }
 
-    if (pressed && hovered && !result->leading_icon_clicked &&
-        !result->trailing_icon_clicked) {
+    if (pressed && hovered && !state->leading_icon_clicked &&
+        !state->trailing_icon_clicked) {
+        result->activated = true;
         ctx->focused_edit = buffer;
         has_focus = true;
         ctx->cursor_blink = 0.f;
@@ -483,13 +484,17 @@ static void textfield_draw_supporting(iui_context *ctx,
     }
 }
 
-iui_textfield_result iui_textfield(iui_context *ctx,
-                                   char *buffer,
-                                   size_t size,
-                                   iui_edit_state *state,
-                                   const iui_textfield_options *options)
+iui_value_result iui_textfield(iui_context *ctx,
+                               char *buffer,
+                               size_t size,
+                               iui_edit_state *state,
+                               const iui_textfield_options *options)
 {
-    iui_textfield_result result = {0};
+    iui_value_result result = {0};
+
+    /* The icon clicks are reported for this frame only, drawn or not */
+    if (state)
+        state->leading_icon_clicked = state->trailing_icon_clicked = false;
 
     size_t len = iui_edit_buffer_len(buffer, size);
     if (!ctx || !ctx->current_window || !state || len == SIZE_MAX)
@@ -543,8 +548,9 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     bool editable = has_focus && !opts.read_only;
 
     if (editable) {
-        result.submitted = ctx->key_pressed == IUI_KEY_ENTER;
-        result.value_changed = iui_edit_process(ctx, buffer, size, &len, state);
+        if (ctx->key_pressed == IUI_KEY_ENTER)
+            result.activated = result.committed = true;
+        result.changed = iui_edit_process(ctx, buffer, size, &len, state);
         if (ctx->key_pressed != IUI_KEY_NONE || ctx->char_input != 0)
             ctx->cursor_blink = 0.f;
     }
@@ -1127,17 +1133,20 @@ static int dropdown_menu(iui_context *ctx,
     return clicked;
 }
 
-bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
+iui_value_result iui_dropdown(iui_context *ctx,
+                              const iui_dropdown_options *options)
 {
+    iui_value_result result = {0};
     if (!ctx || !ctx->current_window || !options || !options->options ||
         options->option_count <= 0 || !options->selected_index)
-        return false;
+        return result;
 
-    /* Clamp the selected index to the options */
+    /* An index outside the options is brought onto them, and reported */
     int selected = *options->selected_index;
     if (selected < 0 || selected >= options->option_count) {
         selected = selected < 0 ? 0 : options->option_count - 1;
         *options->selected_index = selected;
+        result.changed = !options->disabled;
     }
 
     iui_rect_t field_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
@@ -1159,6 +1168,7 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
     iui_state_t state =
         iui_get_component_state(ctx, field_rect, options->disabled);
     bool draw_menu = is_open;
+    result.activated = state == IUI_STATE_PRESSED;
     if (is_open && (options->disabled || state == IUI_STATE_PRESSED)) {
         if (state == IUI_STATE_PRESSED)
             iui_consume_left_click(ctx);
@@ -1193,7 +1203,6 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         total_h += ctx->font_height + 4.f;
     }
 
-    bool selection_changed = false;
     if (draw_menu) {
         iui_rect_t menu_rect = {field_rect.x, field_rect.y + field_rect.height,
                                 field_rect.width, menu_h};
@@ -1201,7 +1210,9 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
         int clicked = dropdown_menu(ctx, options, menu_rect, selected);
         if (clicked >= 0) {
             *options->selected_index = clicked;
-            selection_changed = clicked != selected;
+            result.activated = true;
+            if (clicked != selected)
+                result.changed = result.committed = true;
             is_open = false;
         }
 
@@ -1221,5 +1232,5 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options)
     }
     ctx->layout.y += total_h + ctx->padding;
 
-    return selection_changed;
+    return result;
 }

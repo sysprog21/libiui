@@ -70,7 +70,7 @@ static void api_example_widgets(iui_context *ctx)
     static int tab;
     const char *views[] = {"Day", "Week", "Month"};
     iui_segmented(ctx, views, 3, &view);
-    tab = iui_tabs(ctx, tab, 3, views, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ctx, &tab, 3, views, NULL, IUI_TAB_PRIMARY);
     /* end */
 
     /* example: iui_chip */
@@ -84,27 +84,27 @@ static void api_example_widgets(iui_context *ctx)
     if (iui_dropdown(ctx, &(iui_dropdown_options) {.options = fruits,
                                                    .option_count = 3,
                                                    .selected_index = &choice,
-                                                   .label = "Fruit"}))
+                                                   .label = "Fruit"}).changed)
         printf("picked %s\n", fruits[choice]);
     /* end */
 
     /* example: iui_textfield */
     static char name[32] = "";
     static iui_edit_state name_edit;
-    iui_textfield_result field = iui_textfield(
+    iui_value_result field = iui_textfield(
         ctx, name, sizeof(name), &name_edit,
         &(iui_textfield_options) {.placeholder = "Your name"});
-    if (field.submitted)
+    if (field.committed)
         printf("hello %s\n", name);
     /* end */
 
     /* example: iui_search_bar */
     static char query[64] = "";
     static size_t query_cursor;
-    iui_search_bar_result found = iui_search_bar(
+    iui_value_result found = iui_search_bar(
         ctx, query, sizeof(query), &query_cursor,
         &(iui_search_bar_options) {.placeholder = "Search"});
-    if (found.submitted)
+    if (found.committed)
         printf("search %s\n", query);
     /* end */
 

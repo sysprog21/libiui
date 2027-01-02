@@ -11,8 +11,7 @@ static void appbar_draw(const demo_env_t *env)
 
     static int appbar_tab = 0;
     static const char *appbar_tabs[] = {"Small", "Center", "Medium", "Large"};
-    appbar_tab =
-        iui_tabs(ui, appbar_tab, 4, appbar_tabs, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ui, &appbar_tab, 4, appbar_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     /* Scroll state for collapsible variants */

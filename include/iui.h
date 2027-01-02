@@ -217,17 +217,10 @@ typedef struct {
                       */
 } iui_textfield_options;
 
-/* TextField result for multiple simultaneous states */
-typedef struct {
-    bool value_changed;         /* text was modified this frame */
-    bool submitted;             /* Enter key was pressed */
-    bool leading_icon_clicked;  /* leading icon was clicked */
-    bool trailing_icon_clicked; /* trailing icon was clicked */
-} iui_textfield_result;
-
 /* Result of a value widget: a slider, range slider, checkbox, radio button,
- * switch or segmented control. Every member is false on a frame the widget was
- * not used, and always false for a disabled widget.
+ * switch, segmented control, tabs, text field, dropdown or chip. Every member
+ * is false on a frame the widget was not used, and always false for a disabled
+ * widget. Each widget says when its three members fire.
  */
 typedef struct {
     /* The value differs from the one passed in. Reported on each frame it
@@ -268,6 +261,11 @@ typedef struct {
     int last_click_count;  /* 1=single, 2=double, 3=triple click detection */
     size_t last_click_pos; /* cursor position of last click (word anchor) */
     bool is_dragging;      /* true when mouse drag selection is active */
+
+    /* Set by iui_textfield() on every call: an icon of the field was clicked
+     * this frame. They are read, never written, by the caller.
+     */
+    bool leading_icon_clicked, trailing_icon_clicked;
 } iui_edit_state;
 
 /* MD3 Slider options for enhanced slider configuration
@@ -2387,10 +2385,7 @@ bool iui_top_app_bar_action(iui_context *ctx, const char *icon);
  * Usage:
  *   static int selected_tab = 0;
  *   const char *labels[] = {"Home", "Search", "Settings"};
- *   int new_selection =
- *       iui_tabs(ctx, selected_tab, 3, labels, NULL, IUI_TAB_PRIMARY);
- *   if (new_selection != selected_tab) {
- *       selected_tab = new_selection;
+ *   if (iui_tabs(ctx, &selected_tab, 3, labels, NULL, IUI_TAB_PRIMARY).changed) {
  *       // Handle tab change
  *   }
  *
@@ -2403,21 +2398,29 @@ typedef enum iui_tab_style {
 } iui_tab_style_t;
 
 /* Tabs
- * @selected: currently selected tab index
+ * @selected: the selected tab index, read and written back when another tab is
+ *            chosen; an index outside the tabs is brought onto them and
+ *            reported as changed alone (not committed)
  * @count: number of tabs
  * @labels: @count tab labels
  * @icons: optional @count icon names (see iui_draw_icon) shown above the
  *            labels, or NULL for text only
  * @style: primary or secondary tabs
  *
- * Returns the newly selected tab index (may be same as input if no change)
+ * Returns an iui_value_result:
+ * - activated: a tab was pressed, the selected one included;
+ * - changed and committed, together: another tab was pressed, and *@selected
+ *   now holds it. The indicator then slides over the next frames, which reports
+ *   nothing more.
+ * Nothing is drawn or reported for a NULL @selected or @labels, or a @count of
+ * zero or less.
  */
-int iui_tabs(iui_context *ctx,
-             int selected,
-             int count,
-             const char *const *labels,
-             const char *const *icons,
-             iui_tab_style_t style);
+iui_value_result iui_tabs(iui_context *ctx,
+                          int *selected,
+                          int count,
+                          const char *const *labels,
+                          const char *const *icons,
+                          iui_tab_style_t style);
 
 /* MD3 type scale roles for iui_text_styled() */
 typedef enum iui_text_style {
@@ -2476,17 +2479,29 @@ void iui_text_styled(iui_context *ctx,
  *       .leading_icon = IUI_TEXTFIELD_ICON_SEARCH,
  *       .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR,
  *   };
- *   iui_textfield_result res =
+ *   iui_value_result res =
  *       iui_textfield(ctx, buffer, sizeof(buffer), &edit, &opts);
- *   if (res.trailing_icon_clicked) buffer[0] = '\0';  // clear on X click
+ *   if (edit.trailing_icon_clicked) buffer[0] = '\0';  // clear on X click
+ *   if (res.committed) submit(buffer);                  // Enter
  *
- * Returns value_changed, submitted (Enter) and icon click states.
+ * Returns an iui_value_result, which keeps editing and submitting apart:
+ * - changed: the text was edited this frame (typing or deleting); moving the
+ *   caret or selecting does not change it, and neither does typing a character
+ *   over a selection that holds that character;
+ * - committed: Enter was pressed in the field while it was being edited, with
+ *   or without a change; a field that is read-only or disabled never commits;
+ * - activated: a press landed in the field's text area (not on one of its
+ *   icons), or Enter was pressed in it while it could be edited; it is also
+ *   true on the frame of each commit.
+ * The icon clicks are not in the result: iui_textfield() sets
+ * @state->leading_icon_clicked and @state->trailing_icon_clicked on every call,
+ * true only on the frame of the click. A disabled field reports nothing.
  */
-iui_textfield_result iui_textfield(iui_context *ctx,
-                                   char *buffer,
-                                   size_t size,
-                                   iui_edit_state *state,
-                                   const iui_textfield_options *options);
+iui_value_result iui_textfield(iui_context *ctx,
+                               char *buffer,
+                               size_t size,
+                               iui_edit_state *state,
+                               const iui_textfield_options *options);
 
 /* Switch (Toggle) with Icons
  *
@@ -3210,17 +3225,27 @@ typedef struct {
  *       .selected_index = &selected,
  *       .label = "Choose",
  *   };
- *   if (iui_dropdown(ctx, &opts))
+ *   if (iui_dropdown(ctx, &opts).changed)
  *       printf("Selected: %s\n", options[selected]);
  */
 
 /* Exposed dropdown menu
  *
- * Returns true if selection changed this frame. An open menu takes its height
- * in the layout, so the widgets after the dropdown move down while it is open
- * and none is drawn over it.
+ * The selection is the int behind options->selected_index, which the widget
+ * reads and writes; it is left alone unless another option is picked, and an
+ * index outside the options is brought onto them and reported as changed alone
+ * (not committed, and not at all while the dropdown is disabled).
+ *
+ * Returns an iui_value_result:
+ * - activated: the field was pressed (opening or closing the menu), or an
+ *   option was picked, the chosen one again included;
+ * - changed and committed, together: another option was picked. The menu
+ *   closes on a pick, so a choice is a change in one step.
+ * An open menu takes its height in the layout, so the widgets after the
+ * dropdown move down while it is open and none is drawn over it.
  */
-bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
+iui_value_result iui_dropdown(iui_context *ctx,
+                              const iui_dropdown_options *options);
 
 /* MD3 Date Picker Component
  *
@@ -3340,7 +3365,7 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
  *   iui_search_bar_options opts = {.placeholder = "Search..."};
  *   if (iui_search_bar(ui, search_text, sizeof(search_text), &search_cursor,
  *                      &opts)
- *           .submitted) {
+ *           .committed) {
  *       // User pressed Enter
  *       handle_search(search_text);
  *   }
@@ -3348,20 +3373,12 @@ bool iui_dropdown(iui_context *ctx, const iui_dropdown_options *options);
  * Note: Search bars participate in layout (occupy full layout width).
  */
 
-/* Search Bar result structure */
-typedef struct {
-    bool value_changed;    /* text was modified this frame */
-    bool submitted;        /* Enter key was pressed */
-    bool cleared;          /* default clear icon was clicked (buffer emptied) */
-    bool trailing_clicked; /* custom trailing_icon was clicked (text kept) */
-} iui_search_bar_result;
-
 /* Search Bar options (all optional) */
 typedef struct {
     const char *placeholder;  /* text shown when the buffer is empty */
     const char *leading_icon; /* NULL = "search" */
     /* NULL = clear icon, shown only with text. A custom icon (e.g. "mic") is
-     * always shown and reports trailing_clicked instead of clearing.
+     * always shown and reports activated instead of clearing.
      */
     const char *trailing_icon;
 } iui_search_bar_options;
@@ -3373,14 +3390,21 @@ typedef struct {
  * @cursor: pointer to cursor position (updated by the widget)
  * @options: placeholder and icons (NULL = defaults, no placeholder)
  *
- * Returns result struct with value_changed, submitted, cleared and
- * trailing_clicked states
+ * Returns an iui_value_result:
+ * - changed: the text was edited this frame, or the clear icon emptied it;
+ * - committed: Enter was pressed while the bar had focus (a submit);
+ * - activated: Enter was pressed while the bar had focus, or the trailing icon
+ *   was clicked. A click on the clear icon reports changed and activated (the
+ *   buffer is emptied; it is not a submit), and one on a custom @trailing_icon
+ *   activated alone (the text is kept). A press on the bar itself only focuses
+ *   it and reports nothing. The icon click takes the frame: keys are not
+ *   applied on it.
  */
-iui_search_bar_result iui_search_bar(iui_context *ctx,
-                                     char *buffer,
-                                     size_t size,
-                                     size_t *cursor,
-                                     const iui_search_bar_options *options);
+iui_value_result iui_search_bar(iui_context *ctx,
+                                char *buffer,
+                                size_t size,
+                                size_t *cursor,
+                                const iui_search_bar_options *options);
 
 /* MD3 Chip Component
  *
@@ -3411,12 +3435,12 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
  *
  * Usage:
  *   // Assist chip with icon
- *   if (iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, "add", NULL))
+ *   if (iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, "add", NULL).activated)
  *       handle_add_event();
  *
  *   // Filter chip (toggleable)
  *   static bool filter_active = false;
- *   if (iui_chip(ctx, "Active", IUI_CHIP_FILTER, NULL, &filter_active))
+ *   if (iui_chip(ctx, "Active", IUI_CHIP_FILTER, NULL, &filter_active).changed)
  *       refresh_list();
  *
  *   // Input chip (removable tag)
@@ -3425,7 +3449,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
  *   if (removed) remove_tag();
  *
  *   // Suggestion chip
- *   if (iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL))
+ *   if (iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL).activated)
  *       apply_suggestion();
  *
  * Note: Chips participate in layout and advance the cursor. For horizontal chip
@@ -3448,14 +3472,23 @@ typedef enum iui_chip_type {
  *         input chip's removed flag, set to whether the remove icon was
  *         clicked this frame. Ignored by assist and suggestion chips.
  *
- * Returns true if the chip body (not an input chip's remove icon) was clicked
- * this frame
+ * Returns an iui_value_result:
+ * - activated: the chip's body was clicked this frame; the remove icon of an
+ *   input chip is not the body;
+ * - changed and committed, together: a filter chip's @value was toggled by the
+ *   click, or an input chip's remove icon was clicked (@value, if given, is
+ *   then true, and activated is false).
+ *   An assist or suggestion chip, or a filter chip without a @value, has no
+ *   value to change and reports only activated, as does a click on an input
+ *   chip's body.
+ * The input chip's @value is output only: it is set to false on each call and
+ * to true on the frame of a remove click.
  */
-bool iui_chip(iui_context *ctx,
-              const char *label,
-              iui_chip_type_t type,
-              const char *icon,
-              bool *value);
+iui_value_result iui_chip(iui_context *ctx,
+                          const char *label,
+                          iui_chip_type_t type,
+                          const char *icon,
+                          bool *value);
 
 /* WCAG Accessibility - Color Contrast Utilities
  *

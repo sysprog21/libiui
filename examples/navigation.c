@@ -11,7 +11,7 @@ static void navigation_draw(const demo_env_t *env)
 
     static int nav_tab = 0;
     static const char *nav_tabs[] = {"Rail", "Bar", "Drawer", "Toolbar"};
-    nav_tab = iui_tabs(ui, nav_tab, 4, nav_tabs, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ui, &nav_tab, 4, nav_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     if (nav_tab == 0) {

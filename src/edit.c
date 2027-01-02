@@ -53,19 +53,24 @@ static bool edit_delete_selection(char *buffer,
     return true;
 }
 
-/* Replace a span whose endpoints are UTF-8 boundaries. */
+/* Replace a span whose endpoints are UTF-8 boundaries. @same is set when the
+ * span already held the inserted character, so the text is the same as before;
+ * it is written only when the insert succeeds.
+ */
 static size_t edit_insert(char *buffer,
                           size_t size,
                           size_t len,
                           size_t start,
                           size_t end,
-                          uint32_t codepoint)
+                          uint32_t codepoint,
+                          bool *same)
 {
     char encoded[4];
     size_t count = iui_utf8_encode(codepoint, encoded);
     if (count >= size - (len - (end - start)))
         return 0;
 
+    *same = count == end - start && !memcmp(buffer + start, encoded, count);
     memmove(buffer + start + count, buffer + end, len - end + 1);
     memcpy(buffer + start, encoded, count);
     return count;
@@ -198,13 +203,15 @@ bool iui_edit_process(iui_context *ctx,
         size_t start = state->selection_start, end = state->selection_end;
         if (start == end)
             start = end = state->cursor;
+        bool same = false;
         size_t inserted =
-            edit_insert(buffer, size, len, start, end, ctx->char_input);
+            edit_insert(buffer, size, len, start, end, ctx->char_input, &same);
         if (inserted > 0) {
             len = len - (end - start) + inserted;
             state->cursor = start + inserted;
             edit_collapse(state);
-            modified = true;
+            /* Typing the selected character over itself edits nothing */
+            modified = !same;
         }
     }
 

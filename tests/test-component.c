@@ -899,15 +899,18 @@ static void test_tab_functions(void)
     const char *icons[] = {"home", "search", "settings"};
 
     /* Test primary tabs */
-    int selected = iui_tabs(ctx, 0, 3, labels, NULL, IUI_TAB_PRIMARY);
+    int selected = 0;
+    iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_PRIMARY);
     ASSERT_EQ(selected, 0);
 
     /* Test tabs with icons */
-    selected = iui_tabs(ctx, 0, 3, labels, icons, IUI_TAB_PRIMARY);
+    selected = 0;
+    iui_tabs(ctx, &selected, 3, labels, icons, IUI_TAB_PRIMARY);
     ASSERT_EQ(selected, 0);
 
     /* Test secondary tabs */
-    selected = iui_tabs(ctx, 0, 3, labels, NULL, IUI_TAB_SECONDARY);
+    selected = 0;
+    iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_SECONDARY);
     ASSERT_EQ(selected, 0);
 
     iui_end_window(ctx);
@@ -931,21 +934,21 @@ static void test_search_bar_functions(void)
     size_t cursor = 0;
 
     /* Test basic search bar */
-    bool submitted =
+    bool committed =
         iui_search_bar(ctx, search_buffer, sizeof(search_buffer), &cursor,
                        &(iui_search_bar_options) {.placeholder = "Search..."})
-            .submitted;
-    ASSERT_FALSE(submitted);
+            .committed;
+    ASSERT_FALSE(committed);
 
     /* Test extended search bar */
-    iui_search_bar_result result =
+    iui_value_result result =
         iui_search_bar(ctx, search_buffer, sizeof(search_buffer), &cursor,
                        &(iui_search_bar_options) {.placeholder = "Search",
                                                   .leading_icon = "search",
                                                   .trailing_icon = "clear"});
-    ASSERT_FALSE(result.value_changed);
-    ASSERT_FALSE(result.submitted);
-    ASSERT_FALSE(result.cleared);
+    ASSERT_FALSE(result.changed);
+    ASSERT_FALSE(result.committed);
+    ASSERT_FALSE(result.activated);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -977,12 +980,11 @@ static void test_search_bar_clear_blocked_by_modal(void)
     iui_rect_t bar = iui_get_layout_rect(ctx);
     test_mouse_pos(ctx, bar.x + bar.width - 28.f, bar.y + 28.f);
     test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_search_bar_result r =
-        iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
+    iui_value_result r = iui_search_bar(ctx, text, sizeof(text), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    ASSERT_FALSE(r.cleared);
+    ASSERT_FALSE(r.changed || r.committed || r.activated);
     ASSERT_STR_EQ(text, "query");
 
     iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
@@ -993,13 +995,13 @@ static void test_search_bar_clear_blocked_by_modal(void)
 /* One frame with a search bar under an optional user modal drawn before it,
  * typing @ch. Reports whether the bar left the character for others.
  */
-static iui_search_bar_result search_bar_type_frame(iui_context *ctx,
-                                                   char *text,
-                                                   size_t size,
-                                                   size_t *cursor,
-                                                   bool modal,
-                                                   int ch,
-                                                   bool *char_left)
+static iui_value_result search_bar_type_frame(iui_context *ctx,
+                                              char *text,
+                                              size_t size,
+                                              size_t *cursor,
+                                              bool modal,
+                                              int ch,
+                                              bool *char_left)
 {
     iui_begin_frame(ctx, 1.0f / 60.0f);
     if (modal) {
@@ -1010,7 +1012,7 @@ static iui_search_bar_result search_bar_type_frame(iui_context *ctx,
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     if (ch)
         test_char(ctx, ch);
-    iui_search_bar_result r = iui_search_bar(ctx, text, size, cursor, NULL);
+    iui_value_result r = iui_search_bar(ctx, text, size, cursor, NULL);
     *char_left = ctx->char_input == ch;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1038,18 +1040,18 @@ static void test_search_keyboard_blocked_by_modal(void)
 
     /* A modal opens programmatically: typing reaches the modal, not the bar */
     for (int i = 0; i < 2; i++) {
-        iui_search_bar_result r = search_bar_type_frame(
-            ctx, text, sizeof(text), &cursor, true, 'x', &left);
-        ASSERT_FALSE(r.value_changed);
+        iui_value_result r = search_bar_type_frame(ctx, text, sizeof(text),
+                                                   &cursor, true, 'x', &left);
+        ASSERT_FALSE(r.changed);
         ASSERT_TRUE(left);
         ASSERT_STR_EQ(text, "query");
     }
 
     /* Once it closes, the bar still has focus and edits again */
     iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
-    iui_search_bar_result r = search_bar_type_frame(ctx, text, sizeof(text),
-                                                    &cursor, false, 'y', &left);
-    ASSERT_TRUE(r.value_changed);
+    iui_value_result r = search_bar_type_frame(ctx, text, sizeof(text), &cursor,
+                                               false, 'y', &left);
+    ASSERT_TRUE(r.changed);
     ASSERT_STR_EQ(text, "queryy");
 
     /* A search view under a user modal opened after it stays untouched */
@@ -1107,12 +1109,12 @@ static void test_search_bar_unterminated_buffer(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     float y = ctx->layout.y;
-    iui_search_bar_result r = iui_search_bar(ctx, storage, 4, &cursor, NULL);
+    iui_value_result r = iui_search_bar(ctx, storage, 4, &cursor, NULL);
     bool advanced = ctx->layout.y != y;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    ASSERT_FALSE(r.value_changed);
+    ASSERT_FALSE(r.changed);
     ASSERT_FALSE(advanced);
     ASSERT_NULL(test_find_logged_text("abcdX"));
     ASSERT_EQ(storage[4], 'X');
@@ -1441,7 +1443,7 @@ static int narrow_tabs_frame(iui_context *ctx, int selected, iui_rect_t *rect)
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
     if (rect)
         *rect = iui_get_layout_rect(ctx);
-    selected = iui_tabs(ctx, selected, 5, labels, NULL, IUI_TAB_PRIMARY);
+    iui_tabs(ctx, &selected, 5, labels, NULL, IUI_TAB_PRIMARY);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return selected;
@@ -1491,7 +1493,7 @@ static void test_tabs_with_icons_click(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
         row = iui_get_layout_rect(ctx);
-        selected = iui_tabs(ctx, selected, 3, labels, icons, IUI_TAB_PRIMARY);
+        iui_tabs(ctx, &selected, 3, labels, icons, IUI_TAB_PRIMARY);
         iui_end_window(ctx);
         iui_end_frame(ctx);
         if (frame == 0)
@@ -1506,17 +1508,17 @@ static void test_tabs_with_icons_click(void)
 }
 
 /* One frame with a search bar */
-static iui_search_bar_result search_frame(iui_context *ctx,
-                                          char *text,
-                                          size_t size,
-                                          size_t *cursor,
-                                          iui_rect_t *row)
+static iui_value_result search_frame(iui_context *ctx,
+                                     char *text,
+                                     size_t size,
+                                     size_t *cursor,
+                                     iui_rect_t *row)
 {
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     if (row)
         *row = iui_get_layout_rect(ctx);
-    iui_search_bar_result r = iui_search_bar(ctx, text, size, cursor, NULL);
+    iui_value_result r = iui_search_bar(ctx, text, size, cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return r;
@@ -1537,19 +1539,20 @@ static void test_search_bar_type_submit_clear(void)
     /* Unfocused: typing goes nowhere */
     search_frame(ctx, text, sizeof(text), &cursor, &bar);
     test_char(ctx, 'x');
-    iui_search_bar_result r =
-        search_frame(ctx, text, sizeof(text), &cursor, NULL);
-    ASSERT_FALSE(r.value_changed);
+    iui_value_result r = search_frame(ctx, text, sizeof(text), &cursor, NULL);
+    ASSERT_FALSE(r.changed);
     ASSERT_STR_EQ(text, "");
 
     /* Click the middle of the bar to focus it, then type */
     press_at(ctx, bar.x + bar.width * 0.5f,
              bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
-    search_frame(ctx, text, sizeof(text), &cursor, NULL);
+    r = search_frame(ctx, text, sizeof(text), &cursor, NULL);
+    /* A press on the bar only focuses it */
+    ASSERT_FALSE(r.changed || r.committed || r.activated);
     release_away(ctx);
     test_char(ctx, 'h');
     r = search_frame(ctx, text, sizeof(text), &cursor, NULL);
-    ASSERT_TRUE(r.value_changed);
+    ASSERT_TRUE(r.changed);
     test_char(ctx, 'i');
     search_frame(ctx, text, sizeof(text), &cursor, NULL);
     ASSERT_STR_EQ(text, "hi");
@@ -1558,8 +1561,8 @@ static void test_search_bar_type_submit_clear(void)
     /* Enter submits without changing the text */
     test_key(ctx, IUI_KEY_ENTER);
     r = search_frame(ctx, text, sizeof(text), &cursor, NULL);
-    ASSERT_TRUE(r.submitted);
-    ASSERT_FALSE(r.cleared);
+    ASSERT_TRUE(r.committed && r.activated);
+    ASSERT_FALSE(r.changed);
     ASSERT_STR_EQ(text, "hi");
 
     /* The clear icon at the trailing edge empties the buffer */
@@ -1569,7 +1572,8 @@ static void test_search_bar_type_submit_clear(void)
              bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
     r = search_frame(ctx, text, sizeof(text), &cursor, NULL);
     release_away(ctx);
-    ASSERT_TRUE(r.cleared);
+    ASSERT_TRUE(r.changed && r.activated);
+    ASSERT_FALSE(r.committed);
     ASSERT_STR_EQ(text, "");
     ASSERT_EQ(cursor, 0);
 
@@ -1729,7 +1733,8 @@ static test_box_entry tab_indicator(iui_context *ctx,
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
     *tab_w = ctx->layout.width / 3.f;
-    iui_tabs(ctx, 1, 3, labels, NULL, style);
+    int tab_sel = 1;
+    iui_tabs(ctx, &tab_sel, 3, labels, NULL, style);
     iui_end_window(ctx);
     iui_end_frame(ctx);
     for (int i = 0; i < g_box_log_count; i++) {
@@ -2537,14 +2542,163 @@ static void test_textfield_icon_clicks(void)
         test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-        iui_textfield_result r =
-            iui_textfield(ctx, text, sizeof(text), &edit, &opts);
+        iui_textfield(ctx, text, sizeof(text), &edit, &opts);
         iui_end_window(ctx);
         iui_end_frame(ctx);
         test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-        ASSERT_EQ(r.leading_icon_clicked, i == 0);
-        ASSERT_EQ(r.trailing_icon_clicked, i == 1);
+        ASSERT_EQ(edit.leading_icon_clicked, i == 0);
+        ASSERT_EQ(edit.trailing_icon_clicked, i == 1);
     }
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a text field in a 400px window; @rect gets the field */
+static iui_value_result value_field_frame(iui_context *ctx,
+                                          char *text,
+                                          size_t size,
+                                          iui_edit_state *edit,
+                                          const iui_textfield_options *opts,
+                                          iui_rect_t *rect)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    if (rect)
+        *rect = iui_get_layout_rect(ctx);
+    iui_value_result r = iui_textfield(ctx, text, size, edit, opts);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* A text field reports a press into it as activated, an edit as changed and
+ * Enter as committed (and activated); an icon press, a disabled or read-only
+ * field commit nothing
+ */
+static void test_textfield_value_result(void)
+{
+    TEST(textfield_value_result);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    char text[16] = "abc";
+    iui_edit_state edit = {0};
+    iui_textfield_options opts = {.trailing_icon = IUI_TEXTFIELD_ICON_CLEAR};
+    iui_rect_t field;
+    iui_value_result r =
+        value_field_frame(ctx, text, sizeof(text), &edit, &opts, &field);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+
+    /* A press on the trailing icon is an icon click, not an activation */
+    press_at(ctx, field.x + field.width - 10.f, field.y + 28.f);
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_TRUE(edit.trailing_icon_clicked);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+    release_away(ctx);
+    value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_FALSE(edit.trailing_icon_clicked);
+
+    /* A press in the text gives the field focus and activates it */
+    press_at(ctx, field.x + field.width * 0.5f, field.y + 28.f);
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_TRUE(r.activated);
+    ASSERT_FALSE(r.changed || r.committed);
+    release_away(ctx);
+    value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+
+    /* A typed character changes the text and nothing else */
+    test_char(ctx, 'd');
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_TRUE(r.changed);
+    ASSERT_FALSE(r.activated || r.committed);
+    ASSERT_STR_EQ(text, "abcd");
+
+    /* Enter commits without a change */
+    test_key(ctx, IUI_KEY_ENTER);
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_TRUE(r.committed && r.activated);
+    ASSERT_FALSE(r.changed);
+
+    /* A read-only field activates on a press but never commits or changes */
+    opts.read_only = true;
+    test_key(ctx, IUI_KEY_ENTER);
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_FALSE(r.committed || r.changed);
+
+    /* A disabled field reports nothing, whatever is pressed */
+    opts.read_only = false;
+    opts.disabled = true;
+    press_at(ctx, field.x + field.width * 0.5f, field.y + 28.f);
+    test_key(ctx, IUI_KEY_ENTER);
+    r = value_field_frame(ctx, text, sizeof(text), &edit, &opts, NULL);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+
+    free(buffer);
+    PASS();
+}
+
+/* Tabs: a press on another tab chooses it (activated, changed, committed
+ * together); a press on the chosen one only activates; an index outside the
+ * tabs is brought onto them and reported as changed
+ */
+static void test_tabs_value_result(void)
+{
+    TEST(tabs_value_result);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    static const char *labels[] = {"One", "Two", "Three"};
+    int selected = 0;
+    iui_rect_t row;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    row = iui_get_layout_rect(ctx);
+    iui_value_result r =
+        iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_PRIMARY);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+
+    float tab_w = row.width / 3.f, y = row.y + IUI_TAB_HEIGHT * 0.5f;
+    for (int pass = 0; pass < 2; pass++) {
+        press_at(ctx, row.x + tab_w * 1.5f, y);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        r = iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_PRIMARY);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        ASSERT_EQ(selected, 1);
+        ASSERT_TRUE(r.activated);
+        ASSERT_EQ(r.changed, pass == 0);
+        ASSERT_EQ(r.committed, pass == 0);
+        release_away(ctx);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+        iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_PRIMARY);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+
+    selected = 7;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    r = iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_PRIMARY);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(selected, 2);
+    ASSERT_TRUE(r.changed);
+    ASSERT_FALSE(r.activated || r.committed);
+
+    /* Without a selection to write to, nothing is drawn or reported */
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    r = iui_tabs(ctx, NULL, 3, labels, NULL, IUI_TAB_PRIMARY);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
 
     free(buffer);
     PASS();
@@ -2917,6 +3071,8 @@ void run_new_component_tests(void)
     test_list_divider();
     test_textfield_style_containers();
     test_textfield_icon_clicks();
+    test_textfield_value_result();
+    test_tabs_value_result();
     test_progress_determinate_fill();
     test_divider_full_width_and_inset();
     test_checkbox_and_radio_states();
