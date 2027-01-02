@@ -8,7 +8,8 @@
 Prints b / a for every numeric metric the two files share, so a value below 1
 means b is smaller. Whether that is better depends on the metric: time is
 better smaller, and so are callbacks and pixels written. Checksums are
-compared for equality, and the exit status is 1 when any differ. Timing is
+compared for equality, and the exit status is 1 when any differ or when b
+lacks one the baseline has. Timing is
 noisy: pin both runs alike and repeat them before drawing a conclusion.
 
 The instruction counts (raster_instr, real_instr) are gated: b is slower when
@@ -103,13 +104,12 @@ def main():
             if line not in cb and not line.startswith(("peak_rss", "timer")):
                 print(f"config only in {label}: {line}")
 
-    keys = [
-        k
-        for k in rows_a
-        if k in rows_b
-        and (not args.metric or args.metric in k[2])
-        and (not args.scene or args.scene == k[0])
-    ]
+    def selected(k):
+        return (not args.metric or args.metric in k[2]) and (
+            not args.scene or args.scene == k[0]
+        )
+
+    keys = [k for k in rows_a if k in rows_b and selected(k)]
     if not keys:
         sys.exit("no metric in common")
 
@@ -148,10 +148,18 @@ def main():
         missing = sum(1 for k in rows if k not in other)
         if missing:
             print(f"{missing} metric(s) only in {label} not compared", file=sys.stderr)
-    lost = [k for k in rows_a if k[2] in EXACT and k not in rows_b]
+    # Only the rows the filters select: a checksum or an instruction count the
+    # baseline has and b lacks was not compared, which must not pass
+    lost = [k for k in rows_a if k[2] in EXACT and k not in rows_b and selected(k)]
     if lost:
         print(f"{len(lost)} instruction count(s) missing from b", file=sys.stderr)
         regressions += len(lost)
+    nosum = [
+        k for k in rows_a if k[2] == "checksum" and k not in rows_b and selected(k)
+    ]
+    if nosum:
+        print(f"{len(nosum)} checksum(s) missing from b", file=sys.stderr)
+        differing += len(nosum)
     if differing:
         print(f"{differing} checksum(s) differ", file=sys.stderr)
     if regressions:

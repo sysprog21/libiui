@@ -107,6 +107,22 @@ class NoiseGate(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("missing from b", err)
 
+    def test_checksum_missing_from_b_fails(self):
+        a = csv(real_median_ns=1000)
+        b = a.replace("form,steady,checksum,0badc0de\n", "")
+        status, _, err = run(a, b)
+        self.assertEqual(status, 1)
+        self.assertIn("checksum(s) missing from b", err)
+
+    def test_filters_limit_the_missing_rows(self):
+        a = csv(real_median_ns=1000, raster_instr=5)
+        b = csv(real_median_ns=1000).replace("form,steady,checksum,0badc0de\n", "")
+        self.assertEqual(run(a, b, None, "--metric", "real_median")[0], 0)
+        self.assertEqual(
+            run(a, b, None, "--metric", "real_median", "--scene", "form")[0], 0
+        )
+        self.assertEqual(run(a, b, None, "--metric", "instr")[0], 1)
+
     def test_nan_floor_is_refused(self):
         a = csv(real_median_ns=1000)
         self.assertEqual(run(a, a, a, "--floor", "nan")[0], 2)
