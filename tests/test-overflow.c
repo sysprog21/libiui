@@ -1155,6 +1155,45 @@ static void test_search_query_limit_is_not_an_error(void)
     PASS();
 }
 
+/* A search view body that leaves a clip open, or pops the view's own, is
+ * reported, and the clip stack is the caller's again once the view ends
+ */
+static void test_search_view_end_reports_leaked_clips(void)
+{
+    TEST(search_view_end_reports_leaked_clips);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    static iui_search_view_state search;
+    iui_overlay_opts_t opts = {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                               .state = &search,
+                               .screen_w = 800.f,
+                               .screen_h = 600.f};
+    iui_overlay_open(ctx, &opts);
+
+    for (int leak = 0; leak < 3; leak++) {
+        iui_begin_frame(ctx, 1.0f / 60.0f);
+        ASSERT_TRUE(iui_overlay_begin(ctx, &opts));
+        ASSERT_STATUS_OK(ctx);
+        if (leak == 1)
+            ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {10, 10, 50, 50}));
+        else if (leak == 2)
+            iui_pop_clip(ctx);
+        iui_overlay_end(ctx, &opts);
+        if (leak == 0) {
+            ASSERT_STATUS_OK(ctx);
+        } else {
+            ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+        }
+        ASSERT_EQ(ctx->clip.depth, 0);
+        iui_end_frame(ctx);
+        if (leak == 0)
+            ASSERT_STATUS_OK(ctx);
+    }
+    free(buffer);
+    PASS();
+}
+
 /* Caller errors: a status and no effect, in debug and release alike */
 static void test_misuse_scroll_and_grid(void)
 {
@@ -1369,6 +1408,7 @@ void run_overflow_tests(void)
     test_text_cache_eviction_is_not_an_error();
 #endif
     test_search_query_limit_is_not_an_error();
+    test_search_view_end_reports_leaked_clips();
     test_misuse_scroll_and_grid();
     test_misuse_nested_grid_and_table();
     test_misuse_unbalanced_at_window_and_frame_end();

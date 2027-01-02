@@ -176,6 +176,20 @@ $(check-preset-targets): check-preset-%:
 	+@sh scripts/check-preset.sh $*
 endif
 
+# Optional: blended spans against pixman (libpixman-1-dev), not part of check
+PIXMAN_CFLAGS := $(shell $(PKG_CONFIG) --cflags pixman-1 2>/dev/null)
+PIXMAN_LIBS := $(shell $(PKG_CONFIG) --libs pixman-1 2>/dev/null)
+
+ifeq ($(PIXMAN_LIBS),)
+check-diff-pixman:
+	@echo "check-diff-pixman: needs libpixman-1-dev" >&2; exit 1
+else
+$(eval $(call build-tree,$(T),pixman,$(T)/diff-pixman,tests/diff-pixman.c,$(PROFILE_CFLAGS.$(PROFILE)) $(PIXMAN_CFLAGS),include ports,$(PIXMAN_LIBS),,$(CONFIG_HEADER)))
+
+check-diff-pixman: $(T)/diff-pixman
+	@$(T)/diff-pixman
+endif
+
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs check-md3 \
        check-modules check-claim check-syms check-help check-cc-stamp check-parity \
@@ -187,4 +201,4 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
         check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue \
-        size-cost check-presets $(check-preset-targets)
+        size-cost check-presets $(check-preset-targets) check-diff-pixman

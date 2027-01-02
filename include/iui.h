@@ -479,6 +479,7 @@ typedef struct {
     bool open;                         /* true when search view is visible */
     float suggestion_y; /* next suggestion y position (internal) */
     float width;        /* view (screen) width (internal) */
+    int clip_depth;     /* clip depth at the end of begin (internal) */
 } iui_search_view_state;
 
 /* Dropdown menu options for configuration */
@@ -964,7 +965,7 @@ typedef enum iui_status_detail {
     IUI_DETAIL_SCROLL_WIDTH,      /* scroll view_w wider than the layout */
     IUI_DETAIL_GRID_WIDTH,        /* grid wider than the window */
     IUI_DETAIL_UNBALANCED_SCROLL, /* window ended inside a scroll region */
-    IUI_DETAIL_UNBALANCED_CLIP,  /* clip pushes and pops differ at window end */
+    IUI_DETAIL_UNBALANCED_CLIP, /* clip pushes and pops differ at a scope end */
     IUI_DETAIL_UNBALANCED_LAYER, /* input layer leaked at window/frame end */
     /* IUI_ERR_CAPACITY, added after the values above were assigned */
     IUI_DETAIL_COMMAND_BUFFER, /* renderer dropped a command (ext) */

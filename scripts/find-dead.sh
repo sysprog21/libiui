@@ -88,7 +88,8 @@ cat $other_files >"$tmp/other"
 cc=${CC:-cc}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 # shellcheck disable=SC2016
-find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c | sort |
+# diff-pixman.c needs pixman's headers, which CI does not install
+find src tests examples ports/headless.c -name '*.c' ! -name replay-wasm.c ! -name diff-pixman.c | sort |
 	xargs -P "$jobs" -I{} sh -c '
     if ! out=$("$1" -std=c99 -c -o /dev/null -Wunused-function \
         -Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION \

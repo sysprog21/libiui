@@ -354,6 +354,7 @@ bool ov_search_begin(iui_context *ctx,
     /* Suggestions span the view below the header */
     search->suggestion_y = header_h;
     search->width = screen_width;
+    search->clip_depth = ctx->clip.depth;
 
     return true;
 }
@@ -407,9 +408,22 @@ void ov_search_end(iui_context *ctx, iui_search_view_state *search)
     if (!ctx || !search)
         return;
 
+    /* Clips the body left open go first: popping once would drop one of them
+     * and keep the view's own, which would then clip the rest of the frame. A
+     * body that popped more than it pushed has already taken the view's clip. A
+     * view that never began has no depth of its own to restore.
+     */
+    int depth = search->clip_depth;
+    search->clip_depth = 0;
+    if (depth > 0 && ctx->clip.depth != depth)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    if (depth > 0 && ctx->clip.depth > depth)
+        ctx->clip.depth = depth;
+
     /* Drop the screen clip, then end modal content, releasing it if a
      * suggestion handler closed the view during this frame
      */
-    iui_pop_clip(ctx);
+    if (depth == 0 || ctx->clip.depth == depth)
+        iui_pop_clip(ctx);
     iui_overlay_modal_end(ctx, search, search->open);
 }

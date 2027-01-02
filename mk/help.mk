@@ -14,7 +14,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-wasm-browser check-wasm wasm-replay \
               wasm-browser check-claim check-syms check-mcu size size-cost mcu-replay check-host check-gen \
-              check-help check-cc-stamp check-comments check-presets \
+              check-help check-cc-stamp check-comments check-presets check-diff-pixman \
               config defconfig oldconfig savedefconfig gen-md3 indent install-hooks uninstall-hooks \
               fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
@@ -53,6 +53,7 @@ HELP.check-host := Build and run the core-only engine host, and compare its fram
 HELP.mcu-replay := Build the Cortex-M4 replay firmware that check-parity runs in QEMU (needs arm-none-eabi-gcc)
 HELP.size := Report flash and RAM of the Cortex-M4 images against tests/size-budget.txt
 HELP.size-cost := Measure the flash and RAM cost of each module and feature into tests/size-cost.txt (arm-none-eabi or host)
+HELP.check-diff-pixman := Compare blended spans with pixman and report the largest channel difference (optional, needs libpixman-1-dev)
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
 HELP.check-cc-stamp := Check a build tree is rebuilt when the compiler changes
