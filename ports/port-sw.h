@@ -1392,6 +1392,14 @@ static inline int iui_angle_in_arc_norm(float angle, float start, float end)
 #define IUI_RASTER_ARC_FULL_EPS 1e-4f
 #endif
 
+/* Radians: the least sweep drawn as a full ring, whatever the allowance for
+ * large angles: that allowance grows with the angle, and would reach a full
+ * turn around 2.6e7 rad, where a short arc would read as a ring.
+ */
+#ifndef IUI_RASTER_ARC_FULL_MIN
+#define IUI_RASTER_ARC_FULL_MIN 6.f
+#endif
+
 /* Draw arc using SDF for perfect AA. Combines radial distance check with
  * angular bounds check.
  */
@@ -1412,9 +1420,10 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
      * sweep short by under IUI_RASTER_ARC_FULL_EPS counts too: "start + 2*PI"
      * rounds in float and must not leave a sliver-wide gap.
      */
-    if (end_angle - start_angle >= (float) IUI_PORT_PI * 2.0f -
-                                       IUI_RASTER_ARC_FULL_EPS -
-                                       fabsf(end_angle) * 2.4e-7f) {
+    float sweep = end_angle - start_angle;
+    if (sweep >= IUI_RASTER_ARC_FULL_MIN &&
+        sweep >= (float) IUI_PORT_PI * 2.0f - IUI_RASTER_ARC_FULL_EPS -
+                     fabsf(end_angle) * 2.4e-7f) {
         iui_raster_circle_stroke(r, cx, cy, radius, width, color);
         return;
     }

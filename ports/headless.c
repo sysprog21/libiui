@@ -596,7 +596,7 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint)
 }
 
 /* Returns NULL if framebuffer not enabled */
-const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx)
+const void *iui_headless_get_framebuffer(iui_port_ctx *ctx)
 {
     return ctx ? ctx->framebuffer : NULL;
 }

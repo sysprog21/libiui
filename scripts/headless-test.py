@@ -2032,7 +2032,7 @@ int main(void) {
     tests_total++;
     int fb_w = 0, fb_h = 0;
     iui_headless_get_framebuffer_size(port, &fb_w, &fb_h);
-    const uint32_t *fb = iui_headless_get_framebuffer(port);
+    const void *fb = iui_headless_get_framebuffer(port);
     if (fb && fb_w == 400 && fb_h == 300) {
         printf("PASS: framebuffer_api (%dx%d)\\n", fb_w, fb_h);
         tests_passed++;

@@ -451,6 +451,29 @@ static void test_shm_pointer_bounded(void)
 }
 #endif /* !_WIN32 */
 
+/* A short arc at a huge angle is not a ring: the full-turn tolerance stays
+ * small however large the angles are.
+ */
+static void test_raster_arc_huge_angle(void)
+{
+    TEST(raster_arc_huge_angle);
+    static uint32_t fb[32 * 32];
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 32, 32);
+    size_t ring = 0, part = 0;
+    memset(fb, 0, sizeof(fb));
+    iui_raster_arc(&r, 16.f, 16.f, 10.f, 0.f, 6.2831855f, 3.f, 0xFF0000FF);
+    for (size_t i = 0; i < 32 * 32; i++)
+        ring += fb[i] != 0;
+    memset(fb, 0, sizeof(fb));
+    iui_raster_arc(&r, 16.f, 16.f, 10.f, 3e7f, 3e7f + 2.f, 3.f, 0xFF0000FF);
+    for (size_t i = 0; i < 32 * 32; i++)
+        part += fb[i] != 0;
+    ASSERT_TRUE(ring > 100);
+    ASSERT_TRUE(part < ring / 2);
+    PASS();
+}
+
 /* The rasterizer clips far-off or NaN shapes before converting them to pixels:
  * a box spanning the framebuffer from far outside still fills it, and a NaN one
  * draws nothing.
@@ -1388,6 +1411,7 @@ void run_port_tests(void)
     test_shm_click_after_text();
 #endif
     test_raster_far_coords();
+    test_raster_arc_huge_angle();
     test_raster_path_fill();
     test_raster_layout_checked();
     test_raster_stride_guarded();

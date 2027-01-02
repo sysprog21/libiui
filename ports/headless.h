@@ -111,13 +111,13 @@ iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx);
  */
 size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx);
 
-/* Get raw framebuffer pointer (ARGB32 format, or RGB565 uint16_t pixels, see
- * iui_headless_get_pixel_format()), rows iui_headless_get_framebuffer_stride()
- * bytes apart
+/* Get raw framebuffer pointer. Pixels are uint32_t ARGB32 or uint16_t RGB565,
+ * see iui_headless_get_pixel_format(); cast to that type. Rows are
+ * iui_headless_get_framebuffer_stride() bytes apart.
  *
  * Returns NULL if framebuffer not enabled.
  */
-const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx);
+const void *iui_headless_get_framebuffer(iui_port_ctx *ctx);
 
 /* Get framebuffer dimensions */
 void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
