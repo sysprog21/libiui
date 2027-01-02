@@ -992,6 +992,22 @@ static void test_md3_gen_progress_bar(void)
     ASSERT_EQ(md3_check_progress_bar(8, 2.f), MD3_OK);
     PASS();
 }
+static void test_md3_gen_loading_indicator(void)
+{
+    TEST(md3_gen_loading_indicator);
+    /* Exact size 48dp ±1px */
+    ASSERT_EQ(md3_check_loading_indicator(48, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_loading_indicator(49, 1.f), MD3_OK);
+    ASSERT_EQ(md3_check_loading_indicator(47, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_loading_indicator(46, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_loading_indicator(50, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_loading_indicator(96, 2.f), MD3_OK);
+    /* Indicator width 38dp */
+    ASSERT_EQ(md3_check_loading_indicator_indicator_width(38, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_loading_indicator_indicator_width(39, 1.f) & MD3_INDICATOR);
+    ASSERT_TRUE(md3_check_loading_indicator_indicator_width(37, 1.f) & MD3_INDICATOR);
+    PASS();
+}
 static void test_md3_gen_dropdown(void)
 {
     TEST(md3_gen_dropdown);
@@ -1095,6 +1111,7 @@ static void run_md3_gen_tests(void)
     test_md3_gen_badge_dot();
     test_md3_gen_badge_label();
     test_md3_gen_progress_bar();
+    test_md3_gen_loading_indicator();
     test_md3_gen_dropdown();
     test_md3_gen_side_sheet();
     test_md3_gen_carousel();

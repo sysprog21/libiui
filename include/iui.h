@@ -2318,6 +2318,22 @@ void iui_progress_circular(iui_context *ctx,
                            float size,
                            bool indeterminate);
 
+/* Loading indicator (Material 3 Expressive): a shape that turns and changes
+ * form while work of unknown length is pending, in a 48dp cell centered in the
+ * layout row. It is the short-wait indicator; use the progress indicators for a
+ * known fraction or a long wait. The form runs on the same clock as the
+ * indeterminate progress indicators and is drawn from filled circles.
+ */
+typedef struct {
+    bool contained; /* draw it on a primary container disc */
+} iui_loading_options;
+
+/* Draws the indicator and moves the layout below it. @options may be NULL for
+ * the uncontained default.
+ */
+void iui_loading_indicator(iui_context *ctx,
+                           const iui_loading_options *options);
+
 /* Snackbar Component
  *
  * Timed notification at bottom of screen with optional action button. Uses MD3

@@ -151,6 +151,10 @@ CATEGORIES = [
                 "Draw a linear progress bar, determinate or indeterminate.",
             ),
             ("iui_progress_circular", "Draw a circular progress indicator."),
+            (
+                "iui_loading_indicator",
+                "Draw a turning, morphing shape for a short wait of unknown length.",
+            ),
             ("iui_tooltip", "Show a plain tooltip for the row just drawn."),
             (
                 "iui_tooltip_rich",

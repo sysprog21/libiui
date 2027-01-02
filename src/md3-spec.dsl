@@ -358,6 +358,11 @@ COMPONENT progress_bar {
     height EXACT 4
 }
 
+COMPONENT loading_indicator {
+    size EXACT 48 ±1
+    indicator_width 38
+}
+
 # === Dropdown Components ===
 
 COMPONENT dropdown {

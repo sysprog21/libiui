@@ -804,6 +804,19 @@ iui_progress_linear(ctx, 30.f, 100.f, false);
 iui_progress_circular(ctx, 0.f, 0.f, 32.f, true); /* indeterminate spinner */
 ```
 
+### `iui_loading_indicator`
+
+Draw a turning, morphing shape for a short wait of unknown length.
+
+```c
+void iui_loading_indicator(iui_context *ctx, const iui_loading_options *options);
+```
+
+```c
+iui_loading_indicator(ctx, NULL); /* short wait of unknown length */
+iui_loading_indicator(ctx, &(iui_loading_options) {.contained = true});
+```
+
 ### `iui_tooltip`
 
 Show a plain tooltip for the row just drawn.

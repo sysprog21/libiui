@@ -70,6 +70,7 @@ int main(int argc, char **argv)
     run_dialog_tests();
     run_slider_tests();
     run_chip_tests();
+    run_loading_tests();
     run_spec_tests();
     run_focus_tests();
     run_behavior_tests();

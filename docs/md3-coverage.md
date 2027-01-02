@@ -41,7 +41,7 @@ The table records no per-item size cost or accessibility entry.
 | Button group | connected, standard | planned | - | - | - | - | not implemented |
 | Segmented button | single select (legacy form) | partial | iui_segmented | segmented | - | test-component.c::segmented_touch_target | no golden; the catalog replaces it with the button group |
 | Split button | | planned | - | - | - | - | not implemented |
-| Loading indicator | | planned | - | - | - | - | not implemented |
+| Loading indicator | uncontained, contained | done | iui_loading_indicator, iui_loading_options | loading_indicator | loading | test-loading.c::loading_geometry | the forms are lobed discs that approximate the catalog shapes |
 | Toolbar | docked, floating | planned | - | - | - | - | not implemented |
 | Card | elevated | done | iui_card_begin, IUI_CARD_ELEVATED | card | card | test-component.c::card_components | |
 | Card | filled, outlined | partial | iui_card_begin, IUI_CARD_FILLED, IUI_CARD_OUTLINED | card | - | test-component.c::card_components | no golden |

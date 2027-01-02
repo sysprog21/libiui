@@ -196,6 +196,7 @@ config MODULE_CONTAINER
     help
       Layout containers and feedback components.
       Card (elevated/filled/outlined), Progress (linear/circular),
+      Loading indicator,
       Snackbar, Scrollable, Bottom Sheet, Tooltip, Badge, Banner, Table.
 
 config MODULE_LIST

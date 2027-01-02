@@ -80,9 +80,9 @@ MODULE_SRCS.BASIC := src/basic.c
 MODULE_TESTS.BASIC := tests/test-widget.c tests/test-slider.c
 MODULE_SRCS.INPUT := src/input.c
 MODULE_TESTS.INPUT := tests/test-input.c
-MODULE_SRCS.CONTAINER := src/container.c
+MODULE_SRCS.CONTAINER := src/container.c src/loading.c
 MODULE_TESTS.CONTAINER := tests/test-component.c tests/test-scroll.c \
-                          tests/test-bottomsheet.c
+                          tests/test-bottomsheet.c tests/test-loading.c
 MODULE_SRCS.LIST := src/list.c
 MODULE_SRCS.NAVIGATION := src/appbar.c src/tabs.c src/navigation.c
 MODULE_TESTS.NAVIGATION := tests/test-navigation.c

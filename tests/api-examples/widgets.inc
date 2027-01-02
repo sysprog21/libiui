@@ -80,6 +80,11 @@ static void api_example_widgets(iui_context *ctx)
     iui_progress_circular(ctx, 0.f, 0.f, 32.f, true); /* indeterminate spinner */
     /* end */
 
+    /* example: iui_loading_indicator */
+    iui_loading_indicator(ctx, NULL); /* short wait of unknown length */
+    iui_loading_indicator(ctx, &(iui_loading_options) {.contained = true});
+    /* end */
+
     /* example: iui_tooltip iui_tooltip_rich */
     iui_button(ctx, &(iui_button_options) {.label = "Help"});
     iui_tooltip(ctx, "Opens the manual"); /* shows while the row above is hovered */

@@ -826,6 +826,16 @@ static inline md3_violation_t md3_check_progress_bar(int height_px, float scale)
     return md3_check_exact(height_px, 4.0f, 0, scale);
 }
 
+/* Loading Indicator validator */
+static inline md3_violation_t md3_check_loading_indicator(int size_px, float scale)
+{
+    return md3_check_exact(size_px, 48.0f, 1, scale);
+}
+static inline md3_violation_t md3_check_loading_indicator_indicator_width(int width_px, float scale)
+{
+    return md3_check_exact_dp(width_px, 38.0f, scale, MD3_INDICATOR);
+}
+
 /* Dropdown validator */
 static inline md3_violation_t md3_check_dropdown(int height_px, float scale)
 {

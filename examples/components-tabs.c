@@ -153,6 +153,11 @@ void components_tab_progress(iui_context *ui, float delta_time)
         iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
                         "Requires vector primitives");
     }
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                    "LOADING INDICATOR");
+    iui_loading_indicator(ui, NULL);
+    iui_loading_indicator(ui, &(iui_loading_options) {.contained = true});
 }
 
 void components_tab_extras(iui_context *ui)

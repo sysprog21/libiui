@@ -354,6 +354,7 @@ typedef enum {
     IUI_MD3_COMP_BOTTOM_SHEET,
     IUI_MD3_COMP_TOOLTIP,
     IUI_MD3_COMP_BANNER,
+    IUI_MD3_COMP_LOADING_INDICATOR,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
 
@@ -1343,6 +1344,11 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color);
 
+/* Position in [0, 1) within the current cycle of @period seconds of the
+ * indeterminate progress clock
+ */
+float iui_progress_phase(const iui_context *ctx, float period);
+
 /* Event system functions (event.c) */
 
 /* Frame end: clear the input edges the frame consumed */
@@ -1960,6 +1966,10 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_BANNER:
         v |= md3_check_banner(h, scale);
+        break;
+    case IUI_MD3_COMP_LOADING_INDICATOR:
+        v |= md3_check_loading_indicator(h, scale);
+        v |= md3_check_loading_indicator(w, scale);
         break;
     default:
         break;

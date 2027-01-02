@@ -320,6 +320,15 @@ static int focus_changes = 0;""",
         }""",
         min_box_calls=2,
     ),
+    # === Loading indicator (plain, then contained) ===
+    "loading": TestCase(
+        name="loading",
+        description="Loading indicator rendering",
+        code="""iui_loading_indicator(ctx, NULL);
+        iui_loading_indicator(ctx, &(iui_loading_options) {.contained = true});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
 }
 
 # Unified test template - handles both render-only and interactive tests

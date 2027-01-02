@@ -66,7 +66,7 @@ void iui_card_begin(iui_context *ctx,
 /* Progress indicators */
 
 /* Position in [0, 1) within the current cycle of @period seconds, to 24 bits */
-static float progress_phase(const iui_context *ctx, float period)
+float iui_progress_phase(const iui_context *ctx, float period)
 {
     /* The clock counts 2^-32 s ticks; a period past 2^31 s is not a cycle */
     if (!(period > 0.f) || period > 2147483648.f)
@@ -122,7 +122,7 @@ void iui_progress_linear(iui_context *ctx,
          * the track to fully right of it once per period, on its own clock
          */
         float bar_width = bar_rect.width * 0.3f;
-        float phase = progress_phase(ctx, IUI_PROGRESS_LINEAR_PERIOD);
+        float phase = iui_progress_phase(ctx, IUI_PROGRESS_LINEAR_PERIOD);
         float anim_x =
             bar_rect.x - bar_width + phase * (bar_rect.width + bar_width);
 
@@ -183,8 +183,8 @@ void iui_progress_circular(iui_context *ctx,
 
     if (indeterminate) {
         /* A fixed-length arc rotating once per period, on its own clock */
-        start_angle =
-            progress_phase(ctx, IUI_PROGRESS_CIRCULAR_PERIOD) * 2.f * IUI_PI;
+        start_angle = iui_progress_phase(ctx, IUI_PROGRESS_CIRCULAR_PERIOD) *
+                      2.f * IUI_PI;
         end_angle = start_angle + 1.5f;
     } else {
         /* For determinate state, go from 0 to calculated angle */

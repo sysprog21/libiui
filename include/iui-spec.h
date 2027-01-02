@@ -70,6 +70,20 @@
 
 /* MD3 Component Dimensions (dp) */
 
+/* Loading indicator - https://m3.material.io/components/loading-indicator/specs
+ * A 48dp container holds a 38dp shape that rotates and changes form; the shape
+ * cycle is the time of one form times the number of forms.
+ */
+#ifndef IUI_LOADING_CONTAINER_SIZE
+#define IUI_LOADING_CONTAINER_SIZE 48.f
+#endif
+#ifndef IUI_LOADING_INDICATOR_SIZE
+#define IUI_LOADING_INDICATOR_SIZE 38.f
+#endif
+#ifndef IUI_LOADING_SHAPE_PERIOD
+#define IUI_LOADING_SHAPE_PERIOD 0.65f /* seconds per form */
+#endif
+
 /* Slider - https://m3.material.io/components/sliders/specs */
 #ifndef IUI_SLIDER_TRACK_HEIGHT
 #define IUI_SLIDER_TRACK_HEIGHT 4.f
