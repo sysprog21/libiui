@@ -25,6 +25,12 @@
 
 #include "iui.h"
 
+/* What a framebuffer pixel is */
+typedef enum {
+    IUI_PIXEL_ARGB8888 = 0, /* straight-alpha 0xAARRGGBB, uint32_t */
+    IUI_PIXEL_RGB565,       /* opaque uint16_t, host byte order */
+} iui_pixel_format_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif

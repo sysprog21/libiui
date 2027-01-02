@@ -45,9 +45,20 @@
  *   Filled rounded rectangles and discs are not strokes: they keep their own
  *   per-row edge coverage (a follow-up may move them to the same rule).
  *
+ * Pixel formats:
+ *   A raster context writes either ARGB32 (the default) or opaque RGB565, as
+ *   uint16_t in host byte order (little-endian on every target). Colors stay
+ * 0xAARRGGBB everywhere in the API. An RGB565 destination is opaque: a write
+ * encodes 8 bits per channel to 5/6/5 with round to nearest, a blend decodes
+ * the destination (bit replication), blends in 8 bits like iui_blend_pixel() on
+ * an opaque destination, and encodes the result; the alpha of an opaque write
+ * is dropped. Dithering is not done. The ARGB32 path does not depend on any of
+ * this.
+ *
  * Requirements:
- *   - Framebuffer in straight-alpha ARGB32 format (for rasterizer functions);
- *     it may be translucent, see iui_blend_pixel()
+ *   - Framebuffer in straight-alpha ARGB32 format, or RGB565 when the context
+ *     says so (for rasterizer functions); ARGB32 may be translucent, see
+ *     iui_blend_pixel()
  */
 
 #ifndef IUI_PORT_SW_H
@@ -155,6 +166,13 @@ static inline uint32_t iui_blend_pixel(uint32_t dst, uint32_t src)
                           (uint8_t) ((a + 127) / 255));
 }
 
+/* @a color with its alpha scaled by @a brightness, which is in (0, 1] */
+static inline uint32_t iui_aa_color(uint32_t color, float brightness)
+{
+    uint8_t new_alpha = (uint8_t) (iui_color_alpha(color) * brightness);
+    return ((uint32_t) new_alpha << 24) | (color & 0x00FFFFFF);
+}
+
 /* Blend pixel with fractional alpha (for anti-aliasing) */
 static inline uint32_t iui_blend_aa(uint32_t dst,
                                     uint32_t color,
@@ -165,23 +183,82 @@ static inline uint32_t iui_blend_aa(uint32_t dst,
     if (brightness > 1.0f)
         brightness = 1.0f;
 
-    uint8_t base_alpha = iui_color_alpha(color);
-    uint8_t new_alpha = (uint8_t) (base_alpha * brightness);
-    uint32_t aa_color = ((uint32_t) new_alpha << 24) | (color & 0x00FFFFFF);
-    return iui_blend_pixel(dst, aa_color);
+    return iui_blend_pixel(dst, iui_aa_color(color, brightness));
+}
+
+/* RGB565 pixels (uint16_t, bits 15..11 red, 10..5 green, 4..0
+ * blue). The destination is always opaque.
+ */
+
+/* The 0xAARRGGBB @a c as RGB565: each channel rounded to nearest; the alpha is
+ * ignored. Exact, since 255 over 31 and over 63 is never a tie.
+ */
+static inline uint16_t iui_rgb565_encode(uint32_t c)
+{
+    uint32_t r = (iui_color_red(c) * 31u + 127u) / 255u;
+    uint32_t g = (iui_color_green(c) * 63u + 127u) / 255u;
+    uint32_t b = (iui_color_blue(c) * 31u + 127u) / 255u;
+    return (uint16_t) ((r << 11) | (g << 5) | b);
+}
+
+/* The opaque 0xFFRRGGBB of an RGB565 pixel: the top bits of each channel are
+ * repeated into the low bits, so 0 stays 0 and the maximum stays 255.
+ */
+static inline uint32_t iui_rgb565_decode(uint16_t p)
+{
+    uint32_t r = (p >> 11) & 0x1Fu, g = (p >> 5) & 0x3Fu, b = p & 0x1Fu;
+    return iui_make_color((uint8_t) ((r << 3) | (r >> 2)),
+                          (uint8_t) ((g << 2) | (g >> 4)),
+                          (uint8_t) ((b << 3) | (b >> 2)), 255);
+}
+
+/* Blend @a src over the RGB565 pixel @a dst: the scalar reference for every
+ * write to an RGB565 framebuffer
+ */
+static inline uint16_t iui_blend_pixel_rgb565(uint16_t dst, uint32_t src)
+{
+    uint32_t sa = iui_color_alpha(src);
+    if (sa == 0)
+        return dst;
+    if (sa == 255)
+        return iui_rgb565_encode(src);
+    return iui_rgb565_encode(iui_blend_pixel(iui_rgb565_decode(dst), src));
+}
+
+/* iui_blend_aa() for an RGB565 destination */
+static inline uint16_t iui_blend_aa_rgb565(uint16_t dst,
+                                           uint32_t color,
+                                           float brightness)
+{
+    if (!(brightness > 0.0f))
+        return dst;
+    if (brightness > 1.0f)
+        brightness = 1.0f;
+
+    return iui_blend_pixel_rgb565(dst, iui_aa_color(color, brightness));
 }
 
 /* Rasterizer Context and Primitives */
 
+/* Bytes of one pixel of @a format */
+static inline size_t iui_pixel_bytes(iui_pixel_format_t format)
+{
+    return format == IUI_PIXEL_RGB565 ? sizeof(uint16_t) : sizeof(uint32_t);
+}
+
 /* Rasterizer context - minimal state for drawing operations */
 typedef struct {
-    uint32_t *framebuffer;
+    /* Pixels of pixel_format, aligned for it: reached through
+     * iui_raster_row() for ARGB8888 and iui_raster_row16() for RGB565
+     */
+    void *framebuffer;
     int width, height;
-    /* Bytes between the starts of two rows: at least width * 4 and a multiple
-     * of 4, or 0 for packed rows. Bytes of a row past its width * 4 are padding
-     * and are never written.
+    /* Bytes between the starts of two rows: at least width pixels and a
+     * multiple of the pixel size, or 0 for packed rows. Bytes of a row past its
+     * width pixels are padding and are never written.
      */
     size_t stride_bytes;
+    iui_pixel_format_t pixel_format;
     int clip_min_x, clip_min_y;
     int clip_max_x, clip_max_y;
     uint64_t pixels_drawn; /* Optional counter for profiling */
@@ -213,18 +290,28 @@ static inline bool iui_raster_span(float a,
     return *lo < *hi;
 }
 
-/* Whether a framebuffer of @a w by @a h pixels with rows @a stride_bytes apart
- * is a valid layout: a positive size, a stride that holds a row and keeps every
- * pixel 4-byte aligned, and a total size that fits in size_t.
+/* Whether a framebuffer of @a w by @a h pixels of @a format with rows
+ * @a stride_bytes apart is a valid layout: a positive size, a stride that holds
+ * a row and keeps every pixel aligned, and a total size that fits in size_t.
  */
-static inline bool iui_raster_layout_valid(int w, int h, size_t stride_bytes)
+static inline bool iui_raster_layout_valid_format(int w,
+                                                  int h,
+                                                  size_t stride_bytes,
+                                                  iui_pixel_format_t format)
 {
-    if (w <= 0 || h <= 0 || (size_t) w > SIZE_MAX / sizeof(uint32_t))
+    size_t px = iui_pixel_bytes(format);
+    if (w <= 0 || h <= 0 || (size_t) w > SIZE_MAX / px)
         return false;
-    if (stride_bytes < (size_t) w * sizeof(uint32_t) ||
-        stride_bytes % sizeof(uint32_t) != 0)
+    if (stride_bytes < (size_t) w * px || stride_bytes % px != 0)
         return false;
     return stride_bytes <= SIZE_MAX / (size_t) h;
+}
+
+/* iui_raster_layout_valid_format() for ARGB8888 */
+static inline bool iui_raster_layout_valid(int w, int h, size_t stride_bytes)
+{
+    return iui_raster_layout_valid_format(w, h, stride_bytes,
+                                          IUI_PIXEL_ARGB8888);
 }
 
 /* Bytes a framebuffer of @a h rows spaced @a stride_bytes apart occupies */
@@ -234,13 +321,70 @@ static inline size_t iui_raster_buffer_bytes(int h, size_t stride_bytes)
 }
 
 /* Start of row @a y; @a y must be inside the framebuffer. A stride of 0 means
- * packed rows, so a context filled in by hand still draws correctly.
+ * packed rows, so a context filled in by hand still draws correctly. Rows of
+ * an RGB565 framebuffer are only 2-byte aligned, so they are not typed.
  */
+static inline void *iui_raster_row_ptr(const iui_raster_ctx_t *r, int y)
+{
+    size_t stride = r->stride_bytes
+                        ? r->stride_bytes
+                        : (size_t) r->width * iui_pixel_bytes(r->pixel_format);
+    return (uint8_t *) r->framebuffer + (size_t) y * stride;
+}
+
+/* Start of row @a y of an ARGB8888 framebuffer */
 static inline uint32_t *iui_raster_row(const iui_raster_ctx_t *r, int y)
 {
-    size_t stride = r->stride_bytes ? r->stride_bytes
-                                    : (size_t) r->width * sizeof(uint32_t);
-    return (uint32_t *) ((uint8_t *) r->framebuffer + (size_t) y * stride);
+    return (uint32_t *) iui_raster_row_ptr(r, y);
+}
+
+/* Start of row @a y of an RGB565 framebuffer */
+static inline uint16_t *iui_raster_row16(const iui_raster_ctx_t *r, int y)
+{
+    return (uint16_t *) iui_raster_row_ptr(r, y);
+}
+
+/* The pixel at (@a x, @a y), inside the framebuffer, as 0xAARRGGBB: an RGB565
+ * pixel is decoded and opaque
+ */
+static inline uint32_t iui_raster_get(const iui_raster_ctx_t *r, int x, int y)
+{
+    return r->pixel_format == IUI_PIXEL_RGB565
+               ? iui_rgb565_decode(iui_raster_row16(r, y)[x])
+               : iui_raster_row(r, y)[x];
+}
+
+/* Blend @a color into pixel @a x of @a row, a row of the framebuffer, in its
+ * format
+ */
+static inline void iui_raster_blend(const iui_raster_ctx_t *r,
+                                    void *row,
+                                    int x,
+                                    uint32_t color)
+{
+    if (r->pixel_format == IUI_PIXEL_RGB565) {
+        uint16_t *px = (uint16_t *) row + x;
+        *px = iui_blend_pixel_rgb565(*px, color);
+    } else {
+        uint32_t *px = (uint32_t *) row + x;
+        *px = iui_blend_pixel(*px, color);
+    }
+}
+
+/* iui_raster_blend() with the alpha of @a color scaled by @a brightness */
+static inline void iui_raster_blend_aa(const iui_raster_ctx_t *r,
+                                       void *row,
+                                       int x,
+                                       uint32_t color,
+                                       float brightness)
+{
+    if (r->pixel_format == IUI_PIXEL_RGB565) {
+        uint16_t *px = (uint16_t *) row + x;
+        *px = iui_blend_aa_rgb565(*px, color, brightness);
+    } else {
+        uint32_t *px = (uint32_t *) row + x;
+        *px = iui_blend_aa(*px, color, brightness);
+    }
 }
 
 /* Initialize raster context with full-screen clipping and packed rows */
@@ -253,6 +397,7 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->width = w;
     r->height = h;
     r->stride_bytes = w > 0 ? (size_t) w * sizeof(uint32_t) : 0;
+    r->pixel_format = IUI_PIXEL_ARGB8888;
     r->clip_min_x = 0;
     r->clip_min_y = 0;
     r->clip_max_x = w;
@@ -260,25 +405,41 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->pixels_drawn = 0;
 }
 
-/* Like iui_raster_init() with rows @a stride_bytes apart; 0 means packed rows.
- * The buffer must hold iui_raster_buffer_bytes().
+/* Like iui_raster_init() for pixels of @a format, with rows @a stride_bytes
+ * apart; 0 means packed rows. The buffer must hold iui_raster_buffer_bytes()
+ * and be aligned for its pixels (@a fb is a uint32_t pointer only by type).
  *
- * Returns false, leaving @a r as it was, when @a fb is NULL or the layout is
- * not valid.
+ * Returns false, leaving @a r as it was, when @a fb is NULL or misaligned or
+ * the layout is not valid.
  */
+static inline bool iui_raster_setup_format(iui_raster_ctx_t *r,
+                                           void *fb,
+                                           int w,
+                                           int h,
+                                           size_t stride_bytes,
+                                           iui_pixel_format_t format)
+{
+    size_t px = iui_pixel_bytes(format);
+    if (w > 0 && stride_bytes == 0 && (size_t) w <= SIZE_MAX / px)
+        stride_bytes = (size_t) w * px;
+    if (!fb || (uintptr_t) fb % px != 0 ||
+        !iui_raster_layout_valid_format(w, h, stride_bytes, format))
+        return false;
+    iui_raster_init(r, (uint32_t *) fb, w, h);
+    r->stride_bytes = stride_bytes;
+    r->pixel_format = format;
+    return true;
+}
+
+/* iui_raster_setup_format() for ARGB8888 */
 static inline bool iui_raster_setup(iui_raster_ctx_t *r,
                                     uint32_t *fb,
                                     int w,
                                     int h,
                                     size_t stride_bytes)
 {
-    if (w > 0 && stride_bytes == 0 && (size_t) w <= SIZE_MAX / sizeof(uint32_t))
-        stride_bytes = (size_t) w * sizeof(uint32_t);
-    if (!fb || !iui_raster_layout_valid(w, h, stride_bytes))
-        return false;
-    iui_raster_init(r, fb, w, h);
-    r->stride_bytes = stride_bytes;
-    return true;
+    return iui_raster_setup_format(r, fb, w, h, stride_bytes,
+                                   IUI_PIXEL_ARGB8888);
 }
 
 /* Set clipping rectangle */
@@ -313,8 +474,7 @@ static inline void iui_raster_pixel(iui_raster_ctx_t *r,
         y >= r->clip_max_y)
         return;
 
-    uint32_t *px = iui_raster_row(r, y) + x;
-    *px = iui_blend_pixel(*px, color);
+    iui_raster_blend(r, iui_raster_row_ptr(r, y), x, color);
     r->pixels_drawn++;
 }
 
@@ -331,8 +491,7 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
         y >= r->clip_max_y)
         return;
 
-    uint32_t *px = iui_raster_row(r, y) + x;
-    *px = iui_blend_aa(*px, color, brightness);
+    iui_raster_blend_aa(r, iui_raster_row_ptr(r, y), x, color, brightness);
     r->pixels_drawn++;
 }
 
@@ -363,14 +522,25 @@ static inline void iui_raster_hline(iui_raster_ctx_t *r,
         return;
 
     int count = end - start + 1;
-    uint32_t *row = iui_raster_row(r, y);
-
-    if (sa == 255) {
-        for (int x = start; x <= end; x++)
-            row[x] = color;
+    if (r->pixel_format == IUI_PIXEL_RGB565) {
+        uint16_t *row16 = iui_raster_row16(r, y);
+        if (sa == 255) {
+            uint16_t solid = iui_rgb565_encode(color);
+            for (int x = start; x <= end; x++)
+                row16[x] = solid;
+        } else {
+            for (int x = start; x <= end; x++)
+                row16[x] = iui_blend_pixel_rgb565(row16[x], color);
+        }
     } else {
-        for (int x = start; x <= end; x++)
-            row[x] = iui_blend_pixel(row[x], color);
+        uint32_t *row = iui_raster_row(r, y);
+        if (sa == 255) {
+            for (int x = start; x <= end; x++)
+                row[x] = color;
+        } else {
+            for (int x = start; x <= end; x++)
+                row[x] = iui_blend_pixel(row[x], color);
+        }
     }
     r->pixels_drawn += (uint64_t) count;
 }
@@ -555,7 +725,7 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
 
     /* For each pixel, compute distance to line segment */
     for (int py = min_y; py < max_y; py++) {
-        uint32_t *row_base = iui_raster_row(r, py);
+        void *row_base = iui_raster_row_ptr(r, py);
         float fy = (float) py + 0.5f;
         float fy_y0 = fy - y0;
 
@@ -588,12 +758,12 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
             /* Early-out using squared distance comparisons (avoids sqrtf) */
             if (dist2 < inner_r2) {
                 /* Fully inside solid core - direct write, no bounds check */
-                row_base[px] = iui_blend_pixel(row_base[px], color);
+                iui_raster_blend(r, row_base, px, color);
                 r->pixels_drawn++;
             } else if (dist2 < outer_r2) {
                 /* In AA band - need sqrtf for accurate coverage */
                 float coverage = iui_raster_sdf_coverage(sqrtf(dist2) - radius);
-                row_base[px] = iui_blend_aa(row_base[px], color, coverage);
+                iui_raster_blend_aa(r, row_base, px, color, coverage);
                 r->pixels_drawn++;
             }
             /* else: outside capsule, skip */
@@ -856,6 +1026,15 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 /* Clear framebuffer to a solid color */
 static inline void iui_raster_clear(iui_raster_ctx_t *r, uint32_t color)
 {
+    if (r->pixel_format == IUI_PIXEL_RGB565) {
+        uint16_t solid = iui_rgb565_encode(color);
+        for (int y = 0; y < r->height; y++) {
+            uint16_t *row = iui_raster_row16(r, y);
+            for (int x = 0; x < r->width; x++)
+                row[x] = solid;
+        }
+        return;
+    }
     for (int y = 0; y < r->height; y++) {
         uint32_t *row = iui_raster_row(r, y);
         for (int x = 0; x < r->width; x++)

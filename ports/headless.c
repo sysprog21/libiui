@@ -26,6 +26,7 @@
 #endif
 
 #include "headless.h"
+#include <iui_config.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +52,15 @@
 
 /* Framebuffer rendering configuration */
 #define HEADLESS_ENABLE_FRAMEBUFFER 1
+
+/* Pixel format of a port made by g_iui_port.init(): ARGB32 unless the build
+ * asks for RGB565 (Kconfig PORT_SW_RGB565, or -DPORT_SW_RGB565)
+ */
+#if defined(CONFIG_PORT_SW_RGB565) || defined(PORT_SW_RGB565)
+#define IUI_HEADLESS_DEFAULT_FORMAT IUI_PIXEL_RGB565
+#else
+#define IUI_HEADLESS_DEFAULT_FORMAT IUI_PIXEL_ARGB8888
+#endif
 
 /* Headless port context - state for testing and framebuffer rendering. */
 struct iui_port_ctx {
@@ -323,8 +333,13 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
 
 /* Port Interface Implementation (iui_port_t) */
 
-/* Create a port whose framebuffer has rows @a stride_bytes apart (0: packed) */
-static iui_port_ctx *headless_create(int width, int height, size_t stride_bytes)
+/* Create a port whose framebuffer has pixels of @a format and rows
+ * @a stride_bytes apart (0: packed)
+ */
+static iui_port_ctx *headless_create(int width,
+                                     int height,
+                                     size_t stride_bytes,
+                                     iui_pixel_format_t format)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) calloc(1, sizeof(iui_port_ctx));
     if (!ctx)
@@ -339,17 +354,22 @@ static iui_port_ctx *headless_create(int width, int height, size_t stride_bytes)
     ctx->delta_time = IUI_PORT_FRAME_DT; /* Fixed ~60fps */
 
 #if HEADLESS_ENABLE_FRAMEBUFFER
-    if (stride_bytes == 0)
-        stride_bytes = (size_t) ctx->width * sizeof(uint32_t);
-    if (!iui_raster_layout_valid(ctx->width, ctx->height, stride_bytes)) {
+    if (format != IUI_PIXEL_ARGB8888 && format != IUI_PIXEL_RGB565) {
         free(ctx);
         return NULL;
     }
-    ctx->framebuffer =
-        (uint32_t *) calloc(1, iui_raster_buffer_bytes(ctx->height, stride_bytes));
+    if (stride_bytes == 0)
+        stride_bytes = (size_t) ctx->width * iui_pixel_bytes(format);
+    if (!iui_raster_layout_valid_format(ctx->width, ctx->height, stride_bytes,
+                                        format)) {
+        free(ctx);
+        return NULL;
+    }
+    ctx->framebuffer = (uint32_t *) calloc(
+        1, iui_raster_buffer_bytes(ctx->height, stride_bytes));
     if (!ctx->framebuffer ||
-        !iui_raster_setup(&ctx->raster, ctx->framebuffer, ctx->width,
-                          ctx->height, stride_bytes)) {
+        !iui_raster_setup_format(&ctx->raster, ctx->framebuffer, ctx->width,
+                                 ctx->height, stride_bytes, format)) {
         free(ctx->framebuffer);
         free(ctx);
         return NULL;
@@ -359,6 +379,7 @@ static iui_port_ctx *headless_create(int width, int height, size_t stride_bytes)
     iui_path_init(&ctx->path);
 #else
     (void) stride_bytes;
+    (void) format;
 #endif
 
     return ctx;
@@ -367,7 +388,7 @@ static iui_port_ctx *headless_create(int width, int height, size_t stride_bytes)
 static iui_port_ctx *headless_init(int width, int height, const char *title)
 {
     (void) title;
-    return headless_create(width, height, 0);
+    return headless_create(width, height, 0, IUI_HEADLESS_DEFAULT_FORMAT);
 }
 
 static void headless_shutdown(iui_port_ctx *ctx)
@@ -533,9 +554,17 @@ static void sync_shm_framebuffer(iui_port_ctx *ctx)
     /* Packed rows: the padding of a strided framebuffer is not published */
     uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
     size_t row_bytes = (size_t) ctx->width * sizeof(uint32_t);
-    for (int y = 0; y < ctx->height; y++)
+    for (int y = 0; y < ctx->height; y++) {
+        if (ctx->raster.pixel_format == IUI_PIXEL_RGB565) {
+            /* Published as ARGB32 whatever the framebuffer holds */
+            uint32_t *out = shm_fb + (size_t) y * (size_t) ctx->width;
+            for (int x = 0; x < ctx->width; x++)
+                out[x] = iui_raster_get(&ctx->raster, x, y);
+            continue;
+        }
         memcpy((uint8_t *) shm_fb + (size_t) y * row_bytes,
                iui_raster_row(&ctx->raster, y), row_bytes);
+    }
 #else
     (void) ctx;
 #endif
@@ -671,7 +700,26 @@ iui_port_ctx *iui_headless_init_stride(int width,
                                        int height,
                                        size_t stride_bytes)
 {
-    return headless_create(width, height, stride_bytes);
+    return headless_create(width, height, stride_bytes, IUI_PIXEL_ARGB8888);
+}
+
+iui_port_ctx *iui_headless_init_format(int width,
+                                       int height,
+                                       size_t stride_bytes,
+                                       iui_pixel_format_t format)
+{
+    return headless_create(width, height, stride_bytes, format);
+}
+
+iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx)
+{
+#if HEADLESS_ENABLE_FRAMEBUFFER
+    if (ctx && ctx->framebuffer)
+        return ctx->raster.pixel_format;
+#else
+    (void) ctx;
+#endif
+    return IUI_PIXEL_ARGB8888;
 }
 
 /* Bytes between the starts of two framebuffer rows; 0 without a framebuffer */
@@ -953,7 +1001,7 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
         size_t row_offset = (size_t) y * row_bytes;
         raw_data[row_offset] = 0; /* Filter: None */
         for (int x = 0; x < width; x++) {
-            uint32_t pixel = iui_raster_row(&ctx->raster, y)[x];
+            uint32_t pixel = iui_raster_get(&ctx->raster, x, y);
             size_t idx = row_offset + 1 + (size_t) x * 4;
             raw_data[idx + 0] = iui_color_red(pixel);
             raw_data[idx + 1] = iui_color_green(pixel);
@@ -1067,7 +1115,7 @@ uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y)
         return 0;
     if (x < 0 || x >= ctx->width || y < 0 || y >= ctx->height)
         return 0;
-    return iui_raster_row(&ctx->raster, y)[x];
+    return iui_raster_get(&ctx->raster, x, y);
 #else
     (void) ctx;
     (void) x;

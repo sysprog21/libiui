@@ -540,6 +540,10 @@ static void print_config(FILE *out, const char *prefix, size_t min_mem)
             any ? "" : " none");
     fprintf(out, "%sscreen: %dx%d ARGB8888, framebuffer %zu bytes\n", prefix,
             BENCH_SCREEN_W, BENCH_SCREEN_H, sizeof(uint32_t) * (size_t) PIXELS);
+    fprintf(out, "%sframebuffer sizes: ARGB8888 %zu KiB, RGB565 %zu KiB\n",
+            prefix,
+            iui_pixel_bytes(IUI_PIXEL_ARGB8888) * (size_t) PIXELS / 1024,
+            iui_pixel_bytes(IUI_PIXEL_RGB565) * (size_t) PIXELS / 1024);
     fprintf(out, "%scontext: iui_min_memory_size() = %zu bytes\n", prefix,
             min_mem);
     fprintf(out, "%sframes: %d after %d warmup, median of %d runs\n", prefix,

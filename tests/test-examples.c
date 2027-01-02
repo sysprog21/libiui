@@ -174,6 +174,133 @@ static void run_demo_stride(const demo_t *demo)
     PASS();
 }
 
+#define Q_W 400
+#define Q_H 300
+
+/* Limit on the largest per-channel difference between a demo rendered into an
+ * RGB565 framebuffer and the same demo in ARGB32. A single write is off by at
+ * most 4 (rounding to 5 bits) and every blend over an already rounded pixel
+ * adds to that; the demos measured at most 9 at first, so this leaves a
+ * margin. Scenes that stack many translucent layers have their own, looser
+ * limit in test-blend.c. Dithering is out of scope.
+ */
+#define Q_LIMIT 12
+
+/* Draw @a demo for a few frames into an ARGB32 and an RGB565 port (and an
+ * ARGB32 twin, which tells a demo whose frames are not repeatable), and return
+ * the largest per-channel difference of the two formats, or -1 when the
+ * scene cannot be compared or the ports cannot be made.
+ */
+static int quality_measure(const demo_t *demo)
+{
+    iui_port_ctx *port[3] = {
+        iui_headless_init_format(Q_W, Q_H, 0, IUI_PIXEL_ARGB8888),
+        iui_headless_init_format(Q_W, Q_H, 0, IUI_PIXEL_ARGB8888),
+        iui_headless_init_format(Q_W, Q_H, 0, IUI_PIXEL_RGB565),
+    };
+    void *buffer[3] = {NULL, NULL, NULL};
+    iui_context *ui[3] = {NULL, NULL, NULL};
+    bool ready = true;
+    for (int i = 0; i < 3; i++) {
+        ready = ready && port[i];
+        if (!port[i])
+            continue;
+        g_iui_port.configure(port[i]);
+        buffer[i] = malloc(iui_min_memory_size());
+        ui[i] =
+            buffer[i]
+                ? iui_init(&(iui_config_t) {
+                      .buffer = buffer[i],
+                      .buffer_size = iui_min_memory_size(),
+                      .font_height = 21.f,
+                      .renderer = g_iui_port.get_renderer_callbacks(port[i]),
+                      .vector = g_iui_port.get_vector_callbacks(port[i]),
+                  })
+                : NULL;
+        ready = ready && ui[i];
+    }
+
+    int worst = -1;
+    if (ready) {
+        const float dt = 1.f / 60.f;
+        if (demo->init)
+            demo->init();
+        for (int f = 0; f < SMOKE_FRAMES; f++) {
+            for (int i = 0; i < 3; i++) {
+                g_iui_port.begin_frame(port[i]);
+                iui_begin_frame(ui[i], dt);
+            }
+            if (demo->update)
+                demo->update(dt);
+            for (int i = 0; i < 3; i++) {
+                demo_env_t env = {.ui = ui[i], .port = port[i], .dt = dt};
+                demo->draw(&env);
+                iui_end_frame(ui[i]);
+                g_iui_port.end_frame(port[i]);
+            }
+        }
+
+        bool stable = true;
+        int max_err = 0;
+        for (int y = 0; y < Q_H; y++)
+            for (int x = 0; x < Q_W; x++) {
+                uint32_t a = iui_headless_get_pixel(port[0], x, y);
+                uint32_t b = iui_headless_get_pixel(port[1], x, y);
+                uint32_t c = iui_headless_get_pixel(port[2], x, y);
+                stable = stable && a == b;
+                for (int shift = 0; shift < 32; shift += 8) {
+                    int err = abs((int) ((a >> shift) & 0xffu) -
+                                  (int) ((c >> shift) & 0xffu));
+                    if (shift == 24)
+                        err =
+                            0; /* RGB565 is opaque; the alpha is not compared */
+                    if (err > max_err)
+                        max_err = err;
+                }
+            }
+        worst = stable ? max_err : -1;
+    }
+    if (ready && demo->shutdown)
+        demo->shutdown();
+    for (int i = 0; i < 3; i++) {
+        free(buffer[i]);
+        if (port[i])
+            g_iui_port.shutdown(port[i]);
+    }
+    return ready ? worst : -2;
+}
+
+/* Every demo rendered in both formats stays within the limit. Demos whose
+ * frames are not repeatable cannot be compared and are skipped.
+ */
+static void run_demo_quality(const demo_t *demo)
+{
+    TEST(example_demo_rgb565_quality);
+    int worst = quality_measure(demo);
+    int limit = Q_LIMIT;
+    if (worst == -2) {
+        FAIL("ports or contexts could not be made");
+        return;
+    }
+    if (worst == -1) {
+        /* Its two ARGB32 renders differ (it reads the clock): no pixels to
+         * compare
+         */
+        printf("  [SKIP] demo '%s': frames are not repeatable\n", demo->id);
+        PASS();
+        return;
+    }
+    if (g_verbose)
+        printf("    %-12s max error %d (limit %d)\n", demo->id, worst, limit);
+    if (worst > limit) {
+        printf("  [FAIL] demo '%s': RGB565 differs by %d, limit %d\n", demo->id,
+               worst, limit);
+        g_tests_failed++;
+        return;
+    }
+    PASS();
+}
+
 void run_example_tests(void)
 {
     printf("\n--- Example Demo Smoke Tests ---\n");
@@ -183,4 +310,7 @@ void run_example_tests(void)
     for (size_t i = 0; i < demo_count(); i++)
         run_demo_stride(demo_at(i));
     run_demo_stride(&demo_template);
+    for (size_t i = 0; i < demo_count(); i++)
+        run_demo_quality(demo_at(i));
+    run_demo_quality(&demo_template);
 }

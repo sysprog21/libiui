@@ -73,6 +73,18 @@ config PORT_HEADLESS
 
 endchoice
 
+config PORT_SW_RGB565
+    bool "RGB565 framebuffer (headless)"
+    depends on PORT_HEADLESS
+    default n
+    help
+      The headless port renders into an opaque RGB565 framebuffer (2 bytes
+      per pixel) instead of ARGB32 (4 bytes): 750 KiB instead of 1500 KiB at
+      480x800. Each channel is rounded to 5/6/5 bits, so pixels differ from
+      the ARGB32 render by quantization error. Screenshots and shared memory
+      still carry ARGB32. Leave off unless targeting RGB565 output; the
+      rasterizer in ports/port-sw.h supports both formats either way.
+
 comment "WebAssembly builds use the native WASM backend (no SDL dependency)"
     depends on CC_IS_EMCC
 

@@ -90,12 +90,29 @@ iui_port_ctx *iui_headless_init_stride(int width,
                                        int height,
                                        size_t stride_bytes);
 
+/* Like iui_headless_init_stride() for pixels of @a format. An RGB565
+ * framebuffer is opaque uint16_t in host byte order; its stride must be a
+ * multiple of 2 and at least width * 2. Screenshots, shared memory and
+ * iui_headless_get_pixel() carry ARGB32, decoded from RGB565 with alpha 255.
+ * g_iui_port.init() makes ARGB32, unless the build sets PORT_SW_RGB565.
+ *
+ * Returns NULL when the format or layout is not valid or memory runs out.
+ */
+iui_port_ctx *iui_headless_init_format(int width,
+                                       int height,
+                                       size_t stride_bytes,
+                                       iui_pixel_format_t format);
+
+/* Pixel format of the framebuffer; ARGB8888 without one */
+iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx);
+
 /* Bytes between the starts of two framebuffer rows of the raw pointer below,
  * or 0 if framebuffer not enabled.
  */
 size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx);
 
-/* Get raw framebuffer pointer (ARGB32 format), rows
+/* Get raw framebuffer pointer (ARGB32 format, or RGB565 uint16_t pixels, see
+ * iui_headless_get_pixel_format()), rows
  * iui_headless_get_framebuffer_stride() bytes apart
  *
  * Returns NULL if framebuffer not enabled.

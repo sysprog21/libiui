@@ -24,10 +24,14 @@ Usage:
   python3 scripts/headless-test.py -v          # Verbose output
   python3 scripts/headless-test.py --golden    # Generate golden images
   python3 scripts/headless-test.py --visual    # Exact comparison (--tolerant: relaxed)
+  python3 scripts/headless-test.py --visual --tolerant --pixel-format rgb565
+                                               # RGB565 framebuffer vs ARGB goldens
+  IUI_PIXEL_FORMAT=rgb565 make check-visual-tolerant   # same, through make
 """
 
 import argparse
 import importlib.util
+import os
 import struct
 import subprocess
 import sys
@@ -40,6 +44,13 @@ BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
 GOLDEN_DIR = PROJECT_ROOT / "tests" / "golden"
 TEST_LIB_TARGET = ".build/test/libiui.a"  # make target, relative to the root
 LIB_PATH = PROJECT_ROOT / TEST_LIB_TARGET  # Default, overridden via --lib
+PIXEL_FORMATS = ("argb8888", "rgb565")
+PIXEL_FORMAT = "argb8888"  # framebuffer of the widget tests, set by --pixel-format
+# Tolerant visual comparison of an RGB565 render with the ARGB goldens: one
+# write is rounded to 5 or 6 bits (at most 4 off), and blends over rounded
+# pixels add more. The twelve widget scenes measure at most 11, so 12 is the
+# limit; the differing-pixel limit stays the tolerant default.
+RGB565_TOLERANCE = 12
 
 
 def get_sanitizer_flags():
@@ -328,7 +339,7 @@ static int test_passed = 0;
 int main(int argc, char **argv) {
     const char *png = argc > 1 ? argv[1] : NULL;
 
-    iui_port_ctx *port = g_iui_port.init(400, 300, "Test");
+    iui_port_ctx *port = iui_headless_init_format(400, 300, 0, IUI_TEST_PIXEL_FORMAT);
     if (!port) { fprintf(stderr, "port init failed\\n"); return 1; }
 
     g_iui_port.configure(port);
@@ -487,6 +498,7 @@ def run_test(name, screenshot=False, verbose=False):
                 str(exe),
                 str(src),
                 "-DIUI_MD3_RUNTIME_VALIDATION",
+                f"-DIUI_TEST_PIXEL_FORMAT=IUI_PIXEL_{PIXEL_FORMAT.upper()}",
                 f"-I{PROJECT_ROOT}/include",
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
@@ -1368,13 +1380,23 @@ def main(argv=None):
         "--tolerance",
         type=int,
         default=None,
-        help="Tolerant mode: max per-channel difference (default: 2)",
+        help="Tolerant mode: max per-channel difference (default: 2; "
+        f"{RGB565_TOLERANCE} for rgb565)",
     )
     parser.add_argument(
         "--max-diff-percent",
         type=float,
         default=None,
         help="Tolerant mode: max percent of differing pixels (default: 0.1)",
+    )
+    parser.add_argument(
+        "--pixel-format",
+        choices=PIXEL_FORMATS,
+        default=None,
+        help="Framebuffer of the widget tests (default: argb8888; with "
+        "--tolerant, the IUI_PIXEL_FORMAT environment variable if set). "
+        "rgb565 renders into an RGB565 framebuffer, so goldens are compared "
+        "with --tolerant only",
     )
     parser.add_argument(
         "--shm", action="store_true", help="Run shared memory IPC tests"
@@ -1384,8 +1406,24 @@ def main(argv=None):
     given = args.tolerance is not None or args.max_diff_percent is not None
     if given and not args.tolerant:
         parser.error("--tolerance and --max-diff-percent require --tolerant")
+    if args.pixel_format is None:
+        # Only the tolerant comparison reads the environment, so exporting it
+        # never breaks the exact gate or golden generation
+        args.pixel_format = (
+            os.environ.get("IUI_PIXEL_FORMAT", "argb8888")
+            if args.tolerant
+            else "argb8888"
+        )
+    if args.pixel_format not in PIXEL_FORMATS:
+        parser.error(f"IUI_PIXEL_FORMAT must be one of {', '.join(PIXEL_FORMATS)}")
+    rgb565 = args.pixel_format == "rgb565"
+    if rgb565 and (args.golden or (args.visual and not args.tolerant)):
+        parser.error(
+            "an rgb565 render differs from the ARGB goldens by design: compare "
+            "it with --visual --tolerant, and make goldens with argb8888"
+        )
     if args.tolerance is None:
-        args.tolerance = 2
+        args.tolerance = RGB565_TOLERANCE if rgb565 else 2
     if args.max_diff_percent is None:
         args.max_diff_percent = 0.1
     if not 0.0 <= args.max_diff_percent <= 100.0:  # also rejects nan
@@ -1412,7 +1450,8 @@ def main(argv=None):
         print("Cleaned build directory.")
         return 0
 
-    global MD3_DSL_PATH
+    global MD3_DSL_PATH, PIXEL_FORMAT
+    PIXEL_FORMAT = args.pixel_format
     if args.dsl:
         MD3_DSL_PATH = Path(args.dsl)
 
