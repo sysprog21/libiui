@@ -50,9 +50,6 @@
 #include <unistd.h>
 #endif
 
-/* Framebuffer rendering configuration */
-#define HEADLESS_ENABLE_FRAMEBUFFER 1
-
 /* Pixel format of a port made by g_iui_port.init(): ARGB32 unless the build
  * asks for RGB565 (Kconfig PORT_SW_RGB565, or -DPORT_SW_RGB565)
  */
@@ -87,7 +84,6 @@ struct iui_port_ctx {
     iui_vector_t vector_ops;
 
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     /* Framebuffer for software rendering (ARGB32) */
     uint32_t *framebuffer;
 
@@ -96,7 +92,6 @@ struct iui_port_ctx {
 
     /* Vector path state (shared with port-sw.h) */
     iui_path_state_t path;
-#endif
 
     /* Statistics tracking */
     struct {
@@ -138,15 +133,9 @@ static void headless_draw_box(iui_rect_t rect,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_box_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_rounded_rect(&ctx->raster, rect.x, rect.y, rect.width,
                                 rect.height, radius, srgb_color);
-#else
-    (void) rect;
-    (void) radius;
-    (void) srgb_color;
-#endif
 }
 
 static void headless_set_clip_rect(uint16_t min_x,
@@ -158,19 +147,12 @@ static void headless_set_clip_rect(uint16_t min_x,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.set_clip_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (min_x == 0 && min_y == 0 && max_x == UINT16_MAX &&
         max_y == UINT16_MAX) {
         iui_raster_reset_clip(&ctx->raster);
     } else {
         iui_raster_set_clip(&ctx->raster, min_x, min_y, max_x, max_y);
     }
-#else
-    (void) min_x;
-    (void) min_y;
-    (void) max_x;
-    (void) max_y;
-#endif
 }
 
 static void headless_draw_line(float x0,
@@ -184,17 +166,8 @@ static void headless_draw_line(float x0,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_line_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_line(&ctx->raster, x0, y0, x1, y1, width, srgb_color);
-#else
-    (void) x0;
-    (void) y0;
-    (void) x1;
-    (void) y1;
-    (void) width;
-    (void) srgb_color;
-#endif
 }
 
 static void headless_draw_circle(float cx,
@@ -208,7 +181,6 @@ static void headless_draw_circle(float cx,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_circle_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer) {
         if (fill_color != 0)
             iui_raster_circle_fill(&ctx->raster, cx, cy, radius, fill_color);
@@ -216,14 +188,6 @@ static void headless_draw_circle(float cx,
             iui_raster_circle_stroke(&ctx->raster, cx, cy, radius, stroke_width,
                                      stroke_color);
     }
-#else
-    (void) cx;
-    (void) cy;
-    (void) radius;
-    (void) fill_color;
-    (void) stroke_color;
-    (void) stroke_width;
-#endif
 }
 
 static void headless_draw_arc(float cx,
@@ -238,55 +202,28 @@ static void headless_draw_arc(float cx,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_arc_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_arc(&ctx->raster, cx, cy, radius, start_angle, end_angle,
                        width, srgb_color);
-#else
-    (void) cx;
-    (void) cy;
-    (void) radius;
-    (void) start_angle;
-    (void) end_angle;
-    (void) width;
-    (void) srgb_color;
-#endif
 }
 
 /* Vector Font Callbacks */
 
 static bool headless_path_overflowed(void *user)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     return iui_path_take_overflow(&((iui_port_ctx *) user)->path);
-#else
-    (void) user;
-    return false;
-#endif
 }
 
 static void headless_path_move(float x, float y, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_move_to(&ctx->path, x, y);
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-#endif
 }
 
 static void headless_path_line(float x, float y, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_line_to(&ctx->path, x, y);
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-#endif
 }
 
 static void headless_path_curve(float x1,
@@ -298,17 +235,7 @@ static void headless_path_curve(float x1,
                                 void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_curve_to(&ctx->path, x1, y1, x2, y2, x3, y3);
-#else
-    (void) ctx;
-    (void) x1;
-    (void) y1;
-    (void) x2;
-    (void) y2;
-    (void) x3;
-    (void) y3;
-#endif
 }
 
 static void headless_path_stroke(float width, uint32_t color, void *user)
@@ -316,7 +243,6 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.path_stroke_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx->framebuffer || ctx->path.count < 2) {
         iui_path_reset(&ctx->path);
         return;
@@ -325,24 +251,15 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
     /* Stroke the path with round caps and anti-aliased edges */
     iui_raster_path_stroke(&ctx->raster, &ctx->path, width, color);
     iui_path_reset(&ctx->path);
-#else
-    (void) width;
-    (void) color;
-#endif
 }
 
 static void headless_path_fill(uint32_t color, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_path_fill(&ctx->raster, &ctx->path, color);
     iui_path_reset(&ctx->path);
-#else
-    (void) ctx;
-    (void) color;
-#endif
 }
 
 /* Port Interface Implementation (iui_port_t) */
@@ -362,12 +279,8 @@ static iui_port_ctx *headless_create(int width,
     ctx->width = width > 0 ? width : 800;
     ctx->height = height > 0 ? height : 600;
     ctx->running = true;
-    ctx->exit_requested = false;
-    ctx->frame_count = 0;
-    ctx->max_frames = 0;                 /* Unlimited by default */
     ctx->delta_time = IUI_PORT_FRAME_DT; /* Fixed ~60fps */
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (format != IUI_PIXEL_ARGB8888 && format != IUI_PIXEL_RGB565) {
         free(ctx);
         return NULL;
@@ -391,10 +304,6 @@ static iui_port_ctx *headless_create(int width,
 
     /* Initialize path state */
     iui_path_init(&ctx->path);
-#else
-    (void) stride_bytes;
-    (void) format;
-#endif
 
     return ctx;
 }
@@ -412,12 +321,10 @@ static void headless_shutdown(iui_port_ctx *ctx)
 
     iui_headless_disable_shm(ctx);
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer) {
         free(ctx->framebuffer);
         ctx->framebuffer = NULL;
     }
-#endif
 
     free(ctx);
 }
@@ -503,7 +410,6 @@ static void headless_begin_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     /* Clear framebuffer with dark background */
     if (ctx->framebuffer) {
         uint32_t bg_color = iui_make_color(40, 44, 52, 255);
@@ -512,7 +418,6 @@ static void headless_begin_frame(iui_port_ctx *ctx)
 
     /* Reset clip to full framebuffer */
     iui_raster_reset_clip(&ctx->raster);
-#endif
 }
 
 /* Get current timestamp in nanoseconds */
@@ -539,7 +444,6 @@ static uint64_t get_timestamp_ns(void)
 /* Update shared memory statistics. */
 static void update_shm_stats(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
         return;
 
@@ -554,35 +458,28 @@ static void update_shm_stats(iui_port_ctx *ctx)
     hdr->set_clip_calls = ctx->stats.set_clip_calls;
     hdr->path_stroke_calls = ctx->stats.path_stroke_calls;
     hdr->total_pixels_drawn = ctx->stats.total_pixels_drawn;
-#else
-    (void) ctx;
-#endif
 }
 
 /* Copy framebuffer to shared memory. */
 static void sync_shm_framebuffer(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base || !ctx->framebuffer)
         return;
 
     /* Packed rows: the padding of a strided framebuffer is not published */
     uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
     size_t row_bytes = (size_t) ctx->width * sizeof(uint32_t);
+    bool convert = ctx->raster.pixel_format == IUI_PIXEL_RGB565;
     for (int y = 0; y < ctx->height; y++) {
-        if (ctx->raster.pixel_format == IUI_PIXEL_RGB565) {
+        uint32_t *out = shm_fb + (size_t) y * (size_t) ctx->width;
+        if (convert) {
             /* Published as ARGB32 whatever the framebuffer holds */
-            uint32_t *out = shm_fb + (size_t) y * (size_t) ctx->width;
             for (int x = 0; x < ctx->width; x++)
                 out[x] = iui_raster_get(&ctx->raster, x, y);
-            continue;
+        } else {
+            memcpy(out, iui_raster_row(&ctx->raster, y), row_bytes);
         }
-        memcpy((uint8_t *) shm_fb + (size_t) y * row_bytes,
-               iui_raster_row(&ctx->raster, y), row_bytes);
     }
-#else
-    (void) ctx;
-#endif
 }
 
 static void headless_end_frame(iui_port_ctx *ctx)
@@ -590,10 +487,8 @@ static void headless_end_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     /* Update pixel count from rasterizer */
     ctx->stats.total_pixels_drawn = ctx->raster.pixels_drawn;
-#endif
 
     /* Sync shared memory if SHM mode is enabled */
     if (ctx->shm.enabled) {
@@ -703,12 +598,7 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint)
 /* Returns NULL if framebuffer not enabled */
 const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     return ctx ? ctx->framebuffer : NULL;
-#else
-    (void) ctx;
-    return NULL;
-#endif
 }
 
 iui_port_ctx *iui_headless_init_stride(int width,
@@ -728,24 +618,15 @@ iui_port_ctx *iui_headless_init_format(int width,
 
 iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx && ctx->framebuffer)
         return ctx->raster.pixel_format;
-#else
-    (void) ctx;
-#endif
     return IUI_PIXEL_ARGB8888;
 }
 
 /* Bytes between the starts of two framebuffer rows; 0 without a framebuffer */
 size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     return ctx && ctx->framebuffer ? ctx->raster.stride_bytes : 0;
-#else
-    (void) ctx;
-    return 0;
-#endif
 }
 
 /* Get framebuffer dimensions. */
@@ -781,6 +662,7 @@ void iui_headless_reset_stats(iui_port_ctx *ctx)
     if (!ctx)
         return;
     memset(&ctx->stats, 0, sizeof(ctx->stats));
+    ctx->raster.pixels_drawn = 0; /* end_frame copies it into the stats */
 }
 
 /* Minimal PNG encoder - fixed-Huffman DEFLATE with a 32 KiB LZ77 window */
@@ -813,10 +695,17 @@ static uint32_t png_crc(const uint32_t crc_table[256],
 /* Adler-32 checksum for zlib */
 static uint32_t adler32(const uint8_t *data, size_t len)
 {
+    /* Reduce once per 5552 bytes, the most that cannot overflow 32 bits */
     uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < len; i++) {
-        a = (a + data[i]) % 65521;
-        b = (b + a) % 65521;
+    while (len) {
+        size_t n = len < 5552 ? len : 5552;
+        len -= n;
+        while (n--) {
+            a += *data++;
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
     }
     return (b << 16) | a;
 }
@@ -1125,7 +1014,6 @@ static bool close_screenshot(screenshot_file *out, const char *path, bool ok)
  */
 static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer || !path)
         return false;
 
@@ -1230,12 +1118,6 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
     fwrite(iend, 1, 12, fp);
 
     return close_screenshot(&out, path, true);
-#else
-    (void) ctx;
-    (void) path;
-    (void) confined;
-    return false;
-#endif
 }
 
 bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
@@ -1248,18 +1130,11 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
  */
 uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer)
         return 0;
     if (x < 0 || x >= ctx->width || y < 0 || y >= ctx->height)
         return 0;
     return iui_raster_get(&ctx->raster, x, y);
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-    return 0;
-#endif
 }
 
 /* Shared Memory API Implementation (HEAD3)
@@ -1272,7 +1147,6 @@ uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y)
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !shm_name || ctx->shm.enabled)
         return false;
 
@@ -1367,14 +1241,9 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     ctx->shm.last_cmd_seq = 0;
 
     return true;
-#else
-    (void) ctx;
-    (void) shm_name;
-    return false;
-#endif
 }
 
-#if HEADLESS_ENABLE_FRAMEBUFFER && !defined(_WIN32)
+#ifndef _WIN32
 /* Whether the object under our SHM name is still the one we mapped. Inode
  * numbers do not tell shared memory objects apart everywhere (macOS reports the
  * same one for all of them), so write two values into our own header and look
@@ -1412,7 +1281,6 @@ static bool shm_name_is_ours(iui_port_ctx *ctx)
 /* Disable shared memory mode. */
 void iui_headless_disable_shm(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled)
         return;
 
@@ -1442,9 +1310,6 @@ void iui_headless_disable_shm(iui_port_ctx *ctx)
 
     ctx->shm.base = NULL;
     ctx->shm.enabled = false;
-#else
-    (void) ctx;
-#endif
 }
 
 /* Set the directory for screenshots requested through SHM. */
@@ -1492,7 +1357,6 @@ static bool shm_coord(float v, int extent, float *out)
 /* Process pending events from the shared memory ring buffer. */
 void iui_headless_process_shm_events(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
         return;
 
@@ -1532,6 +1396,8 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         case IUI_SHM_EVENT_MOUSE_CLICK:
         case IUI_SHM_EVENT_MOUSE_DOWN:
         case IUI_SHM_EVENT_MOUSE_UP:
+            if (ev->key > 0xFF) /* not a button mask */
+                break;
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
             if (ev->type != IUI_SHM_EVENT_MOUSE_UP)
@@ -1564,25 +1430,22 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         /* Advance read index */
         hdr->event_read_idx = ++read;
     }
-#else
-    (void) ctx;
-#endif
 }
 
 /* Process pending commands from external tools. */
 void iui_headless_process_shm_commands(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
         return;
 
     iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
 
     /* Check for new command */
-    if (hdr->command_seq == ctx->shm.last_cmd_seq)
+    uint32_t seq = hdr->command_seq;
+    if (seq == ctx->shm.last_cmd_seq)
         return;
 
-    ctx->shm.last_cmd_seq = hdr->command_seq;
+    ctx->shm.last_cmd_seq = seq;
     hdr->response_status = IUI_SHM_STATUS_PENDING;
 
     switch (hdr->command) {
@@ -1628,9 +1491,7 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
     }
 
     /* Mark response as complete */
-    hdr->response_seq = hdr->command_seq;
-    hdr->command = IUI_SHM_CMD_NONE;
-#else
-    (void) ctx;
-#endif
+    hdr->response_seq = seq;
+    if (hdr->command_seq == seq) /* not a newer command meanwhile */
+        hdr->command = IUI_SHM_CMD_NONE;
 }

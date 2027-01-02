@@ -1221,10 +1221,7 @@ static inline void iui_raster_capsule(iui_raster_ctx_t *r,
                     drawn++;
                 } else if (dist2 < outer_r2) {
                     /* In AA band - need sqrtf for accurate coverage */
-                    float coverage =
-                        iui_raster_sdf_coverage(sqrtf(dist2) - radius);
-                    /* Truncated, as iui_aa_color() does */
-                    cov[i] = (uint8_t) (coverage * 255.0f);
+                    cov[i] = iui_raster_sdf_cov_u8(sqrtf(dist2) - radius);
                     drawn++;
                 } else {
                     cov[i] = 0; /* outside capsule */

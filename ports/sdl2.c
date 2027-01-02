@@ -105,7 +105,6 @@ static iui_port_ctx *sdl2_init(int width, int height, const char *title)
     ctx->window = window;
     ctx->renderer = renderer;
     ctx->running = true;
-    ctx->exit_requested = false;
     ctx->last_frame_ticks = SDL_GetPerformanceCounter();
 
     return ctx;
@@ -353,7 +352,7 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
 
     /* Cap delta time to prevent jumps (debugger breakpoints) */
     if (ctx->delta_time > 0.1f)
-        ctx->delta_time = 0.016f;
+        ctx->delta_time = IUI_PORT_FRAME_DT;
 
     return ctx->running;
 }
@@ -431,7 +430,7 @@ static const iui_vector_t *sdl2_get_vector_callbacks(iui_port_ctx *ctx)
 
 static float sdl2_get_delta_time(iui_port_ctx *ctx)
 {
-    return ctx ? ctx->delta_time : 0.016f;
+    return ctx ? ctx->delta_time : IUI_PORT_FRAME_DT;
 }
 
 static void sdl2_get_window_size(iui_port_ctx *ctx, int *width, int *height)

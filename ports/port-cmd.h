@@ -686,10 +686,13 @@ static inline void iui_cmdbuf_path_reach(iui_cmdbuf_t *cb, float y)
     cb->path_bottom = fmaxf(cb->path_bottom, y);
 }
 
-static inline void iui_cmdbuf_rec_move(float x, float y, void *user)
+static inline void iui_cmdbuf_rec_point(iui_cmd_kind_t kind,
+                                        float x,
+                                        float y,
+                                        void *user)
 {
     iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
-    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, IUI_CMD_PATH_MOVE);
+    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, kind);
     if (cmd) {
         cmd->u.path.x1 = x;
         cmd->u.path.y1 = y;
@@ -697,15 +700,14 @@ static inline void iui_cmdbuf_rec_move(float x, float y, void *user)
     }
 }
 
+static inline void iui_cmdbuf_rec_move(float x, float y, void *user)
+{
+    iui_cmdbuf_rec_point(IUI_CMD_PATH_MOVE, x, y, user);
+}
+
 static inline void iui_cmdbuf_rec_path_line(float x, float y, void *user)
 {
-    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
-    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, IUI_CMD_PATH_LINE);
-    if (cmd) {
-        cmd->u.path.x1 = x;
-        cmd->u.path.y1 = y;
-        iui_cmdbuf_path_reach(cb, y);
-    }
+    iui_cmdbuf_rec_point(IUI_CMD_PATH_LINE, x, y, user);
 }
 
 static inline void iui_cmdbuf_rec_curve(float x1,
@@ -1541,7 +1543,7 @@ static inline bool iui_cmdbuf_reaches(const iui_cmdbuf_t *cb,
     uint16_t top = cb->rows[i][0], end = cb->rows[i][1];
     if (end != UINT16_MAX && (float) end * cb->scale + 2.f <= (float) y0)
         return false;
-    return !((float) top * cb->scale - 2.f >= (float) (y0 + rows));
+    return !((float) top * cb->scale - 2.f >= (float) y0 + (float) rows);
 }
 
 /* Replay the commands that reach the band, in runs, for a buffer with extents

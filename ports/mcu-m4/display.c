@@ -53,7 +53,10 @@ void display_write_band(display_t *d,
 void display_end_frame(display_t *d)
 {
     if (d->capture >= 0) {
-        semihost_close(d->capture);
+        if (semihost_close(d->capture)) {
+            d->bad++;
+            d->frame_ok = false;
+        }
         d->capture = -1;
     }
     if (d->next_row != d->height)

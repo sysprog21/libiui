@@ -104,7 +104,6 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
     ctx->width = width;
     ctx->height = height;
     ctx->running = true;
-    ctx->exit_requested = false;
 
     /* Store global context for JavaScript callbacks */
     g_wasm_ctx = ctx;
@@ -267,7 +266,7 @@ static const iui_vector_t *wasm_get_vector_callbacks(iui_port_ctx *ctx)
 
 static float wasm_get_delta_time(iui_port_ctx *ctx)
 {
-    return ctx ? ctx->delta_time : 0.016f;
+    return ctx ? ctx->delta_time : IUI_PORT_FRAME_DT;
 }
 
 static void wasm_get_window_size(iui_port_ctx *ctx, int *width, int *height)
@@ -349,7 +348,7 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_scroll(float dx, float dy)
 {
-    if (!g_wasm_ctx)
+    if (!g_wasm_ctx || !isfinite(dx) || !isfinite(dy))
         return;
 
     g_wasm_ctx->queued_input.scroll_x += dx;
