@@ -155,13 +155,14 @@ static void fs_render_canvas(iui_port_ctx *port,
     float cw = side / (float) w;
     float ch = side / (float) h;
 
-    /* Row-based RLE with pixel-boundary snapping. floorf/ceilf on cell edges
-     * ensures adjacent cells share the exact same boundary pixel, eliminating
-     * sub-pixel gaps between rows.
+    /* Row-based RLE with pixel-boundary snapping. Every cell edge is rounded
+     * once, and the two cells that meet at an edge both use that value, so
+     * neighbours neither overlap nor leave a gap, and a skipped black cell
+     * stays black.
      */
     for (int py = 0; py < h; py++) {
-        float y0 = floorf(oy + (float) py * ch);
-        float y1 = ceilf(oy + (float) (py + 1) * ch);
+        float y0 = roundf(oy + (float) py * ch);
+        float y1 = roundf(oy + (float) (py + 1) * ch);
         int px = 0;
         while (px < w) {
             uint32_t argb = canvas[py][px];
@@ -169,8 +170,8 @@ static void fs_render_canvas(iui_port_ctx *port,
             while (px + run < w && canvas[py][px + run] == argb)
                 run++;
             if ((argb & 0x00FFFFFF) != 0) {
-                float x0 = floorf(ox + (float) px * cw);
-                float x1 = ceilf(ox + (float) (px + run) * cw);
+                float x0 = roundf(ox + (float) px * cw);
+                float x1 = roundf(ox + (float) (px + run) * cw);
                 iui_rect_t r = {x0, y0, x1 - x0, y1 - y0};
                 cb.draw_box(r, 0, argb, cb.user);
             }
