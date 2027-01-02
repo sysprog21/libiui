@@ -159,8 +159,8 @@ match between the library and its clients (`IUI_CONFIG_SIGNATURE`).
 |-------|---------|---------|----------------|
 | `IUI_MAX_WINDOWS` | `16` | `CONFIG_IUI_MAX_WINDOWS` | System Configuration - Override before including this header Capacities that are Kconfig symbols ... |
 | `IUI_STRING_BUFFER_SIZE` | `2048` | `CONFIG_IUI_STRING_BUFFER_SIZE` |  |
-| `IUI_MAX_BOX_DEPTH` | `8` |  |  |
-| `IUI_MAX_BOX_CHILDREN` | `16` |  |  |
+| `IUI_MAX_LAYOUT_DEPTH` | `8` |  |  |
+| `IUI_MAX_LAYOUT_CHILDREN` | `16` |  |  |
 | `IUI_MAX_TABLE_COLS` | `16` |  |  |
 | `IUI_SEARCH_QUERY_SIZE` | `256` | `CONFIG_IUI_SEARCH_QUERY_SIZE` |  |
 | `IUI_ID_STACK_SIZE` | `8` |  |  |

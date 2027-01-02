@@ -472,7 +472,7 @@ bool iui_get_memory_stats(iui_context *ctx, iui_memory_stats_t *out, bool reset)
 #define MARK(field, peak, capacity) \
     out->field = (iui_memory_mark_t) {(uint32_t) (peak), (uint32_t) (capacity)}
     MARK(windows_used, ctx->num_windows, IUI_MAX_WINDOWS);
-    MARK(box_depth, m->box_depth, IUI_MAX_BOX_DEPTH);
+    MARK(box_depth, m->box_depth, IUI_MAX_LAYOUT_DEPTH);
     MARK(focus_widgets, m->focus_widgets, IUI_MAX_FOCUSABLE_WIDGETS);
     MARK(frame_ids, m->frame_ids, frame_id_limit());
     MARK(clip_depth, m->clip_depth, IUI_CLIP_STACK_SIZE);

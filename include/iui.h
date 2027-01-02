@@ -37,11 +37,11 @@
 #define IUI_STRING_BUFFER_SIZE 2048
 #endif
 #endif
-#ifndef IUI_MAX_BOX_DEPTH
-#define IUI_MAX_BOX_DEPTH 8
+#ifndef IUI_MAX_LAYOUT_DEPTH
+#define IUI_MAX_LAYOUT_DEPTH 8
 #endif
-#ifndef IUI_MAX_BOX_CHILDREN
-#define IUI_MAX_BOX_CHILDREN 16
+#ifndef IUI_MAX_LAYOUT_CHILDREN
+#define IUI_MAX_LAYOUT_CHILDREN 16
 #endif
 #ifndef IUI_MAX_TABLE_COLS
 #define IUI_MAX_TABLE_COLS 16
@@ -943,8 +943,8 @@ typedef enum iui_status_detail {
     IUI_DETAIL_NONE = 0,
     /* IUI_ERR_CAPACITY */
     IUI_DETAIL_WINDOWS,           /* IUI_MAX_WINDOWS */
-    IUI_DETAIL_BOX_DEPTH,         /* IUI_MAX_BOX_DEPTH */
-    IUI_DETAIL_BOX_CHILDREN,      /* IUI_MAX_BOX_CHILDREN */
+    IUI_DETAIL_LAYOUT_DEPTH,      /* IUI_MAX_LAYOUT_DEPTH */
+    IUI_DETAIL_LAYOUT_CHILDREN,   /* IUI_MAX_LAYOUT_CHILDREN */
     IUI_DETAIL_TABLE_COLS,        /* IUI_MAX_TABLE_COLS */
     IUI_DETAIL_INPUT_LAYERS,      /* IUI_MAX_INPUT_LAYERS */
     IUI_DETAIL_BLOCKING_REGIONS,  /* IUI_MAX_BLOCKING_REGIONS */
@@ -968,6 +968,8 @@ typedef enum iui_status_detail {
     IUI_DETAIL_UNBALANCED_LAYER, /* input layer leaked at window/frame end */
     /* IUI_ERR_CAPACITY, added after the values above were assigned */
     IUI_DETAIL_COMMAND_BUFFER, /* renderer dropped a command (ext) */
+    /* IUI_ERR_MISUSE, added after the values above were assigned */
+    IUI_DETAIL_NESTED_LAYOUT, /* a grid or table begun inside a grid or table */
 } iui_status_detail_t;
 
 /* Component state enum for standardized widget interaction
@@ -1099,15 +1101,15 @@ typedef enum {
 /* The signature of this header's capacities. The library compiles in its own;
  * iui_init() compares the two.
  */
-#define IUI_CONFIG_SIGNATURE                                             \
-    IUI_CONFIG_SIGNATURE_OF(                                             \
-        IUI_MAX_WINDOWS, IUI_STRING_BUFFER_SIZE, IUI_MAX_BOX_DEPTH,      \
-        IUI_MAX_BOX_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE, \
-        IUI_ID_STACK_SIZE, IUI_CLIP_STACK_SIZE, IUI_MAX_INPUT_LAYERS,    \
-        IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,             \
-        IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,                         \
-        (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,           \
-        sizeof(iui_table_state), sizeof(iui_search_view_state),          \
+#define IUI_CONFIG_SIGNATURE                                                \
+    IUI_CONFIG_SIGNATURE_OF(                                                \
+        IUI_MAX_WINDOWS, IUI_STRING_BUFFER_SIZE, IUI_MAX_LAYOUT_DEPTH,      \
+        IUI_MAX_LAYOUT_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE, \
+        IUI_ID_STACK_SIZE, IUI_CLIP_STACK_SIZE, IUI_MAX_INPUT_LAYERS,       \
+        IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,                \
+        IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,                            \
+        (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,              \
+        sizeof(iui_table_state), sizeof(iui_search_view_state),             \
         sizeof(iui_edit_state), sizeof(iui_config_t))
 
 /* Initialize with a capacity check: returns NULL, and iui_init_result() reports
@@ -1338,9 +1340,10 @@ void iui_pop_id(iui_context *ctx);
  * closes the innermost layout that is open.
  *
  * IUI_LAYOUT_BOX: flexbox-like, supports FIXED, GROW and PERCENT sizing with
- * min/max constraints. Boxes nest up to IUI_MAX_BOX_DEPTH levels; gap and
- * padding snap to 4dp. Fails for a child_count outside 1..IUI_MAX_BOX_CHILDREN.
- * Each iui_layout_next() returns the next child's rect and makes it the layout.
+ * min/max constraints. Boxes nest up to IUI_MAX_LAYOUT_DEPTH levels; gap and
+ * padding snap to 4dp. Fails for a child_count outside
+ * 1..IUI_MAX_LAYOUT_CHILDREN. Each iui_layout_next() returns the next child's
+ * rect and makes it the layout.
  *
  *   iui_sizing_t sizes[] = { IUI_FIXED(200), IUI_GROW(1) };
  *   if (iui_layout_begin(ctx, &(iui_layout_opts_t){
@@ -1359,9 +1362,10 @@ void iui_pop_id(iui_context *ctx);
  * iui_layout_next() moves to the following cell (call it after each cell's
  * widget, the last one included or not) and returns it. End returns to normal
  * row layout below the last row that holds a cell: a row begun by the final
- * next takes no space while nothing has been drawn in it. Fails when a grid or
- * a table is already open, for cols below 1, and for a grid wider than the
- * window (IUI_DETAIL_GRID_WIDTH; an auto-sized window grows instead).
+ * next takes no space while nothing has been drawn in it. Fails, with
+ * IUI_ERR_MISUSE and IUI_DETAIL_NESTED_LAYOUT, when a grid or a table is
+ * already open; fails for cols below 1, and for a grid wider than the window
+ * (IUI_DETAIL_GRID_WIDTH; an auto-sized window grows instead).
  *
  * IUI_LAYOUT_TABLE: cols columns in the caller's iui_table_state, widths per
  * column positive for fixed pixels and negative for a flex ratio. Each

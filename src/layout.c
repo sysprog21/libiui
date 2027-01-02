@@ -50,7 +50,7 @@ static void box_resolve_sizes(float container_main,
      * stays frozen across iterations (like CSS flexbox freeze semantics).
      * Iterate until no new clamping occurs.
      */
-    bool frozen[IUI_MAX_BOX_CHILDREN] = {false};
+    bool frozen[IUI_MAX_LAYOUT_CHILDREN] = {false};
     for (int iter = 0; iter < count; iter++) {
         float surplus = 0.f; /* space freed by max-clamped children */
         float deficit = 0.f; /* extra space consumed by min-clamped children */
@@ -131,12 +131,12 @@ static bool box_begin(iui_context *ctx, const iui_layout_opts_t *config)
 {
     if (config->child_count <= 0)
         return false;
-    if (config->child_count > IUI_MAX_BOX_CHILDREN) {
-        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BOX_CHILDREN);
+    if (config->child_count > IUI_MAX_LAYOUT_CHILDREN) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_LAYOUT_CHILDREN);
         return false;
     }
-    if (ctx->box_depth >= IUI_MAX_BOX_DEPTH) {
-        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BOX_DEPTH);
+    if (ctx->box_depth >= IUI_MAX_LAYOUT_DEPTH) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_LAYOUT_DEPTH);
         return false;
     }
 
@@ -641,7 +641,7 @@ static bool grid_begin(iui_context *ctx, const iui_layout_opts_t *opts)
 {
     int cols = opts->cols;
     float cell_w = opts->cell_w, cell_h = opts->cell_h, pad = opts->pad;
-    if (ctx->in_grid || ctx->table || cols <= 0)
+    if (cols <= 0)
         return false;
 
     /* Report required width for auto-sizing windows */
@@ -884,6 +884,17 @@ static layout_open layout_innermost(const iui_context *ctx)
     return ctx->box_depth > 0 ? LAYOUT_BOX : LAYOUT_NONE;
 }
 
+/* A grid and a table are never open together, nor two of a kind: a begin of
+ * either while one is open is misuse, reported
+ */
+static bool layout_nested(iui_context *ctx)
+{
+    if (!ctx->in_grid && !ctx->table)
+        return false;
+    iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_LAYOUT);
+    return true;
+}
+
 bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts)
 {
     if (!ctx || !ctx->current_window || !opts)
@@ -892,9 +903,9 @@ bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts)
     case IUI_LAYOUT_BOX:
         return box_begin(ctx, opts);
     case IUI_LAYOUT_GRID:
-        return grid_begin(ctx, opts);
+        return !layout_nested(ctx) && grid_begin(ctx, opts);
     case IUI_LAYOUT_TABLE:
-        if (ctx->in_grid || ctx->table)
+        if (layout_nested(ctx))
             return false;
         if (!table_open(ctx, opts))
             return false;

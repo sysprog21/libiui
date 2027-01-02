@@ -218,17 +218,17 @@ static void test_box_children_limit(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 800, 600, 0);
 
-    /* child_count > IUI_MAX_BOX_CHILDREN should be rejected */
+    /* child_count > IUI_MAX_LAYOUT_CHILDREN should be rejected */
     ASSERT_FALSE(iui_layout_begin(
         ctx, &(iui_layout_opts_t) {.child_count = 32, .cross = 30.0f}));
     ASSERT_EQ(ctx->box_depth, 0);
 
     /* Valid count should work */
     iui_layout_begin(
-        ctx,
-        &(iui_layout_opts_t) {
-            .child_count = IUI_MAX_BOX_CHILDREN, .cross = 30.0f, .gap = 4.0f});
-    for (int i = 0; i < IUI_MAX_BOX_CHILDREN; i++)
+        ctx, &(iui_layout_opts_t) {.child_count = IUI_MAX_LAYOUT_CHILDREN,
+                                   .cross = 30.0f,
+                                   .gap = 4.0f});
+    for (int i = 0; i < IUI_MAX_LAYOUT_CHILDREN; i++)
         iui_layout_next(ctx, NULL);
     iui_layout_end(ctx);
 

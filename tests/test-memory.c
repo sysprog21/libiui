@@ -59,8 +59,8 @@ static void test_signature_covers_every_capacity(void)
     uint32_t base = IUI_CONFIG_SIGNATURE;
     ASSERT_EQ(
         base,
-        SIG(IUI_MAX_WINDOWS, IUI_STRING_BUFFER_SIZE, IUI_MAX_BOX_DEPTH,
-            IUI_MAX_BOX_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE,
+        SIG(IUI_MAX_WINDOWS, IUI_STRING_BUFFER_SIZE, IUI_MAX_LAYOUT_DEPTH,
+            IUI_MAX_LAYOUT_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE,
             IUI_ID_STACK_SIZE, IUI_CLIP_STACK_SIZE, IUI_MAX_INPUT_LAYERS,
             IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,
             IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE, IUI_TEXT_CACHE_KEY_SIZE,
@@ -70,8 +70,8 @@ static void test_signature_covers_every_capacity(void)
     enum { N = 18 };
     uint32_t v[N] = {IUI_MAX_WINDOWS,
                      IUI_STRING_BUFFER_SIZE,
-                     IUI_MAX_BOX_DEPTH,
-                     IUI_MAX_BOX_CHILDREN,
+                     IUI_MAX_LAYOUT_DEPTH,
+                     IUI_MAX_LAYOUT_CHILDREN,
                      IUI_MAX_TABLE_COLS,
                      IUI_SEARCH_QUERY_SIZE,
                      IUI_ID_STACK_SIZE,
@@ -253,13 +253,13 @@ static void test_memory_high_water_marks(void)
     ASSERT_EQ(stats.box_depth.peak, 0u);
     ASSERT_EQ(stats.focus_widgets.peak, 0u);
     ASSERT_EQ(stats.windows_used.capacity, (uint32_t) IUI_MAX_WINDOWS);
-    ASSERT_EQ(stats.box_depth.capacity, (uint32_t) IUI_MAX_BOX_DEPTH);
+    ASSERT_EQ(stats.box_depth.capacity, (uint32_t) IUI_MAX_LAYOUT_DEPTH);
     ASSERT_EQ(stats.id_depth.capacity, (uint32_t) IUI_ID_STACK_SIZE);
 
 #define MIN_OF(a, b) ((a) < (b) ? (a) : (b))
     enum {
         WINDOWS = MIN_OF(2, IUI_MAX_WINDOWS),
-        BOXES = MIN_OF(2, IUI_MAX_BOX_DEPTH),
+        BOXES = MIN_OF(2, IUI_MAX_LAYOUT_DEPTH),
         IDS = MIN_OF(3, IUI_ID_STACK_SIZE),
         CLIPS = MIN_OF(2, IUI_CLIP_STACK_SIZE - 1),
         BUTTONS = MIN_OF(3, IUI_MAX_FOCUSABLE_WIDGETS),

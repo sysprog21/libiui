@@ -257,13 +257,13 @@ typedef struct {
 
 typedef struct {
     iui_box_config_t config;
-    float origin_x, origin_y;             /* content area origin */
-    float content_w, content_h;           /* available content area */
-    float computed[IUI_MAX_BOX_CHILDREN]; /* resolved main-axis sizes */
-    int child_index;                      /* current child */
-    float next_pos;                       /* cursor along main axis */
-    float resolved_cross;                 /* cross-axis size used at begin */
-    iui_rect_t saved_layout;              /* parent layout to restore */
+    float origin_x, origin_y;                /* content area origin */
+    float content_w, content_h;              /* available content area */
+    float computed[IUI_MAX_LAYOUT_CHILDREN]; /* resolved main-axis sizes */
+    int child_index;                         /* current child */
+    float next_pos;                          /* cursor along main axis */
+    float resolved_cross;                    /* cross-axis size used at begin */
+    iui_rect_t saved_layout;                 /* parent layout to restore */
 } iui_box_entry_t;
 
 /* Performance optimization structures */
@@ -523,7 +523,7 @@ struct iui_context {
     iui_grid_state grid;
     iui_table_state *table; /* the open table, or NULL */
     int table_level;        /* box_depth when the table began */
-    iui_box_entry_t box_stack[IUI_MAX_BOX_DEPTH];
+    iui_box_entry_t box_stack[IUI_MAX_LAYOUT_DEPTH];
     int box_depth; /* 0 = no active box */
     float
         window_content_min_width; /* Max content width requirement this frame */

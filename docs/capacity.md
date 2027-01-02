@@ -35,8 +35,8 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | Limit macro | Location | Behavior today | New behavior | Kind | Test |
 |-------------|----------|----------------|--------------|------|------|
 | `IUI_MAX_WINDOWS` | `src/layout.c` `iui_begin_window` | returns false for a new window | also `IUI_ERR_CAPACITY` / `IUI_DETAIL_WINDOWS` | error | `test_capacity_windows` |
-| `IUI_MAX_BOX_DEPTH` | `src/layout.c` `iui_layout_begin` | returns false | also `IUI_DETAIL_BOX_DEPTH` | error | `test_capacity_box` |
-| `IUI_MAX_BOX_CHILDREN` | `src/layout.c` `iui_layout_begin` | returns false for more children | also `IUI_DETAIL_BOX_CHILDREN` (a count below 1 is a bad argument, not reported) | error | `test_capacity_box` |
+| `IUI_MAX_LAYOUT_DEPTH` | `src/layout.c` `iui_layout_begin` | returns false | also `IUI_DETAIL_LAYOUT_DEPTH` | error | `test_capacity_box` |
+| `IUI_MAX_LAYOUT_CHILDREN` | `src/layout.c` `iui_layout_begin` | returns false for more children | also `IUI_DETAIL_LAYOUT_CHILDREN` (a count below 1 is a bad argument, not reported) | error | `test_capacity_box` |
 | `IUI_MAX_TABLE_COLS` | `src/layout.c` `iui_layout_begin` | returns false, no table begun | also `IUI_DETAIL_TABLE_COLS` | error | `test_capacity_table_cols` |
 | `IUI_MAX_INPUT_LAYERS` | `src/core.c` `iui_push_layer` | returns false | also `IUI_DETAIL_INPUT_LAYERS` | error | `test_capacity_input_layers` |
 | `IUI_MAX_BLOCKING_REGIONS` | `src/core.c` `iui_register_region` | returns false, region not stored | also `IUI_DETAIL_BLOCKING_REGIONS` | error | `test_capacity_blocking_regions` |
@@ -233,6 +233,7 @@ behave the same in both builds.
 |------|--------|-----------|------|
 | No `iui_scroll_begin()` inside a scroll region | `IUI_DETAIL_NESTED_SCROLL` | returns an empty rect, outer region untouched | `test_misuse_scroll_and_grid` |
 | Scroll `view_w` must fit the layout width (NaN does not) | `IUI_DETAIL_SCROLL_WIDTH` | returns an empty rect, no region begun | `test_misuse_scroll_and_grid` |
+| No grid or table inside an open grid or table | `IUI_DETAIL_NESTED_LAYOUT` | `iui_layout_begin` returns false, the open layout stays open | `test_misuse_nested_grid_and_table` |
 | Grid must fit the window (windows with `IUI_WINDOW_AUTO_WIDTH` or `IUI_WINDOW_AUTO_HEIGHT` grow instead and are not checked) | `IUI_DETAIL_GRID_WIDTH` | `iui_layout_begin` returns false, no grid begun | `test_misuse_scroll_and_grid` |
 | No open scroll region at `iui_end_window()` | `IUI_DETAIL_UNBALANCED_SCROLL` | region dropped | `test_misuse_unbalanced_at_window_and_frame_end` |
 | Clip pushes and pops balance at window end and frame end | `IUI_DETAIL_UNBALANCED_CLIP` | stack reset to the window (or to empty) | `test_misuse_unbalanced_at_window_and_frame_end` |

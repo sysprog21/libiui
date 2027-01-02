@@ -217,8 +217,9 @@ to sit between the last `iui_table_cell()` and `iui_table_row_end()` now lands
 on top of the divider, and every row must supply all its columns.
 
 A table and a grid cannot be open together, and neither can two of the same
-kind; boxes still nest up to `IUI_MAX_BOX_DEPTH` levels, inside or around a grid
-cell. Cells past the last column of a row start the next row instead of being
+kind (the refused begin returns false and reports `IUI_ERR_MISUSE` with
+`IUI_DETAIL_NESTED_LAYOUT`); boxes still nest up to `IUI_MAX_LAYOUT_DEPTH`
+levels, inside or around a grid cell. Cells past the last column of a row start the next row instead of being
 ignored, and `iui_table_state` gained an `in_header` member.
 
 ### Value widgets
@@ -254,3 +255,25 @@ The migration script rewrites a slider assigned back to the variable it read,
 a slider declared from a value (`float v = iui_slider(ctx, 50.f, ...)`), and a
 boolean use of the other widgets; review a slider call that passes an
 expression, which has no address to write to.
+
+## Layout capacity names
+
+The capacity macros of `iui_layout_begin()` no longer say "box": the box
+functions are gone and the limits belong to the layout API. There is no alias
+for the old names:
+
+| Old | New |
+|---|---|
+| `IUI_MAX_BOX_DEPTH` | `IUI_MAX_LAYOUT_DEPTH` |
+| `IUI_MAX_BOX_CHILDREN` | `IUI_MAX_LAYOUT_CHILDREN` |
+| `IUI_DETAIL_BOX_DEPTH` | `IUI_DETAIL_LAYOUT_DEPTH` |
+| `IUI_DETAIL_BOX_CHILDREN` | `IUI_DETAIL_LAYOUT_CHILDREN` |
+
+Values, defaults and the configuration signature are unchanged: the signature
+covers the values, not the names, and no Kconfig symbol carried them. A build
+that set the old names with `-D` must set the new ones, or it silently gets the
+defaults and `iui_init()` refuses it if its signature differs.
+
+A grid or table begun inside a grid or table used to return false with nothing
+reported. It now also records `IUI_ERR_MISUSE` with `IUI_DETAIL_NESTED_LAYOUT`
+(a new value at the end of `iui_status_detail_t`).

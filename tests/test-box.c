@@ -230,21 +230,21 @@ static void test_box_overflow(void)
 {
     BEGIN_TEST_WINDOW(box_overflow);
 
-    /* Nest IUI_MAX_BOX_DEPTH times */
+    /* Nest IUI_MAX_LAYOUT_DEPTH times */
     int i;
-    for (i = 0; i < IUI_MAX_BOX_DEPTH; i++) {
+    for (i = 0; i < IUI_MAX_LAYOUT_DEPTH; i++) {
         if (!iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 1}))
             break;
         iui_layout_next(ctx, NULL);
     }
-    ASSERT_EQ(i, IUI_MAX_BOX_DEPTH);
+    ASSERT_EQ(i, IUI_MAX_LAYOUT_DEPTH);
 
     /* One more should fail */
     ASSERT_FALSE(
         iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 1}));
 
     /* Unwind */
-    for (int j = 0; j < IUI_MAX_BOX_DEPTH; j++)
+    for (int j = 0; j < IUI_MAX_LAYOUT_DEPTH; j++)
         iui_layout_end(ctx);
     ASSERT_EQ(ctx->box_depth, 0);
 
@@ -599,7 +599,8 @@ static void test_box_failed_begin_keeps_parent(void)
     ASSERT_FALSE(
         iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 0}));
     ASSERT_FALSE(iui_layout_begin(
-        ctx, &(iui_layout_opts_t) {.child_count = IUI_MAX_BOX_CHILDREN + 1}));
+        ctx,
+        &(iui_layout_opts_t) {.child_count = IUI_MAX_LAYOUT_CHILDREN + 1}));
     ASSERT_EQ(ctx->box_depth, 1);
 
     iui_rect_t second = iui_layout_next(ctx, NULL);

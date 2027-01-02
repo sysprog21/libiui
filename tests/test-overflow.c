@@ -353,14 +353,14 @@ static void test_status_semantics(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     ASSERT_FALSE(
         iui_layout_begin(ctx, &(iui_layout_opts_t) {
-                                  .child_count = IUI_MAX_BOX_CHILDREN + 1,
+                                  .child_count = IUI_MAX_LAYOUT_CHILDREN + 1,
                               }));
     for (int i = 0; i < IUI_CLIP_STACK_SIZE + 1; i++)
         iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
-    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_LAYOUT_CHILDREN);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_LAYOUT_CHILDREN);
 
     /* The next frame clears it */
     iui_begin_frame(ctx, 1.0f / 60.0f);
@@ -420,13 +420,13 @@ static void test_capacity_box(void)
     ASSERT_NOT_NULL(ctx);
 
     /* Children: the limit works, one past does not */
-    iui_layout_opts_t cfg = {.child_count = IUI_MAX_BOX_CHILDREN};
+    iui_layout_opts_t cfg = {.child_count = IUI_MAX_LAYOUT_CHILDREN};
     ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
     iui_layout_end(ctx);
     ASSERT_STATUS_OK(ctx);
-    cfg.child_count = IUI_MAX_BOX_CHILDREN + 1;
+    cfg.child_count = IUI_MAX_LAYOUT_CHILDREN + 1;
     ASSERT_FALSE(iui_layout_begin(ctx, &cfg));
-    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_CHILDREN);
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_LAYOUT_CHILDREN);
     ASSERT_EQ(ctx->box_depth, 0);
 
     /* Next frame: the limit works again. A child count below 1 is a bad
@@ -435,7 +435,7 @@ static void test_capacity_box(void)
     iui_end_window(ctx);
     ASSERT_TRUE(next_frame_is_clean(ctx));
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
-    cfg.child_count = IUI_MAX_BOX_CHILDREN;
+    cfg.child_count = IUI_MAX_LAYOUT_CHILDREN;
     ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
     iui_layout_end(ctx);
     ASSERT_STATUS_OK(ctx);
@@ -449,15 +449,15 @@ static void test_capacity_box(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0));
     cfg.child_count = 1;
-    for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++) {
+    for (int i = 0; i < IUI_MAX_LAYOUT_DEPTH; i++) {
         ASSERT_TRUE(iui_layout_begin(ctx, &cfg));
         iui_layout_next(ctx, NULL);
     }
     ASSERT_STATUS_OK(ctx);
     ASSERT_FALSE(iui_layout_begin(ctx, &cfg));
-    ASSERT_CAPACITY(ctx, IUI_DETAIL_BOX_DEPTH);
-    ASSERT_EQ(ctx->box_depth, IUI_MAX_BOX_DEPTH);
-    for (int i = 0; i < IUI_MAX_BOX_DEPTH; i++)
+    ASSERT_CAPACITY(ctx, IUI_DETAIL_LAYOUT_DEPTH);
+    ASSERT_EQ(ctx->box_depth, IUI_MAX_LAYOUT_DEPTH);
+    for (int i = 0; i < IUI_MAX_LAYOUT_DEPTH; i++)
         iui_layout_end(ctx);
     iui_end_window(ctx);
 
@@ -1221,6 +1221,59 @@ static void test_misuse_scroll_and_grid(void)
     PASS();
 }
 
+/* @inner begun while @outer is open is refused and reported, and @outer stays
+ * the open layout, in a frame of its own
+ */
+static bool nested_is_refused(iui_context *ctx,
+                              const iui_layout_opts_t *outer,
+                              const iui_layout_opts_t *inner)
+{
+    bool ok =
+        next_frame_is_clean(ctx) &&
+        iui_begin_window(ctx, "Test", 0, 0, 400, 2000, 0) &&
+        iui_layout_begin(ctx, outer) && !iui_layout_begin(ctx, inner) &&
+        iui_get_status(ctx) == IUI_ERR_MISUSE &&
+        iui_get_status_detail(ctx) == IUI_DETAIL_NESTED_LAYOUT &&
+        ctx->in_grid == (outer->kind == IUI_LAYOUT_GRID) &&
+        ctx->table == (outer->kind == IUI_LAYOUT_TABLE ? outer->table : NULL);
+    iui_layout_end(ctx);
+    ok = ok && !ctx->in_grid && ctx->table == NULL;
+    iui_end_window(ctx);
+    return ok;
+}
+
+static void test_misuse_nested_grid_and_table(void)
+{
+    TEST(misuse_nested_grid_and_table);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = begin_tall(buffer);
+    ASSERT_NOT_NULL(ctx);
+
+    float widths[2] = {40.f, 40.f};
+    iui_table_state outer_table = {0}, inner_table = {0};
+    iui_layout_opts_t grid = {.kind = IUI_LAYOUT_GRID,
+                              .cols = 2,
+                              .cell_w = 40.f,
+                              .cell_h = 24.f,
+                              .pad = 4.f};
+    iui_layout_opts_t table = {.kind = IUI_LAYOUT_TABLE,
+                               .table = &outer_table,
+                               .cols = 2,
+                               .widths = widths};
+    iui_layout_opts_t table2 = table;
+    table2.table = &inner_table;
+
+    iui_end_window(ctx);
+    ASSERT_TRUE(nested_is_refused(ctx, &grid, &grid));
+    ASSERT_TRUE(nested_is_refused(ctx, &grid, &table));
+    ASSERT_TRUE(nested_is_refused(ctx, &table, &grid));
+    ASSERT_TRUE(nested_is_refused(ctx, &table, &table2));
+
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
 static void test_misuse_unbalanced_at_window_and_frame_end(void)
 {
     TEST(misuse_unbalanced_at_window_and_frame_end);
@@ -1317,6 +1370,7 @@ void run_overflow_tests(void)
 #endif
     test_search_query_limit_is_not_an_error();
     test_misuse_scroll_and_grid();
+    test_misuse_nested_grid_and_table();
     test_misuse_unbalanced_at_window_and_frame_end();
 
     SECTION_END();
