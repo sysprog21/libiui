@@ -91,7 +91,8 @@ a fixed table or the context reports a status other than OK, or static RAM plus
 peak stack go over 60 KiB (`MCU_BUDGET_MEMORY`).
 
 `insns.log` holds the instructions each frame took, for the UI and the
-rasterizer (the writes of the capture are not counted). The count is QEMU's
+rasterizer (the writes of the capture and the formatting of the log line are not
+counted). The count is QEMU's
 `-icount shift=0` virtual time, 40 instructions per SysTick tick, so it is a
 multiple of 40 and is not a cycle count. `make check-parity` prints the median,
 the 95th percentile and the maximum per script. Measured with the distro
@@ -100,10 +101,10 @@ millions of instructions:
 
 | Script | Frames | Median | p95 | Max |
 |--------|--------|--------|-----|-----|
-| `clicks` | 19 | 7.93 (8.43) | 9.23 (9.74) | 9.23 (9.74) |
-| `modal` | 29 | 10.55 (11.10) | 11.39 (11.98) | 11.39 (11.98) |
-| `scroll` | 17 | 9.22 (9.72) | 9.46 (9.97) | 9.46 (9.97) |
-| `text` | 30 | 8.77 (9.34) | 8.95 (9.55) | 8.96 (9.56) |
+| `clicks` | 19 | 7.68 (8.18) | 9.00 (9.52) | 9.00 (9.52) |
+| `modal` | 29 | 10.29 (10.86) | 11.14 (11.74) | 11.14 (11.74) |
+| `scroll` | 17 | 8.99 (9.50) | 9.20 (9.72) | 9.20 (9.72) |
+| `text` | 30 | 8.36 (8.88) | 8.48 (9.01) | 8.48 (9.01) |
 
 A frame costs more than the settings fixture (4.56 million) because it runs
 the scene once per band. `docs/mcu.md` says how.
@@ -148,7 +149,10 @@ Each frame writes one line to the action log: the frame number, then the result
 each widget returned that frame (`save`, `open`, `chk`, `wifi`, `changed`,
 `submitted`, `ok`, `no`), the state it keeps (slider value, text with bytes
 outside printable ASCII as `\xNN`, scroll offset, modal open, focused widget id)
-and running counts. Floats print with three decimals.
+and running counts. Floats print with three decimals. The line is built once
+per frame, after the last pass, by the library's formatter, not by `printf`.
+`tests/replay/NAME.log` holds the expected log of `NAME.rpl`; `make
+check-parity` fails when the headless log differs from it.
 
 ## Output
 
@@ -159,9 +163,11 @@ open here.
 
 ## Adding a script
 
-Put a `.rpl` file in `tests/replay/`; `check-parity` picks it up. Aim at
-coordinates from the scene's picture: render the script once with `--keep`,
-convert a frame to an image, and read positions off it. A port's translation of
+Put a `.rpl` file in `tests/replay/`; `check-parity` picks it up. Its expected
+action log goes next to it as `NAME.log`. Render the script once with `--keep`:
+read positions off a converted frame, and check the log the run kept
+(`out/NAME/headless/actions.log`) by hand before copying it. Aim at
+coordinates from the scene's picture. A port's translation of
 an event should be covered by a script line that reaches it: quick clicks, a drag
 released outside, the wheel, UTF-8 and modal focus are in the current scripts.
 

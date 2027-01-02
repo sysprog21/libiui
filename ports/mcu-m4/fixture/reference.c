@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "fixture-settings.h"
+#include "settings.h"
 #include "mcu-m4/frame.h"
 
 int main(int argc, char **argv)

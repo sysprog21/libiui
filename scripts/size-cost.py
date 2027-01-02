@@ -25,6 +25,10 @@ this explicit goal and only read by scripts/gen-config-doc.py (docs/config.md):
                                    profile with the host compiler and size; auto
                                    takes arm when it is on the PATH
   --base PRESET                    base preset (default tiny)
+  --combinations                   print the size of the library for module
+                                   combinations instead (make size): no module,
+                                   each module alone (with the modules it
+                                   needs) and all of them; nothing is written
 """
 
 import argparse
@@ -65,17 +69,16 @@ def load_gen_config_doc():
 
 
 def toolchain_of(choice, env):
-    """Return (label, prefix, profile) of the toolchain to measure with"""
-    have_arm = all(
-        shutil.which(t, path=env["PATH"])
-        for t in ("arm-none-eabi-gcc", "arm-none-eabi-size")
-    )
+    """Return (label, prefix, profile) of the toolchain to measure with; the
+    prefix of the Arm tools is MCU_CROSS, as for the firmware"""
+    cross = env.get("MCU_CROSS", "arm-none-eabi-")
+    have_arm = all(shutil.which(cross + t, path=env["PATH"]) for t in ("gcc", "size"))
     if choice == "auto":
         choice = "arm" if have_arm else "host"
     if choice == "arm":
         if not have_arm:
-            sys.exit("size-cost: arm-none-eabi-gcc/-size not on the PATH")
-        return "arm", "arm-none-eabi-", "mcu"
+            sys.exit(f"size-cost: {cross}gcc/{cross}size not on the PATH")
+        return "arm", cross, "mcu"
     return "host", "", "test"
 
 
@@ -120,7 +123,16 @@ def module_needs():
         )
         dump.flush()
         text = subprocess.run(
-            ["make", "-s", "-f", "mk/modules.mk", "-f", dump.name, "dump"],
+            [
+                "make",
+                "-s",
+                "--no-print-directory",
+                "-f",
+                "mk/modules.mk",
+                "-f",
+                dump.name,
+                "dump",
+            ],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -129,6 +141,8 @@ def module_needs():
     needs = {}
     for line in text.splitlines():
         f = line.split()
+        if not f or f[0] not in ("module", "need"):
+            continue
         needs.setdefault(f[1], [])
         if f[0] == "need":
             needs[f[1]].append(f[2])
@@ -194,6 +208,7 @@ class Measurer:
                 f"O={build}",
                 f"PROFILE={self.profile}",
                 f"{var}={cfg}",
+                *([f"MCU_CROSS={self.prefix}"] if self.profile == "mcu" else []),
                 str(lib),
             ],
             cwd=ROOT,
@@ -231,10 +246,27 @@ def row(name, state, values, also):
     return "{:<32}{:<3}{:>8}{:>6}{:>6}{:>8}  {}".format(name, state, *values, also)
 
 
+def print_combinations(m, base_text, needs, base_name):
+    """Measure and print text, data and bss of the library per combination"""
+    cc = tool_version(m.cc, m.env)
+    print(f"Library size per module combination, {m.label} toolchain: {cc}")
+    print(f"(base preset {base_name}, features as in it; bytes, whole archive)")
+    print(f"  {'modules':<12}{'text':>8}{'data':>7}{'bss':>6}{'flash':>8}{'ram':>6}")
+    rows = [("none", []), *((k.lower(), needed(k, needs)) for k in needs)]
+    for label, on in rows + [("all", list(needs))]:
+        flips = {f"MODULE_{k}": k in on for k in needs}
+        text, data, bss, _ = m.measure(with_symbols(base_text, flips))
+        print(
+            f"  {label:<12}{text:8d}{data:7d}{bss:6d}{text + data:8d}{data + bss:6d}",
+            flush=True,
+        )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--toolchain", choices=("auto", "arm", "host"), default="auto")
     ap.add_argument("--base", default="tiny")
+    ap.add_argument("--combinations", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     args = ap.parse_args()
 
@@ -248,6 +280,12 @@ def main():
     base_values = doc.parse_preset(preset)
     needs = module_needs()
     m = Measurer(args.toolchain, args.jobs)
+    if args.combinations:
+        try:
+            print_combinations(m, base_text, needs, args.base)
+        finally:
+            m.close()
+        return 0
     try:
         cc = tool_version(m.cc, m.env)
         size_tool = tool_version([m.prefix + "size"], m.env)

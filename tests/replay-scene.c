@@ -9,10 +9,14 @@
  */
 
 #include <stdarg.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "replay.h"
+
+/* The library's formatter: no printf, so a firmware that draws the scene links
+ * none and the log line is the same on every port
+ */
+#include "internal.h"
 
 enum { ITEM_COUNT = 24, TEXT_SIZE = 40 };
 
@@ -24,6 +28,13 @@ static struct {
     iui_edit_state edit;
     iui_scroll_state scroll;
     unsigned saves, picks, oks, cancels;
+
+    /* What the last frame reported, for replay_scene_log() */
+    struct {
+        int save, open, chk, wifi, ok, cancel;
+        bool value_changed, submitted;
+        unsigned focus;
+    } seen;
 } S;
 
 void replay_scene_reset(void)
@@ -47,8 +58,16 @@ static void put(char *line, size_t size, const char *fmt, ...)
         return;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(line + len, size - len, fmt, ap);
+    iui_vformat(line + len, size - len, fmt, ap);
     va_end(ap);
+}
+
+/* Appends @a value with three decimals */
+static void put_float(char *line, size_t size, float value)
+{
+    size_t len = strlen(line);
+    if (len + 1 < size)
+        iui_format_float(line + len, size - len, "%.3f", value);
 }
 
 /* The text field's content with characters outside 0x20..0x7e as \xNN, so the
@@ -88,15 +107,10 @@ static void draw_art(iui_context *ui, iui_rect_t r)
                   0x80000000u);
 }
 
-void replay_scene_frame(iui_context *ui,
-                        unsigned frame,
-                        char *line,
-                        size_t line_size)
+void replay_scene_frame(iui_context *ui)
 {
     bool save = false, chk = false, wifi = false, open = false;
     iui_textfield_result field = {0};
-
-    snprintf(line, line_size, "F%03u", frame);
 
     if (iui_begin_window(ui, "Replay", 3.5f, 2.25f, REPLAY_WIDTH - 7.f,
                          REPLAY_HEIGHT - 4.5f, IUI_WINDOW_PINNED)) {
@@ -154,14 +168,30 @@ void replay_scene_frame(iui_context *ui,
     S.saves += save;
     S.oks += ok;
     S.cancels += cancel;
-    put(line, line_size, " save=%d open=%d chk=%d/%d wifi=%d/%d", save, open,
-        chk, S.checked, wifi, S.wifi);
-    put(line, line_size, " slider=%.3f", S.slider);
-    put(line, line_size, " changed=%d submitted=%d", field.value_changed,
-        field.submitted);
+    S.seen.save = save;
+    S.seen.open = open;
+    S.seen.chk = chk;
+    S.seen.wifi = wifi;
+    S.seen.ok = ok;
+    S.seen.cancel = cancel;
+    S.seen.value_changed = field.value_changed;
+    S.seen.submitted = field.submitted;
+    S.seen.focus = (unsigned) iui_get_focused_id(ui);
+}
+
+void replay_scene_log(unsigned frame, char *line, size_t line_size)
+{
+    iui_format(line, line_size, "F%03u", frame);
+    put(line, line_size, " save=%d open=%d chk=%d/%d wifi=%d/%d", S.seen.save,
+        S.seen.open, S.seen.chk, S.checked, S.seen.wifi, S.wifi);
+    put(line, line_size, " slider=");
+    put_float(line, line_size, S.slider);
+    put(line, line_size, " changed=%d submitted=%d", S.seen.value_changed,
+        S.seen.submitted);
     put_text(line, line_size);
-    put(line, line_size, " scroll=%.3f picks=%u modal=%d ok=%d no=%d focus=%u",
-        S.scroll.scroll_y, S.picks, S.modal_open, ok, cancel,
-        (unsigned) iui_get_focused_id(ui));
+    put(line, line_size, " scroll=");
+    put_float(line, line_size, S.scroll.scroll_y);
+    put(line, line_size, " picks=%u modal=%d ok=%d no=%d focus=%u", S.picks,
+        S.modal_open, S.seen.ok, S.seen.cancel, S.seen.focus);
     put(line, line_size, " saves=%u oks=%u nos=%u", S.saves, S.oks, S.cancels);
 }

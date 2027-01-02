@@ -8,7 +8,8 @@
 
 The full image renders the settings fixture at 320x240 into RGB565 bands from a
 command buffer and sends them to a fake display; the last frame is written to a
-host file. tests/mcu-reference.c draws the same frames directly on the host.
+host file. ports/mcu-m4/fixture/reference.c draws the same frames directly on
+the host.
 The frames must match within the RGB565 rule of the visual suite; the run fails
 when static RAM plus peak stack, the context or the command storage exceed
 their budget, or a size in tests/size-budget.txt grows.

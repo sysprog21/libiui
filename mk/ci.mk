@@ -34,6 +34,7 @@ ci-test:
 	@$(CI_CONFIG)
 	$(CI_MAKE) all
 	$(CI_MAKE) check CHECK_PRESETS=
+	$(CI_MAKE) check-parity PARITY_REQUIRE=sdl2
 	$(CI_MAKE) check-host
 	sh scripts/check-profiles.sh -j$(CI_JOBS)
 	sh scripts/check-install.sh
@@ -103,7 +104,7 @@ ci-wasm-browser:
 ci-mcu: | $(KCONFIG_DIR)/defconfig.py
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/check-syms.sh
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
-	    $(MAKE) -j$(CI_JOBS) check-mcu size
+	    $(MAKE) -j$(CI_JOBS) check-mcu
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
 	    $(CI_MAKE) check-parity PARITY_REQUIRE=m4
 

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Replay every script in tests/replay on each available port and compare.
 
+The action log of the headless run must equal the one stored next to the script
+(tests/replay/NAME.log), so a change to the scene's log line shows as a diff.
+
 Each port runs the same scripted input through its own event path and writes
 the RGBA bytes of every frame it rendered (before presenting) and one action
 log line per frame. The headless ARGB8888 port is the reference:
@@ -389,6 +392,16 @@ def main(argv=None):
                 continue
             recorded = {"headless": (ref_dir / "frames.rgba").read_bytes()}
             ref_log = (ref_dir / "actions.log").read_bytes().decode()
+            fixture = script.with_suffix(".log")
+            problem = (
+                compare_logs(fixture.read_bytes().decode(), ref_log)
+                if fixture.exists()
+                else f"no action log fixture {fixture.name}"
+            )
+            if problem:
+                failures.append(f"{script.stem}: headless log: {problem}")
+                print(f"{script.stem:10} headless         FAIL  {problem}")
+                continue
             print(
                 f"{script.stem:10} headless         ref   {len(ref_log.splitlines())} frames"
             )

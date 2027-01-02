@@ -18,7 +18,7 @@
 #include <string.h>
 
 #include "bench-scenes.h"
-#include "fixture-settings.h"
+#include "mcu-m4/fixture/settings.h"
 
 #define TABLE_ROWS 80
 
@@ -48,7 +48,7 @@ void bench_scenes_init(void)
                  (i * 37) % 900 + 10, (i * 53) % 100);
 }
 
-/* Settings - heavy on text labels and toggles (tests/fixture-settings.h) */
+/* Settings - heavy on text labels and toggles (mcu-m4/fixture/settings.h) */
 static void scene_settings(iui_context *ctx, unsigned frame)
 {
     (void) frame;

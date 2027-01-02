@@ -32,6 +32,9 @@
 /* iui_config_t.font_height of the scene, for every port */
 #define REPLAY_FONT_HEIGHT 18
 
+/* The most bytes of a log line, its terminator included */
+#define REPLAY_LOG_MAX 512
+
 /* Frame time of a step without a duration, in milliseconds */
 #define REPLAY_DEFAULT_STEP_MS 16u
 
@@ -134,8 +137,8 @@ typedef struct {
     uint64_t pixel_digest;
     uint64_t log_digest;
     unsigned frame_count;
-    bool unavailable;   /* the port could not be opened */
-    char last_log[512]; /* the last log line */
+    bool unavailable;              /* the port could not be opened */
+    char last_log[REPLAY_LOG_MAX]; /* the last log line */
 } replay_result;
 
 /* Run @script on @adapter.
@@ -156,14 +159,14 @@ bool replay_run(const replay_adapter *adapter,
 void *replay_scene_state(size_t *size);
 
 /* The scene and its action log. The scene calls replay_scene_frame() once per
- * frame, between iui_begin_frame() and iui_end_frame(), and the log line of the
- * frame is built in @line.
+ * frame (once per band, for a port that draws a frame in bands), between
+ * iui_begin_frame() and iui_end_frame(). After the last call of a frame,
+ * replay_scene_log() builds the log line of frame number @a frame in @a line,
+ * with no printf and no floating-point arithmetic.
  */
 void replay_scene_reset(void);
-void replay_scene_frame(iui_context *ui,
-                        unsigned frame,
-                        char *line,
-                        size_t line_size);
+void replay_scene_frame(iui_context *ui);
+void replay_scene_log(unsigned frame, char *line, size_t line_size);
 
 /* The headless port in ARGB8888 or RGB565 */
 const replay_adapter *replay_adapter_headless(iui_pixel_format_t format);

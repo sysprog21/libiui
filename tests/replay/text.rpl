@@ -1,7 +1,7 @@
 # Typing into the text field: ASCII, UTF-8 as one string and as code points,
 # editing keys, several keys in one frame, Enter
 
-move 160 208
+move 160 229
 press
 release
 step

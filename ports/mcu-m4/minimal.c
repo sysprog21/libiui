@@ -7,7 +7,7 @@
  * next to the full image.
  */
 
-#include "fixture-settings.h"
+#include "fixture/settings.h"
 #include "frame.h"
 #include "semihost.h"
 

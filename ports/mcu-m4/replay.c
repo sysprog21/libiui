@@ -31,7 +31,6 @@
 #define BAND_ROWS 20
 #define CONTEXT_CAPACITY 8192u
 #define STATE_CAPACITY 256u
-#define HEAP_BYTES 2048u
 #define SCRIPT_PATH "script.bin"
 #define FRAMES_PATH "frames.rgba"
 #define LOG_PATH "actions.log"
@@ -45,67 +44,9 @@ static uint16_t band_pixels[REPLAY_WIDTH * BAND_ROWS];
 static uint64_t context_memory[CONTEXT_CAPACITY / sizeof(uint64_t)];
 static uint64_t context_saved[CONTEXT_CAPACITY / sizeof(uint64_t)];
 static uint8_t state_saved[STATE_CAPACITY];
-static char heap[HEAP_BYTES];
 
 static iui_sw_surface_t surface;
 static iui_vector_t vector;
-
-/* vsnprintf of the scene formats floats with a few dtoa buffers from the heap.
- * The rest of the C library's system calls are the ones stdio links in and the
- * firmware never makes: they fail, as the nosys stubs do, without the linker
- * warning about each.
- */
-void *_sbrk(ptrdiff_t incr);
-void *_sbrk(ptrdiff_t incr)
-{
-    static size_t used;
-    if (incr < 0 || (size_t) incr > sizeof(heap) - used)
-        return (void *) -1;
-    void *block = heap + used;
-    used += (size_t) incr;
-    return block;
-}
-
-int _close(int fd);
-int _fstat(int fd, void *st);
-int _getpid(void);
-int _isatty(int fd);
-int _kill(int pid, int sig);
-long _lseek(int fd, long offset, int whence);
-long _read(int fd, void *buf, size_t len);
-long _write(int fd, const void *buf, size_t len);
-int _close(int fd)
-{
-    return (void) fd, -1;
-}
-int _fstat(int fd, void *st)
-{
-    return (void) fd, (void) st, -1;
-}
-int _getpid(void)
-{
-    return 1;
-}
-int _isatty(int fd)
-{
-    return (void) fd, 0;
-}
-int _kill(int pid, int sig)
-{
-    return (void) pid, (void) sig, -1;
-}
-long _lseek(int fd, long offset, int whence)
-{
-    return (void) fd, (void) offset, (void) whence, -1;
-}
-long _read(int fd, void *buf, size_t len)
-{
-    return (void) fd, (void) buf, (void) len, -1;
-}
-long _write(int fd, const void *buf, size_t len)
-{
-    return (void) fd, (void) buf, (void) len, -1;
-}
 
 typedef struct {
     iui_port_input queued;
@@ -197,7 +138,6 @@ typedef struct {
  */
 static uint32_t draw_frame(scene_t *s, unsigned ms)
 {
-    char line[512];
     uint32_t t_save = systick_now();
     memcpy(context_saved, context_memory, s->context_bytes);
     memcpy(state_saved, s->state, s->state_bytes);
@@ -217,7 +157,7 @@ static uint32_t draw_frame(scene_t *s, unsigned ms)
         }
         iui_sw_surface_begin(&surface, BACKGROUND);
         iui_begin_frame(s->ctx, (float) ms / 1000.f);
-        replay_scene_frame(s->ctx, s->frame, line, sizeof(line));
+        replay_scene_frame(s->ctx);
         iui_end_frame(s->ctx);
         if (iui_get_status(s->ctx) != IUI_OK) {
             semihost_put_number("status", (uint32_t) iui_get_status(s->ctx));
@@ -229,6 +169,9 @@ static uint32_t draw_frame(scene_t *s, unsigned ms)
         write_band(&s->sink, rows);
     }
 
+    /* The log line is formatted once, from the state the last band left */
+    char line[REPLAY_LOG_MAX + 1]; /* room for the newline */
+    replay_scene_log(s->frame, line, REPLAY_LOG_MAX);
     size_t len = strlen(line);
     line[len] = '\n';
     write_all(&s->sink, s->sink.log, line, len + 1);

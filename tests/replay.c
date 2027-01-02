@@ -548,9 +548,10 @@ bool replay_run(const replay_adapter *adapter,
         /* The frame time is the script's: the port's own clock is not read */
         g_iui_port.begin_frame(port);
         iui_begin_frame(ui, (float) ev->step_ms / 1000.f);
-        char line[sizeof(res->last_log)];
-        replay_scene_frame(ui, res->frame_count, line, sizeof(line));
+        replay_scene_frame(ui);
         iui_end_frame(ui);
+        char line[sizeof(res->last_log)];
+        replay_scene_log(res->frame_count, line, sizeof(line));
         if (!test_frame_status_ok(ui, "replay frame"))
             misuse = true;
         g_iui_port.end_frame(port);

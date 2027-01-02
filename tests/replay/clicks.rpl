@@ -21,19 +21,19 @@ release
 step
 
 # A switch, with a longer frame on the press
-move 272 139
+move 272 160
 press
 step 33
 release
 step
 
 # Slider: click mid-track, drag, and release far outside the window
-move 100 166
+move 100 187
 press
 step
-move 180 166
+move 180 187
 step
-move 400 170
+move 400 191
 step
 release
 step
@@ -42,7 +42,7 @@ step
 move 45 58
 press
 step
-move 200 300
+move 200 321
 step
 release
 step

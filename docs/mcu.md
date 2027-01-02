@@ -1,8 +1,8 @@
 # Cortex-M4 reference port
 
 `ports/mcu-m4/` is a bare-metal firmware that renders the settings-screen
-fixture (`tests/fixture-settings.h`, 16 checkboxes, 4 radios, headings, two
-buttons) on a 320x240 RGB565 panel. It is the artifact behind the RAM and code
+fixture (`ports/mcu-m4/fixture/settings.h`, 16 checkboxes, 4 radios, headings,
+two buttons) on a 320x240 RGB565 panel. It is the artifact behind the RAM and code
 size claims in [claim-status.md](claim-status.md), and `make check-mcu` is its
 gate.
 
@@ -39,8 +39,8 @@ stay within 60 KiB.
 ## What `make check-mcu` checks
 
 `make check-mcu` builds the firmware and the host reference
-(`tests/mcu-reference.c`, the same fixture drawn directly into one full
-framebuffer), runs the firmware under QEMU and fails when:
+(`ports/mcu-m4/fixture/reference.c`, the same fixture drawn directly into one
+full framebuffer), runs the firmware under QEMU and fails when:
 
 - the frame the fake display received differs from the host render by more than
   the RGB565 tolerance of the visual suite in more than 0.1% of the pixels (it
@@ -55,10 +55,18 @@ framebuffer), runs the firmware under QEMU and fails when:
 `make size` prints the section sizes of the full image, of a framebuffer-free
 image (the core and the fixture with a renderer that draws nothing, 8 KiB
 context buffer) and of the replay image (below), and fails on growth over
-`tests/size-budget.txt`. Both need
+`tests/size-budget.txt` (one file for all three images). It then prints the
+size of the library (`text`, `data`, `bss`, whole archive, tiny preset with
+its features) for no module, each module alone with the modules it needs, and
+all of them, under the name and version of the toolchain that measured it.
+`make size-cost` is the per-symbol table. `make size` needs
 `arm-none-eabi-gcc` on the PATH, or in the bin directory named by
 `MCU_TOOLCHAIN_BIN` (searched first); `make check-mcu` also needs
 `qemu-system-arm`. `make ci-mcu` skips them on a machine that lacks a tool and fails in CI.
+`make check-mcu` also prints these tables and checks every row and column of
+them (`scripts/test-check-mcu.py`): flash and RAM against the section sizes,
+the headroom against the limits, the toolchain version line, and one row each
+for the core alone, every module and all of them.
 
 The peak stack is measured: the startup code paints the free RAM and the run
 reads how far the paint was overwritten (a frame that reserves stack and leaves
@@ -111,19 +119,16 @@ so the budgets of the full and minimal images do not move. The differences from
   every pass sees the frame's input once and all passes end in the same state.
   The last pass's state carries into the next frame. The cost is the instruction
   count of the frame, about 8 to 12 million instructions for the scenes
-  (`docs/replay.md`); it includes the scene formatting its log line in every
-  pass.
-- **Float printf.** The action log is formatted by the scene itself
-  (`tests/replay-scene.c`), so this image links newlib-nano's float `printf`
-  (`-u _printf_float`) and a 2 KiB heap for it, which the other images do
-  without. The library is unchanged. The system calls stdio links in are stubs
-  in `replay.c`.
+  (`docs/replay.md`); the scene formats its log line once, after the last pass.
+- **No printf.** The scene formats the action log with the library's own
+  formatter (`iui_format`, `iui_format_float`), so this image links no `printf`
+  and needs no heap, as the other images. The library is unchanged.
 - **Input and output through semihosting.** The script is read from
   `script.bin`; `frames.rgba`, `actions.log` and `insns.log` are written
   beside it. The writes are not part of the instruction count.
 
-Sizes (`tests/size-budget.txt`, both toolchains): flash 91,556 B and static RAM
-34,600 B with the distro `arm-none-eabi-gcc` 13.2 (84,788 B with the Arm GNU
-Toolchain 15.3), plus a peak stack of 4,072 B in the replay run: 38,672 B
-against the 60 KiB limit. The 20-row band is 12,800 B, the context and its saved
-copy are 8 KiB each.
+Sizes (`tests/size-budget.txt`, both toolchains): flash 76,608 B and static RAM
+31,880 B with the distro `arm-none-eabi-gcc` 13.2 (74,704 B of flash with the Arm
+GNU Toolchain 15.3); `scripts/check-parity.py` adds the peak stack of the replay
+run and holds the total to the 60 KiB limit. The 20-row band is 12,800 B, the
+context and its saved copy are 8 KiB each.

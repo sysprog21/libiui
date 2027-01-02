@@ -9,10 +9,12 @@
  */
 
 #include "display.h"
-#include "fixture-settings.h"
+#include "fixture/settings.h"
 #include "frame.h"
 /* 23 commands a band: extents would save nothing, and cost flash */
 #define IUI_CMD_BUF_EXTENTS 0
+/* The fixture draws the 5x7 bitmap font: no vector text to record */
+#define IUI_CMD_BUF_VECTOR_TEXT 0
 #include "port-cmd.h"
 #include "semihost.h"
 #include "startup.h"

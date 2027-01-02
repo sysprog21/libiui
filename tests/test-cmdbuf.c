@@ -7,8 +7,8 @@
  */
 
 #include "common.h"
-#include "fixture-settings.h"
 #include "headless.h"
+#include "mcu-m4/fixture/settings.h"
 #include "port-cmd.h"
 #include "port-font.h"
 #include "port-sw.h"
