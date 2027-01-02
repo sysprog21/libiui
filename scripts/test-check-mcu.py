@@ -10,8 +10,8 @@ scripts/size-cost.py --combinations), read from a file:
   - that every row appears once, in order
   - the combination rows: one for the core alone ("none"), one per module of
     mk/modules.mk and one for all of them, each with text, data, bss, flash
-    (text + data) and ram (data + bss); a module is never smaller than the core
-    and never bigger than all modules
+    (text + data) and ram (data + bss); in no column is a module smaller than the core
+    or bigger than all modules
 
 Without a file argument, the checker itself is tested on made-up tables.
 
@@ -121,15 +121,23 @@ def check(text, modules, budget):
     for label, (text_, data, bss, flash, ram) in cols.items():
         if flash != text_ + data or ram != data + bss:
             problems.append(f"{label}: flash {flash} or ram {ram} is not derived")
-        if text_ < cols.get("none", [0])[0]:
-            problems.append(f"{label}: smaller than the core alone")
-        if text_ > cols.get("all", [1 << 62])[0]:
-            problems.append(f"{label}: bigger than all modules")
+        for name, at in (
+            ("text", 0),
+            ("data", 1),
+            ("bss", 2),
+            ("flash", 3),
+            ("ram", 4),
+        ):
+            if (text_, data, bss, flash, ram)[at] < cols.get("none", [0] * 5)[at]:
+                problems.append(f"{label}: {name} smaller than the core alone")
+            if (text_, data, bss, flash, ram)[at] > cols.get("all", [1 << 62] * 5)[at]:
+                problems.append(f"{label}: {name} bigger than all modules")
     return problems
 
 
-def table(modules, banner="gcc (made up) 13.2.1 20231009", texts=None):
-    """A well-formed output for @modules, as make size prints it"""
+def table(modules, banner="gcc (made up) 13.2.1 20231009", texts=None, ram=None):
+    """A well-formed output for @modules, as make size prints it. @ram maps a
+    label to its (data, bss); the others have (0, 1)."""
     out = ["=== Cortex-M4 image sizes ===", IMAGE_HEADER]
     for i, image in enumerate(IMAGES):
         out.append(f"  {image:8} {1000 + i:8d} {8:7d} {100:7d}   {1008 + i}")
@@ -150,7 +158,10 @@ def table(modules, banner="gcc (made up) 13.2.1 20231009", texts=None):
     ]
     for i, label in enumerate(["none", *modules, "all"]):
         text = (texts or {}).get(label, 1000 + 100 * i if label != "all" else 9000)
-        out.append(f"  {label:<12}{text:8d}{0:7d}{1:6d}{text:8d}{1:6d}")
+        data, bss = (ram or {}).get(label, (0, 1))
+        out.append(
+            f"  {label:<12}{text:8d}{data:7d}{bss:6d}{text + data:8d}{data + bss:6d}"
+        )
     return "\n".join(out) + "\n"
 
 
@@ -221,6 +232,15 @@ class Checker(unittest.TestCase):
     def test_module_smaller_than_core(self):
         text = table(self.modules, texts={"list": 10})
         self.assertTrue(any("smaller" in p for p in self.problems(text)))
+
+    def test_data_and_bss_are_bounded_too(self):
+        for label, cell, word in (
+            ("list", (0, 0), "smaller"),  # bss under the core's
+            ("list", (5, 1), "bigger"),  # data and ram over all modules'
+        ):
+            text = table(self.modules, ram={label: cell})
+            found = self.problems(text)
+            self.assertTrue(any(word in p for p in found), (cell, found))
 
 
 def main(argv):
