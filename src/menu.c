@@ -57,9 +57,7 @@ bool ov_menu_begin(iui_context *ctx,
     /* Fit the widest item measured last frame, within the limits; the items
      * measure again for the next frame
      */
-    menu->width = fmaxf(min_width, menu->content_width);
-    if (menu->width > max_width)
-        menu->width = max_width;
+    menu->width = clamp_float(min_width, max_width, menu->content_width);
     menu->content_width = 0.f;
 
     /* The background is drawn before the items are known, so use this menu's

@@ -162,7 +162,7 @@ iui_value_result iui_tabs(iui_context *ctx,
         if (icons && icons[selected])
             content_w = fmaxf(content_w, IUI_TAB_ICON_SIZE);
         indicator_width =
-            fminf(tab_width, fmaxf(content_w, IUI_TAB_INDICATOR_MIN_WIDTH));
+            clamp_float(IUI_TAB_INDICATOR_MIN_WIDTH, tab_width, content_w);
         indicator_x += (tab_width - indicator_width) * 0.5f;
         indicator_height = IUI_TAB_INDICATOR_HEIGHT;
     }

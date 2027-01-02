@@ -106,10 +106,10 @@ void iui_damage_add(iui_context *ctx, iui_rect_t rect)
     /* A sliver still covers the pixel it lies in, even when the sum rounds */
     float fx = floorf(rect.x), fy = floorf(rect.y);
     float x0 = fmaxf(fx, 0.f), y0 = fmaxf(fy, 0.f);
-    float x1 = fminf(fmaxf(ceilf(rect.x + rect.width), fx + 1.f),
-                     ctx->damage.screen_w);
-    float y1 = fminf(fmaxf(ceilf(rect.y + rect.height), fy + 1.f),
-                     ctx->damage.screen_h);
+    float x1 =
+        clamp_float(fx + 1.f, ctx->damage.screen_w, ceilf(rect.x + rect.width));
+    float y1 = clamp_float(fy + 1.f, ctx->damage.screen_h,
+                           ceilf(rect.y + rect.height));
     if (!(x0 < x1) || !(y0 < y1))
         return;
     iui_damage_insert(ctx->damage.rect, &ctx->damage.count,

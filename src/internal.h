@@ -720,11 +720,6 @@ static inline float ease_impulse(float x)
     return ease_in_cubic(sinf(x * IUI_PI));
 }
 
-static inline float ease_in_expo(float x)
-{
-    return (x == 0.f) ? 0.f : powf(2.f, 10.f * x - 10.f);
-}
-
 static inline float ease_out_back(float x)
 {
     const float c1 = 0.8f;
@@ -1452,7 +1447,6 @@ bool iui_toolbar_action(iui_context *ctx,
                         const char *icon,
                         const char *label);
 bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state);
-void iui_toolbar_end(iui_context *ctx, iui_toolbar_state *state);
 
 /* Event system functions (event.c) */
 
@@ -1883,7 +1877,7 @@ static inline bool iui_text_is_raster(const iui_context *ctx)
  * lowest point of a glyph. That is font_height for raster text and for the
  * vector font at its default scale; the vector font at another scale is
  * iui_text_height_vec() tall, as the recorder of ports/port-cmd.h and the clip
- * test of iui_draw_text_w() take it.
+ * test of the text primitives take it.
  */
 float iui_text_line_height(const iui_context *ctx);
 

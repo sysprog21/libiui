@@ -268,7 +268,7 @@ bool ov_snackbar_begin(iui_context *ctx,
     float content_width = message_width + padding_h * 2.f;
     if (snackbar->action_label)
         content_width += action_width + padding_h;
-    float snackbar_width = fminf(max_width, fmaxf(min_width, content_width));
+    float snackbar_width = clamp_float(min_width, max_width, content_width);
 
     /* Position at bottom center of screen */
     float snackbar_x = (screen_width - snackbar_width) * 0.5f,

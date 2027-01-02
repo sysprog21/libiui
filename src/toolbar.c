@@ -41,7 +41,7 @@ void iui_toolbar_begin(iui_context *ctx,
         state->cell = box + IUI_TOOLBAR_ITEM_GAP;
         state->x = x + IUI_TOOLBAR_DOCKED_PADDING;
         if (n) {
-            state->cell = fminf(fmaxf(width / (float) n, box), max_cell);
+            state->cell = clamp_float(box, max_cell, width / (float) n);
             state->x =
                 x +
                 (width - (float) n * state->cell + state->cell - box) * 0.5f;
@@ -165,13 +165,4 @@ bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state)
     state->overflow_x = rect.x;
     state->overflow_y = rect.y + rect.height;
     return pressed;
-}
-
-void iui_toolbar_end(iui_context *ctx, iui_toolbar_state *state)
-{
-    if (!ctx || !state)
-        return;
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
 }

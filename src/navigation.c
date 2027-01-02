@@ -21,6 +21,14 @@ static bool nav_fab(iui_context *ctx,
     return state == IUI_STATE_PRESSED;
 }
 
+/* Close the clip a container's begin opened, once */
+static void nav_unclip(iui_context *ctx, bool *clipped)
+{
+    if (*clipped)
+        iui_pop_clip(ctx);
+    *clipped = false;
+}
+
 /* Navigation Rail */
 
 static void rail_begin(iui_context *ctx,
@@ -182,16 +190,6 @@ static bool rail_item(iui_context *ctx,
     return false;
 }
 
-static void rail_end(iui_context *ctx, iui_nav_rail_state *state)
-{
-    if (!ctx || !state)
-        return;
-
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
-}
-
 /* Navigation Bar */
 
 static void bar_begin(iui_context *ctx,
@@ -297,16 +295,6 @@ static bool bar_item(iui_context *ctx,
         return true;
     }
     return false;
-}
-
-static void bar_end(iui_context *ctx, iui_nav_bar_state *state)
-{
-    if (!ctx || !state)
-        return;
-
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
 }
 
 /* Navigation Drawer */
@@ -479,9 +467,7 @@ static void drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
     if (!ctx || !state)
         return;
 
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
+    nav_unclip(ctx, &state->clipped);
 
     /* Remove this drawer's own layer (no-op for a modal drawer) */
     iui_remove_layer(ctx, state->layer_id);
@@ -559,16 +545,6 @@ static bool bottom_bar_fab(iui_context *ctx,
         state->y + (IUI_BOTTOM_APP_BAR_HEIGHT - fab.size) * 0.5f, fab.size,
         fab.size};
     return nav_fab(ctx, fab_rect, fab, icon);
-}
-
-static void bottom_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
-{
-    if (!ctx || !state)
-        return;
-
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
 }
 
 /* MD3 Side Sheet */
@@ -698,9 +674,7 @@ void ov_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
     if (!ctx || !state)
         return;
 
-    if (state->clipped)
-        iui_pop_clip(ctx);
-    state->clipped = false;
+    nav_unclip(ctx, &state->clipped);
 
     /* Remove this sheet's own input layer (no-op for modal sheets) */
     iui_remove_layer(ctx, state->layer_id);
@@ -789,19 +763,19 @@ void iui_nav_end(iui_context *ctx, const iui_nav_opts_t *nav)
         return;
     switch (nav->kind) {
     case IUI_NAV_RAIL:
-        rail_end(ctx, nav->state);
+        nav_unclip(ctx, &((iui_nav_rail_state *) nav->state)->clipped);
         break;
     case IUI_NAV_BAR:
-        bar_end(ctx, nav->state);
+        nav_unclip(ctx, &((iui_nav_bar_state *) nav->state)->clipped);
         break;
     case IUI_NAV_DRAWER:
         drawer_end(ctx, nav->state);
         break;
     case IUI_NAV_BOTTOM_APP_BAR:
-        bottom_bar_end(ctx, nav->state);
+        nav_unclip(ctx, &((iui_bottom_app_bar_state *) nav->state)->clipped);
         break;
     case IUI_NAV_TOOLBAR:
-        iui_toolbar_end(ctx, nav->state);
+        nav_unclip(ctx, &((iui_toolbar_state *) nav->state)->clipped);
         break;
     }
 }

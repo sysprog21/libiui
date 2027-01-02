@@ -54,7 +54,7 @@ static float bezier_solve_t(float target_x, float x1, float x2)
             break;
 
         t -= error / dx;
-        t = fmaxf(0.f, fminf(1.f, t));
+        t = clamp_float(0.f, 1.f, t);
     }
 
     return t;
