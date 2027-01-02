@@ -216,6 +216,7 @@ config MODULE_NAVIGATION
       App navigation components per Material 3 spec.
       Top App Bar: small, center-aligned, medium, large (collapsing).
       Navigation Rail/Bar/Drawer for primary app navigation.
+      Toolbar: docked and floating action bars.
       Tabs: primary and secondary variants with indicator animation.
 
 config MODULE_OVERLAY

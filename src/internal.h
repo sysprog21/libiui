@@ -356,6 +356,8 @@ typedef enum {
     IUI_MD3_COMP_BANNER,
     IUI_MD3_COMP_LOADING_INDICATOR,
     IUI_MD3_COMP_BUTTON_GROUP,
+    IUI_MD3_COMP_TOOLBAR_DOCKED,
+    IUI_MD3_COMP_TOOLBAR_FLOATING,
     IUI_MD3_COMP_SPLIT_BUTTON,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
@@ -1351,6 +1353,18 @@ void iui_draw_arc_soft(iui_context *ctx,
  */
 float iui_progress_phase(const iui_context *ctx, float period);
 
+/* Toolbar, driven by the navigation dispatch (toolbar.c) */
+void iui_toolbar_begin(iui_context *ctx,
+                       iui_toolbar_state *state,
+                       float x,
+                       float y,
+                       float width,
+                       int total_items);
+bool iui_toolbar_action(iui_context *ctx,
+                        iui_toolbar_state *state,
+                        const char *icon);
+void iui_toolbar_end(iui_context *ctx, iui_toolbar_state *state);
+
 /* Event system functions (event.c) */
 
 /* Frame end: clear the input edges the frame consumed */
@@ -1968,6 +1982,13 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_BANNER:
         v |= md3_check_banner(h, scale);
+        break;
+    case IUI_MD3_COMP_TOOLBAR_DOCKED:
+        v |= md3_check_toolbar_docked(h, scale);
+        break;
+    case IUI_MD3_COMP_TOOLBAR_FLOATING:
+        v |= md3_check_toolbar_floating(h, scale);
+        v |= md3_check_toolbar_floating_corner(md3_round_px(corner), scale);
         break;
     case IUI_MD3_COMP_BUTTON_GROUP:
         v |= md3_check_button_group(h, scale);

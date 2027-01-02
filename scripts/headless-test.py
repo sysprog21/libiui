@@ -340,6 +340,33 @@ static const char *labels[] = {"Save"};""",
         validate_code="test_passed = 1;",
         min_box_calls=3,
     ),
+    # === Toolbars (docked across the window, then floating) ===
+    "toolbar_docked": TestCase(
+        name="toolbar_docked",
+        description="Docked toolbar",
+        state_vars="static iui_toolbar_state tb = {0};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "toolbar_floating": TestCase(
+        name="toolbar_floating",
+        description="Floating toolbar",
+        state_vars="static iui_toolbar_state tb = {.floating = true};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
     # === Loading indicator (plain, then contained) ===
     "loading": TestCase(
         name="loading",

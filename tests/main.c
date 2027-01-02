@@ -72,6 +72,7 @@ int main(int argc, char **argv)
     run_chip_tests();
     run_loading_tests();
     run_button_group_tests();
+    run_toolbar_tests();
     run_spec_tests();
     run_focus_tests();
     run_behavior_tests();

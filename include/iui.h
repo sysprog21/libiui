@@ -2618,6 +2618,8 @@ void iui_list_divider(iui_context *ctx);
  *                                                  @size / @total_items wide
  *   IUI_NAV_DRAWER       iui_nav_drawer_state      height
  *   IUI_NAV_BOTTOM_APP_BAR  iui_bottom_app_bar_state  width
+ *   IUI_NAV_TOOLBAR      iui_toolbar_state         width; @total_items is the
+ *                                                  number of actions
  *
  * Reference: https://m3.material.io/components/navigation-rail, navigation-bar,
  * navigation-drawer and bottom-app-bar
@@ -2648,6 +2650,7 @@ typedef enum {
     IUI_NAV_BAR,            /* horizontal, at the bottom of mobile screens */
     IUI_NAV_DRAWER,         /* side panel for larger screens */
     IUI_NAV_BOTTOM_APP_BAR, /* key actions at the bottom of mobile screens */
+    IUI_NAV_TOOLBAR,        /* docked or floating bar of action icons */
 } iui_nav_kind_t;
 
 typedef struct {
@@ -2655,7 +2658,7 @@ typedef struct {
     void *state;     /* the kind's state structure */
     float x, y;      /* position of the bar or panel */
     float size;      /* height or width, by kind (see above) */
-    int total_items; /* BAR: expected number of items (3-5 typical) */
+    int total_items; /* BAR: expected items (3-5 typical); TOOLBAR: actions */
 } iui_nav_opts_t;
 
 typedef enum {
@@ -2791,6 +2794,42 @@ typedef struct {
     int action_count;
     bool clipped; /* internal: begin pushed a clip rect */
 } iui_bottom_app_bar_state;
+
+/* Toolbar
+ *
+ * Reference: https://m3.material.io/components/toolbars
+ *
+ * A 64dp bar of action icons, drawn with IUI_NAV_TOOLBAR; destination items are
+ * its actions, and a FAB or divider item is ignored. Set @floating before the
+ * first frame (or between frames) and keep the structure zeroed otherwise:
+ *
+ *   DOCKED    the bar spans @size from @x, square cornered and flat; with
+ *             @total_items set, the actions sit in equal cells (48 to 80dp
+ *             wide) centered across it, else they start 16dp from the left
+ *   FLOATING  a fully round pill with a shadow, as wide as its
+ *             @total_items actions (set it, or the pill is empty), centered
+ *             within @size from @x
+ *
+ * Usage:
+ *   static iui_toolbar_state tools = {.floating = true};
+ *   iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tools,
+ *                         .x = 0, .y = screen_height - 96, .size = screen_width,
+ *                         .total_items = 3};
+ *   iui_nav_begin(ctx, &nav);
+ *   if (iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"}))
+ *       handle_edit();
+ *   iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+ *   iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+ *   iui_nav_end(ctx, &nav);
+ */
+typedef struct {
+    bool floating; /* a floating toolbar, else a docked one */
+
+    /* Set by iui_nav_begin() */
+    float x, y, cell; /* first action's cell, and the distance between cells */
+    int action_count;
+    bool clipped; /* internal: begin pushed a clip rect */
+} iui_toolbar_state;
 
 
 /* Menu Component (IUI_OVERLAY_MENU)

@@ -992,6 +992,49 @@ static void test_md3_gen_progress_bar(void)
     ASSERT_EQ(md3_check_progress_bar(8, 2.f), MD3_OK);
     PASS();
 }
+static void test_md3_gen_toolbar_docked(void)
+{
+    TEST(md3_gen_toolbar_docked);
+    /* Exact height 64dp ±0px */
+    ASSERT_EQ(md3_check_toolbar_docked(64, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_docked(63, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_toolbar_docked(65, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_toolbar_docked(128, 2.f), MD3_OK);
+    /* Icon size 24dp */
+    ASSERT_EQ(md3_check_toolbar_docked_icon(24, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_docked_icon(25, 1.f) & MD3_ICON_SIZE);
+    ASSERT_TRUE(md3_check_toolbar_docked_icon(23, 1.f) & MD3_ICON_SIZE);
+    ASSERT_EQ(md3_check_toolbar_docked_icon(48, 2.f), MD3_OK);
+    /* Icon container 48dp */
+    ASSERT_EQ(md3_check_toolbar_docked_icon_container(48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_docked_icon_container(49, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_toolbar_docked_icon_container(47, 1.f) & MD3_SIZE_MISMATCH);
+    PASS();
+}
+static void test_md3_gen_toolbar_floating(void)
+{
+    TEST(md3_gen_toolbar_floating);
+    /* Exact height 64dp ±0px */
+    ASSERT_EQ(md3_check_toolbar_floating(64, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_floating(63, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_toolbar_floating(65, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_EQ(md3_check_toolbar_floating(128, 2.f), MD3_OK);
+    /* Corner radius 32dp */
+    ASSERT_EQ(md3_check_toolbar_floating_corner(32, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_floating_corner(33, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_TRUE(md3_check_toolbar_floating_corner(31, 1.f) & MD3_CORNER_RADIUS);
+    ASSERT_EQ(md3_check_toolbar_floating_corner(64, 2.f), MD3_OK);
+    /* Icon size 24dp */
+    ASSERT_EQ(md3_check_toolbar_floating_icon(24, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_floating_icon(25, 1.f) & MD3_ICON_SIZE);
+    ASSERT_TRUE(md3_check_toolbar_floating_icon(23, 1.f) & MD3_ICON_SIZE);
+    ASSERT_EQ(md3_check_toolbar_floating_icon(48, 2.f), MD3_OK);
+    /* Icon container 48dp */
+    ASSERT_EQ(md3_check_toolbar_floating_icon_container(48, 1.f), MD3_OK);
+    ASSERT_TRUE(md3_check_toolbar_floating_icon_container(49, 1.f) & MD3_SIZE_MISMATCH);
+    ASSERT_TRUE(md3_check_toolbar_floating_icon_container(47, 1.f) & MD3_SIZE_MISMATCH);
+    PASS();
+}
 static void test_md3_gen_button_group(void)
 {
     TEST(md3_gen_button_group);
@@ -1165,6 +1208,8 @@ static void run_md3_gen_tests(void)
     test_md3_gen_badge_dot();
     test_md3_gen_badge_label();
     test_md3_gen_progress_bar();
+    test_md3_gen_toolbar_docked();
+    test_md3_gen_toolbar_floating();
     test_md3_gen_button_group();
     test_md3_gen_split_button();
     test_md3_gen_loading_indicator();

@@ -42,7 +42,7 @@ The table records no per-item size cost or accessibility entry.
 | Segmented button | single select (legacy form) | partial | iui_segmented | segmented | - | test-component.c::segmented_touch_target | no golden; the catalog replaces it with the button group |
 | Split button | label button with trailing menu toggle | done | iui_button_group, IUI_BUTTON_GROUP_SPLIT | split_button | split_button | test-buttongroup.c::split_button | the menu itself is the caller's; small size only; elevated draws no shadow |
 | Loading indicator | uncontained, contained | done | iui_loading_indicator, iui_loading_options | loading_indicator | loading | test-loading.c::loading_geometry | the forms are lobed discs that approximate the catalog shapes |
-| Toolbar | docked, floating | planned | - | - | - | - | not implemented |
+| Toolbar | docked, floating | done | iui_nav_begin, IUI_NAV_TOOLBAR, iui_toolbar_state | toolbar_docked, toolbar_floating | toolbar_docked, toolbar_floating | test-toolbar.c::toolbar_docked, test-toolbar.c::toolbar_floating | actions only: no labels, overflow menu, vibrant color scheme or FAB |
 | Card | elevated | done | iui_card_begin, IUI_CARD_ELEVATED | card | card | test-component.c::card_components | |
 | Card | filled, outlined | partial | iui_card_begin, IUI_CARD_FILLED, IUI_CARD_OUTLINED | card | - | test-component.c::card_components | no golden |
 | Carousel | scrolling items | partial | iui_carousel_begin, iui_carousel_item, iui_carousel_end | carousel | - | test-scroll.c::carousel_keeps_layout_height | no golden; an item shows a text label, not caller content; no multi-browse or hero layouts |

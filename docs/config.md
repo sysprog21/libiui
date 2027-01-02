@@ -191,6 +191,13 @@ Not overridable (fixed by the header): `IUI_TEXT_CACHE_INDEX_SIZE`, `IUI_CAPACIT
 | `IUI_DURATION_LONG_2` | `0.500f` |  | 500ms - Full-screen |
 | `IUI_PROGRESS_LINEAR_PERIOD` | `2.0f` |  | Indeterminate progress indicators: one cycle of the linear bar sweep and one rotation of the circular arc, in ... |
 | `IUI_PROGRESS_CIRCULAR_PERIOD` | `1.5f` |  |  |
+| `IUI_TOOLBAR_HEIGHT` | `64.f` |  | Toolbar - https://m3.material.io/components/toolbars/specs A 64dp bar of 48dp action containers holding 24dp ... |
+| `IUI_TOOLBAR_ICON_SIZE` | `24.f` |  |  |
+| `IUI_TOOLBAR_ICON_CONTAINER_SIZE` | `48.f` |  |  |
+| `IUI_TOOLBAR_PADDING` | `8.f` |  | before the first and after the last item |
+| `IUI_TOOLBAR_DOCKED_PADDING` | `16.f` |  | docked: before the first action |
+| `IUI_TOOLBAR_DOCKED_MAX_GAP` | `32.f` |  | docked: between two actions |
+| `IUI_TOOLBAR_ITEM_GAP` | `4.f` |  |  |
 | `IUI_BUTTON_GROUP_HEIGHT` | `40.f` |  | Button group and split button - https://m3.material.io/components/button-groups/specs and ... |
 | `IUI_BUTTON_GROUP_MAX` | `5` |  | buttons in one group |
 | `IUI_BUTTON_GROUP_PADDING` | `16.f` |  | each side of a label |

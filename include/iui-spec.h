@@ -70,6 +70,32 @@
 
 /* MD3 Component Dimensions (dp) */
 
+/* Toolbar - https://m3.material.io/components/toolbars/specs A 64dp bar of 48dp
+ * action containers holding 24dp icons: docked to an edge of the screen, or
+ * floating as a fully round pill.
+ */
+#ifndef IUI_TOOLBAR_HEIGHT
+#define IUI_TOOLBAR_HEIGHT 64.f
+#endif
+#ifndef IUI_TOOLBAR_ICON_SIZE
+#define IUI_TOOLBAR_ICON_SIZE 24.f
+#endif
+#ifndef IUI_TOOLBAR_ICON_CONTAINER_SIZE
+#define IUI_TOOLBAR_ICON_CONTAINER_SIZE 48.f
+#endif
+#ifndef IUI_TOOLBAR_PADDING
+#define IUI_TOOLBAR_PADDING 8.f /* before the first and after the last item */
+#endif
+#ifndef IUI_TOOLBAR_DOCKED_PADDING
+#define IUI_TOOLBAR_DOCKED_PADDING 16.f /* docked: before the first action */
+#endif
+#ifndef IUI_TOOLBAR_DOCKED_MAX_GAP
+#define IUI_TOOLBAR_DOCKED_MAX_GAP 32.f /* docked: between two actions */
+#endif
+#ifndef IUI_TOOLBAR_ITEM_GAP
+#define IUI_TOOLBAR_ITEM_GAP 4.f
+#endif
+
 /* Button group and split button -
  * https://m3.material.io/components/button-groups/specs and
  * https://m3.material.io/components/split-button/specs Buttons are 40dp tall.

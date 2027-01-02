@@ -733,6 +733,10 @@ bool iui_nav_begin(iui_context *ctx, const iui_nav_opts_t *nav)
     case IUI_NAV_BOTTOM_APP_BAR:
         bottom_bar_begin(ctx, nav->state, nav->x, nav->y, nav->size);
         return true;
+    case IUI_NAV_TOOLBAR:
+        iui_toolbar_begin(ctx, nav->state, nav->x, nav->y, nav->size,
+                          nav->total_items);
+        return true;
     }
     return false;
 }
@@ -767,6 +771,9 @@ bool iui_nav_item(iui_context *ctx,
             return bottom_bar_fab(ctx, nav->state, item->icon, item->fab_size);
         return item->type == IUI_NAV_ITEM_DESTINATION &&
                bottom_bar_action(ctx, nav->state, item->icon);
+    case IUI_NAV_TOOLBAR:
+        return item->type == IUI_NAV_ITEM_DESTINATION &&
+               iui_toolbar_action(ctx, nav->state, item->icon);
     }
     return false;
 }
@@ -787,6 +794,9 @@ void iui_nav_end(iui_context *ctx, const iui_nav_opts_t *nav)
         break;
     case IUI_NAV_BOTTOM_APP_BAR:
         bottom_bar_end(ctx, nav->state);
+        break;
+    case IUI_NAV_TOOLBAR:
+        iui_toolbar_end(ctx, nav->state);
         break;
     }
 }

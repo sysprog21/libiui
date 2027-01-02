@@ -84,8 +84,8 @@ MODULE_SRCS.CONTAINER := src/container.c src/loading.c
 MODULE_TESTS.CONTAINER := tests/test-component.c tests/test-scroll.c \
                           tests/test-bottomsheet.c tests/test-loading.c
 MODULE_SRCS.LIST := src/list.c
-MODULE_SRCS.NAVIGATION := src/appbar.c src/tabs.c src/navigation.c
-MODULE_TESTS.NAVIGATION := tests/test-navigation.c
+MODULE_SRCS.NAVIGATION := src/appbar.c src/tabs.c src/navigation.c src/toolbar.c
+MODULE_TESTS.NAVIGATION := tests/test-navigation.c tests/test-toolbar.c
 MODULE_SRCS.OVERLAY := src/menu.c src/dialog.c
 MODULE_TESTS.OVERLAY := tests/test-modal.c
 MODULE_SRCS.SELECTION := src/chips.c

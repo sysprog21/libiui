@@ -10,8 +10,8 @@ static void navigation_draw(const demo_env_t *env)
     demo_window_begin(env, &demo_navigation);
 
     static int nav_tab = 0;
-    static const char *nav_tabs[] = {"Rail", "Bar", "Drawer"};
-    nav_tab = iui_tabs(ui, nav_tab, 3, nav_tabs, NULL, IUI_TAB_PRIMARY);
+    static const char *nav_tabs[] = {"Rail", "Bar", "Drawer", "Toolbar"};
+    nav_tab = iui_tabs(ui, nav_tab, 4, nav_tabs, NULL, IUI_TAB_PRIMARY);
     iui_newline(ui);
 
     if (nav_tab == 0) {
@@ -274,6 +274,30 @@ static void navigation_draw(const demo_env_t *env)
 
             iui_nav_end(ui, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
                                                .state = &drawer_state});
+        }
+    } else if (nav_tab == 3) {
+        /* Toolbars: one docked across the window, one floating above it */
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "TOOLBARS");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Docked and floating action bars");
+        iui_newline(ui);
+
+        static iui_toolbar_state docked = {0};
+        static iui_toolbar_state floating = {.floating = true};
+        static const char *const icons[] = {"edit", "share", "delete"};
+        iui_rect_t area = iui_get_layout_rect(ui);
+        for (int k = 0; k < 2; k++) {
+            iui_nav_opts_t nav = {
+                .kind = IUI_NAV_TOOLBAR,
+                .state = k ? (void *) &floating : (void *) &docked,
+                .x = area.x,
+                .y = area.y + 8.f + (float) k * 88.f,
+                .size = area.width,
+                .total_items = 3};
+            iui_nav_begin(ui, &nav);
+            for (int i = 0; i < 3; i++)
+                iui_nav_item(ui, &nav, &(iui_nav_item_t) {.icon = icons[i]});
+            iui_nav_end(ui, &nav);
         }
     }
 

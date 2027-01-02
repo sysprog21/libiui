@@ -826,6 +826,38 @@ static inline md3_violation_t md3_check_progress_bar(int height_px, float scale)
     return md3_check_exact(height_px, 4.0f, 0, scale);
 }
 
+/* Toolbar Docked validator */
+static inline md3_violation_t md3_check_toolbar_docked(int height_px, float scale)
+{
+    return md3_check_exact(height_px, 64.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_toolbar_docked_icon(int size_px, float scale)
+{
+    return md3_check_icon_size(size_px, 24.0f, scale);
+}
+static inline md3_violation_t md3_check_toolbar_docked_icon_container(int size_px, float scale)
+{
+    return md3_check_exact_dp(size_px, 48.0f, scale, MD3_SIZE_MISMATCH);
+}
+
+/* Toolbar Floating validator */
+static inline md3_violation_t md3_check_toolbar_floating(int height_px, float scale)
+{
+    return md3_check_exact(height_px, 64.0f, 0, scale);
+}
+static inline md3_violation_t md3_check_toolbar_floating_corner(int radius_px, float scale)
+{
+    return md3_check_corner_radius(radius_px, 32.0f, scale);
+}
+static inline md3_violation_t md3_check_toolbar_floating_icon(int size_px, float scale)
+{
+    return md3_check_icon_size(size_px, 24.0f, scale);
+}
+static inline md3_violation_t md3_check_toolbar_floating_icon_container(int size_px, float scale)
+{
+    return md3_check_exact_dp(size_px, 48.0f, scale, MD3_SIZE_MISMATCH);
+}
+
 /* Button Group validator */
 static inline md3_violation_t md3_check_button_group(int height_px, float scale)
 {

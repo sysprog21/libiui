@@ -358,6 +358,19 @@ COMPONENT progress_bar {
     height EXACT 4
 }
 
+COMPONENT toolbar_docked {
+    height EXACT 64
+    icon_size 24
+    icon_container 48
+}
+
+COMPONENT toolbar_floating {
+    height EXACT 64
+    icon_size 24
+    icon_container 48
+    corner_radius 32
+}
+
 COMPONENT button_group {
     height EXACT 40
     gap 2
