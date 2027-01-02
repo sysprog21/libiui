@@ -325,6 +325,7 @@ static inline iui_rect_t test_get_last_widget_bounds(void)
 void run_demo_tests(iui_context *ctx);
 void run_init_tests(void);
 void run_memory_tests(void);
+void run_format_tests(void);
 void run_bounds_tests(void);
 void run_layout_tests(void);
 void run_widget_tests(void);

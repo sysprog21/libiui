@@ -2,6 +2,8 @@
 
 #include "internal.h"
 
+#include "format.inc"
+
 #ifdef CONFIG_FEATURE_ANIMATION
 /* Cubic Bezier Easing Functions
  *
@@ -326,8 +328,9 @@ static bool config_is_valid(const iui_config_t *config)
 }
 
 /* Outcome of the latest init call of this thread; see iui_init_result() */
-#if defined(IUI_NO_THREAD_LOCAL)
-#define IUI_THREAD_LOCAL /* freestanding target without TLS: shared */
+#if defined(IUI_NO_THREAD_LOCAL) || \
+    (defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M')
+#define IUI_THREAD_LOCAL /* no TLS runtime (microcontrollers): shared */
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && \
     !defined(__STDC_NO_THREADS__)
 #define IUI_THREAD_LOCAL _Thread_local
@@ -905,14 +908,9 @@ static size_t append_description(char *buffer,
 
     va_list args;
     va_start(args, format);
-    int count = vsnprintf(buffer + offset, remaining, format, args);
+    size_t count = iui_vformat(buffer + offset, remaining, format, args);
     va_end(args);
-    if (count < 0) {
-        buffer[offset] = '\0';
-        return offset;
-    }
-    return offset +
-           ((size_t) count < remaining ? (size_t) count : remaining - 1);
+    return offset + (count < remaining ? count : remaining - 1);
 }
 
 int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size)
@@ -939,9 +937,11 @@ int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size)
             written = append_description(buf, buf_size, written, ", %s",
                                          hint->value_text);
         } else {
-            written =
-                append_description(buf, buf_size, written, ", %.0f of %.0f",
-                                   hint->value_now, hint->value_max);
+            char now[48], max[48]; /* sign, 39 digits at most, NUL */
+            iui_format_float(now, sizeof(now), "%.0f", hint->value_now);
+            iui_format_float(max, sizeof(max), "%.0f", hint->value_max);
+            written = append_description(buf, buf_size, written, ", %s of %s",
+                                         now, max);
         }
     }
     if (hint->set_size > 0 && hint->position_in_set > 0)

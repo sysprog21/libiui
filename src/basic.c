@@ -298,8 +298,13 @@ static void slider_draw_indicator(iui_context *ctx,
                                   float thumb_top,
                                   uint32_t color)
 {
+#ifdef CONFIG_FEATURE_PRINTF
     int written =
         snprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, value);
+#else
+    size_t written = iui_format_float(ctx->string_buffer,
+                                      IUI_STRING_BUFFER_SIZE, fmt, value);
+#endif
     if (written >= IUI_STRING_BUFFER_SIZE) {
         ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
         iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);

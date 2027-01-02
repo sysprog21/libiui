@@ -372,7 +372,12 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     ctx->cursor_blink += fmodf(delta_time, 1.f);
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;
-    ctx->progress_clock += delta_time;
+    /* A negative or NaN step is no time passing: the cast would be undefined
+     * and fminf() turns a NaN into the cap
+     */
+    if (delta_time > 0.f)
+        ctx->progress_clock +=
+            (uint64_t) (fminf(delta_time, 86400.f) * 4294967296.f);
 
     /* Age open modal owners and reset their per-click tracking */
     iui_modal_frame_begin(ctx);

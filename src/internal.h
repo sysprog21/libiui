@@ -13,10 +13,13 @@
 
 #include <math.h>
 #include <stdarg.h>
-#include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 
 #include <iui_config.h>
+#ifdef CONFIG_FEATURE_PRINTF
+#include <stdio.h>
+#endif
 #include "font.h"
 #include "iui.h"
 
@@ -412,11 +415,12 @@ struct iui_context {
     const void *focused_edit; /* buffer of the focused text field */
     size_t selection_start;
 
-    /* Seconds since init, advanced by iui_begin_frame(): the time base of the
-     * indeterminate progress indicators, which no input resets. A double keeps
-     * sub-millisecond steps for years of uptime.
+    /* Time since init in units of 2^-32 s, advanced by iui_begin_frame(): the
+     * time base of the indeterminate progress indicators, which no input
+     * resets. Integer ticks keep sub-microsecond steps for over a century
+     * without floating-point arithmetic wider than float.
      */
-    double progress_clock;
+    uint64_t progress_clock;
     float cursor_blink;
 
     /* WARM PATH - Clipping */
@@ -1469,6 +1473,16 @@ static inline void iui_emit_box(iui_context *ctx,
     iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height);
     ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
+
+/* Text formatter (format.inc, built into core.c): snprintf semantics (returns
+ * the length the whole output has, always terminates when size > 0) over
+ * integers, strings, characters and fixed-point decimals, with no printf and no
+ * double arithmetic. iui_format_float() formats one float for a "%.Nf" style
+ * format without promoting it to double.
+ */
+size_t iui_vformat(char *buf, size_t size, const char *fmt, va_list ap);
+size_t iui_format(char *buf, size_t size, const char *fmt, ...);
+size_t iui_format_float(char *buf, size_t size, const char *fmt, float value);
 
 /* Text width cache (draw.c). Off by default; not part of the public API, and
  * not linkable: the hooks are inline, so libiui.a exports no cache symbol. Call

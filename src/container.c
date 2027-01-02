@@ -65,12 +65,30 @@ void iui_card_begin(iui_context *ctx,
 
 /* Progress indicators */
 
-/* Position in [0, 1) within the current cycle of @period seconds */
+/* Position in [0, 1) within the current cycle of @period seconds, to 24 bits */
 static float progress_phase(const iui_context *ctx, float period)
 {
-    if (!(period > 0.f))
+    /* The clock counts 2^-32 s ticks; a period past 2^31 s is not a cycle */
+    if (!(period > 0.f) || period > 2147483648.f)
         return 0.f;
-    return (float) (fmod(ctx->progress_clock, period) / period);
+    uint64_t ticks = (uint64_t) (period * 4294967296.f);
+    if (!ticks)
+        return 0.f;
+
+    /* The 24 leading bits of (clock mod ticks) / ticks, by long division: the
+     * remainder stays below ticks <= 2^63, so doubling it cannot overflow
+     */
+    uint64_t rem = ctx->progress_clock % ticks;
+    uint32_t bits = 0;
+    for (int i = 0; i < 24; i++) {
+        rem <<= 1;
+        bits <<= 1;
+        if (rem >= ticks) {
+            rem -= ticks;
+            bits |= 1u;
+        }
+    }
+    return (float) bits * (1.f / 16777216.f);
 }
 
 void iui_progress_linear(iui_context *ctx,
@@ -886,11 +904,11 @@ void iui_badge_number(iui_context *ctx,
      */
     int effective_max = (max_count > 0 && max_count < 1000) ? max_count : 999;
 
-    char badge_text[16]; /* sized for any int so snprintf never truncates */
+    char badge_text[16]; /* sized for any int so it never truncates */
     if (count > effective_max)
-        snprintf(badge_text, sizeof(badge_text), "%d+", effective_max);
+        iui_format(badge_text, sizeof(badge_text), "%d+", effective_max);
     else
-        snprintf(badge_text, sizeof(badge_text), "%d", count);
+        iui_format(badge_text, sizeof(badge_text), "%d", count);
 
     /* Calculate badge dimensions */
     float text_width = iui_get_text_width(ctx, badge_text);
@@ -1164,13 +1182,19 @@ void iui_table_cell(iui_context *ctx,
     ctx->string_buffer[0] = '\0'; /* Initialize buffer before formatting */
     va_list args;
     va_start(args, text);
+#ifdef CONFIG_FEATURE_PRINTF
     int written =
         vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, text, args);
-    va_end(args);
     if (written < 0) {
+        va_end(args);
         ctx->string_buffer[0] = '\0'; /* vsnprintf error, use empty string */
         return;
     }
+#else
+    size_t written =
+        iui_vformat(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, text, args);
+#endif
+    va_end(args);
     if (written >= IUI_STRING_BUFFER_SIZE) {
         ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
         iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);

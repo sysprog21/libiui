@@ -297,8 +297,15 @@ static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
 {
     if (!strchr(fmt, '%'))
         return fmt;
-    if (vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap) >=
-        IUI_STRING_BUFFER_SIZE)
+#ifdef CONFIG_FEATURE_PRINTF
+    int written =
+        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (written >= IUI_STRING_BUFFER_SIZE)
+#else
+    size_t written =
+        iui_vformat(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (written >= IUI_STRING_BUFFER_SIZE)
+#endif
         iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
     return ctx->string_buffer;
 }
@@ -768,7 +775,8 @@ void iui_draw_shadow(iui_context *ctx,
         return;
 
     /* Clamp level to valid range */
-    if (level < IUI_ELEVATION_0)
+    int lv = (int) level; /* the enum may be unsigned: compare as int */
+    if (lv < (int) IUI_ELEVATION_0)
         level = IUI_ELEVATION_0;
     if (level > IUI_ELEVATION_5)
         level = IUI_ELEVATION_5;

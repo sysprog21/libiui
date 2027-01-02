@@ -99,6 +99,34 @@ The text cache hooks (`iui_text_cache_enable`, `_clear`, `_stats`, `_frame_end`)
 are `static inline` in `src/internal.h`, so `libiui.a` exports no text cache
 symbol.
 
+## Freestanding core
+
+The core needs no `printf` and no double arithmetic when `FEATURE_PRINTF` is
+off (`tiny_defconfig` turns it off):
+
+- `iui_text()`, `iui_table_cell()`, slider value text, date and time picker
+  labels, badge counts and the accessibility value text are formatted by the
+  built-in formatter (`src/format.inc`), which does integers, strings,
+  characters and fixed-point `%f` with integer arithmetic. A double argument is
+  read as bits. `%e`, `%g`, `%a` and `%p` are not supported and print as
+  written; `%f` prints `inf` from 2^128 up and is exact below, with the rounding
+  of glibc.
+  With `FEATURE_PRINTF` on, `iui_text()`, `iui_table_cell()` and slider values
+  use the C library's `vsnprintf()`, so every conversion works.
+- The indeterminate progress clock is a 64-bit count of 2^-32 s ticks, and the
+  phase is computed with integers, so there is no `fmod` and no `double` in the
+  context.
+- `scripts/check-syms.sh [preset]` compiles every core source for Cortex-M4
+  (soft float) with `-Werror=double-promotion` and fails when an object needs
+  `fmod`, the printf family, `__aeabi_f2d` or any `__aeabi_d*` routine. Without
+  `arm-none-eabi-gcc` it checks the printf family and `fmod` with the host
+  compiler.
+- Tests: `test_format_integers_match_printf`, `test_format_reals_match_printf`,
+  `test_format_strings_and_chars`, `test_format_truncation`,
+  `test_widget_strings`, `test_format_slider_and_a11y_values` and
+  `test_progress_clock_phase` compare the formatter with `snprintf()` and pin
+  every string the widgets format.
+
 ## Configuration signature
 
 The capacities change struct layout, so a client built with other values than

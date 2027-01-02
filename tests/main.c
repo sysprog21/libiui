@@ -44,6 +44,7 @@ int main(int argc, char **argv)
     /* Part 2: Unit tests */
     run_init_tests();
     run_memory_tests();
+    run_format_tests();
     run_bounds_tests();
     run_layout_tests();
     run_widget_tests();

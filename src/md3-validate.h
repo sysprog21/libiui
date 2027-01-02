@@ -23,18 +23,18 @@
 #include "md3-flags-gen.inc"
 
 /* Round positive dimensions without casting NaN or overflowing an int. */
-static inline int md3_round_px(double px)
+static inline int md3_round_px(float px)
 {
-    if (!(px > 0.0))
+    if (!(px > 0.f))
         return 0;
-    if (px + 0.5 >= INT_MAX)
+    if (px + 0.5f >= 2147483648.f)
         return INT_MAX;
-    return (int) (px + 0.5);
+    return (int) (px + 0.5f);
 }
 
 static inline int md3_dp_to_px(float scale, float dp)
 {
-    double px = (double) dp * scale;
+    float px = dp * scale;
     if (!(scale > 0.f) || !(dp > 0.f))
         return 0;
     int rounded = md3_round_px(px);

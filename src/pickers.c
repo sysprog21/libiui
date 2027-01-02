@@ -189,8 +189,8 @@ static void date_picker_nav(iui_context *ctx,
                             iui_rect_t row)
 {
     char title[64];
-    snprintf(title, sizeof(title), "%s %d", iui_month_names[picker->view_month],
-             picker->view_year);
+    iui_format(title, sizeof(title), "%s %d",
+               iui_month_names[picker->view_month], picker->view_year);
     iui_draw_text_centered(ctx, row, title, ctx->colors.on_surface);
 
     float size = IUI_DATE_PICKER_NAV_BUTTON_SIZE;
@@ -252,7 +252,7 @@ static int date_picker_days(iui_context *ctx,
                                  ctx->colors.on_surface, state);
 
         char label[12];
-        snprintf(label, sizeof(label), "%d", day);
+        iui_format(label, sizeof(label), "%d", day);
         iui_draw_text_centered(
             ctx, visual, label,
             selected ? ctx->colors.on_primary : ctx->colors.on_surface);
@@ -411,9 +411,9 @@ static void time_picker_header(iui_context *ctx,
                                float ampm_x)
 {
     char hour_str[4], minute_str[4];
-    snprintf(hour_str, sizeof(hour_str), picker->use_24h ? "%02d" : "%d",
-             picker->hour);
-    snprintf(minute_str, sizeof(minute_str), "%02d", picker->minute);
+    iui_format(hour_str, sizeof(hour_str), picker->use_24h ? "%02d" : "%d",
+               picker->hour);
+    iui_format(minute_str, sizeof(minute_str), "%02d", picker->minute);
 
     /* MD3: material_clock_display_width = 96dp per box, full header height */
     float box_w = IUI_TIME_PICKER_DISPLAY_WIDTH, box_h = row.height;
@@ -489,8 +489,8 @@ static int time_picker_dial(iui_context *ctx,
                         : ring == 1 ? (i == 0 ? 0 : 12 + i)
                                     : (i == 0 ? 12 : i);
             char label[4];
-            snprintf(label, sizeof(label), minutes || ring == 1 ? "%02d" : "%d",
-                     value);
+            iui_format(label, sizeof(label),
+                       minutes || ring == 1 ? "%02d" : "%d", value);
 
             iui_rect_t rect = {p.x - selector * 0.5f, p.y - selector * 0.5f,
                                selector, selector};
