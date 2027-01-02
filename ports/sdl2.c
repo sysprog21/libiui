@@ -284,9 +284,27 @@ static void sdl2_draw_arc(float cx,
     float sr = radius * ctx->scale;
     float sw = width * ctx->scale;
 
+    if (!isfinite(start_angle) || !isfinite(end_angle))
+        return;
+
+    /* Full turn or more draws a whole ring. Reduce the start angle so huge
+     * values cannot collapse the per-segment steps to zero.
+     */
+    const float two_pi = (float) IUI_PORT_PI * 2.f;
     float arc_angle = end_angle - start_angle;
-    if (arc_angle < 0)
-        arc_angle += (float) IUI_PORT_PI * 2.f;
+    start_angle = fmodf(start_angle, two_pi);
+    if (arc_angle >= two_pi) {
+        arc_angle = two_pi;
+    } else {
+        arc_angle = fmodf(end_angle, two_pi) - start_angle;
+        /* Both operands lie in (-2*PI, 2*PI): the difference can need two
+         * corrections to land in [0, 2*PI).
+         */
+        if (arc_angle < 0)
+            arc_angle += two_pi;
+        if (arc_angle < 0)
+            arc_angle += two_pi;
+    }
 
     int segments = IUI_ARC_SEGMENTS(sr, arc_angle);
 

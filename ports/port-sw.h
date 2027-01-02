@@ -633,30 +633,39 @@ static inline void iui_raster_circle_stroke(iui_raster_ctx_t *r,
     }
 }
 
-/* Normalize angle to [0, 2*PI) range */
+/* Normalize a finite angle to [0, 2*PI) in constant time. fmodf() is exact, so
+ * its result is in (-2*PI, 2*PI); one correction step then folds negatives up.
+ * The addition can round up to exactly 2*PI for a tiny negative input, which is
+ * folded to 0. Callers must reject non-finite angles first: NaN and infinity
+ * have no meaningful direction.
+ */
 static inline float iui_normalize_angle(float angle)
 {
     const float two_pi = (float) IUI_PORT_PI * 2.0f;
-    while (angle < 0.0f)
+    angle = fmodf(angle, two_pi);
+    if (angle < 0.0f)
         angle += two_pi;
-    while (angle >= two_pi)
-        angle -= two_pi;
+    if (angle >= two_pi)
+        angle = 0.0f;
     return angle;
+}
+
+/* Arc membership for an angle and bounds already in [0, 2*PI). Handles
+ * wraparound past 0/2*PI.
+ */
+static inline int iui_angle_in_arc_norm(float angle, float start, float end)
+{
+    if (start <= end)
+        return angle >= start && angle <= end;
+    return angle >= start || angle <= end;
 }
 
 /* Check if angle is within arc range (handles wraparound) */
 static inline int iui_angle_in_arc(float angle, float start, float end)
 {
-    angle = iui_normalize_angle(angle);
-    start = iui_normalize_angle(start);
-    end = iui_normalize_angle(end);
-
-    if (start <= end) {
-        return angle >= start && angle <= end;
-    } else {
-        /* Arc crosses 0/2PI boundary */
-        return angle >= start || angle <= end;
-    }
+    return iui_angle_in_arc_norm(iui_normalize_angle(angle),
+                                 iui_normalize_angle(start),
+                                 iui_normalize_angle(end));
 }
 
 /* Draw arc using SDF for perfect AA. Combines radial distance check with
@@ -673,6 +682,22 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
 {
     if (radius <= 0.0f || width <= 0.0f)
         return;
+
+    /* Non-finite angles have no direction: draw nothing. */
+    if (!isfinite(start_angle) || !isfinite(end_angle))
+        return;
+
+    /* A sweep of a full turn or more is a complete ring; it has no caps. */
+    if (end_angle - start_angle >= (float) IUI_PORT_PI * 2.0f) {
+        iui_raster_circle_stroke(r, cx, cy, radius, width, color);
+        return;
+    }
+
+    /* Reduce once so the caps use the same angles as the stroke test;
+     * sinf/cosf of a huge raw angle would put the caps elsewhere.
+     */
+    start_angle = iui_normalize_angle(start_angle);
+    end_angle = iui_normalize_angle(end_angle);
 
     float half_w = width * 0.5f;
     if (half_w < 0.4f)
@@ -711,7 +736,11 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
             float pixel_angle = atan2f(fy, fx);
 
             /* Check if within arc angular range */
-            int in_arc = iui_angle_in_arc(pixel_angle, start_angle, end_angle);
+            /* atan2f returns [-pi, pi]: one add normalizes it */
+            if (pixel_angle < 0.0f)
+                pixel_angle += (float) IUI_PORT_PI * 2.0f;
+            int in_arc =
+                iui_angle_in_arc_norm(pixel_angle, start_angle, end_angle);
 
             float dist;
             if (in_arc) {
