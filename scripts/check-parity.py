@@ -145,7 +145,9 @@ def wasm_programs(args):
 def m4_program(args):
     """The path of the firmware image, or the reason, as a string, that it
     cannot run here"""
-    missing = [t for t in (args.qemu, args.m4_cc) if shutil.which(t) is None]
+    missing = [
+        t for t in (args.qemu, args.m4_cc, args.size_tool) if shutil.which(t) is None
+    ]
     if missing:
         return f"{' and '.join(missing)} not found"
     if not args.m4_dir:

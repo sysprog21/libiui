@@ -134,6 +134,7 @@ class M4Program(unittest.TestCase):
     class Args:
         qemu = "qemu-system-arm"
         m4_cc = "arm-none-eabi-gcc"
+        size_tool = "arm-none-eabi-size"
         m4_dir = None
 
     def reason(self, tools):
@@ -146,18 +147,28 @@ class M4Program(unittest.TestCase):
 
     def test_no_qemu_is_a_reason_not_a_path(self):
         self.assertEqual(
-            self.reason({"arm-none-eabi-gcc"}), "qemu-system-arm not found"
+            self.reason({"arm-none-eabi-gcc", "arm-none-eabi-size"}),
+            "qemu-system-arm not found",
         )
 
     def test_no_compiler_is_a_reason(self):
-        self.assertIn("arm-none-eabi-gcc not found", self.reason({"qemu-system-arm"}))
+        self.assertIn(
+            "arm-none-eabi-gcc not found",
+            self.reason({"qemu-system-arm", "arm-none-eabi-size"}),
+        )
 
     def test_both_missing_names_both(self):
         self.assertIn("qemu-system-arm and arm-none-eabi-gcc", self.reason(set()))
 
     def test_tools_without_a_directory_is_a_reason(self):
-        got = self.reason({"qemu-system-arm", "arm-none-eabi-gcc"})
+        got = self.reason(
+            {"qemu-system-arm", "arm-none-eabi-gcc", "arm-none-eabi-size"}
+        )
         self.assertIn("--m4-dir", got)
+
+    def test_no_size_tool_is_a_reason(self):
+        got = self.reason({"qemu-system-arm", "arm-none-eabi-gcc"})
+        self.assertEqual(got, "arm-none-eabi-size not found")
 
 
 class Instructions(unittest.TestCase):
