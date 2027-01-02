@@ -12,5 +12,5 @@ minimal.flash 39370
 minimal.ram 8400
 full.flash 49850
 full.ram 34050
-replay.flash 80400
+replay.flash 81800
 replay.ram 32200

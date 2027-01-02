@@ -47,11 +47,39 @@ static void loading_shape(iui_context *ctx,
 }
 
 #ifdef CONFIG_FEATURE_LOADING_CONTOURS
-/* The point @morph of the way from the point at @from to the one at @to (two
- * values each), turned and scaled by (@cs, @sn) about (@cx, @cy)
+/* A read position in the table of one outline: the next byte and the last two
+ * points, which the next one is guessed from
  */
-static void loading_point(const int16_t *from,
-                          const int16_t *to,
+typedef struct {
+    const uint8_t *at;
+    int p1[2], p2[2];
+} loading_reader;
+
+/* The next point of the outline: the two values it is stored with (see the
+ * table) added to the straight-line guess from the points before it
+ */
+static void loading_read(loading_reader *r, int v[2])
+{
+    for (int k = 0; k < 2; k++) {
+        unsigned u = 0;
+        int shift = 0;
+        uint8_t byte;
+        do {
+            byte = *r->at++;
+            u |= (unsigned) (byte & 0x7f) << shift;
+            shift += 7;
+        } while (byte & 0x80);
+        v[k] = 2 * r->p1[k] - r->p2[k] + ((int) (u >> 1) ^ -(int) (u & 1));
+        r->p2[k] = r->p1[k];
+        r->p1[k] = v[k];
+    }
+}
+
+/* The point @morph of the way from the point @from to the point @to, turned and
+ * scaled by (@cs, @sn) about (@cx, @cy)
+ */
+static void loading_point(const int *from,
+                          const int *to,
                           float morph,
                           float cs,
                           float sn,
@@ -83,22 +111,24 @@ static void loading_contour(iui_context *ctx,
     const iui_vector_t *vector = ctx->vector;
     void *user = ctx->renderer.user;
     int n = loading_cubics[step];
-    size_t side = 2 + 6 * (size_t) n; /* the values of one outline */
-    size_t first = 0;
-    for (int i = 0; i < step; i++)
-        first += 2 * (2 + 6 * (size_t) loading_cubics[i]);
-    const int16_t *from = loading_points + first, *to = from + side;
+    loading_reader from = {loading_bytes + loading_starts[2 * step], {0}, {0}};
+    loading_reader to = {
+        loading_bytes + loading_starts[2 * step + 1], {0}, {0}};
 
     float unit = radius / (float) LOADING_UNIT;
     float cs = cosf(angle) * unit, sn = sinf(angle) * unit;
     float x[3], y[3];
-    loading_point(from, to, morph, cs, sn, cx, cy, &x[0], &y[0]);
+    int a[2], b[2];
+    loading_read(&from, a);
+    loading_read(&to, b);
+    loading_point(a, b, morph, cs, sn, cx, cy, &x[0], &y[0]);
     vector->path_move(x[0], y[0], user);
     for (int i = 0; i < n; i++) {
-        size_t at = 2 + 6 * (size_t) i;
-        for (int k = 0; k < 3; k++)
-            loading_point(from + at + 2 * k, to + at + 2 * k, morph, cs, sn, cx,
-                          cy, &x[k], &y[k]);
+        for (int k = 0; k < 3; k++) {
+            loading_read(&from, a);
+            loading_read(&to, b);
+            loading_point(a, b, morph, cs, sn, cx, cy, &x[k], &y[k]);
+        }
         vector->path_curve(x[0], y[0], x[1], y[1], x[2], y[2], user);
     }
     vector->path_fill(color, user);

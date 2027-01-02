@@ -90,7 +90,8 @@ by `scripts/gen-loading-contours.py`, which writes `src/loading-contours.inc`:
   cubics, carried over through the matched corners (linearly in angle between
   them), until both sides have the same number of cubics: cubic `k` of one goes
   to cubic `k` of the other. The generator's output is a table of these pairs
-  in 1/4096 of the radius that holds every outline (6.4 KB of flash).
+  in 1/4096 of the radius that holds every outline (4.7 KB of flash, see
+  `docs/config.md`).
 - A frame blends the control points of the pair for the current step, turns the
   result and fills it with `iui_vector_t.path_fill`. The shape is held for the
   first 40 percent of a step, then eased (smoothstep) into the next one, so every
@@ -108,7 +109,7 @@ The renderer needs `path_fill` (the software rasterizer fills a path by winding
 number with the same signed-distance edge as a stroke; the command recorder
 stores it as one more command, so a stream recorded before still plays). Where
 it is missing, or with `CONFIG_FEATURE_LOADING_CONTOURS` off, the indicator
-keeps its lobed discs (`src/loading.c`). The symbol is off in the `tiny` preset,
-whose Cortex-M4 replay image does not fit its flash budget with it on; its
-measured cost is in `docs/config.md` and in the coverage row of the loading
-indicator.
+keeps its lobed discs (`src/loading.c`). The symbol is on in the `tiny` preset: the
+outlines cost flash only in an image that draws the indicator, and binding the
+software renderer links its path fill (about 0.8 KB) in any image. The measured
+cost is in `docs/config.md`.

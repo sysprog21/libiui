@@ -130,7 +130,7 @@ a preset and prints `sizeof(iui_context)` of that test build (see
 | `CONFIG_FEATURE_ANIMATION` | `y` | `y` | `y` | `y` | - | - | `n` | - | `y` | - |
 | `CONFIG_FEATURE_SHADOWS` | `y` | `y` | `y` | `y` | - | - | - | `n` | `y` | - |
 | `CONFIG_FEATURE_TYPOGRAPHY` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
-| `CONFIG_FEATURE_LOADING_CONTOURS` | `y` | `y` | `y` | `y` | - | - | - | - | `n` | - |
+| `CONFIG_FEATURE_LOADING_CONTOURS` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
 | `CONFIG_FEATURE_PRINTF` | `y` | `y` | `n` | `y` | - | - | - | - | `n` | - |
 | `CONFIG_FEATURE_RENDER_BUFFERED` | `n` | - | - | `n` | - | - | - | - | `y` | - |
 | `CONFIG_FEATURE_FOCUS` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
@@ -449,7 +449,7 @@ each module and feature after them.
 | `minimal.ram` | 8400 |
 | `full.flash` | 49850 |
 | `full.ram` | 34050 |
-| `replay.flash` | 80400 |
+| `replay.flash` | 81800 |
 | `replay.ram` | 32200 |
 
 ### Cost of each module and feature
@@ -465,26 +465,26 @@ that need it. The numbers depend on the toolchain: `make size-cost`
 measures them into `tests/size-cost.txt`, and `make check-docs` checks
 only that each symbol has a row.
 
-The whole library: text 78441, data 0, bss 1, context 4920 bytes.
+The whole library: text 90928, data 0, bss 1, context 4920 bytes.
 
 | Symbol | In preset | Text | Data | Bss | Context |
 |--------|-----------|------|------|-----|---------|
-| `CONFIG_MODULE_BASIC` | y | 5686 | 0 | 0 | 0 |
-| `CONFIG_MODULE_INPUT` | y | 7219 | 0 | 0 | 0 |
-| `CONFIG_MODULE_CONTAINER` | y | 7880 | 0 | 0 | 0 |
+| `CONFIG_MODULE_BASIC` | y | 7178 | 0 | 0 | 0 |
+| `CONFIG_MODULE_INPUT` | y | 8399 | 0 | 0 | 0 |
+| `CONFIG_MODULE_CONTAINER` | y | 12811 | 0 | 0 | 0 |
 | `CONFIG_MODULE_LIST` | y | 1739 | 0 | 0 | 0 |
-| `CONFIG_MODULE_NAVIGATION` | y | 7111 | 0 | 0 | 0 |
-| `CONFIG_MODULE_OVERLAY` | y | 4360 | 0 | 0 | 0 |
-| `CONFIG_MODULE_SELECTION` | y | 933 | 0 | 0 | 0 |
-| `CONFIG_MODULE_PICKER` | y | 4164 | 0 | 0 | 0 |
-| `CONFIG_MODULE_SEARCH` | y | 2547 | 0 | 0 | 0 |
-| `CONFIG_MODULE_ACTION` | y | 2652 | 0 | 0 | 0 |
+| `CONFIG_MODULE_NAVIGATION` | y | 8095 | 0 | 0 | 0 |
+| `CONFIG_MODULE_OVERLAY` | y | 4774 | 0 | 0 | 0 |
+| `CONFIG_MODULE_SELECTION` | y | 1061 | 0 | 0 | 0 |
+| `CONFIG_MODULE_PICKER` | y | 4662 | 0 | 0 | 0 |
+| `CONFIG_MODULE_SEARCH` | y | 2703 | 0 | 0 | 0 |
+| `CONFIG_MODULE_ACTION` | y | 5034 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_ACCESSIBILITY` | y | 1607 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_ANIMATION` | y | 468 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_SHADOWS` | y | 546 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_TYPOGRAPHY` | y | 92 | 0 | 0 | 0 |
-| `CONFIG_FEATURE_LOADING_CONTOURS` | n | 6915 | 0 | 0 | 0 |
-| `CONFIG_FEATURE_PRINTF` | n | 12 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_LOADING_CONTOURS` | y | 4743 | 0 | 0 | 0 |
+| `CONFIG_FEATURE_PRINTF` | n | 16 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | n | 3246 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DAMAGE` | n | 1142 | 0 | 0 | 136 |
 | `CONFIG_FEATURE_RENDER_BUFFERED` | y | 0 | 0 | 0 | 0 |

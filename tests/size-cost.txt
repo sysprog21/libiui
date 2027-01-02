@@ -12,23 +12,23 @@
 # flags: -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 (+ the preset's own)
 # base: tiny_defconfig
 
-base                            -     78441     0     1    4920  -
-CONFIG_MODULE_BASIC             y      5686     0     0       0  -
-CONFIG_MODULE_INPUT             y      7219     0     0       0  -
-CONFIG_MODULE_CONTAINER         y      7880     0     0       0  -
+base                            -     90928     0     1    4920  -
+CONFIG_MODULE_BASIC             y      7178     0     0       0  -
+CONFIG_MODULE_INPUT             y      8399     0     0       0  -
+CONFIG_MODULE_CONTAINER         y     12811     0     0       0  -
 CONFIG_MODULE_LIST              y      1739     0     0       0  -
-CONFIG_MODULE_NAVIGATION        y      7111     0     0       0  -
-CONFIG_MODULE_OVERLAY           y      4360     0     0       0  -
-CONFIG_MODULE_SELECTION         y       933     0     0       0  -
-CONFIG_MODULE_PICKER            y      4164     0     0       0  -
-CONFIG_MODULE_SEARCH            y      2547     0     0       0  -
-CONFIG_MODULE_ACTION            y      2652     0     0       0  -
+CONFIG_MODULE_NAVIGATION        y      8095     0     0       0  -
+CONFIG_MODULE_OVERLAY           y      4774     0     0       0  -
+CONFIG_MODULE_SELECTION         y      1061     0     0       0  -
+CONFIG_MODULE_PICKER            y      4662     0     0       0  -
+CONFIG_MODULE_SEARCH            y      2703     0     0       0  -
+CONFIG_MODULE_ACTION            y      5034     0     0       0  -
 CONFIG_FEATURE_ACCESSIBILITY    y      1607     0     0       0  -
 CONFIG_FEATURE_ANIMATION        y       468     0     0       0  -
 CONFIG_FEATURE_SHADOWS          y       546     0     0       0  -
 CONFIG_FEATURE_TYPOGRAPHY       y        92     0     0       0  -
-CONFIG_FEATURE_LOADING_CONTOURS n      6915     0     0       0  -
-CONFIG_FEATURE_PRINTF           n        12     0     0       0  -
+CONFIG_FEATURE_LOADING_CONTOURS y      4743     0     0       0  -
+CONFIG_FEATURE_PRINTF           n        16     0     0       0  -
 CONFIG_FEATURE_DYNAMIC_COLOR    n      3246     0     0       0  -
 CONFIG_FEATURE_DAMAGE           n      1142     0     0     136  -
 CONFIG_FEATURE_RENDER_BUFFERED  y         0     0     0       0  -
