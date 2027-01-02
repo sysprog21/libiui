@@ -1212,9 +1212,27 @@ static void test_fuzz_raster_inverted_clip(void)
     PASS();
 }
 
+/* The headless port's default framebuffer follows the build: RGB565 in the
+ * rgb565 profile (make check-unit-rgb565), ARGB8888 otherwise
+ */
+static void test_port_default_format_follows_build(void)
+{
+    TEST(port_default_format_follows_build);
+    iui_port_ctx *port = g_iui_port.init(64, 48, "format");
+    ASSERT_NOT_NULL(port);
+#if defined(CONFIG_PORT_SW_RGB565) || defined(PORT_SW_RGB565)
+    ASSERT_TRUE(iui_headless_get_pixel_format(port) == IUI_PIXEL_RGB565);
+#else
+    ASSERT_TRUE(iui_headless_get_pixel_format(port) == IUI_PIXEL_ARGB8888);
+#endif
+    g_iui_port.shutdown(port);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
+    test_port_default_format_follows_build();
 #ifndef _WIN32
     test_shm_private_object();
     test_shm_second_host_keeps_name();

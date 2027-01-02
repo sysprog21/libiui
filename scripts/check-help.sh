@@ -6,7 +6,7 @@
 #     has no HELP line, or a HELP line names no such goal
 #   - a profile has no PROFILE_HELP line
 #   - a preset has no PRESET_HELP line or no configs/<name>_defconfig, or a
-#     configs/<name>_defconfig (other than the test one) is no preset
+#     configs/<name>_defconfig (other than the test ones) is no preset
 #   - 'make help' does not print every one of them
 #
 # Usage: scripts/check-help.sh
@@ -72,8 +72,18 @@ for p in $(awk '$1 == "nopresethelp" { print $2 }' "$tmp/table"); do
 done
 
 awk '$1 == "preset" { print $2 }' "$tmp/table" | sort >"$tmp/presets"
-# test_defconfig is the tests' own configuration, not a preset
-ls configs | sed -n 's/_defconfig$//p' | grep -vx test | sort >"$tmp/configs"
+
+# the rgb565 configuration is the test one plus the RGB565 line
+diff configs/test_defconfig configs/test_rgb565_defconfig |
+	grep '^[<>]' | grep -v -e '^[<>] #' -e '^> CONFIG_PORT_SW_RGB565=y$' |
+	grep -q . && {
+	echo "check-help: configs/test_rgb565_defconfig differs from test_defconfig by more than CONFIG_PORT_SW_RGB565" >&2
+	exit 1
+}
+
+# test_defconfig and test_rgb565_defconfig are the tests' own configurations,
+# not presets
+ls configs | sed -n 's/_defconfig$//p' | grep -vx -e test -e test_rgb565 | sort >"$tmp/configs"
 for p in $(comm -23 "$tmp/presets" "$tmp/configs"); do
 	fail "preset $p has no configs/${p}_defconfig"
 done

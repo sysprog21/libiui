@@ -18,6 +18,7 @@ python3 scripts/check-parity.py --keep /tmp/parity --wasm-dir .build/wasm    # k
 |------|------------|------------------------|--------|
 | `headless` (ARGB8888) | `iui_headless_inject_input()`, the frame's input queued with the helpers of `ports/port.h` | reference | runs |
 | `sdl2` | SDL events pushed to the queue `ports/sdl2.c` polls (dummy video driver unless `SDL_VIDEODRIVER` is set); the bytes read are the port's own framebuffer, the ones it uploads | bytes equal | runs when SDL2 is installed |
+| `sdl2-rgb565` | as `sdl2`, with `IUI_PORT_SURFACE_FORMAT` set to RGB565 (the port uploads an RGB565 texture) | bytes equal to `headless-rgb565` (no tolerance) | as `sdl2` |
 | `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs |
 | `wasm` (ARGB8888) | DOM events on the page of `tests/wasm-dom.js`, handled by `assets/web/iui-wasm.js` and the exported functions of `ports/wasm.c`; the bytes read are what the glue presented (`ImageData`) | bytes equal | runs when emcc and node are installed |
 | `wasm-rgb565` | as `wasm`, with `IUI_PORT_SURFACE_FORMAT` set to RGB565 | bytes equal to `headless-rgb565` (one rounding, so no tolerance) | as `wasm` |
@@ -64,8 +65,8 @@ make check-wasm-browser
 Without emcc, node, Playwright or its Chromium the goal prints why and succeeds;
 `make check-wasm-browser BROWSER_REQUIRE=1` makes that a failure.
 
-`PARITY_REQUIRE` makes a port that cannot run a failure: `sdl2`, `wasm` (both
-WebAssembly formats) and `m4`. CI requires `m4` in its Cortex-M4 job.
+`PARITY_REQUIRE` makes a port that cannot run a failure: `sdl2` (both
+formats), `wasm` (both formats) and `m4`. CI requires `m4` in its Cortex-M4 job.
 
 ## Cortex-M4
 

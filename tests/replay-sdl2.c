@@ -16,6 +16,19 @@
 #include "../ports/sdl2.c"
 #include "replay.h"
 
+/* The same adapter with an RGB565 surface (scripts/check-parity.py builds it
+ * with IUI_PORT_SURFACE_FORMAT set to IUI_PIXEL_RGB565)
+ */
+#ifdef REPLAY_SDL2_RGB565
+_Static_assert(IUI_PORT_SURFACE_FORMAT == IUI_PIXEL_RGB565,
+               "REPLAY_SDL2_RGB565 needs IUI_PORT_SURFACE_FORMAT as RGB565");
+#define ADAPTER_NAME "sdl2-rgb565"
+#else
+_Static_assert(IUI_PORT_SURFACE_FORMAT == IUI_PIXEL_ARGB8888,
+               "the ARGB8888 adapter needs the default surface format");
+#define ADAPTER_NAME "sdl2"
+#endif
+
 static struct {
     int x, y; /* the pointer, for the button events */
 } P;
@@ -170,8 +183,8 @@ static uint32_t pixel(iui_port_ctx *port, int x, int y)
     return iui_raster_get(&port->surface.raster, x, y);
 }
 
-static const replay_adapter sdl2 = {"sdl2", open_port, close_port,
-                                    send,   deliver,   pixel};
+static const replay_adapter sdl2 = {ADAPTER_NAME, open_port, close_port,
+                                    send,         deliver,   pixel};
 
 const replay_adapter *replay_adapter_sdl2(void)
 {

@@ -9,7 +9,7 @@
 #   PRESET_HELP.<p>     one line for a preset
 
 HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
-              check check-unit check-headless check-visual \
+              check check-unit check-unit-rgb565 check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-wasm-browser check-wasm wasm-replay \
@@ -28,6 +28,7 @@ HELP.wasm-install := Build the WebAssembly example (wasm profile, needs emcc) an
 HELP.bench := Run the render and rasterizer benchmarks
 HELP.check := Run the unit, headless and source checks
 HELP.check-unit := Run the C unit tests
+HELP.check-unit-rgb565 := Run the C unit tests on an RGB565 headless framebuffer (own build tree)
 HELP.check-headless := Run the Python headless tests
 HELP.check-visual := Compare rendered scenes with tests/golden byte for byte
 HELP.check-visual-tolerant := Same scenes, compared with a tolerance (diagnostic)
@@ -93,6 +94,7 @@ PROFILE_HELP.default := Library and example, from .config
 PROFILE_HELP.tiny := Library and example with the tiny preset capacities (PROFILE=tiny all)
 PROFILE_HELP.demo := Library and example from DEMO_DEFCONFIG=<file> (check-demo-matrix)
 PROFILE_HELP.test := Unit tests, with every module on
+PROFILE_HELP.rgb565 := Unit tests on an RGB565 headless framebuffer
 PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
 PROFILE_HELP.mcu := Cortex-M4 firmware with the tiny preset (arm-none-eabi-gcc)

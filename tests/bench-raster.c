@@ -1486,6 +1486,128 @@ static void print_buffered_csv(const buffered_row_t *rows, size_t n)
     }
 }
 
+/* Per-pixel format dispatch: the same blend of a translucent color into a row,
+ * once through iui_raster_blend(), which tests the context's pixel format for
+ * every pixel in the source, and once through the blend function of that
+ * format, which the compiler can inline and vectorize. (A compiler may hoist
+ * the test out of the loop; the table shows what it made of it.) Paired rows
+ * for ARGB8888 and RGB565; the results must agree.
+ */
+#define FMT_ROW_PX 480
+#define FMT_ROWS 2000
+#define FMT_COLOR 0x80336699u
+
+typedef struct {
+    const char *name;             /* format */
+    double runtime_ns, direct_ns; /* per pixel, median of REPEATS */
+    bool same;                    /* both paths wrote the same pixels */
+} format_row_t;
+
+/* Fill @row with a pattern the blend changes and the compiler cannot predict */
+static void format_prepare(iui_pixel_format_t fmt, void *row)
+{
+    for (int x = 0; x < FMT_ROW_PX; x++) {
+        uint32_t v = 0xFF000000u | (uint32_t) (x * 2654435761u);
+        if (fmt == IUI_PIXEL_RGB565)
+            ((uint16_t *) row)[x] = iui_rgb565_encode(v);
+        else
+            ((uint32_t *) row)[x] = v;
+    }
+}
+
+static void format_blend_direct(iui_pixel_format_t fmt,
+                                void *row,
+                                uint32_t color)
+{
+    if (fmt == IUI_PIXEL_RGB565) {
+        uint16_t *px = row;
+        for (int x = 0; x < FMT_ROW_PX; x++)
+            px[x] = iui_blend_pixel_rgb565(px[x], color);
+    } else {
+        uint32_t *px = row;
+        for (int x = 0; x < FMT_ROW_PX; x++)
+            px[x] = iui_blend_pixel(px[x], color);
+    }
+}
+
+static void format_blend_runtime(const iui_raster_ctx_t *r,
+                                 void *row,
+                                 uint32_t color)
+{
+    for (int x = 0; x < FMT_ROW_PX; x++)
+        iui_raster_blend(r, row, x, color);
+}
+
+/* The color of row @i: two alternate, so the row does not settle on one value
+ */
+static uint32_t format_color(int i)
+{
+    return i & 1 ? FMT_COLOR : 0x80996633u;
+}
+
+static bool format_measure(iui_pixel_format_t fmt, format_row_t *out)
+{
+    /* Rows of either format, each read back as the type it was written as */
+    static union {
+        uint32_t argb[FMT_ROW_PX];
+        uint16_t rgb[FMT_ROW_PX];
+    } fb, ref;
+    iui_raster_ctx_t r;
+    if (!iui_raster_setup_format(&r, &fb, FMT_ROW_PX, 1, 0, fmt))
+        return false;
+    double runtime[REPEATS], direct[REPEATS];
+    bool same = true;
+    for (int rep = 0; rep < REPEATS; rep++) {
+        format_prepare(fmt, &fb);
+        format_prepare(fmt, &ref);
+        uint64_t t0 = now_ns();
+        for (int i = 0; i < FMT_ROWS; i++)
+            format_blend_runtime(&r, &fb, format_color(i));
+        runtime[rep] = (double) (now_ns() - t0) / (FMT_ROWS * FMT_ROW_PX);
+        t0 = now_ns();
+        for (int i = 0; i < FMT_ROWS; i++)
+            format_blend_direct(fmt, &ref, format_color(i));
+        direct[rep] = (double) (now_ns() - t0) / (FMT_ROWS * FMT_ROW_PX);
+        /* Reading the result also keeps the direct loop from being dropped */
+        same = same &&
+               !memcmp(&fb, &ref, (size_t) FMT_ROW_PX * iui_pixel_bytes(fmt));
+    }
+    out->name = fmt == IUI_PIXEL_RGB565 ? "rgb565" : "argb8888";
+    out->same = same;
+    out->runtime_ns = median_of(runtime, REPEATS);
+    out->direct_ns = median_of(direct, REPEATS);
+    return true;
+}
+
+static void print_format(const format_row_t *rows, size_t n)
+{
+    if (!n)
+        return;
+    printf(
+        "\n  Pixel format dispatch: a translucent blend of %d pixels, %d "
+        "rows,\n  through iui_raster_blend() (format tested per pixel) and "
+        "through the blend\n  function of the format; ns per pixel, median "
+        "of %d.\n",
+        FMT_ROW_PX, FMT_ROWS, REPEATS);
+    printf("\n  %-10s %12s %12s %8s\n", "format", "runtime ns", "direct ns",
+           "ratio");
+    for (size_t i = 0; i < n; i++)
+        printf("  %-10s %12.2f %12.2f %7.2fx\n", rows[i].name,
+               rows[i].runtime_ns, rows[i].direct_ns,
+               rows[i].direct_ns > 0 ? rows[i].runtime_ns / rows[i].direct_ns
+                                     : 0.);
+}
+
+static void print_format_csv(const format_row_t *rows, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        printf("format,%s,runtime_ns_px,%.3f\n", rows[i].name,
+               rows[i].runtime_ns);
+        printf("format,%s,direct_ns_px,%.3f\n", rows[i].name,
+               rows[i].direct_ns);
+    }
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr,
@@ -1618,6 +1740,16 @@ int main(int argc, char **argv)
         }
     }
 
+    format_row_t formats[2];
+    const size_t n_formats = only ? 0 : 2; /* a single scene skips them */
+    const iui_pixel_format_t format_ids[2] = {IUI_PIXEL_ARGB8888,
+                                              IUI_PIXEL_RGB565};
+    for (size_t i = 0; i < n_formats; i++)
+        if (!format_measure(format_ids[i], &formats[i])) {
+            fprintf(stderr, "format dispatch benchmark: bad setup\n");
+            return 1;
+        }
+
     double timer_ns = timer_overhead_ns();
     long rss = peak_rss_kib();
 
@@ -1629,6 +1761,7 @@ int main(int argc, char **argv)
         print_csv(rows, n);
         print_flush_csv(flush, n_flush);
         print_buffered_csv(buffered, n_buf);
+        print_format_csv(formats, n_formats);
     } else {
         printf(
             "==============================================================="
@@ -1645,11 +1778,18 @@ int main(int argc, char **argv)
             print_tables(rows, n, n_scenes);
         print_flush(flush, n_flush);
         print_buffered(buffered, n_buf);
+        print_format(formats, n_formats);
         printf("\n  Peak RSS of this process (ru_maxrss): %ld KiB%s\n", rss,
                only ? "" : " (all scenes; use --scene NAME for one)");
     }
 
     int bad = 0;
+    for (size_t i = 0; i < n_formats; i++)
+        if (!formats[i].same) {
+            fprintf(stderr, "format dispatch: %s paths differ\n",
+                    formats[i].name);
+            bad++;
+        }
     for (size_t i = 0; i < n; i++)
         bad += !rows[i].counts_match || rows[i].real.checksum_unstable;
 

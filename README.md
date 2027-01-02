@@ -348,6 +348,7 @@ which Material 3 components and variants exist and which do not.
 ```shell
 make check                # C unit tests and headless UI tests
 make check-unit           # C unit tests only
+make check-unit-rgb565    # C unit tests on an RGB565 headless framebuffer
 make check-headless       # Headless UI and MD3 compliance tests only
 make check-api            # Public function count within tests/api-budget.txt
 make check-docs           # generated docs are current, every public function and token is documented

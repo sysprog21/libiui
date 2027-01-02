@@ -41,6 +41,12 @@ $(T)/vtext-scale: tests/vtext-scale.c tests/vtext-bound.h ports/port-cmd.h \
 	    -DIUI_FONT_UNITS_PER_EM=32.f $(addprefix -I,$(TEST_INCS) $(T)) \
 	    -o $@ tests/vtext-scale.c src/font.c -lm
 
+# The same unit tests in the rgb565 profile, whose tree is built with
+# CONFIG_PORT_SW_RGB565=y (configs/test_rgb565_defconfig)
+check-unit-rgb565: check-unit
+	@grep -q "CONFIG_PORT_SW_RGB565 1" $(CONFIG_HEADER) || \
+	    { echo "check-unit-rgb565: PROFILE=$(PROFILE) is not an RGB565 build" >&2; exit 1; }
+
 # Run Python headless tests (widget, interaction, MD3)
 check-headless: $(T)/libiui.a
 	@echo ""
@@ -228,7 +234,7 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
 	@echo ""
 	@echo "=== All tests passed ==="
 
-.PHONY: libiui_test check check-unit check-headless check-visual \
+.PHONY: libiui_test check check-unit check-unit-rgb565 check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
         check-syms check-help check-cc-stamp check-wasm-build check-ci check-module-matrix check-wasm-glue \

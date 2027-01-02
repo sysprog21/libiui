@@ -133,6 +133,15 @@ In the CSV the rows have mode `buffered` and the metrics `commands`, `clips`,
 `text_bytes`, `cmd_bytes`, `extent_bytes`, `band_bytes`, `direct_ns`,
 `record_ns`, `replay_ns`, `band_ns`, `band_ext_ns`, `walked` and `walked_ext`.
 
+## Pixel format dispatch
+
+A last table blends a translucent color into a 480-pixel row 2000 times, in
+each pixel format, through `iui_raster_blend()` (which tests the context's
+format for every pixel) and through the blend function of the format. It shows
+what the per-pixel test costs on the ARGB8888 path and on RGB565; the run fails
+if the two paths write different pixels. In the CSV the rows are scene `format`,
+mode `argb8888` or `rgb565`, metrics `runtime_ns_px` and `direct_ns_px`.
+
 ## Comparing two runs
 
 ```shell

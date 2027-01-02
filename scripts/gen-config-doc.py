@@ -36,7 +36,7 @@ CUSTOMIZATION = ROOT / "docs" / "customization.md"
 EXAMPLES = ROOT / "tests" / "api-examples"
 
 # Presets that are not for users: the test profile's own configuration
-INTERNAL_PRESETS = {"test"}
+INTERNAL_PRESETS = {"test", "test_rgb565"}
 
 
 def parse_kconfig(text):

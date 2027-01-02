@@ -17,12 +17,13 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default tiny demo test bench asan mcu fuzz host wasm
+PROFILES := default tiny demo test rgb565 bench asan mcu fuzz host wasm
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.tiny := lib
 PROFILE_KIND.demo := lib
 PROFILE_KIND.test := test
+PROFILE_KIND.rgb565 := test
 PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
 PROFILE_KIND.mcu := mcu
@@ -43,6 +44,8 @@ PROFILE_DEFCONFIG.tiny := configs/tiny_defconfig
 # configuration it was made with: use a new O for another defconfig.
 DEMO_DEFCONFIG ?= configs/defconfig
 PROFILE_DEFCONFIG.demo := $(DEMO_DEFCONFIG)
+# The unit tests on an RGB565 headless framebuffer (make check-unit-rgb565)
+PROFILE_DEFCONFIG.rgb565 := configs/test_rgb565_defconfig
 PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
 # The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk);
@@ -61,6 +64,7 @@ PROFILE_CFLAGS.default :=
 PROFILE_CFLAGS.tiny :=
 PROFILE_CFLAGS.demo :=
 PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS
+PROFILE_CFLAGS.rgb565 := $(PROFILE_CFLAGS.test)
 PROFILE_CFLAGS.bench :=
 PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION -DIUI_TEST_HOOKS \
                        -fsanitize=address,undefined -fno-omit-frame-pointer
@@ -86,6 +90,7 @@ PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-capacity check-api check-docs check-md3 check-modules \
                       check-module-matrix check-claim check-syms check-help check-cc-stamp check-wasm-build check-ci check-presets \
                       check-parity check-wasm-glue check-wasm-browser size-cost check-diff-pixman libiui_test
+PROFILE_GOALS.rgb565 := check-unit-rgb565
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
 PROFILE_GOALS.mcu := check-mcu size mcu-replay

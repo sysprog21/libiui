@@ -6,6 +6,8 @@ the RGBA bytes of every frame it rendered (before presenting) and one action
 log line per frame. The headless ARGB8888 port is the reference:
 
   sdl2             frames byte-equal, logs identical
+  sdl2-rgb565      the same port with an RGB565 surface: frames byte-equal to
+                   headless-rgb565, logs identical to headless
   headless-rgb565  logs identical, frames within the RGB565 rule (the
                    tolerance of the visual suite, in at most 0.1% of pixels);
                    the same rule compares the Cortex-M4 firmware's frame
@@ -77,12 +79,13 @@ PORTS = [
     ("headless", None, True),
     ("sdl2", "headless", True),
     ("headless-rgb565", "headless", False),
+    ("sdl2-rgb565", "headless-rgb565", True),
     ("wasm", "headless", True),
     ("wasm-rgb565", "headless-rgb565", True),
     ("m4", "headless-rgb565", True),
 ]
 # A required port that stands for several
-REQUIRE_ALSO = {"wasm": ["wasm-rgb565"]}
+REQUIRE_ALSO = {"wasm": ["wasm-rgb565"], "sdl2": ["sdl2-rgb565"]}
 # The replay programs of mk/wasm.mk (make wasm-replay), by port
 WASM_PROGRAMS = {"wasm": "replay-argb.js", "wasm-rgb565": "replay-rgb565.js"}
 
@@ -186,7 +189,8 @@ def build(args, work, headless_only=False):
 
     sdl = sdl2_flags()
     if sdl is None:
-        exes["sdl2"] = "SDL2 development files not found"
+        for name in ("sdl2", "sdl2-rgb565"):
+            exes[name] = "SDL2 development files not found"
         return exes
     # The library holds the headless port; SDL brings its own
     objects = work / "objects"
@@ -197,15 +201,27 @@ def build(args, work, headless_only=False):
     if run(["ar", "x", str(lib)], cwd=objects).returncode:
         sys.exit(f"check-parity: cannot read {lib}")
     (objects / "headless.o").unlink(missing_ok=True)
-    exes["sdl2"] = compile(
-        "sdl2",
-        sdl[0]
-        + ["-DREPLAY_SDL2"]
-        + sources
-        + [str(ROOT / "tests/replay-sdl2.c")]
-        + sorted(str(p) for p in objects.glob("*.o"))
-        + sdl[1],
-    )
+    for name, extra in (
+        ("sdl2", []),
+        (
+            "sdl2-rgb565",
+            [
+                "-DREPLAY_SDL2_RGB565",
+                "-UIUI_PORT_SURFACE_FORMAT",
+                "-DIUI_PORT_SURFACE_FORMAT=IUI_PIXEL_RGB565",
+            ],
+        ),
+    ):
+        exes[name] = compile(
+            name,
+            sdl[0]
+            + ["-DREPLAY_SDL2"]
+            + extra
+            + sources
+            + [str(ROOT / "tests/replay-sdl2.c")]
+            + sorted(str(p) for p in objects.glob("*.o"))
+            + sdl[1],
+        )
     return exes
 
 
