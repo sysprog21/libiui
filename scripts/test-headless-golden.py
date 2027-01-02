@@ -7,9 +7,11 @@ These run without a built library: the per-image work is stubbed out.
 import contextlib
 import importlib.util
 import io
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -89,27 +91,26 @@ class Comparison(unittest.TestCase):
         self.assertFalse(ht.compare_images(img(self.A), img(self.A, self.A))[0])
 
 
+def make_png(rows, level=6, width=None):
+    """Build an RGBA PNG from (filter_type, filtered_bytes) rows."""
+    w = width or len(rows[0][1]) // 4
+    raw = b"".join(bytes([f]) + bytes(d) for f, d in rows)
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, len(rows), 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, level))
+        + chunk(b"IEND", b"")
+    )
+
+
 class PngDecode(unittest.TestCase):
     @staticmethod
     def png(rows):
-        """Build an RGBA PNG from (filter_type, filtered_bytes) rows."""
-        import struct
-        import zlib
-
-        w = len(rows[0][1]) // 4
-        raw = b"".join(bytes([f]) + bytes(d) for f, d in rows)
-
-        def chunk(t, d):
-            return (
-                struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
-            )
-
-        return (
-            b"\x89PNG\r\n\x1a\n"
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, len(rows), 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw))
-            + chunk(b"IEND", b"")
-        )
+        return make_png(rows)
 
     def read(self, rows):
         with tempfile.NamedTemporaryFile(suffix=".png") as f:
@@ -125,6 +126,73 @@ class PngDecode(unittest.TestCase):
     def test_up_filter_is_reversed(self):
         px = self.read([(0, [5, 6, 7, 8]), (2, [1, 1, 1, 1])])
         self.assertEqual(px, [(5, 6, 7, 8), (6, 7, 8, 9)])
+
+
+class GoldenBytes(unittest.TestCase):
+    """run_visual_test against a golden written as different encodings."""
+
+    A = (10, 20, 30, 255)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.name = next(iter(ht.TESTS))
+        self.shot = None
+        for patch in (
+            mock.patch.object(ht, "GOLDEN_DIR", self.dir),
+            mock.patch.object(ht, "BUILD_DIR", self.dir),
+            mock.patch.object(ht, "workfile", lambda n: self.dir / "shot.png"),
+            mock.patch.object(ht, "run_test", self.fake_run),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def fake_run(self, name, png=None, **_):
+        png.write_bytes(self.shot)
+        return True, {}
+
+    def visual(self, golden, shot, **kw):
+        (self.dir / f"{self.name}.png").write_bytes(golden)
+        self.shot = shot
+        return ht.run_visual_test(self.name, **kw)
+
+    def encode(self, level, px=A):
+        return make_png([(0, bytes(px) * 2)], level)
+
+    def test_equal_bytes_skip_decoding(self):
+        png = self.encode(9)
+        with mock.patch.object(ht, "read_png", side_effect=AssertionError):
+            self.assertTrue(self.visual(png, png)[0])
+
+    def test_equal_bytes_are_decoded_in_tolerant_mode(self):
+        png = self.encode(9)
+        with mock.patch.object(ht, "read_png", wraps=ht.read_png) as read:
+            self.assertTrue(self.visual(png, png, tolerance=2, max_diff_percent=1)[0])
+        self.assertEqual(read.call_count, 2)
+
+    def test_unequal_encodings_of_equal_pixels_pass(self):
+        a, b = self.encode(0), self.encode(9)
+        self.assertNotEqual(a, b)
+        self.assertTrue(self.visual(a, b)[0])
+
+    def test_different_pixels_fail(self):
+        self.assertFalse(
+            self.visual(self.encode(9), self.encode(9, (10, 20, 31, 255)))[0]
+        )
+
+    def test_golden_above_size_cap_is_rejected(self):
+        png = self.encode(9)
+        big = png + bytes(ht.GOLDEN_MAX_BYTES)
+        ok, info = self.visual(big, png)
+        self.assertFalse(ok)
+        self.assertIn("over", info["error"])
+
+    def test_generate_rejects_oversize_screenshot(self):
+        png = self.encode(9) + bytes(ht.GOLDEN_MAX_BYTES)
+        self.shot = png
+        ok, _ = ht.run_visual_test(self.name, generate=True)
+        self.assertFalse(ok)
 
 
 class Options(unittest.TestCase):

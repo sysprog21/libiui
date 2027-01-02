@@ -1686,6 +1686,10 @@ def run_md3_runtime_tests(verbose=False):
 # =============================================================================
 
 
+# A golden larger than this is rejected, so the set stays small in the tree.
+GOLDEN_MAX_BYTES = 60000
+
+
 def read_png(path: Path) -> tuple:
     """Read PNG file and return (width, height, pixels) where pixels is list of RGBA tuples."""
     with open(path, "rb") as f:
@@ -1814,6 +1818,15 @@ def run_visual_test(
         # Copy to golden directory
         import shutil
 
+        size = screenshot_path.stat().st_size
+        if size > GOLDEN_MAX_BYTES:
+            return False, {
+                "error": f"screenshot is {size} bytes, over {GOLDEN_MAX_BYTES}"
+            }
+        try:
+            read_png(screenshot_path)  # a golden must decode
+        except Exception as e:
+            return False, {"error": f"screenshot does not decode: {e}"}
         shutil.copy(screenshot_path, golden_path)
         return True, {"action": "generated", "path": str(golden_path)}
 
@@ -1824,6 +1837,20 @@ def run_visual_test(
         }
 
     try:
+        size = golden_path.stat().st_size
+        if size > GOLDEN_MAX_BYTES:
+            return False, {
+                "error": f"golden {golden_path.name} is {size} bytes, "
+                f"over {GOLDEN_MAX_BYTES} (run 'make golden-update')"
+            }
+        # Identical bytes hold identical pixels: the exact gate need not decode.
+        # Other encodings of the same pixels fall through to the pixel compare.
+        if (
+            tolerance == 0
+            and max_diff_percent == 0.0
+            and screenshot_path.read_bytes() == golden_path.read_bytes()
+        ):
+            return True, {"similarity": 100.0, "diff_pixels": 0}
         current = read_png(screenshot_path)
         golden = read_png(golden_path)
         match, similarity, diff_count = compare_images(

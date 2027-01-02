@@ -75,6 +75,12 @@ and radio rows need the height.
 
 The gate is exact: every channel of every pixel must equal the golden, and
 the dimensions must match. Any rendering change, intended or not, fails it.
+When a screenshot and its golden are the same bytes the gate passes without
+decoding; encodings of the same pixels that differ are decoded and compared.
+
+The encoder writes one fixed-Huffman deflate block with a 32 KiB match window,
+the same bytes on every run and platform. The gate rejects a golden over 60,000
+bytes, and the directory stays under 1 MiB.
 
 ## Updating
 

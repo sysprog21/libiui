@@ -783,7 +783,7 @@ void iui_headless_reset_stats(iui_port_ctx *ctx)
     memset(&ctx->stats, 0, sizeof(ctx->stats));
 }
 
-/* Minimal PNG encoder - uncompressed DEFLATE (store mode) */
+/* Minimal PNG encoder - fixed-Huffman DEFLATE with a 32 KiB LZ77 window */
 
 /* CRC-32 table for PNG */
 static void make_crc_table(uint32_t crc_table[256])
@@ -830,11 +830,182 @@ static void write_be32(uint8_t *p, uint32_t v)
     p[3] = v & 0xFF;
 }
 
-/* Write little-endian 16-bit value */
-static void write_le16(uint8_t *p, uint16_t v)
+/* Deflate encoder. The output depends only on the input bytes: one fixed
+ * Huffman block, greedy matching over hash chains that are walked in a fixed
+ * order to a fixed depth, no time, address or table-iteration dependence.
+ */
+#define DEFLATE_WINDOW 32768
+#define DEFLATE_HASH_BITS 15
+#define DEFLATE_MIN_MATCH 3
+#define DEFLATE_MAX_MATCH 258
+#define DEFLATE_MAX_CHAIN 64
+
+/* Bytes a zlib stream of @n input bytes can take: a literal costs 9 bits at
+ * most and a match never costs more per byte
+ */
+#define DEFLATE_BOUND(n) ((n) + (n) / 8 + 16)
+
+typedef struct {
+    uint8_t *buf;
+    size_t pos;
+    uint32_t bits;
+    unsigned nbits;
+} deflate_out;
+
+/* Append the low @n bits of @v, least significant first */
+static void deflate_bits(deflate_out *o, uint32_t v, unsigned n)
 {
-    p[0] = v & 0xFF;
-    p[1] = (v >> 8) & 0xFF;
+    o->bits |= v << o->nbits;
+    o->nbits += n;
+    while (o->nbits >= 8) {
+        o->buf[o->pos++] = (uint8_t) o->bits;
+        o->bits >>= 8;
+        o->nbits -= 8;
+    }
+}
+
+/* Append a Huffman code of @n bits, which is packed most significant first */
+static void deflate_code(deflate_out *o, uint32_t code, unsigned n)
+{
+    uint32_t r = 0;
+    for (unsigned i = 0; i < n; i++)
+        r |= ((code >> i) & 1u) << (n - 1 - i);
+    deflate_bits(o, r, n);
+}
+
+/* Fixed Huffman code of literal/length symbol @sym */
+static void deflate_symbol(deflate_out *o, unsigned sym)
+{
+    if (sym < 144)
+        deflate_code(o, 0x30 + sym, 8);
+    else if (sym < 256)
+        deflate_code(o, 0x190 + (sym - 144), 9);
+    else if (sym < 280)
+        deflate_code(o, sym - 256, 7);
+    else
+        deflate_code(o, 0xC0 + (sym - 280), 8);
+}
+
+static const uint16_t deflate_len_base[29] = {
+    3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23,  27,
+    31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+};
+static const uint8_t deflate_len_extra[29] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+    2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+};
+static const uint16_t deflate_dist_base[30] = {
+    1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
+    33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
+    1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+};
+static const uint8_t deflate_dist_extra[30] = {
+    0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+    6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+};
+
+static void deflate_match(deflate_out *o, unsigned len, unsigned dist)
+{
+    unsigned lc = 28, dc = 29;
+    while (deflate_len_base[lc] > len)
+        lc--;
+    while (deflate_dist_base[dc] > dist)
+        dc--;
+    deflate_symbol(o, 257 + lc);
+    deflate_bits(o, len - deflate_len_base[lc], deflate_len_extra[lc]);
+    deflate_code(o, dc, 5);
+    deflate_bits(o, dist - deflate_dist_base[dc], deflate_dist_extra[dc]);
+}
+
+/* Hash of the three bytes at @p; the hash chains hold position + 1 */
+static unsigned deflate_hash(const uint8_t *p)
+{
+    uint32_t v = (uint32_t) p[0] << 16 | (uint32_t) p[1] << 8 | p[2];
+    return (v * 2654435761u) >> (32 - DEFLATE_HASH_BITS);
+}
+
+/* Longest earlier match of the bytes at @pos within the window, 0 if shorter
+ * than the minimum; the nearest of equally long ones wins.
+ */
+static unsigned deflate_find(const uint8_t *raw,
+                             size_t n,
+                             size_t pos,
+                             const uint32_t *head,
+                             const uint32_t *prev,
+                             unsigned *dist)
+{
+    size_t limit = n - pos < DEFLATE_MAX_MATCH ? n - pos : DEFLATE_MAX_MATCH;
+    unsigned best = 0;
+    uint32_t cand = head[deflate_hash(raw + pos)];
+    for (int chain = 0; cand && chain < DEFLATE_MAX_CHAIN; chain++) {
+        size_t c = cand - 1;
+        if (pos - c > DEFLATE_WINDOW)
+            break;
+        size_t len = 0;
+        while (len < limit && raw[c + len] == raw[pos + len])
+            len++;
+        if (len > best) {
+            best = (unsigned) len;
+            *dist = (unsigned) (pos - c);
+            if (len == limit)
+                break;
+        }
+        cand = prev[c % DEFLATE_WINDOW];
+    }
+    return best >= DEFLATE_MIN_MATCH ? best : 0;
+}
+
+/* Compress @raw into a zlib stream; returns a malloc'd buffer of *out_len
+ * bytes, or NULL when memory runs out. @n must fit in an int32.
+ */
+static uint8_t *zlib_fixed(const uint8_t *raw, size_t n, size_t *out_len)
+{
+    size_t cap = DEFLATE_BOUND(n);
+    uint8_t *buf = (uint8_t *) malloc(cap);
+    uint32_t *head = (uint32_t *) calloc(1u << DEFLATE_HASH_BITS, 4);
+    uint32_t *prev = (uint32_t *) calloc(DEFLATE_WINDOW, 4);
+    if (!buf || !head || !prev) {
+        free(buf);
+        free(head);
+        free(prev);
+        return NULL;
+    }
+
+    deflate_out o = {buf, 0, 0, 0};
+    /* zlib header: CMF=0x78 (deflate, 32K window), FLG=0x01 (no dict, check) */
+    buf[o.pos++] = 0x78;
+    buf[o.pos++] = 0x01;
+    deflate_bits(&o, 1, 1); /* BFINAL */
+    deflate_bits(&o, 1, 2); /* BTYPE=01, fixed Huffman */
+
+    size_t pos = 0;
+    while (pos < n) {
+        unsigned len = 0, dist = 0;
+        if (n - pos >= DEFLATE_MIN_MATCH)
+            len = deflate_find(raw, n, pos, head, prev, &dist);
+        size_t step = len ? len : 1;
+        if (len)
+            deflate_match(&o, len, dist);
+        else
+            deflate_symbol(&o, raw[pos]);
+        for (size_t end = pos + step; pos < end; pos++) {
+            if (n - pos < DEFLATE_MIN_MATCH)
+                continue;
+            unsigned h = deflate_hash(raw + pos);
+            prev[pos % DEFLATE_WINDOW] = head[h];
+            head[h] = (uint32_t) pos + 1;
+        }
+    }
+    deflate_symbol(&o, 256);
+    if (o.nbits)
+        deflate_bits(&o, 0, 8 - o.nbits); /* pad to a byte */
+
+    uint32_t adler = adler32(raw, n);
+    write_be32(buf + o.pos, adler);
+    *out_len = o.pos + 4;
+    free(head);
+    free(prev);
+    return buf;
 }
 
 /* A screenshot being written. A confined path is one a peer named: it must not
@@ -948,8 +1119,7 @@ static bool close_screenshot(screenshot_file *out, const char *path, bool ok)
     return ok;
 }
 
-/* Save framebuffer as PNG (uncompressed) to @path, opened as open_screenshot()
- * does.
+/* Save framebuffer as PNG to @path, opened as open_screenshot() does.
  *
  * Returns true on success.
  */
@@ -962,16 +1132,13 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
     int width = ctx->width, height = ctx->height;
     if (width <= 0 || height <= 0)
         return false;
-    size_t max_block_size = UINT16_MAX;
 
-    /* Fit row filters and deflate overhead within a single IDAT chunk. */
+    /* Row filters and the deflate stream fit within a single IDAT chunk. */
     uint64_t size = (1 + (uint64_t) width * 4) * (uint64_t) height;
     if (size > INT32_MAX)
         return false;
     size_t raw_size = (size_t) size;
-    size_t num_blocks = (raw_size - 1) / max_block_size + 1;
-    size_t zlib_size = raw_size + 5 * num_blocks + 6;
-    if (zlib_size > INT32_MAX)
+    if (DEFLATE_BOUND(raw_size) > INT32_MAX)
         return false;
 
     screenshot_file out;
@@ -1025,55 +1192,11 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
         }
     }
 
-    /* Create uncompressed zlib stream (DEFLATE store mode).
-     *
-     * Format: zlib header (2 bytes) + deflate blocks + adler32 (4 bytes)
-     *
-     * Each deflate store block:
-     * - 1 byte: BFINAL (1 bit) + BTYPE=00 (2 bits) + padding
-     * - 2 bytes: LEN (little-endian)
-     * - 2 bytes: NLEN (~LEN)
-     * - LEN bytes: literal data
-     *
-     * Max block size is 65535 bytes, so we split into multiple blocks.
-     */
-    uint8_t *zlib_data = (uint8_t *) malloc(zlib_size);
-    if (!zlib_data) {
-        free(raw_data);
-        return close_screenshot(&out, path, false);
-    }
-
-    size_t zlib_pos = 0;
-
-    /* zlib header: CMF=0x78 (deflate, 32K window), FLG=0x01 (no dict, check) */
-    zlib_data[zlib_pos++] = 0x78;
-    zlib_data[zlib_pos++] = 0x01;
-
-    /* Write deflate blocks */
-    for (size_t i = 0; i < num_blocks; i++) {
-        size_t block_start = i * max_block_size;
-        size_t block_len = (block_start + max_block_size <= raw_size)
-                               ? max_block_size
-                               : (raw_size - block_start);
-        bool is_final = (i == num_blocks - 1);
-
-        /* Block header */
-        zlib_data[zlib_pos++] = is_final ? 0x01 : 0x00; /* BFINAL + BTYPE=00 */
-        write_le16(zlib_data + zlib_pos, (uint16_t) block_len);
-        zlib_pos += 2;
-        write_le16(zlib_data + zlib_pos, (uint16_t) ~block_len);
-        zlib_pos += 2;
-
-        /* Block data */
-        memcpy(zlib_data + zlib_pos, raw_data + block_start, block_len);
-        zlib_pos += block_len;
-    }
-
-    /* Adler-32 checksum */
-    uint32_t adler = adler32(raw_data, raw_size);
-    write_be32(zlib_data + zlib_pos, adler);
-
+    size_t zlib_size;
+    uint8_t *zlib_data = zlib_fixed(raw_data, raw_size, &zlib_size);
     free(raw_data);
+    if (!zlib_data)
+        return close_screenshot(&out, path, false);
 
     /* IDAT chunk */
     size_t idat_chunk_size = 4 + zlib_size + 4; /* type + data + crc */

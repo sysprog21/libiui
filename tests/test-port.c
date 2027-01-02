@@ -747,6 +747,93 @@ static void test_headless_stride_export(void)
     PASS();
 }
 
+/* Read @path whole into a malloc'd buffer; NULL on failure */
+static uint8_t *read_whole(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    uint8_t *buf = NULL;
+    long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (size > 0 && fseek(f, 0, SEEK_SET) == 0 &&
+        (buf = malloc((size_t) size)) != NULL) {
+        if (fread(buf, 1, (size_t) size, f) == (size_t) size) {
+            *len = (size_t) size;
+        } else {
+            free(buf);
+            buf = NULL;
+        }
+    }
+    fclose(f);
+    return buf;
+}
+
+/* A striped scene of colors RGB565 holds exactly, with long repeats and a
+ * pattern that recurs beyond the 32 KiB deflate window
+ */
+static void draw_png_scene(iui_port_ctx *port, int w, int h)
+{
+    static const uint32_t colors[] = {0xFFFFFFFF, 0xFFFF0000, 0xFF0000FF,
+                                      0xFF00FF00, 0xFF000000};
+    g_iui_port.configure(port);
+    g_iui_port.begin_frame(port);
+    iui_renderer_t ops = g_iui_port.get_renderer_callbacks(port);
+    ops.draw_box((iui_rect_t) {0.f, 0.f, (float) w, (float) h}, 0.f, 0xFF000000,
+                 ops.user);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x += 7)
+            ops.draw_box(
+                (iui_rect_t) {(float) x, (float) y, (float) (x % 3 + 2), 1.f},
+                0.f, colors[(x / 7 + y / 5 * y) % 5], ops.user);
+    g_iui_port.end_frame(port);
+}
+
+/* The PNG is the same bytes on every run and for either pixel format */
+static void test_headless_png_deterministic(void)
+{
+    TEST(headless_png_deterministic);
+    enum { W = 200, H = 160 }; /* rows pass the 32 KiB window */
+    bool same = true;
+#ifndef _WIN32
+    iui_port_ctx *argb = iui_headless_init_format(W, H, 0, IUI_PIXEL_ARGB8888);
+    iui_port_ctx *rgb = iui_headless_init_format(W, H, 0, IUI_PIXEL_RGB565);
+    ASSERT_NOT_NULL(argb);
+    ASSERT_NOT_NULL(rgb);
+    draw_png_scene(argb, W, H);
+    draw_png_scene(rgb, W, H);
+
+    char top[] = "/tmp/libiui_test_pngXXXXXX";
+    bool made = mkdtemp(top) != NULL;
+    same = made;
+    const char *names[3] = {"a1.png", "a2.png", "r.png"};
+    iui_port_ctx *src[3] = {argb, argb, rgb};
+    char path[3][sizeof(top) + 16] = {"", "", ""};
+    uint8_t *data[3] = {NULL, NULL, NULL};
+    size_t len[3] = {0, 0, 0};
+    for (int i = 0; i < 3 && same; i++) {
+        snprintf(path[i], sizeof(path[i]), "%s/%s", top, names[i]);
+        same = iui_headless_save_screenshot(src[i], path[i]);
+        data[i] = same ? read_whole(path[i], &len[i]) : NULL;
+        same = same && data[i];
+    }
+    for (int i = 1; i < 3 && same; i++)
+        same = len[i] == len[0] && memcmp(data[i], data[0], len[0]) == 0;
+    /* Compressed: smaller than one byte per pixel, a quarter of the raw size */
+    same = same && len[0] < (size_t) W * H;
+    for (int i = 0; i < 3; i++) {
+        free(data[i]);
+        if (path[i][0])
+            remove(path[i]);
+    }
+    if (made)
+        rmdir(top);
+    g_iui_port.shutdown(argb);
+    g_iui_port.shutdown(rgb);
+#endif
+    ASSERT_TRUE(same);
+    PASS();
+}
+
 /* The port key queue keeps order and drops only on overflow */
 static void test_port_key_queue(void)
 {
@@ -1307,6 +1394,7 @@ void run_port_tests(void)
     test_fuzz_raster_fill_rect_extreme_sizes();
     test_fuzz_raster_inverted_clip();
     test_headless_stride_export();
+    test_headless_png_deterministic();
     test_path_overflow_flag();
     test_path_overflow_reaches_status();
     test_sw_surface_path_overflow();
