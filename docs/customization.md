@@ -38,7 +38,7 @@ and changes only that context.
 | Utility | `shadow`, `scrim`, `inverse_surface`, `inverse_on_surface`, `inverse_primary` |
 | Focus | `focus_ring` |
 
-`iui_theme_validate_contrast()` (with `FEATURE_ACCESSIBILITY`) checks 14
+`iui_theme_validate_contrast()` (with `CONFIG_FEATURE_ACCESSIBILITY`) checks 14
 foreground and background pairs against WCAG AA for normal text (4.5:1) and
 returns the number of failing pairs; 0 means all pass. The pairs are each
 `on_*` role against its fill (primary, secondary, tertiary and error, their
@@ -71,7 +71,7 @@ if (failures == 0)
 `iui_text_styled()` draws text in one role of the type scale. The sizes come
 from the context's `iui_typography_scale`, which `iui_set_style()` can replace
 (see [Style descriptor](#style-descriptor)); the layout moves down by 1.2 times
-the role's size. Without `FEATURE_TYPOGRAPHY` the call draws at the
+the role's size. Without `CONFIG_FEATURE_TYPOGRAPHY` the call draws at the
 context font size and leaves the layout in place.
 
 | Role | Field | Size (px) |
@@ -137,7 +137,7 @@ dimension macros below, moved by the shape tokens where a widget reads them (`IU
 them). `iui_spacing_snap()` rounds a value to the 4 dp grid. Elevation has the
 levels `IUI_ELEVATION_0` (flat), `IUI_ELEVATION_1`, `IUI_ELEVATION_2`,
 `IUI_ELEVATION_3`, `IUI_ELEVATION_4` and `IUI_ELEVATION_5` in the
-`iui_elevation_t` enum, which components pass to `iui_draw_shadow()`; with `FEATURE_SHADOWS` off,
+`iui_elevation_t` enum, which components pass to `iui_draw_shadow()`; with `CONFIG_FEATURE_SHADOWS` off,
 shadows draw nothing.
 
 The dimension of each component (`IUI_SLIDER_TRACK_HEIGHT`,
@@ -166,7 +166,7 @@ built-in defaults and the widget options keep their values.
   floats, so call it when the style changes, not every frame.
 - A type role sets the font height the library lays out and clips with; it is
   the renderer's `draw_text` that decides the glyph size it draws.
-- Without `FEATURE_TYPOGRAPHY` the type scale is stored but no text uses it.
+- Without `CONFIG_FEATURE_TYPOGRAPHY` the type scale is stored but no text uses it.
 - Shape tokens: a button's pill takes `full` when it is above 0 and below half
   the button height; a card moves its radius by the change of `large` from the
   default, a chip by `medium` and a text field by `small`.
@@ -218,7 +218,7 @@ An application's own animation uses `iui_ease()` with one of
 `IUI_EASING_STANDARD_ACCELERATE`, `IUI_EASING_EMPHASIZED`,
 `IUI_EASING_EMPHASIZED_DECELERATE` or `IUI_EASING_EMPHASIZED_ACCELERATE`, and
 `iui_motion_progress()` with an `iui_motion_config`. Both need
-`FEATURE_ANIMATION`.
+`CONFIG_FEATURE_ANIMATION`.
 
 ## Per-instance overrides
 

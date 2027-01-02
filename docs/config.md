@@ -31,12 +31,12 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 |--------|------|---------|-------|------------|---------|
 | `CONFIG_IUI_MAX_WINDOWS` | int | `16` | 1 to 64 |  | Windows one context can hold; each costs sizeof(iui_window) bytes. |
 | `CONFIG_IUI_MAX_FOCUSABLE_WIDGETS` | int | `256` | 1 to 1024 |  | Labeled widgets per frame that Tab can reach. |
-| `CONFIG_IUI_FRAME_ID_SLOTS` | int | `512` | 2 to 2048 |  | Slots of the per-frame widget ID set, 4 bytes each, kept at most three quarters full. |
+| `CONFIG_IUI_FRAME_ID_SLOTS` | int | `512` | 2 to 2048 |  | Slots of the per-frame widget ID set, 4 bytes each, kept at most three quarters full; at least twice IUI_MAX_FOCUSABLE_WIDGETS, which the header checks at compile time (Kconfig cannot multiply). |
 | `CONFIG_IUI_STRING_BUFFER_SIZE` | int | `2048` | 16 to 8192 |  | Buffer that printf-style text functions format into. |
 | `CONFIG_IUI_SEARCH_QUERY_SIZE` | int | `256` | 8 to 1024 |  | Query text of iui_search_view_state, including the terminator. |
-| `CONFIG_IUI_MAX_BLOCKING_REGIONS` | int | `32` | 1 to 128 |  | Surfaces that shield what is drawn under them: every window, and every standard sheet or drawer. |
+| `CONFIG_IUI_MAX_BLOCKING_REGIONS` | int | `32` | IUI_MAX_WINDOWS to 128 |  | Surfaces that shield what is drawn under them: every window, and every standard sheet or drawer, so at least IUI_MAX_WINDOWS. |
 | `CONFIG_IUI_MAX_INPUT_LAYERS` | int | `8` | 1 to 32 |  | Nesting depth of input layers (windows, menus, dialogs). |
-| `CONFIG_IUI_TEXT_CACHE_SIZE` | int | `64` | 0 to 128 |  | Entries of the text width cache. |
+| `CONFIG_IUI_TEXT_CACHE_SIZE` | int | `64` | 0 to 128 |  | Entries of the text width cache, 0 or a power of two. |
 | `CONFIG_IUI_TEXT_CACHE_KEY_SIZE` | int | `32` | 8 to 128 | IUI_TEXT_CACHE_SIZE != 0 | Longest text, terminator included, whose width is cached. |
 
 ### Core Modules

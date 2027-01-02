@@ -36,7 +36,9 @@ renderer. The guarantees:
   one, and a clip command applies to every draw after it until the next clip.
 - If a table fills up, the command is dropped and `iui_end_frame()` reports
   `IUI_ERR_CAPACITY` with `IUI_DETAIL_COMMAND_BUFFER` (unless an earlier error
-  of the frame was kept). The frame is then incomplete, and a port should not
+  of the frame was kept), but only when the context was given
+  `iui_cmdbuf_renderer_ext()` with `iui_set_renderer_ext()`; without it the
+  drop goes unreported. The frame is then incomplete, and a port should not
   present it; a path is kept whole or not at all, so a replay never draws half
   a glyph.
 - A replay does not change the buffer and can be repeated. A frame can be

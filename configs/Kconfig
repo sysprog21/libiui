@@ -118,7 +118,8 @@ config IUI_FRAME_ID_SLOTS
     default 512
     help
       Slots of the per-frame widget ID set, 4 bytes each, kept at most three
-      quarters full. Use at least twice the focusable widgets.
+      quarters full; at least twice IUI_MAX_FOCUSABLE_WIDGETS, which the
+      header checks at compile time (Kconfig cannot multiply).
 
 config IUI_STRING_BUFFER_SIZE
     int "Formatted text buffer (bytes)"
@@ -137,11 +138,12 @@ config IUI_SEARCH_QUERY_SIZE
 
 config IUI_MAX_BLOCKING_REGIONS
     int "Input blocking regions per frame"
-    range 1 128
+    range IUI_MAX_WINDOWS 128
     default 32
     help
       Surfaces that shield what is drawn under them: every window, and every
-      standard sheet or drawer. Two buffers are kept, so the cost doubles.
+      standard sheet or drawer, so at least IUI_MAX_WINDOWS. Two buffers are
+      kept, so the cost doubles.
 
 config IUI_MAX_INPUT_LAYERS
     int "Input layers"
@@ -155,7 +157,7 @@ config IUI_TEXT_CACHE_SIZE
     range 0 128
     default 64
     help
-      Entries of the text width cache. Must be 0 or a power of two. Each costs
+      Entries of the text width cache, 0 or a power of two. Each costs
       the key size plus 16 bytes, and a 4-byte-per-entry hash index is added.
       0 removes the cache and its code.
 

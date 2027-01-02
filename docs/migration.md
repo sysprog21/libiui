@@ -335,7 +335,7 @@ expression, which has no address to write to.
 | `r.submitted` | `r.committed` | |
 | `iui_search_bar_result r` | `iui_value_result r` | |
 | `r.cleared` | `r.changed && r.activated && !r.committed` | the clear icon, with the buffer emptied |
-| `r.trailing_clicked` | `r.activated && !r.committed` | a custom trailing icon; `changed` stays false |
+| `r.trailing_clicked` | `r.activated && !r.committed && !r.changed` | a custom trailing icon; `changed` stays false, which tells it from the clear icon |
 | `r.leading_icon_clicked`, `r.trailing_icon_clicked` | `edit.leading_icon_clicked`, `edit.trailing_icon_clicked` | members of the caller's `iui_edit_state` |
 | `if (iui_dropdown(...))` | `if (iui_dropdown(...).changed)` | |
 | `if (iui_chip(...))` | `if (iui_chip(...).activated)` | `.changed` is true only for a toggled filter chip or a removal, and an input chip's removal is not `.activated`, so test `.changed` for the removal and `.activated` for the body |

@@ -11,13 +11,14 @@ What text the library handles, and what it leaves out on purpose.
   flash that the Cortex-M4 images do not have; an application that needs more
   glyphs supplies its own `draw_text` and `text_width` callbacks.
 - **Encoding.** Text is UTF-8. A text field stores what is typed as UTF-8 and
-  edits it by code point: the caret, Backspace and Delete step over a whole
-  code point, and a password field draws one mask character per
-  code point. An input that does not fit the buffer is refused whole, never cut
+  edits valid UTF-8 by code point: the caret, Backspace and Delete step over a
+  whole code point, and a password field draws one mask character per code
+  point. An input that does not fit the buffer is refused whole, never cut
   inside a sequence. Text that is not valid UTF-8 is split by the rule of
   `iui_utf8_next()`: a lead byte and the continuation bytes that follow it form
   one unit, a cut-short sequence at the end of the string included, and no read
-  goes past the end of the string.
+  goes past the end of the string. A text field edits and a password field
+  masks such text by these units, not by code points.
 - **Layout.** Left to right only. There is no right-to-left layout, no
   bidirectional reordering, no shaping (ligatures, Arabic joining, Indic
   clusters) and no combining marks: in the vector font each code point is one

@@ -390,10 +390,11 @@ if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
                                                 .cell_w = 64.f,
                                                 .cell_h = 32.f,
                                                 .pad = 8.f})) {
-    for (int i = 0; i < 6; i++) {
-        /* draw the cell's widget, then move on */
-        iui_rect_t cell = iui_layout_next(ctx, NULL);
-        (void) cell;
+    iui_rect_t cell = iui_get_layout_rect(ctx);
+    (void) cell; /* draw the first cell's widget, then move on */
+    for (int i = 1; i < 6; i++) {
+        cell = iui_layout_next(ctx, NULL);
+        (void) cell; /* draw the widget of cell i + 1 */
     }
     iui_layout_end(ctx);
 }
@@ -442,10 +443,11 @@ if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
                                                 .cell_w = 64.f,
                                                 .cell_h = 32.f,
                                                 .pad = 8.f})) {
-    for (int i = 0; i < 6; i++) {
-        /* draw the cell's widget, then move on */
-        iui_rect_t cell = iui_layout_next(ctx, NULL);
-        (void) cell;
+    iui_rect_t cell = iui_get_layout_rect(ctx);
+    (void) cell; /* draw the first cell's widget, then move on */
+    for (int i = 1; i < 6; i++) {
+        cell = iui_layout_next(ctx, NULL);
+        (void) cell; /* draw the widget of cell i + 1 */
     }
     iui_layout_end(ctx);
 }
@@ -494,10 +496,11 @@ if (iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
                                                 .cell_w = 64.f,
                                                 .cell_h = 32.f,
                                                 .pad = 8.f})) {
-    for (int i = 0; i < 6; i++) {
-        /* draw the cell's widget, then move on */
-        iui_rect_t cell = iui_layout_next(ctx, NULL);
-        (void) cell;
+    iui_rect_t cell = iui_get_layout_rect(ctx);
+    (void) cell; /* draw the first cell's widget, then move on */
+    for (int i = 1; i < 6; i++) {
+        cell = iui_layout_next(ctx, NULL);
+        (void) cell; /* draw the widget of cell i + 1 */
     }
     iui_layout_end(ctx);
 }
