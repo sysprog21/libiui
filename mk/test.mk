@@ -131,9 +131,13 @@ check-claim:
 check-syms:
 	@sh scripts/check-syms.sh
 
+# A build tree is rebuilt when the compiler changes, and not otherwise
+check-cc-stamp:
+	@sh scripts/check-cc-stamp.sh
+
 # Combined check target: run all tests
 check: check-unit check-headless check-dead check-capacity check-api check-docs check-md3 \
-       check-modules check-claim check-syms check-help check-parity \
+       check-modules check-claim check-syms check-help check-cc-stamp check-parity \
        check-wasm-glue
 	@echo ""
 	@echo "=== All tests passed ==="
@@ -141,4 +145,4 @@ check: check-unit check-headless check-dead check-capacity check-api check-docs 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
         check-api check-docs check-md3 check-parity check-modules check-claim \
-        check-syms check-help check-module-matrix check-wasm-glue
+        check-syms check-help check-cc-stamp check-module-matrix check-wasm-glue

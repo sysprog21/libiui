@@ -23,7 +23,8 @@ $(eval $(call build-tree,$(T),minimal,$(T)/mcu-minimal.elf,$(MCU_DIR)/startup.c 
 HOSTCC ?= cc
 MCU_REF := $(T)/mcu-reference
 MCU_REF_DEPS := $(wildcard include/*.h src/*.h ports/*.h $(MCU_DIR)/*.h tests/fixture-settings.h)
-$(MCU_REF): tests/mcu-reference.c $(MCU_LIB_SRCS) $(MCU_REF_DEPS) $(CONFIG_HEADER)
+$(eval $(call cc-stamp,$(T),hostcc,HOSTCC))
+$(MCU_REF): tests/mcu-reference.c $(MCU_LIB_SRCS) $(MCU_REF_DEPS) $(CONFIG_HEADER) $(T)/hostcc.stamp
 	@echo "  HOSTCC  $@"
 	@mkdir -p $(@D)
 	$(Q)$(HOSTCC) -std=c99 -O2 -Wall -Wextra -I$(T) $(addprefix -I,$(MCU_INCS)) \

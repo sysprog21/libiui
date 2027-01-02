@@ -60,7 +60,7 @@ PROFILE_GOALS.default :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-visual-tolerant golden-update check-dead \
                       check-capacity check-api check-docs check-md3 check-modules \
-                      check-module-matrix check-claim check-syms check-help \
+                      check-module-matrix check-claim check-syms check-help check-cc-stamp \
                       check-parity check-wasm-glue libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
