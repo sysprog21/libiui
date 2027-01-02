@@ -1,0 +1,45 @@
+/*
+ * examples/demo-list.def - the list of demos, in control-panel order
+ *
+ * One guarded line per demo. Included with DEMO(id) defined by demo.h
+ * (declarations) and registry.c (the table). The guard must match the
+ * Makefile source list for the same demo.
+ */
+
+#ifdef CONFIG_DEMO_CALCULATOR
+DEMO(calculator)
+#endif
+#ifdef CONFIG_DEMO_CLOCK
+DEMO(clock)
+#endif
+#ifdef CONFIG_DEMO_VECTOR
+DEMO(vector)
+#endif
+#ifdef CONFIG_DEMO_NYANCAT
+DEMO(nyancat)
+#endif
+DEMO(components)
+#ifdef CONFIG_DEMO_THEME
+DEMO(theme)
+#endif
+DEMO(textfield)
+DEMO(appbar)
+#ifdef CONFIG_MODULE_LIST
+DEMO(lists)
+#endif
+DEMO(navigation)
+#ifdef CONFIG_DEMO_MOTION
+DEMO(motion)
+#endif
+#ifdef CONFIG_DEMO_ACCESSIBILITY
+DEMO(accessibility)
+#endif
+#ifdef CONFIG_DEMO_FONT_EDITOR
+DEMO(font_editor)
+#endif
+#ifdef CONFIG_DEMO_PIXELWALL
+DEMO(pixelwall)
+#endif
+#ifdef CONFIG_DEMO_FORTHSALON
+DEMO(forthsalon)
+#endif

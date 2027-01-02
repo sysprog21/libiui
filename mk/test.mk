@@ -27,6 +27,18 @@ ifneq ($(filter $(TEST_GOALS),$(MAKECMDGOALS)),)
     # backend, so a WebAssembly .config does not switch CC to emcc.
     CONFIG_PORT_SDL2 :=
     CONFIG_PORT_WASM :=
+    # Build every demo, so each one is compiled and smoke-tested
+    CONFIG_DEMO_EXAMPLE := y
+    CONFIG_DEMO_CALCULATOR := y
+    CONFIG_DEMO_CLOCK := y
+    CONFIG_DEMO_VECTOR := y
+    CONFIG_DEMO_NYANCAT := y
+    CONFIG_DEMO_MOTION := y
+    CONFIG_DEMO_ACCESSIBILITY := y
+    CONFIG_DEMO_FONT_EDITOR := y
+    CONFIG_DEMO_THEME := y
+    CONFIG_DEMO_PIXELWALL := y
+    CONFIG_DEMO_FORTHSALON := y
     CONFIG_CONFIGURED := y
 
     # Use isolated build directory for tests
@@ -48,6 +60,7 @@ TEST_SRCS := \
     tests/test-theme.c \
     tests/test-state.c \
     tests/test-demo.c \
+    tests/test-examples.c \
     tests/test-clip.c \
     tests/test-tracking.c \
     tests/test-overflow.c \
@@ -99,6 +112,11 @@ LIBIUI_TEST_OBJS += $$(TEST_BUILD_DIR)/headless.o
 # Test object files
 TEST_OBJS := $$(patsubst tests/%.c,$$(TEST_BUILD_DIR)/%.o,$$(TEST_SRCS))
 
+# Example application: every demo plus the template, without its main.c
+# (tests/main.c is the entry point), built in $(TEST_BUILD_DIR)/examples
+EXAMPLE_TEST_SRCS := $$(filter-out examples/main.c,$$(libiui_example_files-y)) examples/_template.c
+EXAMPLE_TEST_OBJS := $$(patsubst examples/%.c,$$(TEST_BUILD_DIR)/examples/%.o,$$(EXAMPLE_TEST_SRCS))
+
 # Generate test config header into isolated build directory
 # This avoids conflicts with user's src/iui_config.h from their .config.
 # Regenerate when the Kconfig schema or the default configuration changes.
@@ -131,10 +149,19 @@ $$(TEST_BUILD_DIR)/%.o: tests/%.c $$(TEST_CONFIG_HEADER) | $$(TEST_BUILD_DIR) $$
 	    -I$$(TEST_BUILD_DIR) -Iinclude -Isrc -Itests -Iports -Iexternals \
 	    -c -o $$@ $$<
 
+$$(TEST_BUILD_DIR)/examples:
+	@mkdir -p $$@
+
+$$(TEST_BUILD_DIR)/examples/%.o: examples/%.c $$(TEST_CONFIG_HEADER) $$(NYANCAT_DATA) | $$(TEST_BUILD_DIR)/examples $$(MD3_GENERATED)
+	@echo "  CC      $$< (test)"
+	$$(Q)$$(CC) $$(TEST_CFLAGS) -MMD -MP -MF $$(TEST_BUILD_DIR)/examples/$$(notdir $$*).d \
+	    -I$$(TEST_BUILD_DIR) -Iinclude -Isrc -Itests -Iports -Iexternals -Iexamples \
+	    -c -o $$@ $$<
+
 # Link test executable directly from objects (no libiui.a produced)
-libiui_test: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED) $$(LIBIUI_TEST_OBJS) $$(TEST_OBJS)
+libiui_test: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED) $$(LIBIUI_TEST_OBJS) $$(TEST_OBJS) $$(EXAMPLE_TEST_OBJS)
 	@echo "  LD      $$@"
-	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$(LIBIUI_TEST_OBJS) $$(TEST_OBJS) $$(LDFLAGS)
+	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$(LIBIUI_TEST_OBJS) $$(TEST_OBJS) $$(EXAMPLE_TEST_OBJS) $$(LDFLAGS)
 
 # Build libiui.a with headless port for Python test harness
 # Uses same test config as libiui_test for consistency
@@ -167,7 +194,7 @@ golden-update: $$(TEST_BUILD_DIR)/libiui.a
 	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --golden
 
 # Dead-code scan: unused statics, macros, Kconfig symbols and public functions
-check-dead: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED)
+check-dead: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED) $$(NYANCAT_DATA)
 	@echo "=== Scanning for dead code ==="
 	@sh scripts/find-dead.sh $$(TEST_BUILD_DIR)
 
@@ -199,7 +226,7 @@ bench: $$(BENCH_BUILD_DIR)/bench-render
 	@$$<
 
 # Include test and benchmark dependency files
--include $$(wildcard $$(TEST_BUILD_DIR)/*.d)
+-include $$(wildcard $$(TEST_BUILD_DIR)/*.d $$(TEST_BUILD_DIR)/examples/*.d)
 -include $$(wildcard $$(BENCH_BUILD_DIR)/*.d)
 
 endef

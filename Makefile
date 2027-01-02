@@ -102,7 +102,7 @@ ifeq ($(CONFIG_PORT_SDL2),y)
     libiui.a_files-y += ports/sdl2.c
     libiui.a_cflags-y += $(call dep,cflags,sdl2)
     TARGET_LIBS += $(call dep,libs,sdl2)
-    # Export SDL2 cflags globally for example.c
+    # Export SDL2 cflags globally for the example application
     GLOBAL_EXTRA_CFLAGS += $(call dep,cflags,sdl2)
 endif
 
@@ -126,9 +126,9 @@ endif
 
 # Demo Application
 
-# Generate nyancat data if demo enabled
+# Nyancat animation data is generated from upstream when the demo is enabled
 ifeq ($(CONFIG_DEMO_NYANCAT),y)
-NYANCAT_DATA := tests/nyancat-data.h
+NYANCAT_DATA := examples/nyancat-data.h
 $(NYANCAT_DATA):
 	@echo "  GEN     $@"
 	@python3 scripts/gen-nyancat-data.py -o $@
@@ -182,10 +182,37 @@ endif
 ifeq ($(CONFIG_DEMO_EXAMPLE),y)
     target-y += libiui_example
 
-    libiui_example_files-y := tests/example.c
-    libiui_example_files-$(CONFIG_DEMO_PIXELWALL) += tests/pixelwall-demo.c
-    libiui_example_files-$(CONFIG_DEMO_FORTHSALON) += tests/forthsalon-demo.c
-    libiui_example_includes-y := include ports externals tests
+    # The app shell and the registry; each demo is one file, compiled when
+    # its Kconfig symbol is on. Keep in step with examples/demo-list.def.
+    libiui_example_files-y := \
+        examples/main.c \
+        examples/registry.c \
+        examples/panel.c \
+        examples/overlays.c \
+        examples/components.c \
+        examples/components-tabs.c \
+        examples/textfield.c \
+        examples/appbar.c \
+        examples/navigation.c
+    libiui_example_files-$(CONFIG_MODULE_LIST) += examples/lists.c
+    libiui_example_files-$(CONFIG_DEMO_CALCULATOR) += examples/calculator.c
+    libiui_example_files-$(CONFIG_DEMO_CLOCK) += examples/clock.c
+    libiui_example_files-$(CONFIG_DEMO_VECTOR) += examples/vector.c
+    libiui_example_files-$(CONFIG_DEMO_NYANCAT) += examples/nyancat.c
+    libiui_example_files-$(CONFIG_DEMO_THEME) += examples/theme.c
+    libiui_example_files-$(CONFIG_DEMO_MOTION) += examples/motion.c
+    libiui_example_files-$(CONFIG_DEMO_ACCESSIBILITY) += examples/accessibility.c
+    libiui_example_files-$(CONFIG_DEMO_FONT_EDITOR) += \
+        examples/font-editor.c examples/font-editor-glyph.c \
+        examples/font-editor-draw.c
+    libiui_example_files-$(CONFIG_DEMO_PIXELWALL) += \
+        examples/pixelwall.c examples/pixelwall-snake.c \
+        examples/pixelwall-pong.c examples/pixelwall-tetris.c \
+        examples/pixelwall-invaders.c examples/pixelwall-pacman.c
+    libiui_example_files-$(CONFIG_DEMO_FORTHSALON) += \
+        examples/forthsalon.c examples/forthsalon-compile.c \
+        examples/forthsalon-vm.c
+    libiui_example_includes-y := include ports externals examples
     libiui_example_depends-y := libiui.a $(NYANCAT_DATA)
     libiui_example_ldflags-y := libiui.a $(TARGET_LIBS)
 
@@ -282,9 +309,9 @@ all: config-checked $(target.a-y) $(target-y)
 	@echo "Build complete: $(target.a-y) $(target-y)"
 endif
 
-# Explicit dependency: example.o requires nyancat-data.h if enabled
+# Explicit dependency: nyancat.o requires nyancat-data.h if enabled
 ifdef NYANCAT_DATA
-$(BUILD_DIR)/example.o: $(NYANCAT_DATA)
+$(BUILD_DIR)/examples/nyancat.o: $(NYANCAT_DATA)
 endif
 
 # Test target (built on demand, via 'make check')
@@ -302,6 +329,7 @@ indent:
 	@$(CLANG_FORMAT) -i src/*.c src/*.h
 	@$(CLANG_FORMAT) -i ports/*.c ports/*.h
 	@$(CLANG_FORMAT) -i tests/*.c tests/*.h
+	@$(CLANG_FORMAT) -i $(filter-out examples/nyancat-data.h,$(wildcard examples/*.c examples/*.h))
 	@echo "Formatting Python scripts..."
 	@case "$$(black --version 2>/dev/null)" in \
 		"black, 26."* | "black 26."*) ;; \
@@ -313,11 +341,11 @@ indent:
 clean: clean-build
 	rm -rf .build/test .build/bench
 	rm -f libiui_test
-	rm -f src/*.o tests/*.o ports/*.o
+	rm -f src/*.o tests/*.o ports/*.o examples/*.o
 
 distclean: clean
 	rm -f .config $(CONFIG_HEADER) libiui.a libiui_example libiui_test
-	rm -f tests/nyancat-data.h
+	rm -f examples/nyancat-data.h
 	rm -rf $(KCONFIG_DIR)
 
 # WebAssembly Installation Target

@@ -232,20 +232,10 @@ config DEMO_EXAMPLE
     depends on MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION
     help
       Comprehensive demo showcasing all enabled components, with a
-      control panel to toggle the individual demo windows.
+      control panel to toggle the individual demo windows and a
+      "Dark mode" switch. The dark theme is the default.
       The demo calls into the basic, input, container, navigation,
       search, and action modules unconditionally, so it requires them.
-
-config FEATURE_THEME
-    bool "Dark Mode Toggle in Example"
-    default y
-    depends on DEMO_EXAMPLE
-    help
-      Adds a "Dark mode" switch to the example control panel and starts
-      the demo in the dark theme.
-      Only affects the example binary; the theme API (iui_set_theme,
-      iui_theme_light, iui_theme_dark) is always part of the library.
-      The symbol keeps its historical FEATURE_ name for compatibility.
 
 config DEMO_CALCULATOR
     bool "Calculator Demo"

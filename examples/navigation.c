@@ -1,0 +1,213 @@
+/*
+ * examples/navigation.c - navigation bar, rail and drawer samples
+ */
+
+#include "demo.h"
+
+static void navigation_draw(const demo_env_t *env)
+{
+    iui_context *ui = env->ui;
+    demo_window_begin(env, &demo_navigation);
+
+    static int nav_tab = 0;
+    static const char *nav_tabs[] = {"Rail", "Bar", "Drawer"};
+    nav_tab = iui_tabs(ui, nav_tab, 3, nav_tabs, NULL, IUI_TAB_PRIMARY);
+    iui_newline(ui);
+
+    if (nav_tab == 0) {
+        /* Navigation Rail Demo */
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION RAIL");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Vertical navigation for tablet/desktop");
+        iui_newline(ui);
+
+        static iui_nav_rail_state rail_state = {0};
+
+#ifdef CONFIG_MODULE_BASIC
+        /* Toggle button for expanded state */
+        if (iui_button(ui, rail_state.expanded ? "Collapse" : "Expand",
+                       IUI_ALIGN_LEFT)) {
+            rail_state.expanded = !rail_state.expanded;
+        }
+#else
+        iui_text(ui, IUI_ALIGN_LEFT,
+                 "Rail: %s (MODULE_BASIC required for toggle)",
+                 rail_state.expanded ? "Expanded" : "Collapsed");
+#endif
+        iui_newline(ui);
+
+        /* Get available area. iui_get_remaining_height() reads the live window
+         * clip rect so it correctly accounts for title bar, padding, and
+         * decorations — unlike (win.y + win.height - layout.y) which uses the
+         * outer frame.
+         *
+         * Snap rail_height to the nearest row_h multiple so skip_rows advances
+         * the cursor exactly to the rail bottom with 2 rows guaranteed for the
+         * status text below: given
+         *   avail_rows = floor((avail - 8) / row_h)
+         *   rail_height = (avail_rows - 2) * row_h - 8
+         * the cursor after skip_rows equals (avail_rows-2)*row_h, leaving at
+         * least 2*row_h + remainder between cursor and clip_bottom.
+         */
+        iui_rect_t layout = iui_get_layout_rect(ui);
+        float rail_x = layout.x;
+        float rail_y = layout.y + 8.f;
+        float row_h = fmaxf(1.f, layout.height); /* guard against uninit ctx */
+        float avail = iui_get_remaining_height(ui);
+        int avail_rows = (int) floorf((avail - 8.f) / row_h);
+        float rail_height = fmaxf(80.f, (float) (avail_rows - 2) * row_h - 8.f);
+
+        iui_nav_rail_begin(ui, &rail_state, rail_x, rail_y, rail_height);
+
+        /* FAB at top */
+        if (iui_nav_rail_fab(ui, &rail_state, "edit"))
+            printf("Rail FAB clicked\n");
+
+        /* Navigation items */
+        if (iui_nav_rail_item(ui, &rail_state, "home", "Home", 0))
+            printf("Selected Home\n");
+        if (iui_nav_rail_item(ui, &rail_state, "search", "Search", 1))
+            printf("Selected Search\n");
+        if (iui_nav_rail_item(ui, &rail_state, "favorite", "Favorites", 2))
+            printf("Selected Favorites\n");
+        if (iui_nav_rail_item(ui, &rail_state, "settings", "Settings", 3))
+            printf("Selected Settings\n");
+
+        iui_nav_rail_end(ui, &rail_state);
+
+        /* Advance layout cursor past the rail. rail_y starts 8dp below
+         * layout.y, so total vertical span from layout.y is (8 + rail_height).
+         * Use ceilf to avoid landing inside the rail's last row.
+         *
+         * Subtract a small epsilon before ceiling to prevent FP rounding (e.g.
+         * 8.f + (N*row_h - 8.f) may compute as N*row_h + epsilon) from silently
+         * adding an extra row.
+         *
+         * Scale with row_h: at large values (row_h~100, N~1000) the ULP at
+         * N*row_h is ~0.008f, so a fixed 0.01f would be unreliable; 1e-4*row_h
+         * stays below 1 ULP.
+         */
+        float eps = fmaxf(0.01f, row_h * 1e-4f);
+        int skip_rows = (int) ceilf((8.f + rail_height - eps) / row_h);
+        for (int i = 0; i < skip_rows; i++)
+            iui_newline(ui);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "Selected: %d",
+                        rail_state.selected);
+        iui_newline(ui);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT, "State: %s",
+                        rail_state.expanded ? "Expanded" : "Collapsed");
+
+    } else if (nav_tab == 1) {
+        /* Navigation Bar Demo */
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION BAR");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Bottom navigation for mobile");
+        iui_newline(ui);
+
+        static iui_nav_bar_state bar_state = {0};
+
+        /* Content area simulation */
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
+                        "Content Area");
+        for (int i = 0; i < 6; i++)
+            iui_newline(ui);
+
+        const char *section_names[] = {"Home", "Search", "Favorites", "Profile",
+                                       "Settings"};
+        iui_text_styled(ui, IUI_TEXT_BODY_LARGE, IUI_ALIGN_CENTER,
+                        "Current: %s", section_names[bar_state.selected]);
+        iui_newline(ui);
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_CENTER,
+                        "Tap items below to navigate");
+
+        /* Push down to bottom */
+        for (int i = 0; i < 5; i++)
+            iui_newline(ui);
+
+        /* Get position for bottom bar */
+        iui_rect_t bar_layout = iui_get_layout_rect(ui);
+        float bar_x = bar_layout.x;
+        float bar_y = bar_layout.y + 60.f;
+        float bar_width = bar_layout.width;
+
+        iui_nav_bar_begin(ui, &bar_state, bar_x, bar_y, bar_width, 5);
+
+        iui_nav_bar_item(ui, &bar_state, "home", "Home", 0);
+        iui_nav_bar_item(ui, &bar_state, "search", "Search", 1);
+        iui_nav_bar_item(ui, &bar_state, "favorite", "Favorites", 2);
+        iui_nav_bar_item(ui, &bar_state, "person", "Profile", 3);
+        iui_nav_bar_item(ui, &bar_state, "settings", "Settings", 4);
+
+        iui_nav_bar_end(ui, &bar_state);
+
+    } else if (nav_tab == 2) {
+        /* Navigation Drawer Demo */
+        iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT,
+                        "NAVIGATION DRAWER");
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Slide-out side panel");
+        iui_newline(ui);
+
+        static iui_nav_drawer_state drawer_state = {.modal = true};
+
+#ifdef CONFIG_MODULE_BASIC
+        /* Button to open drawer */
+        if (iui_button(ui, "Open Drawer", IUI_ALIGN_LEFT))
+            iui_nav_drawer_open(&drawer_state);
+#else
+        iui_text(ui, IUI_ALIGN_LEFT,
+                 "Drawer: %s (MODULE_BASIC required for button)",
+                 drawer_state.open ? "Open" : "Closed");
+#endif
+        iui_newline(ui);
+
+        /* Show current selection */
+        const char *drawer_items[] = {"Inbox", "Starred", "Sent", "Drafts",
+                                      "Trash"};
+        iui_text_styled(ui, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT,
+                        "Selected: %s", drawer_items[drawer_state.selected]);
+        iui_newline(ui);
+
+        /* Modal toggle */
+        static bool drawer_modal = true;
+        if (iui_switch(ui, "Modal (click outside to close)", &drawer_modal,
+                       NULL, NULL)) {
+            drawer_state.modal = drawer_modal;
+        }
+        iui_newline(ui);
+
+        iui_text_styled(ui, IUI_TEXT_BODY_SMALL, IUI_ALIGN_LEFT,
+                        "Animation progress: %.2f", drawer_state.anim_progress);
+
+        /* Get position for drawer (left edge of window) */
+        iui_rect_t drawer_layout = iui_get_layout_rect(ui);
+        float drawer_x = drawer_layout.x - 8.f;
+        float drawer_y = drawer_layout.y - 200.f;
+        float drawer_height = 400.f;
+
+        if (iui_nav_drawer_begin(ui, &drawer_state, drawer_x, drawer_y,
+                                 drawer_height)) {
+            iui_nav_drawer_item(ui, &drawer_state, "inbox", "Inbox", 0);
+            iui_nav_drawer_item(ui, &drawer_state, "star", "Starred", 1);
+            iui_nav_drawer_item(ui, &drawer_state, "send", "Sent", 2);
+            iui_nav_drawer_item(ui, &drawer_state, "drafts", "Drafts", 3);
+            iui_nav_drawer_divider(ui, &drawer_state);
+            iui_nav_drawer_item(ui, &drawer_state, "delete", "Trash", 4);
+
+            iui_nav_drawer_end(ui, &drawer_state);
+        }
+    }
+
+    demo_window_end(env);
+}
+
+const demo_t demo_navigation = {
+    .id = "navigation",
+    .title = "Navigation Demo",
+    .label = "Nav",
+    .width = 410,
+    .window_flags = IUI_WINDOW_RESIZABLE,
+    .draw = navigation_draw,
+};

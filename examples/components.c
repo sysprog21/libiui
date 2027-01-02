@@ -1,0 +1,206 @@
+/*
+ * examples/components.c - tabbed window hosting the widget-family samples
+ */
+
+#include "components.h"
+#include "demo.h"
+
+void components_tab_buttons(iui_context *ui)
+{
+    /* Buttons Tab */
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BUTTON STYLES");
+    iui_grid_begin(ui, 2, 170, 30, 4);
+    iui_button_styled(ui, "Filled", IUI_ALIGN_CENTER, IUI_BUTTON_FILLED);
+    iui_grid_next(ui);
+    iui_button_styled(ui, "Tonal", IUI_ALIGN_CENTER, IUI_BUTTON_TONAL);
+    iui_grid_next(ui);
+    iui_button_styled(ui, "Elevated", IUI_ALIGN_CENTER, IUI_BUTTON_ELEVATED);
+    iui_grid_next(ui);
+    iui_button_styled(ui, "Text", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT);
+    iui_grid_end(ui);
+
+#ifdef CONFIG_MODULE_ACTION
+    iui_divider(ui);
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "ICON BUTTONS");
+    iui_grid_begin(ui, 6, 60, 44, 4);
+    iui_icon_button(ui, "settings", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "search", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "menu", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_FILLED, NULL);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "share", IUI_ICON_BUTTON_TONAL, NULL);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "add", IUI_ICON_BUTTON_OUTLINED, NULL);
+    iui_grid_end(ui);
+
+    static bool icon_toggle_1 = false;
+    static bool icon_toggle_2 = true;
+    iui_grid_begin(ui, 2, 60, 44, 4);
+    iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_STANDARD, &icon_toggle_1);
+    iui_grid_next(ui);
+    iui_icon_button(ui, "bookmark", IUI_ICON_BUTTON_FILLED, &icon_toggle_2);
+    iui_grid_end(ui);
+
+    iui_divider(ui);
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "FAB");
+    iui_rect_t win_rect = iui_get_window_rect(ui);
+    iui_rect_t layout = iui_get_layout_rect(ui);
+    float fab_y = layout.y + 8.f;
+    float x = win_rect.x + 12.f;
+
+    iui_fab(ui, x, fab_y, "add", IUI_FAB_STANDARD);
+    x += 64.f;
+    iui_fab_extended(ui, x, fab_y, "compose", "New");
+
+    if (iui_box_begin(ui,
+                      &(iui_box_config_t) {.child_count = 1, .cross = 64.f})) {
+        iui_box_next(ui);
+        iui_box_end(ui);
+    }
+#endif /* CONFIG_MODULE_ACTION */
+}
+
+void components_tab_widgets(iui_context *ui)
+{
+    /* Widgets Tab */
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SELECTION");
+
+    static uint32_t seg_sel = 0;
+    const char *seg_opts[] = {"Day", "Week", "Month"};
+    iui_segmented(ui, seg_opts, 3, &seg_sel);
+
+    static bool chk1 = true;
+    iui_checkbox(ui, "Remember me", &chk1);
+
+    static int radio_val = 1;
+    iui_grid_begin(ui, 3, 115, 24, 4);
+    iui_radio(ui, "Small", &radio_val, 0);
+    iui_grid_next(ui);
+    iui_radio(ui, "Medium", &radio_val, 1);
+    iui_grid_next(ui);
+    iui_radio(ui, "Large", &radio_val, 2);
+    iui_grid_end(ui);
+
+    iui_divider(ui);
+
+    static bool sw1 = true;
+    iui_switch(ui, "Notifications", &sw1, "+", "-");
+
+#ifdef CONFIG_MODULE_SELECTION
+    iui_divider(ui);
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CHIPS");
+
+    iui_box_begin(
+        ui, &(iui_box_config_t) {
+                .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+    iui_box_next(ui);
+    iui_chip(ui, "Add event", IUI_CHIP_ASSIST, "add", NULL);
+    iui_box_next(ui);
+    iui_chip(ui, "Settings", IUI_CHIP_ASSIST, "settings", NULL);
+    iui_box_next(ui);
+    iui_chip(ui, "Search", IUI_CHIP_ASSIST, "search", NULL);
+    iui_box_end(ui);
+
+    static bool filter1 = false, filter2 = true, filter3 = false;
+    iui_box_begin(
+        ui, &(iui_box_config_t) {
+                .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+    iui_box_next(ui);
+    iui_chip(ui, "Active", IUI_CHIP_FILTER, NULL, &filter1);
+    iui_box_next(ui);
+    iui_chip(ui, "Pending", IUI_CHIP_FILTER, NULL, &filter2);
+    iui_box_next(ui);
+    iui_chip(ui, "Archived", IUI_CHIP_FILTER, NULL, &filter3);
+    iui_box_end(ui);
+
+    static bool input1_vis = true, input2_vis = true;
+    bool input1_removed = false, input2_removed = false;
+    iui_box_begin(
+        ui, &(iui_box_config_t) {
+                .child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+    iui_box_next(ui);
+    if (input1_vis) {
+        iui_chip(ui, "user@mail.com", IUI_CHIP_INPUT, NULL, &input1_removed);
+        if (input1_removed)
+            input1_vis = false;
+    }
+    iui_box_next(ui);
+    if (input2_vis) {
+        iui_chip(ui, "tag:important", IUI_CHIP_INPUT, NULL, &input2_removed);
+        if (input2_removed)
+            input2_vis = false;
+    }
+    iui_box_end(ui);
+
+    iui_box_begin(
+        ui, &(iui_box_config_t) {
+                .child_count = 3, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+    iui_box_next(ui);
+    iui_chip(ui, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
+    iui_box_next(ui);
+    iui_chip(ui, "Popular", IUI_CHIP_SUGGESTION, NULL, NULL);
+    iui_box_next(ui);
+    iui_chip(ui, "Recent", IUI_CHIP_SUGGESTION, NULL, NULL);
+    iui_box_end(ui);
+#endif /* CONFIG_MODULE_SELECTION */
+
+    iui_divider(ui);
+
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SCROLLABLE");
+
+    static iui_scroll_state widget_scroll = {0};
+    iui_scroll_begin(ui, &widget_scroll, 0.f, 60.f);
+    for (int i = 0; i < 20; i++) {
+        iui_text(ui, IUI_ALIGN_LEFT, "Scroll item %d", i + 1);
+        iui_newline(ui);
+    }
+    iui_scroll_end(ui, &widget_scroll);
+}
+
+static void components_draw(const demo_env_t *env)
+{
+    iui_context *ui = env->ui;
+
+    demo_window_begin(env, &demo_components);
+
+    static int tab_sel = 0;
+    static const char *tab_labels[] = {"Buttons", "Widgets", "Elevation",
+                                       "Progress", "Extras"};
+    tab_sel = iui_tabs(ui, tab_sel, 5, tab_labels, NULL, IUI_TAB_PRIMARY);
+    iui_newline(ui);
+
+    switch (tab_sel) {
+    case 0:
+        components_tab_buttons(ui);
+        break;
+    case 1:
+        components_tab_widgets(ui);
+        break;
+    case 2:
+        components_tab_elevation(ui);
+        break;
+    case 3:
+        components_tab_progress(ui, env->dt);
+        break;
+    case 4:
+        components_tab_extras(ui);
+        break;
+    }
+
+    demo_window_end(env);
+}
+
+const demo_t demo_components = {
+    .id = "components",
+    .title = "UI Components",
+    .label = "Components",
+    .width = 420,
+    .window_flags = IUI_WINDOW_RESIZABLE | IUI_WINDOW_AUTO_SIZE,
+    .draw = components_draw,
+};

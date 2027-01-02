@@ -36,6 +36,7 @@ jobs:
               scripts/**
               src/**
               tests/**
+              examples/**
               .clang-format
               Makefile
       - name: Set has_code_related_changes
@@ -194,6 +195,20 @@ jobs:
           make libiui.a $PARALLEL
           size libiui.a || true
           ls -lh libiui.a
+
+  demo-matrix:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        run: .ci/install-deps.sh sdl2
+      - name: Build with all demos, then with each demo disabled alone
+        run: |
+          source .ci/common.sh
+          scripts/check-demo-matrix.sh $PARALLEL
 
   wasm-build:
     needs: [detect-code-related-file-changes]

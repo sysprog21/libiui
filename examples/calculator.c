@@ -1,0 +1,219 @@
+/*
+ * examples/calculator.c - button-grid calculator
+ */
+
+#include "demo.h"
+
+#define CALC_MARGIN 6
+#define CALC_BTN_W 46
+#define CALC_BTN_H 40
+#define CALC_BTN_PAD 6
+#define CALC_COLS 4
+#define CALC_GRID_W \
+    ((CALC_BTN_W * CALC_COLS) + (CALC_BTN_PAD * (CALC_COLS - 1)))
+#define CALC_WIN_W (CALC_GRID_W + CALC_MARGIN * 2 + 20)
+
+/* Calculator state */
+typedef struct {
+    char display[64];
+    size_t cursor;
+    double accumulator, operand; /* calculation values */
+    char operation;
+    bool new_input;
+} calculator_state_t;
+
+static calculator_state_t calc_state;
+
+static void calc_init(calculator_state_t *calc)
+{
+    memset(calc, 0, sizeof(*calc));
+    calc->display[0] = '0';
+    calc->display[1] = '\0';
+    calc->cursor = 1;
+    calc->new_input = true;
+}
+
+static void calc_input_digit(calculator_state_t *calc, char digit)
+{
+    if (calc->new_input || !strcmp(calc->display, "0")) {
+        calc->display[0] = digit;
+        calc->display[1] = '\0';
+        calc->cursor = 1;
+        calc->new_input = false;
+        return;
+    }
+    size_t len = strlen(calc->display);
+    if (len < sizeof(calc->display) - 1) {
+        calc->display[len] = digit;
+        calc->display[len + 1] = '\0';
+        calc->cursor = len + 1;
+    }
+}
+
+static void calc_input_decimal(calculator_state_t *calc)
+{
+    if (!strchr(calc->display, '.')) {
+        size_t len = strlen(calc->display);
+        if (len < sizeof(calc->display) - 1) {
+            calc->display[len] = '.';
+            calc->display[len + 1] = '\0';
+            calc->cursor = len + 1;
+            calc->new_input = false;
+        }
+    }
+}
+
+static void calc_negate(calculator_state_t *calc)
+{
+    if (calc->display[0] == '-') {
+        memmove(calc->display, calc->display + 1, strlen(calc->display));
+    } else {
+        size_t len = strlen(calc->display);
+        if (len + 1 < sizeof(calc->display)) {
+            memmove(calc->display + 1, calc->display, len + 1);
+            calc->display[0] = '-';
+        }
+    }
+}
+
+static void calc_clear(calculator_state_t *calc)
+{
+    calc->display[0] = '0';
+    calc->display[1] = '\0';
+    calc->cursor = 1;
+    calc->new_input = true;
+}
+
+static void calc_clear_all(calculator_state_t *calc)
+{
+    calc_init(calc);
+}
+
+static void calc_operation(calculator_state_t *calc, char op)
+{
+    calc->accumulator = atof(calc->display);
+    calc->operation = op;
+    calc->new_input = true;
+}
+
+static void calc_equals(calculator_state_t *calc)
+{
+    calc->operand = atof(calc->display);
+    double result = calc->accumulator;
+    switch (calc->operation) {
+    case '+':
+        result += calc->operand;
+        break;
+    case '-':
+        result -= calc->operand;
+        break;
+    case '*':
+        result *= calc->operand;
+        break;
+    case '/':
+        result = (calc->operand != 0.0) ? result / calc->operand : 0.0;
+        break;
+    default:
+        result = calc->operand;
+        break;
+    }
+    snprintf(calc->display, sizeof(calc->display), "%.10g", result);
+    calc->cursor = strlen(calc->display);
+    calc->new_input = true;
+}
+
+static void calculator_draw(const demo_env_t *env)
+{
+    iui_context *ui = env->ui;
+    calculator_state_t *calc = &calc_state;
+    demo_window_begin(env, &demo_calculator);
+
+    iui_text(ui, IUI_ALIGN_RIGHT, "%s", calc->display);
+    iui_newline(ui);
+    iui_divider(ui);
+
+    iui_grid_begin(ui, CALC_COLS, CALC_BTN_W, CALC_BTN_H, CALC_BTN_PAD);
+
+    if (iui_button(ui, "C", IUI_ALIGN_CENTER))
+        calc_clear(calc);
+    iui_grid_next(ui);
+    if (iui_button(ui, "+/-", IUI_ALIGN_CENTER))
+        calc_negate(calc);
+    iui_grid_next(ui);
+    if (iui_button(ui, "AC", IUI_ALIGN_CENTER))
+        calc_clear_all(calc);
+    iui_grid_next(ui);
+    if (iui_button(ui, "/", IUI_ALIGN_CENTER))
+        calc_operation(calc, '/');
+    iui_grid_next(ui);
+
+    if (iui_button(ui, "7", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '7');
+    iui_grid_next(ui);
+    if (iui_button(ui, "8", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '8');
+    iui_grid_next(ui);
+    if (iui_button(ui, "9", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '9');
+    iui_grid_next(ui);
+    if (iui_button(ui, "*", IUI_ALIGN_CENTER))
+        calc_operation(calc, '*');
+    iui_grid_next(ui);
+
+    if (iui_button(ui, "4", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '4');
+    iui_grid_next(ui);
+    if (iui_button(ui, "5", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '5');
+    iui_grid_next(ui);
+    if (iui_button(ui, "6", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '6');
+    iui_grid_next(ui);
+    if (iui_button(ui, "-", IUI_ALIGN_CENTER))
+        calc_operation(calc, '-');
+    iui_grid_next(ui);
+
+    if (iui_button(ui, "1", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '1');
+    iui_grid_next(ui);
+    if (iui_button(ui, "2", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '2');
+    iui_grid_next(ui);
+    if (iui_button(ui, "3", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '3');
+    iui_grid_next(ui);
+    if (iui_button(ui, "+", IUI_ALIGN_CENTER))
+        calc_operation(calc, '+');
+    iui_grid_next(ui);
+
+    if (iui_button(ui, "0", IUI_ALIGN_CENTER))
+        calc_input_digit(calc, '0');
+    iui_grid_next(ui);
+    if (iui_button(ui, "00", IUI_ALIGN_CENTER)) {
+        calc_input_digit(calc, '0');
+        calc_input_digit(calc, '0');
+    }
+    iui_grid_next(ui);
+    if (iui_button(ui, ".", IUI_ALIGN_CENTER))
+        calc_input_decimal(calc);
+    iui_grid_next(ui);
+    if (iui_button(ui, "=", IUI_ALIGN_CENTER))
+        calc_equals(calc);
+
+    iui_grid_end(ui);
+    demo_window_end(env);
+}
+
+static void calculator_init(void)
+{
+    calc_init(&calc_state);
+}
+
+const demo_t demo_calculator = {
+    .id = "calculator",
+    .title = "Calculator",
+    .width = CALC_WIN_W,
+    .window_flags = 0,
+    .init = calculator_init,
+    .draw = calculator_draw,
+};

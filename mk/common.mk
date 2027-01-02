@@ -20,8 +20,10 @@ $(BUILD_DIR):
 
 # Collect all objects for a target (simple version)
 # Uses flat structure: src/foo.c -> .build/foo.o
+# Example sources keep a subdirectory: their names (list.c, navigation.c) would
+# otherwise collide with src/.
 define src-to-obj
-$(BUILD_DIR)/$(notdir $(1:.c=.o))
+$(if $(filter examples/%,$(1)),$(BUILD_DIR)/examples/,$(BUILD_DIR)/)$(notdir $(1:.c=.o))
 endef
 
 define collect-objs
@@ -29,7 +31,7 @@ $(foreach src,$(filter %.c,$($(1)_files-y)),$(call src-to-obj,$(src)))
 endef
 
 # Global include paths (collected from all targets)
-GLOBAL_INCLUDES := include src tests ports externals
+GLOBAL_INCLUDES := include src tests ports externals examples
 
 # Global extra CFLAGS (for SDL2, etc.) - set by Makefile before including this
 
@@ -54,6 +56,16 @@ $(BUILD_DIR)/%.o: src/%.c $(CONFIG_DEPS) | $(BUILD_DIR) $(PREREQ_GENERATED)
 $(BUILD_DIR)/%.o: tests/%.c $(CONFIG_DEPS) | $(BUILD_DIR) $(PREREQ_GENERATED)
 	@echo "  CC      $<"
 	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) $(DEPFLAGS) \
+	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
+	    -c -o $@ $<
+
+$(BUILD_DIR)/examples:
+	@mkdir -p $@
+
+$(BUILD_DIR)/examples/%.o: examples/%.c $(CONFIG_DEPS) | $(BUILD_DIR)/examples $(PREREQ_GENERATED)
+	@echo "  CC      $<"
+	$(Q)$(CC) $(CFLAGS) $(GLOBAL_EXTRA_CFLAGS) \
+	    -MMD -MP -MF $(BUILD_DIR)/examples/$(notdir $*).d \
 	    $(addprefix -I,$(GLOBAL_INCLUDES)) \
 	    -c -o $@ $<
 
@@ -90,7 +102,7 @@ $(foreach T,$(target.a-y),$(eval $(call target.a-rules,$T)))
 $(foreach T,$(target-y),$(eval $(call target-rules,$T)))
 
 # Include generated dependency files (ignore if missing)
--include $(wildcard $(BUILD_DIR)/*.d)
+-include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/examples/*.d)
 
 # Clean rule
 clean-build:

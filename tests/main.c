@@ -77,6 +77,7 @@ int main(int argc, char **argv)
     run_overlay_nesting_tests();
     run_core_input_tests();
     run_port_tests();
+    run_example_tests();
 
     /* Summary */
     if (g_tests_failed == 0) {

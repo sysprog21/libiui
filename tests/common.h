@@ -351,5 +351,6 @@ void run_overlay_nesting_tests(void);
 void run_render_cache_tests(void);
 void run_core_input_tests(void);
 void run_port_tests(void);
+void run_example_tests(void);
 
 #endif /* TEST_COMMON_H */

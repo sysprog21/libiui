@@ -60,7 +60,7 @@ libiui.a
 libiui_test
 libiui_example
 src/iui_config.h
-tests/nyancat-data.h
+examples/nyancat-data.h
 tools/kconfig
 
 # WebAssembly build artifacts

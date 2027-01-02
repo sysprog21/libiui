@@ -4,7 +4,7 @@
 # Reports:
 #   warn:<file>:<name>  unused static function, macro or variable, from a
 #                       -Wunused-function -Wunused-macros -Wunused-variable
-#                       build of src/, tests/ and the headless port
+#                       build of src/, tests/, examples/ and the headless port
 #   macro:<name>        IUI_* macro that nothing references outside its own
 #                       #define/#ifndef/#undef line
 #   kconfig:<name>      Kconfig symbol with no CONFIG_<name> user and no other
@@ -85,14 +85,12 @@ cat $other_files >"$tmp/other"
 # ---- unused statics from the compiler --------------------------------------
 cc=${CC:-cc}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-# tests/example.c is the SDL2/WASM demo: its code is gated on ports this
-# headless configuration does not build, so it would report false positives.
 # shellcheck disable=SC2016
-find src tests ports/headless.c -name '*.c' ! -name example.c | sort |
+find src tests examples ports/headless.c -name '*.c' | sort |
 	xargs -P "$jobs" -I{} sh -c '
     if ! out=$("$1" -std=c99 -c -o /dev/null -Wunused-function \
         -Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION \
-        -I"$2" -Iinclude -Isrc -Itests -Iports "$3" 2>&1); then
+        -I"$2" -Iinclude -Isrc -Itests -Iexamples -Iports -Iexternals "$3" 2>&1); then
         echo "$3:0:0: error: compile failed"
         printf "%s\n" "$out" | grep -E "error" >&2
     fi

@@ -186,7 +186,7 @@ This pattern enables responsive layouts with proper component spacing and alignm
 | Overlay    | Menu, Dialog, Date/Time picker |
 | Data       | Data table with sortable columns |
 
-The file [tests/example.c](tests/example.c) demonstrates all 34 component types.
+The [examples/](examples/) directory holds the demo application, one file per demo; see [docs/adding-a-demo.md](docs/adding-a-demo.md) to add one.
 
 ## Layout
 

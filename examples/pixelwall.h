@@ -1,5 +1,5 @@
 /*
- * tests/pixelwall-demo.h - PixelWall pixel-grid demo for libIUI
+ * examples/pixelwall.h - PixelWall pixel-grid demo for libIUI
  */
 
 #pragma once
@@ -7,8 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../include/iui.h"
-#include "../ports/port.h"
+#include "demo.h"
 
 /* Grid limits */
 #define PW_MAX_ROWS 32
@@ -53,12 +52,27 @@ typedef struct {
     int tab; /* active tab index — persists across window open/close */
 } pixelwall_state_t;
 
-/* Initialise and start design 0 (Snake). Call once before the first frame. */
-void pixelwall_init(pixelwall_state_t *pw);
+/* Well-known colors (no Raylib dependency) */
+extern const Color PW_BLACK;
+extern const Color PW_WHITE;
+extern const Color PW_GREEN;
+extern const Color PW_RED;
+extern const Color PW_CYAN;
+extern const Color PW_YELLOW;
+extern const Color PW_MAGENTA;
 
-/* Draw the PixelWall window. win_h should match get_demo_window_height(). */
-void draw_pixelwall_window(iui_context *ui,
-                           iui_port_ctx *port,
-                           pixelwall_state_t *pw,
-                           float dt,
-                           float win_h);
+/* Grid helpers (pixelwall.c) */
+void pw_grid_fill_color(pw_grid_t *g, Color c);
+void pw_grid_fill_data(pw_grid_t *g, uintptr_t d);
+void pw_grid_set_color(pw_grid_t *g, pw_pos_t pos, Color c);
+uintptr_t pw_grid_get_data(const pw_grid_t *g, pw_pos_t pos);
+void pw_grid_set_data(pw_grid_t *g, pw_pos_t pos, uintptr_t d);
+pw_pos_t pw_random_pos(int rows, int cols);
+pw_pos_t pw_random_dir(void);
+
+/* Designs, one per pixelwall-<name>.c */
+extern pw_design_t pw_design_snake;
+extern pw_design_t pw_design_pong;
+extern pw_design_t pw_design_tetris;
+extern pw_design_t pw_design_invaders;
+extern pw_design_t pw_design_pacman_march;
