@@ -56,6 +56,7 @@ CORE_TESTS := \
     tests/test-vector.c \
     tests/test-blend.c \
     tests/test-span.c \
+    tests/test-flatten.c \
     tests/test-core.c \
     tests/test-behavior.c \
     tests/test-port.c \

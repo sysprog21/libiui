@@ -76,16 +76,17 @@
 extern "C" {
 #endif
 
-/* Calculate adaptive segment count for Bezier curves based on Manhattan
- * distance
+/* Curve flattening: a cubic Bezier is cut into equal steps of the parameter,
+ * as many as keep the polyline within IUI_FLATTEN_TOLERANCE pixels of the
+ * curve, and never more than IUI_FLATTEN_MAX_SEGMENTS (or the room the path
+ * buffer has left). See iui_path_curve_segments().
  */
-#define IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y)    \
-    ((int) fminf(fmaxf((fabsf((p1x) - (p0x)) + fabsf((p1y) - (p0y)) +  \
-                        fabsf((p2x) - (p1x)) + fabsf((p2y) - (p1y)) +  \
-                        fabsf((p3x) - (p2x)) + fabsf((p3y) - (p2y))) * \
-                           0.15f,                                      \
-                       4.f),                                           \
-                 12.f))
+#ifndef IUI_FLATTEN_TOLERANCE
+#define IUI_FLATTEN_TOLERANCE 0.25f
+#endif
+#ifndef IUI_FLATTEN_MAX_SEGMENTS
+#define IUI_FLATTEN_MAX_SEGMENTS 64
+#endif
 
 /* Color Manipulation (ARGB32 format) */
 
@@ -1394,9 +1395,41 @@ static inline void iui_path_line_to(iui_path_state_t *p, float x, float y)
     iui_path_push(p, x, y);
 }
 
-/* Add cubic Bezier curve using adaptive tessellation
- *
- * Control points: p0 (current pen), p1 (x1,y1), p2 (x2,y2), p3 (x3,y3)
+/* Segments that flatten the cubic Bezier p0..p3 to within
+ * IUI_FLATTEN_TOLERANCE: a polyline of n equal parameter steps stays within
+ * 3/4 * M / n^2 of the curve, M being the larger second difference of the
+ * control points (M = 0, so n = 1, for a straight curve with evenly spaced
+ * control points). Capped at
+ * IUI_FLATTEN_MAX_SEGMENTS and at @a room points of the path buffer, and at
+ * least 1; a curve with a NaN control point gives 1, an infinite one the cap.
+ */
+static inline int iui_path_curve_segments(float p0x,
+                                          float p0y,
+                                          float p1x,
+                                          float p1y,
+                                          float p2x,
+                                          float p2y,
+                                          float p3x,
+                                          float p3y,
+                                          int room)
+{
+    float ax = (p0x - p1x) + (p2x - p1x), ay = (p0y - p1y) + (p2y - p1y);
+    float bx = (p1x - p2x) + (p3x - p2x), by = (p1y - p2y) + (p3y - p2y);
+    float a2 = ax * ax + ay * ay, b2 = bx * bx + by * by;
+    if (!(a2 == a2) || !(b2 == b2))
+        return 1; /* NaN */
+    float n =
+        ceilf(sqrtf(0.75f * sqrtf(a2 > b2 ? a2 : b2) / IUI_FLATTEN_TOLERANCE));
+    int cap = room < IUI_FLATTEN_MAX_SEGMENTS ? room : IUI_FLATTEN_MAX_SEGMENTS;
+    if (cap < 1)
+        cap = 1;
+    if (!(n >= 1.0f))
+        return 1;
+    return n >= (float) cap ? cap : (int) n;
+}
+
+/* Add the cubic Bezier from the pen through the control points (x1, y1) and
+ * (x2, y2) to (x3, y3), in the units of the path
  */
 static inline void iui_path_curve_to(iui_path_state_t *p,
                                      float x1,
@@ -1411,13 +1444,12 @@ static inline void iui_path_curve_to(iui_path_state_t *p,
     float p2x = x2, p2y = y2;
     float p3x = x3, p3y = y3;
 
-    /* Adaptive segments based on curve size (Manhattan distance) */
-    int segments = IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
-    if (segments < 1)
-        segments = 1; /* Guard against divide-by-zero */
+    int segments =
+        iui_path_curve_segments(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y,
+                                IUI_PORT_MAX_PATH_POINTS - p->count);
     float inv_seg = 1.0f / (float) segments;
 
-    for (int i = 1; i <= segments; i++) {
+    for (int i = 1; i < segments; i++) {
         float t = (float) i * inv_seg;
         float t2 = t * t;
         float t3 = t2 * t;
@@ -1435,6 +1467,8 @@ static inline void iui_path_curve_to(iui_path_state_t *p,
 
         iui_path_push(p, px, py);
     }
+    /* The last point is the end point, whatever t rounds to */
+    iui_path_push(p, p3x, p3y);
 
     p->pen_x = p3x;
     p->pen_y = p3y;
@@ -1467,37 +1501,11 @@ static inline void iui_path_curve_to_scaled(iui_path_state_t *p,
                                             float y3,
                                             float scale)
 {
-    /* Scale control points but use unscaled pen position (pen is already in
-     * scaled coordinates from previous move/line/curve)
+    /* The pen is already in scaled coordinates from the previous
+     * move/line/curve
      */
-    float p0x = p->pen_x, p0y = p->pen_y;
-    float p1x = x1 * scale, p1y = y1 * scale;
-    float p2x = x2 * scale, p2y = y2 * scale;
-    float p3x = x3 * scale, p3y = y3 * scale;
-
-    int segments = IUI_BEZIER_SEGMENTS(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
-    if (segments < 1)
-        segments = 1; /* Guard against divide-by-zero */
-    float inv_seg = 1.0f / (float) segments;
-
-    for (int i = 1; i <= segments; i++) {
-        float t = (float) i * inv_seg;
-        float t2 = t * t;
-        float t3 = t2 * t;
-        float mt = 1.0f - t;
-        float mt2 = mt * mt;
-        float mt3 = mt2 * mt;
-
-        float px =
-            mt3 * p0x + 3.0f * mt2 * t * p1x + 3.0f * mt * t2 * p2x + t3 * p3x;
-        float py =
-            mt3 * p0y + 3.0f * mt2 * t * p1y + 3.0f * mt * t2 * p2y + t3 * p3y;
-
-        iui_path_push(p, px, py);
-    }
-
-    p->pen_x = p3x;
-    p->pen_y = p3y;
+    iui_path_curve_to(p, x1 * scale, y1 * scale, x2 * scale, y2 * scale,
+                      x3 * scale, y3 * scale);
 }
 
 /* Stroke path with round caps: each segment is a capsule (see the

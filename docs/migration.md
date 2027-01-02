@@ -13,6 +13,14 @@ half-transparent red over transparent black is `0x80ff0000` (it was
 renderer or port that composites on its own must apply source-over with the
 destination alpha; see the comment on `iui_blend_pixel()` in `ports/port-sw.h`.
 
+## Curve flattening
+
+`IUI_BEZIER_SEGMENTS` is gone. The segment count of a cubic Bezier comes from
+`iui_path_curve_segments()`, which keeps the polyline within
+`IUI_FLATTEN_TOLERANCE` (0.25 px) of the curve; `IUI_FLATTEN_MAX_SEGMENTS` caps
+it. Curves can have more or fewer segments than before, so rendered text
+differs slightly. See `docs/curve-flattening.md`.
+
 ## Arcs
 
 `iui_draw_arc()` returns true without calling the renderer for a NaN or

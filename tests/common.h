@@ -373,6 +373,7 @@ void run_theme_tests(void);
 void run_vector_tests(void);
 void run_blend_tests(void);
 void run_span_tests(void);
+void run_flatten_tests(void);
 void run_string_tests(void);
 void run_state_machine_tests(void);
 void run_new_component_tests(void);

@@ -54,6 +54,7 @@ int main(int argc, char **argv)
     run_vector_tests();
     run_blend_tests();
     run_span_tests();
+    run_flatten_tests();
     run_string_tests();
     run_state_machine_tests();
     run_new_component_tests();
