@@ -56,6 +56,7 @@ CORE_TESTS := \
     tests/test-vector.c \
     tests/test-blend.c \
     tests/test-span.c \
+    tests/test-mock-accel.c \
     tests/test-cull.c \
     tests/test-flatten.c \
     tests/test-core.c \
