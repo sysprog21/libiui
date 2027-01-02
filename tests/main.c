@@ -78,6 +78,7 @@ int main(int argc, char **argv)
     run_overlay_click_tests();
     run_overlay_nesting_tests();
     run_core_input_tests();
+    run_api_example_tests();
     run_port_tests();
     run_example_tests();
 

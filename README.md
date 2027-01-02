@@ -271,6 +271,13 @@ iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = keycode});
 iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = codepoint});
 ```
 
+## API reference
+
+[docs/api-map.md](docs/api-map.md) lists every public function with a minimal,
+tested example and the canonical frame skeleton. [docs/embedding.md](docs/embedding.md)
+is the host contract: buffer ownership, call order, callbacks, threads, key
+delivery and partial flushes.
+
 ## Testing
 
 ```shell
@@ -278,6 +285,7 @@ make check                # C unit tests and headless UI tests
 make check-unit           # C unit tests only
 make check-headless       # Headless UI and MD3 compliance tests only
 make check-api            # Public function count within tests/api-budget.txt
+make check-docs           # docs/api-map.md lists every public function
 ```
 
 To run the tests under AddressSanitizer and UBSan, enable `CONFIG_SANITIZERS`

@@ -70,6 +70,7 @@ TEST_SRCS := \
     tests/test-blend.c \
     tests/test-core.c \
     tests/test-port.c \
+    tests/test-api-examples.c \
     tests/main.c
 
 # Module-dependent tests
@@ -216,8 +217,13 @@ check-capacity:
 check-api:
 	@sh scripts/api-count.sh --check
 
+# Every public function is in docs/api-map.md with an example, and the generated
+# docs are current (the examples are compiled and run by check-unit)
+check-docs:
+	@python3 scripts/gen-api-map.py --check
+
 # Combined check target: run all tests
-check: check-unit check-headless check-dead check-capacity check-api
+check: check-unit check-headless check-dead check-capacity check-api check-docs
 	@echo ""
 	@echo "=== All tests passed ==="
 

@@ -1,0 +1,107 @@
+/* Input and display widget examples */
+
+static void api_example_widgets(iui_context *ctx)
+{
+    /* example: iui_button */
+    if (iui_button(ctx, &(iui_button_options) {.label = "Save",
+                                               .alignment = IUI_ALIGN_CENTER,
+                                               .style = IUI_BUTTON_FILLED}))
+        puts("saved");
+    /* kinds: text (default), IUI_BUTTON_KIND_ICON, _FAB, _EXTENDED_FAB */
+    iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "settings"});
+    iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 260.f, .y = 180.f, .icon = "add"});
+    /* end */
+
+    /* example: iui_checkbox iui_radio iui_switch */
+    static bool agreed;
+    static int size = 1;
+    static bool wifi;
+    iui_checkbox(ctx, "I agree", &agreed);
+    iui_radio(ctx, "Small", &size, 0);
+    iui_radio(ctx, "Large", &size, 1);
+    iui_switch(ctx, "Wi-Fi", &wifi, NULL, NULL);
+    /* end */
+
+    /* example: iui_slider iui_range_slider */
+    static float volume = 40.f;
+    static iui_range_slider_state price = {.value_low = 20.f, .value_high = 80.f};
+    volume = iui_slider(ctx, volume, 0.f, 100.f, 1.f, NULL);
+    if (iui_range_slider(ctx, &price, 0.f, 100.f, 1.f, NULL))
+        printf("range %.0f-%.0f\n", price.value_low, price.value_high);
+    /* end */
+
+    /* example: iui_segmented iui_tabs */
+    static uint32_t view;
+    static int tab;
+    const char *views[] = {"Day", "Week", "Month"};
+    iui_segmented(ctx, views, 3, &view);
+    tab = iui_tabs(ctx, tab, 3, views, NULL, IUI_TAB_PRIMARY);
+    /* end */
+
+    /* example: iui_chip */
+    static bool filter_on;
+    iui_chip(ctx, "Open", IUI_CHIP_FILTER, NULL, &filter_on);
+    /* end */
+
+    /* example: iui_dropdown */
+    static int choice;
+    const char *fruits[] = {"Apple", "Pear", "Plum"};
+    if (iui_dropdown(ctx, &(iui_dropdown_options) {.options = fruits,
+                                                   .option_count = 3,
+                                                   .selected_index = &choice,
+                                                   .label = "Fruit"}))
+        printf("picked %s\n", fruits[choice]);
+    /* end */
+
+    /* example: iui_textfield */
+    static char name[32] = "";
+    static iui_edit_state name_edit;
+    iui_textfield_result field = iui_textfield(
+        ctx, name, sizeof(name), &name_edit,
+        &(iui_textfield_options) {.placeholder = "Your name"});
+    if (field.submitted)
+        printf("hello %s\n", name);
+    /* end */
+
+    /* example: iui_search_bar */
+    static char query[64] = "";
+    static size_t query_cursor;
+    iui_search_bar_result found = iui_search_bar(
+        ctx, query, sizeof(query), &query_cursor,
+        &(iui_search_bar_options) {.placeholder = "Search"});
+    if (found.submitted)
+        printf("search %s\n", query);
+    /* end */
+
+    /* example: iui_progress_linear iui_progress_circular */
+    iui_progress_linear(ctx, 30.f, 100.f, false);
+    iui_progress_circular(ctx, 0.f, 0.f, 32.f, true); /* indeterminate spinner */
+    /* end */
+
+    /* example: iui_tooltip iui_tooltip_rich */
+    iui_button(ctx, &(iui_button_options) {.label = "Help"});
+    iui_tooltip(ctx, "Opens the manual"); /* shows while the row above is hovered */
+    iui_tooltip_rich(ctx, "Manual", "Opens the full manual", "Open");
+    /* end */
+
+    /* example: iui_badge_dot iui_badge_number */
+    iui_badge_dot(ctx, 100.f, 20.f);       /* anchor: top right of an icon */
+    iui_badge_number(ctx, 140.f, 20.f, 12, 99);
+    /* end */
+
+    /* example: iui_banner */
+    int pressed = iui_banner(ctx, &(iui_banner_options) {.message = "Offline",
+                                                         .action1 = "Retry",
+                                                         .action2 = "Dismiss",
+                                                         .icon = "info"});
+    /* pressed is 0 for no action, 1 for action1, 2 for action2 */
+    /* end */
+    (void) pressed;
+
+    /* example: iui_top_app_bar iui_top_app_bar_action */
+    if (iui_top_app_bar(ctx, "Inbox", IUI_APPBAR_SMALL, 0.f))
+        puts("navigation icon clicked");
+    if (iui_top_app_bar_action(ctx, "search"))
+        puts("search clicked");
+    /* end */
+}
