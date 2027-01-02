@@ -90,8 +90,10 @@ static void scene_settings(iui_context *ctx, unsigned frame)
              "Copyright 2024-2026 Example Corporation. All rights reserved.");
     iui_newline(ctx);
 
-    iui_button(ctx, "Check for updates", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Reset all settings", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Check for updates",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Reset all settings",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -129,10 +131,14 @@ static void scene_dashboard(iui_context *ctx, unsigned frame)
     }
 
     /* Action row */
-    iui_button(ctx, "Export Report", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Refresh Data", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Share Dashboard", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Print Summary", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Export Report",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Refresh Data",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Share Dashboard",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Print Summary",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -159,7 +165,7 @@ static void scene_form(iui_context *ctx, unsigned frame)
     for (int i = 0; i < 8; i++)
         sliders[i] =
             iui_slider(ctx, sliders[i], 0.f, 1.f, 0.01f,
-                       &(iui_slider_options){.start_text = slider_labels[i]});
+                       &(iui_slider_options) {.start_text = slider_labels[i]});
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Processing Options");
     iui_newline(ctx);
@@ -181,10 +187,14 @@ static void scene_form(iui_context *ctx, unsigned frame)
              "Processed images will be saved to the output directory.");
     iui_newline(ctx);
 
-    iui_button(ctx, "Apply Changes", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Reset to Defaults", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Preview Result", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Cancel", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Apply Changes",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Reset to Defaults",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Preview Result",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Cancel",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -213,8 +223,10 @@ static void scene_dialog(iui_context *ctx, unsigned frame)
     iui_text(ctx, IUI_ALIGN_LEFT, "This action cannot be undone.");
     iui_newline(ctx);
 
-    iui_button(ctx, "Confirm", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Cancel", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Confirm",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_button(ctx, &(iui_button_options) {.label = "Cancel",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -316,7 +328,7 @@ static void scene_live(iui_context *ctx, unsigned frame)
     for (int i = 0; i < 4; i++)
         iui_slider(ctx, live_value(8 + i, frame, i < sliders_changing), 0.f,
                    1.f, 0.f,
-                   &(iui_slider_options){.start_text = g_live_labels[i]});
+                   &(iui_slider_options) {.start_text = g_live_labels[i]});
     static const char *switch_labels[] = {"Wi-Fi", "Bluetooth", "Location",
                                           "Sync"};
     for (int i = 0; i < 4; i++)

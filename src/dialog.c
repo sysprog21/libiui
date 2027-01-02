@@ -65,10 +65,10 @@ static int dialog_next_label(iui_context *ctx,
  */
 #define DIALOG_CACHED_WIDTHS 8
 
-void iui_dialog_show(iui_dialog_state *dialog,
-                     const char *title,
-                     const char *message,
-                     const char *buttons)
+void ov_dialog_open(iui_dialog_state *dialog,
+                    const char *title,
+                    const char *message,
+                    const char *buttons)
 {
     if (!dialog)
         return;
@@ -81,7 +81,7 @@ void iui_dialog_show(iui_dialog_state *dialog,
     dialog->button_count = dialog_count_buttons(buttons);
 }
 
-void iui_dialog_close(iui_dialog_state *dialog)
+void ov_dialog_close(iui_dialog_state *dialog)
 {
     if (!dialog)
         return;
@@ -94,15 +94,15 @@ void iui_dialog_close(iui_dialog_state *dialog)
     dialog->button_count = 0;
 }
 
-int iui_dialog(iui_context *ctx,
-               iui_dialog_state *dialog,
-               float screen_width,
-               float screen_height)
+int ov_dialog_begin(iui_context *ctx,
+                    iui_dialog_state *dialog,
+                    float screen_width,
+                    float screen_height)
 {
     if (!ctx || !dialog)
         return -1;
 
-    /* Closed via iui_dialog_close(): release the modal it still holds */
+    /* Closed via ov_dialog_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, dialog, dialog->open))
         return -1;
 
@@ -118,11 +118,11 @@ int iui_dialog(iui_context *ctx,
     int btn_count = dialog->buttons ? dialog->button_count : 0;
     const dialog_labels all_labels = {dialog->buttons, 0, btn_count};
     dialog_labels it = all_labels;
-    char btn_text[64];
+    char label_buf[64];
     float label_w[DIALOG_CACHED_WIDTHS] = {0};
     int labeled = 0;
-    while (dialog_next_label(ctx, &it, btn_text, sizeof(btn_text)) >= 0) {
-        float w = iui_get_text_width(ctx, btn_text);
+    while (dialog_next_label(ctx, &it, label_buf, sizeof(label_buf)) >= 0) {
+        float w = iui_get_text_width(ctx, label_buf);
         if (labeled < DIALOG_CACHED_WIDTHS)
             label_w[labeled] = w;
         buttons_width += w + IUI_DIALOG_PADDING;
@@ -186,16 +186,16 @@ int iui_dialog(iui_context *ctx,
     int clicked = -1;
     it = all_labels;
     for (int k = 0;; k++) {
-        int i = dialog_next_label(ctx, &it, btn_text, sizeof(btn_text));
+        int i = dialog_next_label(ctx, &it, label_buf, sizeof(label_buf));
         if (i < 0)
             break;
         float text_w = k < DIALOG_CACHED_WIDTHS
                            ? label_w[k]
-                           : iui_get_text_width(ctx, btn_text);
+                           : iui_get_text_width(ctx, label_buf);
         float btn_w = text_w + IUI_DIALOG_PADDING;
         iui_rect_t btn_rect = {btn_x, btn_y, btn_w, IUI_DIALOG_BUTTON_HEIGHT};
         iui_state_t state =
-            iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL, btn_text, text_w,
+            iui_dialog_button(ctx, btn_rect, IUI_SHAPE_FULL, label_buf, text_w,
                               i == btn_count - 1);
 
         /* A click closes the dialog */
@@ -220,8 +220,7 @@ int iui_dialog(iui_context *ctx,
  * Reference: https://m3.material.io/components/dialogs
  */
 
-void iui_fullscreen_dialog_open(iui_fullscreen_dialog_state *dialog,
-                                const char *title)
+void ov_fullscreen_open(iui_fullscreen_dialog_state *dialog, const char *title)
 {
     if (!dialog)
         return;
@@ -232,7 +231,7 @@ void iui_fullscreen_dialog_open(iui_fullscreen_dialog_state *dialog,
     dialog->action_x = 0.f;
 }
 
-void iui_fullscreen_dialog_close(iui_fullscreen_dialog_state *dialog)
+void ov_fullscreen_close(iui_fullscreen_dialog_state *dialog)
 {
     if (!dialog)
         return;
@@ -306,10 +305,10 @@ static void surface_content_end(iui_context *ctx)
     ctx->surface.active = false;
 }
 
-bool iui_fullscreen_dialog_begin(iui_context *ctx,
-                                 iui_fullscreen_dialog_state *dialog,
-                                 float screen_width,
-                                 float screen_height)
+bool ov_fullscreen_begin(iui_context *ctx,
+                         iui_fullscreen_dialog_state *dialog,
+                         float screen_width,
+                         float screen_height)
 {
     if (!ctx || !dialog)
         return false;
@@ -348,7 +347,7 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
     /* Surface with the close (X) icon button on the left */
     if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
                                padding, "close", IUI_ICON_BUTTON_ICON_SIZE)) {
-        iui_fullscreen_dialog_close(dialog);
+        ov_fullscreen_close(dialog);
         surface_content_end(ctx);
         iui_overlay_modal_end(ctx, dialog, false);
         return false;
@@ -362,14 +361,14 @@ bool iui_fullscreen_dialog_begin(iui_context *ctx,
                                ctx->colors.on_surface);
     }
 
-    /* Store action x position for iui_fullscreen_dialog_action */
+    /* Store action x position for ov_fullscreen_item */
     dialog->action_x = screen_width - padding;
     return true;
 }
 
-bool iui_fullscreen_dialog_action(iui_context *ctx,
-                                  iui_fullscreen_dialog_state *dialog,
-                                  const char *label)
+bool ov_fullscreen_item(iui_context *ctx,
+                        iui_fullscreen_dialog_state *dialog,
+                        const char *label)
 {
     if (!ctx || !dialog || !dialog->open || !label ||
         !iui_overlay_modal_owns(ctx, dialog))
@@ -404,8 +403,7 @@ bool iui_fullscreen_dialog_action(iui_context *ctx,
     return iui_overlay_clicked(ctx, state);
 }
 
-void iui_fullscreen_dialog_end(iui_context *ctx,
-                               iui_fullscreen_dialog_state *dialog)
+void ov_fullscreen_end(iui_context *ctx, iui_fullscreen_dialog_state *dialog)
 {
     if (!ctx || !dialog)
         return;

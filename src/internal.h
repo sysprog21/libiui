@@ -198,7 +198,7 @@ typedef struct {
 #define IUI_MODAL_STACK_DEPTH 4
 
 /* One open modal overlay. Built-in overlays are identified by their state
- * pointer; user modals (iui_begin_modal) have a NULL owner and are identified
+ * pointer; user modals (IUI_OVERLAY_MODAL) have a NULL owner and are identified
  * by the hash of their name.
  *
  * A left click acts on the owner only if it was pressed in a later frame than
@@ -1356,7 +1356,7 @@ static inline bool iui_wheel_in(const iui_context *ctx, iui_rect_t rect)
 
 /* Content of the owner drawing now (the top one) lies under the press
  * (@press_in) or the release (@release_in) of the left click released this
- * frame: note it as inside that owner, for iui_modal_should_close().
+ * frame: note it as inside that owner, for ov_modal_dismissed().
  */
 static inline void iui_modal_note_inside(iui_context *ctx,
                                          bool press_in,
@@ -1368,6 +1368,131 @@ static inline void iui_modal_note_inside(iui_context *ctx,
     e->pressed_inside |= press_in;
     e->released_inside |= release_in;
 }
+
+/* Overlay kinds behind iui_overlay_*() (modal.c dispatches to them). Each lives
+ * in the module that owns the widget; a kind whose module is disabled has no
+ * definition, and the dispatcher leaves it out by the CONFIG_MODULE_* symbol.
+ */
+void ov_modal_close(iui_context *ctx);
+bool ov_modal_begin(iui_context *ctx, const char *id);
+void ov_modal_end(iui_context *ctx);
+bool ov_modal_active(const iui_context *ctx);
+bool ov_modal_dismissed(const iui_context *ctx);
+
+void ov_menu_open(iui_menu_state *menu, float x, float y);
+void ov_menu_close(iui_menu_state *menu);
+bool ov_menu_begin(iui_context *ctx,
+                   iui_menu_state *menu,
+                   const iui_menu_options *options);
+bool ov_menu_item(iui_context *ctx,
+                  iui_menu_state *menu,
+                  const iui_overlay_item_t *item);
+void ov_menu_end(iui_context *ctx, iui_menu_state *menu);
+
+void ov_dialog_open(iui_dialog_state *dialog,
+                    const char *title,
+                    const char *message,
+                    const char *buttons);
+void ov_dialog_close(iui_dialog_state *dialog);
+int ov_dialog_begin(iui_context *ctx,
+                    iui_dialog_state *dialog,
+                    float screen_width,
+                    float screen_height);
+
+void ov_fullscreen_open(iui_fullscreen_dialog_state *dialog, const char *title);
+void ov_fullscreen_close(iui_fullscreen_dialog_state *dialog);
+bool ov_fullscreen_begin(iui_context *ctx,
+                         iui_fullscreen_dialog_state *dialog,
+                         float screen_width,
+                         float screen_height);
+bool ov_fullscreen_item(iui_context *ctx,
+                        iui_fullscreen_dialog_state *dialog,
+                        const char *label);
+void ov_fullscreen_end(iui_context *ctx, iui_fullscreen_dialog_state *dialog);
+
+void ov_search_open(iui_search_view_state *search);
+void ov_search_close(iui_search_view_state *search);
+bool ov_search_begin(iui_context *ctx,
+                     iui_search_view_state *search,
+                     float screen_width,
+                     float screen_height,
+                     const char *placeholder);
+bool ov_search_item(iui_context *ctx,
+                    iui_search_view_state *search,
+                    const char *icon,
+                    const char *text);
+void ov_search_end(iui_context *ctx, iui_search_view_state *search);
+
+void ov_snackbar_open(iui_snackbar_state *snackbar,
+                      const char *message,
+                      float duration,
+                      const char *action_label);
+void ov_snackbar_close(iui_snackbar_state *snackbar);
+bool ov_snackbar_begin(iui_context *ctx,
+                       iui_snackbar_state *snackbar,
+                       float screen_width,
+                       float screen_height);
+
+void ov_bottom_sheet_open(iui_bottom_sheet_state *state);
+void ov_bottom_sheet_close(iui_bottom_sheet_state *state);
+bool ov_bottom_sheet_begin(iui_context *ctx,
+                           iui_bottom_sheet_state *state,
+                           float screen_width,
+                           float screen_height);
+void ov_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state);
+
+void ov_side_sheet_open(iui_side_sheet_state *state);
+void ov_side_sheet_close(iui_side_sheet_state *state);
+bool ov_side_sheet_begin(iui_context *ctx,
+                         iui_side_sheet_state *state,
+                         float screen_width,
+                         float screen_height);
+void ov_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state);
+
+void ov_nav_drawer_open(iui_nav_drawer_state *state);
+void ov_nav_drawer_close(iui_nav_drawer_state *state);
+
+void ov_date_picker_open(iui_date_picker_state *picker,
+                         int year,
+                         int month,
+                         int day);
+void ov_date_picker_close(iui_date_picker_state *picker);
+bool ov_date_picker_begin(iui_context *ctx,
+                          iui_date_picker_state *picker,
+                          float screen_width,
+                          float screen_height);
+
+void ov_time_picker_open(iui_time_picker_state *picker,
+                         int hour,
+                         int minute,
+                         bool use_24h);
+void ov_time_picker_close(iui_time_picker_state *picker);
+bool ov_time_picker_begin(iui_context *ctx,
+                          iui_time_picker_state *picker,
+                          float screen_width,
+                          float screen_height);
+
+/* Button forms behind iui_button() (core.c dispatches to them): text in
+ * basic.c, the others in fab.c
+ */
+bool btn_text(iui_context *ctx,
+              const char *label,
+              iui_text_alignment_t alignment,
+              iui_button_style_t style);
+bool btn_fab(iui_context *ctx,
+             float x,
+             float y,
+             const char *icon,
+             iui_fab_size_t size);
+bool btn_fab_extended(iui_context *ctx,
+                      float x,
+                      float y,
+                      const char *icon,
+                      const char *label);
+bool btn_icon(iui_context *ctx,
+              const char *icon,
+              iui_icon_button_style_t style,
+              bool *selected);
 
 /* Frame hooks: age owners at frame start; at frame end release every owner that
  * did not begin this frame (its widget stopped being drawn).

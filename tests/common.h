@@ -46,6 +46,44 @@ extern uint16_t g_last_clip_max_x, g_last_clip_max_y;
 extern float g_last_text_x;
 extern uint32_t g_last_line_color;
 
+/* One-event shorthands over iui_input() */
+static inline void test_mouse_pos(iui_context *ctx, float x, float y)
+{
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_MOUSE_POS, .x = x, .y = y});
+}
+
+static inline void test_mouse_buttons(iui_context *ctx,
+                                      uint8_t pressed,
+                                      uint8_t released)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                                   .pressed = pressed,
+                                   .released = released});
+}
+
+static inline void test_key(iui_context *ctx, int key)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = key});
+}
+
+static inline void test_char(iui_context *ctx, int codepoint)
+{
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = codepoint});
+}
+
+static inline void test_modifiers(iui_context *ctx, uint8_t modifiers)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MODIFIERS,
+                                   .modifiers = modifiers});
+}
+
+static inline void test_scroll(iui_context *ctx, float dx, float dy)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = dx, .y = dy});
+}
+
 /* Test Macros */
 
 #define TEST(name)                             \

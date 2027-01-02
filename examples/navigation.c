@@ -26,8 +26,10 @@ static void navigation_draw(const demo_env_t *env)
 
 #ifdef CONFIG_MODULE_BASIC
         /* Toggle button for expanded state */
-        if (iui_button(ui, rail_state.expanded ? "Collapse" : "Expand",
-                       IUI_ALIGN_LEFT)) {
+        if (iui_button(ui,
+                       &(iui_button_options) {
+                           .label = rail_state.expanded ? "Collapse" : "Expand",
+                           .alignment = IUI_ALIGN_LEFT})) {
             rail_state.expanded = !rail_state.expanded;
         }
 #else
@@ -58,23 +60,47 @@ static void navigation_draw(const demo_env_t *env)
         int avail_rows = (int) floorf((avail - 8.f) / row_h);
         float rail_height = fmaxf(80.f, (float) (avail_rows - 2) * row_h - 8.f);
 
-        iui_nav_rail_begin(ui, &rail_state, rail_x, rail_y, rail_height);
+        iui_nav_begin(ui, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL,
+                                             .state = &rail_state,
+                                             .x = rail_x,
+                                             .y = rail_y,
+                                             .size = rail_height});
 
         /* FAB at top */
-        if (iui_nav_rail_fab(ui, &rail_state, "edit"))
+        if (iui_nav_item(
+                ui,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state},
+                &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = "edit"}))
             printf("Rail FAB clicked\n");
 
         /* Navigation items */
-        if (iui_nav_rail_item(ui, &rail_state, "home", "Home", 0))
+        if (iui_nav_item(
+                ui,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state},
+                &(iui_nav_item_t) {
+                    .icon = "home", .label = "Home", .index = 0}))
             printf("Selected Home\n");
-        if (iui_nav_rail_item(ui, &rail_state, "search", "Search", 1))
+        if (iui_nav_item(
+                ui,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state},
+                &(iui_nav_item_t) {
+                    .icon = "search", .label = "Search", .index = 1}))
             printf("Selected Search\n");
-        if (iui_nav_rail_item(ui, &rail_state, "favorite", "Favorites", 2))
+        if (iui_nav_item(
+                ui,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state},
+                &(iui_nav_item_t) {
+                    .icon = "favorite", .label = "Favorites", .index = 2}))
             printf("Selected Favorites\n");
-        if (iui_nav_rail_item(ui, &rail_state, "settings", "Settings", 3))
+        if (iui_nav_item(
+                ui,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state},
+                &(iui_nav_item_t) {
+                    .icon = "settings", .label = "Settings", .index = 3}))
             printf("Selected Settings\n");
 
-        iui_nav_rail_end(ui, &rail_state);
+        iui_nav_end(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail_state});
 
         /* Advance layout cursor past the rail. rail_y starts 8dp below
          * layout.y, so total vertical span from layout.y is (8 + rail_height).
@@ -132,15 +158,35 @@ static void navigation_draw(const demo_env_t *env)
         float bar_y = bar_layout.y + 60.f;
         float bar_width = bar_layout.width;
 
-        iui_nav_bar_begin(ui, &bar_state, bar_x, bar_y, bar_width, 5);
+        iui_nav_begin(ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                             .state = &bar_state,
+                                             .x = bar_x,
+                                             .y = bar_y,
+                                             .size = bar_width,
+                                             .total_items = 5});
 
-        iui_nav_bar_item(ui, &bar_state, "home", "Home", 0);
-        iui_nav_bar_item(ui, &bar_state, "search", "Search", 1);
-        iui_nav_bar_item(ui, &bar_state, "favorite", "Favorites", 2);
-        iui_nav_bar_item(ui, &bar_state, "person", "Profile", 3);
-        iui_nav_bar_item(ui, &bar_state, "settings", "Settings", 4);
+        iui_nav_item(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state},
+            &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+        iui_nav_item(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state},
+            &(iui_nav_item_t) {
+                .icon = "search", .label = "Search", .index = 1});
+        iui_nav_item(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state},
+            &(iui_nav_item_t) {
+                .icon = "favorite", .label = "Favorites", .index = 2});
+        iui_nav_item(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state},
+            &(iui_nav_item_t) {
+                .icon = "person", .label = "Profile", .index = 3});
+        iui_nav_item(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state},
+            &(iui_nav_item_t) {
+                .icon = "settings", .label = "Settings", .index = 4});
 
-        iui_nav_bar_end(ui, &bar_state);
+        iui_nav_end(
+            ui, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar_state});
 
     } else if (nav_tab == 2) {
         /* Navigation Drawer Demo */
@@ -154,8 +200,11 @@ static void navigation_draw(const demo_env_t *env)
 
 #ifdef CONFIG_MODULE_BASIC
         /* Button to open drawer */
-        if (iui_button(ui, "Open Drawer", IUI_ALIGN_LEFT))
-            iui_nav_drawer_open(&drawer_state);
+        if (iui_button(ui, &(iui_button_options) {.label = "Open Drawer",
+                                                  .alignment = IUI_ALIGN_LEFT}))
+            iui_overlay_open(
+                ui, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_NAV_DRAWER,
+                                           .state = &drawer_state});
 #else
         iui_text(ui, IUI_ALIGN_LEFT,
                  "Drawer: %s (MODULE_BASIC required for button)",
@@ -187,16 +236,43 @@ static void navigation_draw(const demo_env_t *env)
         float drawer_y = drawer_layout.y - 200.f;
         float drawer_height = 400.f;
 
-        if (iui_nav_drawer_begin(ui, &drawer_state, drawer_x, drawer_y,
-                                 drawer_height)) {
-            iui_nav_drawer_item(ui, &drawer_state, "inbox", "Inbox", 0);
-            iui_nav_drawer_item(ui, &drawer_state, "star", "Starred", 1);
-            iui_nav_drawer_item(ui, &drawer_state, "send", "Sent", 2);
-            iui_nav_drawer_item(ui, &drawer_state, "drafts", "Drafts", 3);
-            iui_nav_drawer_divider(ui, &drawer_state);
-            iui_nav_drawer_item(ui, &drawer_state, "delete", "Trash", 4);
+        if (iui_nav_begin(ui, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                 .state = &drawer_state,
+                                                 .x = drawer_x,
+                                                 .y = drawer_y,
+                                                 .size = drawer_height})) {
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {
+                             .icon = "inbox", .label = "Inbox", .index = 0});
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {
+                             .icon = "star", .label = "Starred", .index = 1});
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {
+                             .icon = "send", .label = "Sent", .index = 2});
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {
+                             .icon = "drafts", .label = "Drafts", .index = 3});
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
+            iui_nav_item(ui,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                            .state = &drawer_state},
+                         &(iui_nav_item_t) {
+                             .icon = "delete", .label = "Trash", .index = 4});
 
-            iui_nav_drawer_end(ui, &drawer_state);
+            iui_nav_end(ui, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                               .state = &drawer_state});
         }
     }
 

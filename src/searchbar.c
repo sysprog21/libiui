@@ -229,7 +229,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
  * Full-screen modal search experience with suggestions
  */
 
-void iui_search_view_open(iui_search_view_state *search)
+void ov_search_open(iui_search_view_state *search)
 {
     if (!search)
         return;
@@ -240,7 +240,7 @@ void iui_search_view_open(iui_search_view_state *search)
     search->suggestion_y = 0.f;
 }
 
-void iui_search_view_close(iui_search_view_state *search)
+void ov_search_close(iui_search_view_state *search)
 {
     if (!search)
         return;
@@ -248,11 +248,11 @@ void iui_search_view_close(iui_search_view_state *search)
     search->open = false;
 }
 
-bool iui_search_view_begin(iui_context *ctx,
-                           iui_search_view_state *search,
-                           float screen_width,
-                           float screen_height,
-                           const char *placeholder)
+bool ov_search_begin(iui_context *ctx,
+                     iui_search_view_state *search,
+                     float screen_width,
+                     float screen_height,
+                     const char *placeholder)
 {
     if (!ctx || !search)
         return false;
@@ -283,7 +283,7 @@ bool iui_search_view_begin(iui_context *ctx,
     if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
                                padding, "arrow_back", icon_size)) {
         iui_pop_clip(ctx);
-        iui_search_view_close(search);
+        ov_search_close(search);
         iui_overlay_modal_end(ctx, search, false);
         return false;
     }
@@ -352,10 +352,10 @@ bool iui_search_view_begin(iui_context *ctx,
     return true;
 }
 
-bool iui_search_view_suggestion(iui_context *ctx,
-                                iui_search_view_state *search,
-                                const char *icon,
-                                const char *text)
+bool ov_search_item(iui_context *ctx,
+                    iui_search_view_state *search,
+                    const char *icon,
+                    const char *text)
 {
     if (!ctx || !search || !search->open || !text ||
         !iui_overlay_modal_owns(ctx, search))
@@ -396,7 +396,7 @@ bool iui_search_view_suggestion(iui_context *ctx,
     return iui_overlay_clicked(ctx, state);
 }
 
-void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
+void ov_search_end(iui_context *ctx, iui_search_view_state *search)
 {
     if (!ctx || !search)
         return;

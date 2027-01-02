@@ -37,7 +37,8 @@ static void demo_basic_widgets(iui_context *ctx)
                             &(iui_slider_options) {.start_text = "Volume",
                                                    .value_format = "%.0f%%"});
 
-    iui_button(ctx, "Click Me", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Click Me",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -92,7 +93,8 @@ static void demo_grid_layout(iui_context *ctx)
 
     const char *labels[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
     for (int i = 0; i < 9; i++) {
-        iui_button(ctx, labels[i], IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = labels[i],
+                                               .alignment = IUI_ALIGN_CENTER});
         iui_grid_next(ctx);
     }
 
@@ -119,20 +121,26 @@ static void demo_row_layout(iui_context *ctx)
     iui_box_next(ctx);
     iui_text(ctx, IUI_ALIGN_LEFT, "Label:");
     iui_box_next(ctx);
-    iui_button(ctx, "OK", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "OK",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "Cancel", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Cancel",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_end(ctx);
 
     iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 4, .cross = 30.f});
     iui_box_next(ctx);
-    iui_button(ctx, "A", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "A",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "B", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "B",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "C", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "C",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "D", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "D",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_end(ctx);
 
     iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 2});
@@ -159,22 +167,28 @@ static void demo_box_layout(iui_context *ctx)
 
     iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 3, .gap = 4.f});
     iui_box_next(ctx);
-    iui_button(ctx, "A", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "A",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "B", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "B",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "C", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "C",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_end(ctx);
 
     iui_sizing_t mixed[] = {IUI_GROW(1), IUI_FIXED(100), IUI_GROW(2)};
     iui_box_begin(ctx, &(iui_box_config_t) {
                            .child_count = 3, .sizes = mixed, .gap = 4.f});
     iui_box_next(ctx);
-    iui_button(ctx, "Flex 1", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Flex 1",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "Fixed", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Fixed",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "Flex 2", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Flex 2",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_end(ctx);
 
     iui_sizing_t col[] = {IUI_FIXED(30), IUI_GROW(1), IUI_FIXED(30)};
@@ -186,11 +200,14 @@ static void demo_box_layout(iui_context *ctx)
                            .gap = 4.f,
                        });
     iui_box_next(ctx);
-    iui_button(ctx, "Top", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Top",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "Middle", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Middle",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_next(ctx);
-    iui_button(ctx, "Bottom", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Bottom",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_box_end(ctx);
 
     iui_end_window(ctx);
@@ -205,13 +222,14 @@ static void demo_id_stack(iui_context *ctx)
     TEST(demo_id_stack);
     reset_counters();
 
-    iui_update_mouse_pos(ctx, 150.f, 150.f);
+    test_mouse_pos(ctx, 150.f, 150.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "ID Stack", 100, 100, 300, 400, 0);
 
     for (int i = 0; i < 5; i++) {
         iui_push_id(ctx, &i, sizeof(i));
-        iui_button(ctx, "Item", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Item",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
         iui_pop_id(ctx);
     }
@@ -222,7 +240,8 @@ static void demo_id_stack(iui_context *ctx)
         iui_push_id(ctx, &row, sizeof(row));
         for (int col = 0; col < 3; col++) {
             iui_push_id(ctx, &col, sizeof(col));
-            iui_button(ctx, "X", IUI_ALIGN_LEFT);
+            iui_button(ctx, &(iui_button_options) {
+                                .label = "X", .alignment = IUI_ALIGN_LEFT});
             iui_pop_id(ctx);
         }
         iui_newline(ctx);

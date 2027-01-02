@@ -131,10 +131,10 @@ static bool picker_finish(iui_context *ctx,
 
 /* Date Picker */
 
-void iui_date_picker_show(iui_date_picker_state *picker,
-                          int year,
-                          int month,
-                          int day)
+void ov_date_picker_open(iui_date_picker_state *picker,
+                         int year,
+                         int month,
+                         int day)
 {
     if (!picker)
         return;
@@ -163,7 +163,7 @@ void iui_date_picker_show(iui_date_picker_state *picker,
     picker->confirmed = false;
 }
 
-void iui_date_picker_close(iui_date_picker_state *picker)
+void ov_date_picker_close(iui_date_picker_state *picker)
 {
     if (!picker)
         return;
@@ -263,15 +263,15 @@ static int date_picker_days(iui_context *ctx,
     return clicked;
 }
 
-bool iui_date_picker(iui_context *ctx,
-                     iui_date_picker_state *picker,
-                     float screen_width,
-                     float screen_height)
+bool ov_date_picker_begin(iui_context *ctx,
+                          iui_date_picker_state *picker,
+                          float screen_width,
+                          float screen_height)
 {
     if (!ctx || !picker)
         return false;
 
-    /* Closed via iui_date_picker_close(): release the modal it still holds */
+    /* Closed via ov_date_picker_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
 
@@ -323,10 +323,10 @@ bool iui_date_picker(iui_context *ctx,
 
 /* Time Picker */
 
-void iui_time_picker_show(iui_time_picker_state *picker,
-                          int hour,
-                          int minute,
-                          bool use_24h)
+void ov_time_picker_open(iui_time_picker_state *picker,
+                         int hour,
+                         int minute,
+                         bool use_24h)
 {
     if (!picker)
         return;
@@ -360,7 +360,7 @@ void iui_time_picker_show(iui_time_picker_state *picker,
     picker->selecting_minute = false; /* Start with hour selection */
 }
 
-void iui_time_picker_close(iui_time_picker_state *picker)
+void ov_time_picker_close(iui_time_picker_state *picker)
 {
     if (!picker)
         return;
@@ -527,15 +527,15 @@ static int time_picker_dial(iui_context *ctx,
     return clicked;
 }
 
-bool iui_time_picker(iui_context *ctx,
-                     iui_time_picker_state *picker,
-                     float screen_width,
-                     float screen_height)
+bool ov_time_picker_begin(iui_context *ctx,
+                          iui_time_picker_state *picker,
+                          float screen_width,
+                          float screen_height)
 {
     if (!ctx || !picker)
         return false;
 
-    /* Closed via iui_time_picker_close(): release the modal it still holds */
+    /* Closed via ov_time_picker_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
 

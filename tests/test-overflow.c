@@ -300,7 +300,8 @@ static void test_focusable_overflow(void)
     for (int i = 0; i < 100; i++) {
         char label[32];
         snprintf(label, sizeof(label), "Button %d", i);
-        iui_button(ctx, label, IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = label,
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
     }
 
@@ -677,11 +678,15 @@ static void test_capacity_modal_depth(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     for (int i = 0; i < IUI_MODAL_STACK_DEPTH; i++) {
-        ASSERT_TRUE(iui_begin_modal(ctx, name[i]));
-        iui_end_modal(ctx);
+        ASSERT_TRUE(iui_overlay_begin(
+            ctx,
+            &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = name[i]}));
+        iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     }
     ASSERT_STATUS_OK(ctx);
-    ASSERT_FALSE(iui_begin_modal(ctx, name[IUI_MODAL_STACK_DEPTH]));
+    ASSERT_FALSE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL,
+                                    .id = name[IUI_MODAL_STACK_DEPTH]}));
     ASSERT_CAPACITY(ctx, IUI_DETAIL_MODAL_DEPTH);
     ASSERT_EQ(ctx->modal.depth, IUI_MODAL_STACK_DEPTH);
     iui_end_frame(ctx);
@@ -691,13 +696,16 @@ static void test_capacity_modal_depth(void)
      */
     iui_begin_frame(ctx, 1.0f / 60.0f);
     ASSERT_STATUS_OK(ctx);
-    ASSERT_TRUE(iui_begin_modal(ctx, name[0]));
-    iui_end_modal(ctx);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = name[0]}));
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     ASSERT_STATUS_OK(ctx);
     iui_end_frame(ctx);
     iui_begin_frame(ctx, 1.0f / 60.0f);
-    ASSERT_TRUE(iui_begin_modal(ctx, name[IUI_MODAL_STACK_DEPTH]));
-    iui_end_modal(ctx);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL,
+                                    .id = name[IUI_MODAL_STACK_DEPTH]}));
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     ASSERT_STATUS_OK(ctx);
     iui_end_frame(ctx);
     free(buffer);
@@ -849,27 +857,54 @@ static void test_capacity_dialog_actions(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     iui_fullscreen_dialog_state dialog = {0};
-    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_overlay_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .title = "Edit"});
 
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
     for (int i = 0; i < IUI_FULLSCREEN_DIALOG_MAX_ACTIONS; i++)
-        iui_fullscreen_dialog_action(ctx, &dialog, "Save");
+        iui_overlay_item(
+            ctx,
+            &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                   .state = &dialog},
+            &(iui_overlay_item_t) {.text = "Save"});
     ASSERT_EQ(dialog.action_count, IUI_FULLSCREEN_DIALOG_MAX_ACTIONS);
     ASSERT_STATUS_OK(ctx);
-    ASSERT_FALSE(iui_fullscreen_dialog_action(ctx, &dialog, "Save"));
+    ASSERT_FALSE(iui_overlay_item(
+        ctx,
+        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                               .state = &dialog},
+        &(iui_overlay_item_t) {.text = "Save"}));
     ASSERT_CAPACITY(ctx, IUI_DETAIL_DIALOG_ACTIONS);
     ASSERT_EQ(dialog.action_count, IUI_FULLSCREEN_DIALOG_MAX_ACTIONS);
-    iui_fullscreen_dialog_end(ctx, &dialog);
+    iui_overlay_end(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog});
     iui_end_frame(ctx);
 
     iui_begin_frame(ctx, 0.016f);
     ASSERT_STATUS_OK(ctx);
-    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
-    iui_fullscreen_dialog_action(ctx, &dialog, "Save");
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_item(
+        ctx,
+        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                               .state = &dialog},
+        &(iui_overlay_item_t) {.text = "Save"});
     ASSERT_EQ(dialog.action_count, 1);
     ASSERT_STATUS_OK(ctx);
-    iui_fullscreen_dialog_end(ctx, &dialog);
+    iui_overlay_end(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog});
     iui_end_frame(ctx);
     free(buffer);
     PASS();
@@ -885,20 +920,35 @@ static void test_misuse_surface_leaked_clip(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     iui_fullscreen_dialog_state dialog = {0};
-    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_overlay_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .title = "Edit"});
 
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
     ASSERT_TRUE(iui_push_clip(ctx, (iui_rect_t) {10, 10, 50, 50}));
-    iui_fullscreen_dialog_end(ctx, &dialog);
+    iui_overlay_end(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog});
     ASSERT_STATUS(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
     ASSERT_EQ(ctx->clip.depth, 0);
     iui_end_frame(ctx);
 
     /* A balanced surface reports nothing */
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
-    iui_fullscreen_dialog_end(ctx, &dialog);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog});
     ASSERT_STATUS_OK(ctx);
     iui_end_frame(ctx);
     free(buffer);
@@ -949,25 +999,47 @@ static void test_capacity_dialog_label(void)
     iui_dialog_state dialog = {0};
 
     buttons[63] = '\0';
-    iui_dialog_show(&dialog, "T", "M", buttons);
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                 .state = &dialog,
+                                                 .title = "T",
+                                                 .message = "M",
+                                                 .buttons = buttons});
     iui_begin_frame(ctx, 0.016f);
-    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                  .state = &dialog,
+                                                  .screen_w = 800.f,
+                                                  .screen_h = 600.f});
     ASSERT_STATUS_OK(ctx);
     iui_end_frame(ctx);
 
     buttons[63] = 'b';
     buttons[64] = '\0';
-    iui_dialog_show(&dialog, "T", "M", buttons);
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                 .state = &dialog,
+                                                 .title = "T",
+                                                 .message = "M",
+                                                 .buttons = buttons});
     iui_begin_frame(ctx, 0.016f);
-    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                  .state = &dialog,
+                                                  .screen_w = 800.f,
+                                                  .screen_h = 600.f});
     ASSERT_CAPACITY(ctx, IUI_DETAIL_DIALOG_LABEL);
     iui_end_frame(ctx);
 
     /* A dialog with more than the cached label widths is not an error */
-    iui_dialog_show(&dialog, "T", "M", "a;b;c;d;e;f;g;h;i;j");
+    iui_overlay_open(ctx,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                            .state = &dialog,
+                                            .title = "T",
+                                            .message = "M",
+                                            .buttons = "a;b;c;d;e;f;g;h;i;j"});
     iui_begin_frame(ctx, 0.016f);
     ASSERT_STATUS_OK(ctx);
-    iui_dialog(ctx, &dialog, 800.f, 600.f);
+    iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                  .state = &dialog,
+                                                  .screen_w = 800.f,
+                                                  .screen_h = 600.f});
     ASSERT_STATUS_OK(ctx);
     iui_end_frame(ctx);
     free(buffer);
@@ -1041,13 +1113,22 @@ static void test_search_query_limit_is_not_an_error(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     static iui_search_view_state search;
-    iui_search_view_open(&search);
+    iui_overlay_open(ctx,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                            .state = &search});
 
     for (int f = 0; f < IUI_SEARCH_QUERY_SIZE + 8; f++) {
-        iui_update_char(ctx, 'a');
+        test_char(ctx, 'a');
         iui_begin_frame(ctx, 1.0f / 60.0f);
-        ASSERT_TRUE(iui_search_view_begin(ctx, &search, 800.f, 600.f, "Find"));
-        iui_search_view_end(ctx, &search);
+        ASSERT_TRUE(iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                        .state = &search,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f,
+                                        .placeholder = "Find"}));
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                               .state = &search});
         iui_end_frame(ctx);
         ASSERT_STATUS_OK(ctx);
     }

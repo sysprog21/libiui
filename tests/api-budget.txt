@@ -1,0 +1,19 @@
+# Public function budget for include/iui.h, checked by scripts/api-count.sh.
+# The count is every iui_* function declaration in the header (macros and
+# inline functions are not counted). Growth needs an explicit edit of the
+# budget line below; lower it when a family of functions is folded into one.
+#
+# iui_get_status and iui_get_status_detail are public functions like any other
+# and are included in every count below.
+#
+# Steps (count after each change):
+#   163  before consolidation
+#   158  input events: iui_update_* folded into iui_input
+#   123  overlays: open/close/begin/end of every overlay kind
+#   111  navigation: rail, bar, drawer, bottom app bar
+#   107  buttons: styled, icon, FAB and extended FAB folded into iui_button
+#   105  accessibility notifications folded into iui_a11y_notify
+#
+# The budget keeps a little room above the count for the functions that the
+# renderer extension and the memory statistics add.
+budget 110

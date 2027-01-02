@@ -619,14 +619,6 @@ bool iui_range_slider(iui_context *ctx,
 
 /* Buttons */
 
-bool iui_button(iui_context *ctx,
-                const char *label,
-                iui_text_alignment_t alignment)
-{
-    /* Simple wrapper - tonal style is the default MD3 button */
-    return iui_button_styled(ctx, label, alignment, IUI_BUTTON_TONAL);
-}
-
 /* Button colors per style; a zero background means none (outlined, text) */
 typedef struct {
     uint32_t bg, text, hover;
@@ -688,10 +680,10 @@ static iui_rect_t button_place(const iui_context *ctx,
  *
  * Returns true if button was clicked this frame.
  */
-bool iui_button_styled(iui_context *ctx,
-                       const char *label,
-                       iui_text_alignment_t alignment,
-                       iui_button_style_t style)
+bool btn_text(iui_context *ctx,
+              const char *label,
+              iui_text_alignment_t alignment,
+              iui_button_style_t style)
 {
     if (!ctx || !ctx->current_window || !label)
         return false;

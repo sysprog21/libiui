@@ -281,18 +281,18 @@ static const iui_vector_t g_nop_vector = {
 static iui_renderer_t make_renderer(bool real, sink_t *sink)
 {
     if (real)
-        return (iui_renderer_t){.draw_box = real_draw_box,
-                                .set_clip_rect = real_set_clip,
-                                .draw_line = real_draw_line,
-                                .draw_circle = real_draw_circle,
-                                .draw_arc = real_draw_arc,
-                                .user = sink};
-    return (iui_renderer_t){.draw_box = nop_draw_box,
-                            .set_clip_rect = nop_set_clip,
-                            .draw_line = nop_draw_line,
-                            .draw_circle = nop_draw_circle,
-                            .draw_arc = nop_draw_arc,
-                            .user = sink};
+        return (iui_renderer_t) {.draw_box = real_draw_box,
+                                 .set_clip_rect = real_set_clip,
+                                 .draw_line = real_draw_line,
+                                 .draw_circle = real_draw_circle,
+                                 .draw_arc = real_draw_arc,
+                                 .user = sink};
+    return (iui_renderer_t) {.draw_box = nop_draw_box,
+                             .set_clip_rect = nop_set_clip,
+                             .draw_line = nop_draw_line,
+                             .draw_circle = nop_draw_circle,
+                             .draw_arc = nop_draw_arc,
+                             .user = sink};
 }
 
 /* Measurement */

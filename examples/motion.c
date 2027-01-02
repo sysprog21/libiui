@@ -107,13 +107,17 @@ static void motion_draw(const demo_env_t *env)
 
     if (iui_box_begin(ui, &(iui_box_config_t) {.child_count = 2, .gap = 8})) {
         iui_box_next(ui);
-        if (iui_button_styled(ui, playing ? "Pause" : "Play", IUI_ALIGN_CENTER,
-                              IUI_BUTTON_FILLED)) {
+        if (iui_button(
+                ui, &(iui_button_options) {.label = playing ? "Pause" : "Play",
+                                           .alignment = IUI_ALIGN_CENTER,
+                                           .style = IUI_BUTTON_FILLED})) {
             playing = !playing;
         }
         iui_box_next(ui);
-        if (iui_button_styled(ui, "Reset", IUI_ALIGN_CENTER,
-                              IUI_BUTTON_OUTLINED)) {
+        if (iui_button(ui,
+                       &(iui_button_options) {.label = "Reset",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_OUTLINED})) {
             motion_timer = 0.f;
         }
         iui_box_end(ui);

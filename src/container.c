@@ -205,10 +205,10 @@ void iui_progress_circular(iui_context *ctx,
 
 /* Snackbar */
 
-void iui_snackbar_show(iui_snackbar_state *snackbar,
-                       const char *message,
-                       float duration,
-                       const char *action_label)
+void ov_snackbar_open(iui_snackbar_state *snackbar,
+                      const char *message,
+                      float duration,
+                      const char *action_label)
 {
     if (!snackbar)
         return;
@@ -219,7 +219,7 @@ void iui_snackbar_show(iui_snackbar_state *snackbar,
     snackbar->open = true;
 }
 
-void iui_snackbar_close(iui_snackbar_state *snackbar)
+void ov_snackbar_close(iui_snackbar_state *snackbar)
 {
     if (!snackbar)
         return;
@@ -227,10 +227,10 @@ void iui_snackbar_close(iui_snackbar_state *snackbar)
     snackbar->timer = 0.f;
 }
 
-bool iui_snackbar(iui_context *ctx,
-                  iui_snackbar_state *snackbar,
-                  float screen_width,
-                  float screen_height)
+bool ov_snackbar_begin(iui_context *ctx,
+                       iui_snackbar_state *snackbar,
+                       float screen_width,
+                       float screen_height)
 {
     if (!ctx || !snackbar || !snackbar->open || !snackbar->message)
         return false;
@@ -239,7 +239,7 @@ bool iui_snackbar(iui_context *ctx,
     if (snackbar->duration > 0.f) {
         snackbar->timer -= ctx->delta_time;
         if (snackbar->timer <= 0.f) {
-            iui_snackbar_close(snackbar);
+            ov_snackbar_close(snackbar);
             return false;
         }
     }
@@ -317,7 +317,7 @@ bool iui_snackbar(iui_context *ctx,
         /* Handle action click */
         if (released) {
             action_clicked = true;
-            iui_snackbar_close(snackbar);
+            ov_snackbar_close(snackbar);
         }
     }
 
@@ -540,7 +540,7 @@ void iui_scroll_to(iui_scroll_state *state, float x, float y)
  * Reference: https://m3.material.io/components/bottom-sheets
  */
 
-void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
+void ov_bottom_sheet_open(iui_bottom_sheet_state *state)
 {
     if (state) {
         state->open = true;
@@ -550,16 +550,16 @@ void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
     }
 }
 
-void iui_bottom_sheet_close(iui_bottom_sheet_state *state)
+void ov_bottom_sheet_close(iui_bottom_sheet_state *state)
 {
     if (state)
         state->open = false;
 }
 
-bool iui_bottom_sheet_begin(iui_context *ctx,
-                            iui_bottom_sheet_state *state,
-                            float screen_width,
-                            float screen_height)
+bool ov_bottom_sheet_begin(iui_context *ctx,
+                           iui_bottom_sheet_state *state,
+                           float screen_width,
+                           float screen_height)
 {
     if (!ctx || !state)
         return false;
@@ -687,7 +687,7 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     return true;
 }
 
-void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
+void ov_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
 {
     if (!ctx || !state)
         return;

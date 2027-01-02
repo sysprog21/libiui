@@ -120,7 +120,7 @@ static void test_slider_step_larger_than_range(void)
 static void test_slider_returns_untouched_value(void)
 {
     BEGIN_TEST_WINDOW(slider_returns_untouched_value);
-    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+    test_mouse_pos(ctx, 1000.f, 1000.f);
 
     /* Continuous values round-trip through the thumb position */
     ASSERT_NEAR(iui_slider(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f, 1e-3);
@@ -142,7 +142,7 @@ static void test_slider_returns_untouched_value(void)
 static void test_slider_step_anchored_at_min(void)
 {
     BEGIN_TEST_WINDOW(slider_step_anchored_at_min);
-    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+    test_mouse_pos(ctx, 1000.f, 1000.f);
 
     ASSERT_EQ(iui_slider(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
     iui_newline(ctx);
@@ -244,8 +244,8 @@ static void test_edit_buffer_size_one(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -257,8 +257,8 @@ static void test_edit_buffer_size_one(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_char(ctx, 'A');
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_char(ctx, 'A');
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -300,7 +300,8 @@ static void test_widgets_outside_window(void)
         ctx, v, 0.0f, 100.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Slider", .value_format = "%.0f"});
 
-    iui_button(ctx, "Button", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     static char buf[32] = "";
     static iui_edit_state cursor = {0};
@@ -343,7 +344,9 @@ static void test_widgets_null_context(void)
     ASSERT_NEAR(iui_slider(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f, 0.001f);
     ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL));
     ASSERT_FALSE(
-        iui_button_styled(NULL, "B", IUI_ALIGN_LEFT, IUI_BUTTON_FILLED));
+        iui_button(NULL, &(iui_button_options) {.label = "B",
+                                                .alignment = IUI_ALIGN_LEFT,
+                                                .style = IUI_BUTTON_FILLED}));
     iui_progress_linear(NULL, 1.f, 2.f, false);
     iui_progress_circular(NULL, 1.f, 2.f, 24.f, false);
     ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL));
@@ -370,11 +373,11 @@ static void drag_range_slider(iui_context *ctx,
                                 : from_frac + (to_frac - from_frac) *
                                                   (float) (frame - 1) / 9.f;
         float y = ctx->layout.y + ctx->layout.height * 0.5f;
-        iui_update_mouse_pos(ctx, ctx->layout.x + ctx->layout.width * frac, y);
+        test_mouse_pos(ctx, ctx->layout.x + ctx->layout.width * frac, y);
         if (frame == 1)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 11)
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
         iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -424,11 +427,11 @@ static void drag_range_slider_from_value(iui_context *ctx,
         float x =
             frame <= 1 ? from : from + (to - from) * (float) (frame - 1) / 9.f;
         float y = ctx->layout.y + ctx->layout.height * 0.5f;
-        iui_update_mouse_pos(ctx, x, y);
+        test_mouse_pos(ctx, x, y);
         if (frame == 1)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 11)
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
         iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -499,12 +502,14 @@ static void test_same_label_buttons_hover_independently(void)
     for (int frame = 0; frame < 3; frame++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
         /* Hover the second button, placed after the first in the frame */
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         hovered_bg = g_last_box_color;
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -531,12 +536,14 @@ static void test_same_label_buttons_in_scope_hover_independently(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
         ASSERT_TRUE(iui_push_id(ctx, "scope", sizeof("scope")));
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         first_bg = g_last_box_color;
         iui_newline(ctx);
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         hovered_bg = g_last_box_color;
         iui_pop_id(ctx);
         iui_end_window(ctx);
@@ -571,9 +578,11 @@ static void test_button_animation_preserves_widget_id(void)
         ASSERT_EQ(iui_label_id(ctx, first) ^ iui_label_id(ctx, second), 1u);
 
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
-        ASSERT_TRUE(iui_button(ctx, labels[i], IUI_ALIGN_LEFT));
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_TRUE(iui_button(
+            ctx, &(iui_button_options) {.label = labels[i],
+                                        .alignment = IUI_ALIGN_LEFT}));
         iui_pop_id(ctx);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -596,8 +605,8 @@ static void test_toggles_null_state(void)
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
         if (frame == 1) {
-            iui_update_mouse_pos(ctx, ctx->layout.x + 4.f, ctx->layout.y + 4.f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, ctx->layout.x + 4.f, ctx->layout.y + 4.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         float y = ctx->layout.y;
         ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL));

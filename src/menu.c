@@ -4,7 +4,7 @@
 
 /* Menu system */
 
-void iui_menu_open(iui_menu_state *menu, float x, float y)
+void ov_menu_open(iui_menu_state *menu, float x, float y)
 {
     if (!menu)
         return;
@@ -18,7 +18,7 @@ void iui_menu_open(iui_menu_state *menu, float x, float y)
     menu->content_width = 0.f;
 }
 
-void iui_menu_close(iui_menu_state *menu)
+void ov_menu_close(iui_menu_state *menu)
 {
     if (!menu)
         return;
@@ -26,16 +26,16 @@ void iui_menu_close(iui_menu_state *menu)
     menu->open = false;
 }
 
-bool iui_menu_begin(iui_context *ctx,
-                    iui_menu_state *menu,
-                    const iui_menu_options *options)
+bool ov_menu_begin(iui_context *ctx,
+                   iui_menu_state *menu,
+                   const iui_menu_options *options)
 {
     if (!ctx || !menu)
         return false;
 
     /* Enable modal blocking for click-outside-to-close: this blocks input to
      * widgets rendered before the menu. A menu closed since the last frame
-     * (e.g. by iui_menu_close()) drops its modal instead.
+     * (e.g. by ov_menu_close()) drops its modal instead.
      */
     if (!iui_overlay_modal_enter(ctx, menu, menu->open))
         return false;
@@ -57,7 +57,7 @@ bool iui_menu_begin(iui_context *ctx,
     menu->content_width = 0.f;
 
     /* The background is drawn before the items are known, so use this menu's
-     * height from the previous frame (iui_menu_open() zeroes it), or estimate
+     * height from the previous frame (ov_menu_open() zeroes it), or estimate
      * ~4 items on the first frame. Keeping it per menu avoids one menu
      * inheriting another menu's height when they are switched.
      */
@@ -116,9 +116,9 @@ static void menu_text(iui_context *ctx,
     iui_pop_clip(ctx);
 }
 
-bool iui_menu_add_item(iui_context *ctx,
-                       iui_menu_state *menu,
-                       const iui_menu_item *item)
+bool ov_menu_item(iui_context *ctx,
+                  iui_menu_state *menu,
+                  const iui_overlay_item_t *item)
 {
     if (!ctx || !menu || !menu->open || !item ||
         !iui_overlay_modal_owns(ctx, menu))
@@ -233,7 +233,7 @@ bool iui_menu_add_item(iui_context *ctx,
     return iui_overlay_clicked(ctx, state);
 }
 
-void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
+void ov_menu_end(iui_context *ctx, iui_menu_state *menu)
 {
     if (!ctx || !menu)
         return;
@@ -248,7 +248,7 @@ void iui_menu_end(iui_context *ctx, iui_menu_state *menu)
          */
         iui_rect_t menu_rect = {menu->x, menu->y, menu->width, menu->height};
         if (iui_overlay_pressed_outside(ctx, menu, menu_rect, (iui_rect_t) {0}))
-            iui_menu_close(menu);
+            ov_menu_close(menu);
     }
 
     /* End modal content, releasing it if the menu closed during this frame */

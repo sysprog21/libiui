@@ -809,7 +809,9 @@ static bool clipped_front_frame(iui_context *ctx, iui_rect_t *button)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Back", 0, 0, 400, 300, 0);
     *button = iui_get_layout_rect(ctx);
-    bool clicked = iui_button(ctx, "Back button", IUI_ALIGN_LEFT);
+    bool clicked =
+        iui_button(ctx, &(iui_button_options) {.label = "Back button",
+                                               .alignment = IUI_ALIGN_LEFT});
     iui_end_window(ctx);
     iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
     iui_begin_window(ctx, "Front", 0, 0, 400, 300, 0);
@@ -832,10 +834,10 @@ static void test_clipped_window_blocks_only_visible_part(void)
     iui_rect_t b;
     clipped_front_frame(ctx, &b);
     clipped_front_frame(ctx, &b);
-    iui_update_mouse_pos(ctx, b.x + 30.f, b.y + b.height * 0.5f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, b.x + 30.f, b.y + b.height * 0.5f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     bool clicked = clipped_front_frame(ctx, &b);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     clicked |= clipped_front_frame(ctx, &b);
     free(buffer);
 

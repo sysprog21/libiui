@@ -38,11 +38,15 @@ static void test_bottom_sheet_open_close(void)
     ASSERT_FALSE(sheet.open);
 
     /* Open the sheet */
-    iui_bottom_sheet_open(&sheet);
+    iui_overlay_open(NULL,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
     ASSERT_TRUE(sheet.open);
 
     /* Close the sheet */
-    iui_bottom_sheet_close(&sheet);
+    iui_overlay_close(NULL,
+                      &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                             .state = &sheet});
     ASSERT_FALSE(sheet.open);
 
     PASS();
@@ -54,7 +58,9 @@ static void test_bottom_sheet_open_default_height(void)
     TEST(bottom_sheet_open_default_height);
 
     iui_bottom_sheet_state sheet = {0};
-    iui_bottom_sheet_open(&sheet);
+    iui_overlay_open(NULL,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
     ASSERT_TRUE(sheet.open);
     ASSERT_TRUE(sheet.height > 0.f);
 
@@ -66,8 +72,12 @@ static void test_bottom_sheet_null_safety(void)
     TEST(bottom_sheet_null_safety);
 
     /* NULL state - should not crash */
-    iui_bottom_sheet_open(NULL);
-    iui_bottom_sheet_close(NULL);
+    iui_overlay_open(NULL,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = NULL});
+    iui_overlay_close(NULL,
+                      &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                             .state = NULL});
 
     PASS();
 }
@@ -89,9 +99,15 @@ static void test_bottom_sheet_render_closed(void)
     iui_bottom_sheet_state sheet = {.height = 300.f, .open = false};
 
     /* Closed sheet should return false and not render content */
-    bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
+    bool result = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 400,
+                                    .screen_h = 600});
     ASSERT_FALSE(result);
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -115,14 +131,21 @@ static void test_bottom_sheet_render_open(void)
     iui_bottom_sheet_state sheet = {
         .height = 300.f, .open = true, .anim_progress = 1.f};
 
-    bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
+    bool result = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 400,
+                                    .screen_h = 600});
 
     if (result) {
         /* Sheet is open and rendering - add some content */
-        iui_button(ctx, "Sheet Button", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "Sheet Button",
+                                               .alignment = IUI_ALIGN_CENTER});
     }
 
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     /* Open sheet should render (draw calls made) */
     ASSERT_TRUE(g_draw_box_calls > 0);
@@ -149,14 +172,20 @@ static void test_bottom_sheet_modal(void)
     iui_bottom_sheet_state sheet = {
         .height = 300.f, .open = true, .modal = true, .anim_progress = 1.f};
 
-    bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
+    bool result = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 400,
+                                    .screen_h = 600});
 
     if (result) {
         iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
                         "Modal Content");
     }
 
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     /* Modal sheet should render scrim + sheet */
     ASSERT_TRUE(g_draw_box_calls >= 2);
@@ -187,11 +216,17 @@ static void test_bottom_sheet_types(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
     /* Render standard */
-    if (iui_bottom_sheet_begin(ctx, &standard, 400, 600)) {
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &standard,
+                                        .screen_w = 400,
+                                        .screen_h = 600})) {
         iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
                         "Standard");
     }
-    iui_bottom_sheet_end(ctx, &standard);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &standard});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -201,10 +236,16 @@ static void test_bottom_sheet_types(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
     /* Render modal */
-    if (iui_bottom_sheet_begin(ctx, &modal, 400, 600)) {
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &modal,
+                                        .screen_w = 400,
+                                        .screen_h = 600})) {
         iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER, "Modal");
     }
-    iui_bottom_sheet_end(ctx, &modal);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &modal});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -229,8 +270,14 @@ static void test_bottom_sheet_animation_progress(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-        iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
-        iui_bottom_sheet_end(ctx, &sheet);
+        iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 400,
+                                        .screen_h = 600});
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
 
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -254,14 +301,22 @@ static void test_bottom_sheet_close_animation(void)
         .height = 300.f, .open = true, .anim_progress = 1.f};
 
     /* Close and animate */
-    iui_bottom_sheet_close(&sheet);
+    iui_overlay_close(ctx,
+                      &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                             .state = &sheet});
 
     for (int frame = 0; frame < 30; frame++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-        iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
-        iui_bottom_sheet_end(ctx, &sheet);
+        iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 400,
+                                        .screen_h = 600});
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
 
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -291,10 +346,16 @@ static void test_bottom_sheet_drag_handle(void)
 
     reset_counters();
 
-    if (iui_bottom_sheet_begin(ctx, &sheet, 400, 600)) {
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 400,
+                                        .screen_h = 600})) {
         /* Drag handle should be rendered */
     }
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     /* Verify draw calls include drag handle */
     ASSERT_TRUE(g_draw_box_calls > 0);
@@ -321,14 +382,20 @@ static void test_bottom_sheet_scrim_click(void)
     };
 
     /* Click on scrim area (above the sheet) */
-    iui_update_mouse_pos(ctx, 200.f, 100.f); /* Top of screen, above sheet */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.f, 100.f); /* Top of screen, above sheet */
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-    iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_begin(ctx,
+                      &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                             .state = &sheet,
+                                             .screen_w = 400,
+                                             .screen_h = 600});
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -354,16 +421,23 @@ static void test_bottom_sheet_content_scroll(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-    if (iui_bottom_sheet_begin(ctx, &sheet, 400, 600)) {
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 400,
+                                        .screen_h = 600})) {
         /* Add content that would need scrolling */
         for (int i = 0; i < 20; i++) {
             char label[32];
             snprintf(label, sizeof(label), "Item %d", i);
-            iui_button(ctx, label, IUI_ALIGN_LEFT);
+            iui_button(ctx, &(iui_button_options) {
+                                .label = label, .alignment = IUI_ALIGN_LEFT});
             iui_newline(ctx);
         }
     }
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -390,8 +464,14 @@ static void test_bottom_sheet_zero_height(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
     /* Zero height sheet should handle gracefully */
-    iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_begin(ctx,
+                      &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                             .state = &sheet,
+                                             .screen_w = 400,
+                                             .screen_h = 600});
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     /* May or may not render, but shouldn't crash */
 
@@ -418,11 +498,17 @@ static void test_bottom_sheet_full_height(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 600, 0);
 
-    bool result = iui_bottom_sheet_begin(ctx, &sheet, 400, 600);
+    bool result = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 400,
+                                    .screen_h = 600});
     if (result)
         iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_CENTER,
                         "Full Height Content");
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -446,18 +532,33 @@ static void test_bottom_sheet_dialog_inside_keeps_layers_balanced(void)
     iui_bottom_sheet_state sheet = {
         .height = 300.f, .open = true, .anim_progress = 1.f};
     iui_dialog_state dialog = {0};
-    iui_dialog_show(&dialog, "Title", "Message", "OK");
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                 .state = &dialog,
+                                                 .title = "Title",
+                                                 .message = "Message",
+                                                 .buttons = "OK"});
 
     for (int frame = 0; frame < IUI_MAX_INPUT_LAYERS + 2; frame++) {
         iui_begin_frame(ctx, 0.016f);
-        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
-            iui_dialog(ctx, &dialog, 800.f, 600.f);
-            iui_bottom_sheet_end(ctx, &sheet);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f})) {
+            iui_overlay_begin(ctx,
+                              &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                     .state = &dialog,
+                                                     .screen_w = 800.f,
+                                                     .screen_h = 600.f});
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
         }
         ASSERT_EQ(ctx->input_layer.layer_depth, 0);
         iui_end_frame(ctx);
     }
-    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_TRUE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     free(buffer);
     PASS();
@@ -479,16 +580,31 @@ static void test_sheet_drag_stops_under_modal(void)
     float ys[] = {310.f, 280.f, 280.f, 200.f, 200.f};
     float height_before = 0.f;
     for (int frame = 0; frame < 5; frame++) {
-        iui_update_mouse_pos(ctx, 400.f, ys[frame]);
+        test_mouse_pos(ctx, 400.f, ys[frame]);
         if (frame == 0)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 2)
-            iui_dialog_show(&dialog, "Title", "Message", "OK");
+            iui_overlay_open(ctx,
+                             &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                    .state = &dialog,
+                                                    .title = "Title",
+                                                    .message = "Message",
+                                                    .buttons = "OK"});
         iui_begin_frame(ctx, 0.016f);
-        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f})) {
             if (dialog.open)
-                iui_dialog(ctx, &dialog, 800.f, 600.f);
-            iui_bottom_sheet_end(ctx, &sheet);
+                iui_overlay_begin(
+                    ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                .state = &dialog,
+                                                .screen_w = 800.f,
+                                                .screen_h = 600.f});
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
         }
         iui_end_frame(ctx);
         if (frame == 1)
@@ -515,12 +631,18 @@ static void test_sheet_drag_from_press_point(void)
 
     iui_bottom_sheet_state sheet = {
         .height = 300.f, .open = true, .anim_progress = 1.f};
-    iui_update_mouse_pos(ctx, 400.f, 310.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_pos(ctx, 400.f, 260.f);
+    test_mouse_pos(ctx, 400.f, 310.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 400.f, 260.f);
     iui_begin_frame(ctx, 0.016f);
-    if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
-        iui_bottom_sheet_end(ctx, &sheet);
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f}))
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
     iui_end_frame(ctx);
     free(buffer);
 
@@ -544,21 +666,29 @@ static void test_sheet_drag_dismiss_keeps_height(void)
     /* Press on the handle at y=310, drag to the bottom, release */
     float ys[] = {310.f, 600.f, 600.f};
     for (int frame = 0; frame < 3; frame++) {
-        iui_update_mouse_pos(ctx, 400.f, ys[frame]);
+        test_mouse_pos(ctx, 400.f, ys[frame]);
         if (frame == 0)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 2)
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
         iui_begin_frame(ctx, 0.f);
-        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
-            iui_bottom_sheet_end(ctx, &sheet);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f}))
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
         iui_end_frame(ctx);
     }
     ASSERT_FALSE(sheet.open);
     ASSERT_NEAR(sheet.height, 300.f, 0.01f);
     ASSERT_NEAR(sheet.height * sheet.anim_progress, sheet.min_height, 0.5f);
 
-    iui_bottom_sheet_open(&sheet);
+    iui_overlay_open(ctx,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
     ASSERT_NEAR(sheet.height, 300.f, 0.01f);
 
     free(buffer);
@@ -581,18 +711,24 @@ static void test_standard_sheet_blocks_widgets_underneath(void)
     iui_rect_t beside = {100, 100, 200, 40};
 
     for (int frame = 0; frame < 2; frame++) {
-        iui_update_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        test_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
         iui_begin_frame(ctx, 0.016f);
         iui_state_t background =
             iui_get_component_state(ctx, frame ? under : beside, false);
         /* Only content outside the sheet is reachable */
         ASSERT_EQ(background, frame ? IUI_STATE_DEFAULT : IUI_STATE_PRESSED);
-        ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+        ASSERT_TRUE(iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f}));
         if (frame)
             ASSERT_EQ(iui_get_component_state(ctx, under, false),
                       IUI_STATE_PRESSED);
-        iui_bottom_sheet_end(ctx, &sheet);
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
         iui_end_frame(ctx);
     }
 
@@ -612,41 +748,62 @@ static void test_standard_sheet_inside_modal_blocks_underneath(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_fullscreen_dialog_state dialog = {0};
-    iui_fullscreen_dialog_open(&dialog, "Edit");
+    iui_overlay_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog,
+                                    .title = "Edit"});
     iui_bottom_sheet_state sheet = {
         .height = 300.f, .open = true, .anim_progress = 1.f};
     iui_rect_t under = {100, 420, 200, 40}; /* inside sheet y 300..600 */
     iui_rect_t beside = {100, 100, 200, 40};
 
     for (int frame = 0; frame < 3; frame++) {
-        iui_update_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        test_mouse_pos(ctx, 150.f, frame ? 430.f : 110.f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
         iui_begin_frame(ctx, 0.016f);
-        ASSERT_TRUE(iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f));
+        ASSERT_TRUE(iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                        .state = &dialog,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f}));
         iui_state_t background =
             iui_get_component_state(ctx, frame ? under : beside, false);
         ASSERT_EQ(background, frame ? IUI_STATE_DEFAULT : IUI_STATE_PRESSED);
-        ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+        ASSERT_TRUE(iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f}));
         if (frame)
             ASSERT_EQ(iui_get_component_state(ctx, under, false),
                       IUI_STATE_PRESSED);
-        iui_bottom_sheet_end(ctx, &sheet);
-        iui_fullscreen_dialog_end(ctx, &dialog);
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
+        iui_overlay_end(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                        .state = &dialog});
         iui_end_frame(ctx);
     }
 
     /* The sheet's region inside the dialog does not leak out of it: with the
      * dialog closed, a widget at the same place outside any modal is free.
      */
-    iui_fullscreen_dialog_close(&dialog);
+    iui_overlay_close(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                    .state = &dialog});
     for (int frame = 0; frame < 2; frame++) {
         iui_begin_frame(ctx, 0.016f);
-        iui_fullscreen_dialog_begin(ctx, &dialog, 800.f, 600.f);
+        iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG,
+                                        .state = &dialog,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f});
         iui_state_t free_state = iui_get_component_state(ctx, under, false);
         iui_end_frame(ctx);
         if (frame)
             ASSERT_EQ(free_state, IUI_STATE_PRESSED);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
     }
 
     free(buffer);
@@ -670,23 +827,33 @@ static void test_closed_modal_sheet_does_not_block_sibling(void)
 
     /* Modal A draws the sheet; sibling B opens after it from outside */
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_begin_modal(ctx, "a"));
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
-    iui_bottom_sheet_end(ctx, &sheet);
-    iui_end_modal(ctx);
-    ASSERT_TRUE(iui_begin_modal(ctx, "b"));
-    iui_end_modal(ctx);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = "a"}));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = "b"}));
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     iui_end_frame(ctx);
 
     /* A closes; B, now alone, takes a press where A's sheet was */
-    iui_update_mouse_pos(ctx, 150.f, 430.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 150.f, 430.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_begin_modal(ctx, "a"));
-    iui_close_modal(ctx);
-    ASSERT_TRUE(iui_begin_modal(ctx, "b"));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = "a"}));
+    iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = "b"}));
     ASSERT_EQ(iui_get_component_state(ctx, under, false), IUI_STATE_PRESSED);
-    iui_end_modal(ctx);
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     iui_end_frame(ctx);
 
     free(buffer);
@@ -711,17 +878,22 @@ static void test_standard_sheet_blocks_textfield_underneath(void)
 
     for (int frame = 0; frame < 3; frame++) {
         if (frame == 2) {
-            iui_update_mouse_pos(ctx, field.x + 20.f,
-                                 field.y + field.height * 0.5f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+            test_mouse_pos(ctx, field.x + 20.f, field.y + field.height * 0.5f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
         }
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "Main", 0, 200, 400, 200, 0);
         field = iui_get_layout_rect(ctx);
         iui_textfield(ctx, text, sizeof(text), &edit, NULL);
         iui_end_window(ctx);
-        if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
-            iui_bottom_sheet_end(ctx, &sheet);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f}))
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                            .state = &sheet});
         iui_end_frame(ctx);
     }
     ASSERT_TRUE(field.y > 100.f); /* under the sheet (y 100..600) */
@@ -746,30 +918,48 @@ static void test_modal_sheet_blocks_and_consumes_scrim_click(void)
     iui_rect_t background = {100, 100, 200, 40};
 
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
-    iui_bottom_sheet_end(ctx, &sheet);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
     iui_end_frame(ctx);
 
     /* Right press on the scrim: ignored */
-    iui_update_mouse_pos(ctx, 150.f, 110.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    test_mouse_pos(ctx, 150.f, 110.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(iui_get_component_state(ctx, background, false),
               IUI_STATE_DEFAULT);
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
-    iui_bottom_sheet_end(ctx, &sheet);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
     iui_end_frame(ctx);
     ASSERT_TRUE(sheet.open);
 
     /* Left press on the scrim: closes the sheet and is consumed */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(iui_get_component_state(ctx, background, false),
               IUI_STATE_DEFAULT);
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
     ASSERT_FALSE(sheet.open);
     ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
     iui_end_frame(ctx);
 
     free(buffer);
@@ -789,12 +979,18 @@ static void test_sheet_in_window_not_clipped_to_it(void)
     iui_bottom_sheet_state sheet = {
         .height = 200.f, .open = true, .anim_progress = 1.f};
     iui_rect_t item = {100.f, 500.f, 50.f, 30.f};
-    iui_update_mouse_pos(ctx, 120.f, 510.f);
+    test_mouse_pos(ctx, 120.f, 510.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f));
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &sheet,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
     iui_state_t state = iui_get_component_state(ctx, item, false);
-    iui_bottom_sheet_end(ctx, &sheet);
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &sheet});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_EQ(state, IUI_STATE_HOVERED);
@@ -816,13 +1012,19 @@ static void test_sheet_in_window_drags_by_handle(void)
     iui_bottom_sheet_state sheet = {
         .height = 200.f, .open = true, .anim_progress = 1.f};
     /* The sheet top is at y=400, below the 300px window */
-    iui_update_mouse_pos(ctx, 100.f, 410.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_pos(ctx, 100.f, 360.f);
+    test_mouse_pos(ctx, 100.f, 410.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, 360.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-    if (iui_bottom_sheet_begin(ctx, &sheet, 800.f, 600.f))
-        iui_bottom_sheet_end(ctx, &sheet);
+    if (iui_overlay_begin(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                        .state = &sheet,
+                                        .screen_w = 800.f,
+                                        .screen_h = 600.f}))
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                               .state = &sheet});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_NEAR(sheet.height, 250.f, 0.01f);

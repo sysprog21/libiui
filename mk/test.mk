@@ -212,8 +212,12 @@ check-dead: $$(TEST_CONFIG_HEADER) $$(MD3_GENERATED) $$(NYANCAT_DATA)
 check-capacity:
 	@python3 scripts/check-capacity.py
 
+# The public function count stays within tests/api-budget.txt
+check-api:
+	@sh scripts/api-count.sh --check
+
 # Combined check target: run all tests
-check: check-unit check-headless check-dead check-capacity
+check: check-unit check-headless check-dead check-capacity check-api
 	@echo ""
 	@echo "=== All tests passed ==="
 

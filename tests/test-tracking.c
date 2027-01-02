@@ -41,14 +41,14 @@ static void test_textfield_stale_state_cleared(void)
     iui_edit_state cursor = {.cursor = 2};
 
     /* Frame 1: Render textfield and focus it */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Verify textfield is focused */
     ASSERT_EQ(ctx->focused_edit, text_buf);
@@ -57,7 +57,8 @@ static void test_textfield_stale_state_cleared(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     /* textfield intentionally not rendered */
-    iui_button(ctx, "Other", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Other",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -79,8 +80,8 @@ static void test_slider_stale_state_cleared(void)
     float value = 50.0f;
 
     /* Frame 1: Render slider and start dragging */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     value = iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
@@ -88,7 +89,7 @@ static void test_slider_stale_state_cleared(void)
     iui_end_frame(ctx);
 
     /* Frame 2: Keep dragging */
-    iui_update_mouse_pos(ctx, 220.0f, 150.0f);
+    test_mouse_pos(ctx, 220.0f, 150.0f);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     (void) iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
@@ -99,14 +100,15 @@ static void test_slider_stale_state_cleared(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     /* slider intentionally not rendered */
-    iui_button(ctx, "Other", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Other",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     /* Active slider state should be cleared */
     ASSERT_EQ(ctx->slider.active_id & IUI_SLIDER_ID_MASK, 0);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     free(buffer);
     PASS();
 }
@@ -228,15 +230,15 @@ static void test_search_bar_focus_persists(void)
     size_t cursor = 0;
 
     /* Frame 1: Click on search bar to focus it */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_search_bar(ctx, search_buf, sizeof(search_buf), &cursor,
                    &(iui_search_bar_options) {.placeholder = "Search..."});
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Verify search bar gained focus */
     ASSERT_EQ(ctx->focused_edit, search_buf);
@@ -278,7 +280,8 @@ static void test_unregistered_field_loses_focus(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
     /* Intentionally do NOT render any textfield */
-    iui_button(ctx, "Button", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -298,18 +301,27 @@ static void test_search_view_registers(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_search_view_state search = {0};
-    iui_search_view_open(&search);
+    iui_overlay_open(ctx,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                            .state = &search});
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
 
     /* Render search view (simulating full screen) */
-    bool open = iui_search_view_begin(ctx, &search, 800, 600, "Search...");
+    bool open = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                    .state = &search,
+                                    .screen_w = 800,
+                                    .screen_h = 600,
+                                    .placeholder = "Search..."});
 
     /* Verify it auto-focused */
     ASSERT_EQ(ctx->focused_edit, search.query);
 
     if (open)
-        iui_search_view_end(ctx, &search);
+        iui_overlay_end(ctx,
+                        &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                               .state = &search});
     iui_end_frame(ctx);
 
     free(buffer);
@@ -336,15 +348,15 @@ static void test_focus_switch_between_fields(void)
      * after title bar (~40dp). Click at y=60 should hit field 1 (height=56dp,
      * so field 1 is ~40-96).
      */
-    iui_update_mouse_pos(ctx, 150.0f, 60.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 150.0f, 60.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 300, 300, 0);
     iui_textfield(ctx, buf1, sizeof(buf1), &c1, NULL);
     iui_textfield(ctx, buf2, sizeof(buf2), &c2, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Verify Field 1 has focus */
     ASSERT_EQ(ctx->focused_edit, buf1);
@@ -352,15 +364,15 @@ static void test_focus_switch_between_fields(void)
     /* Frame 2: Click on field 2 to transfer focus. Field 2 is after field 1;
      * click past ~96dp at y=119.
      */
-    iui_update_mouse_pos(ctx, 150.0f, 119.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 150.0f, 119.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 300, 300, 0);
     iui_textfield(ctx, buf1, sizeof(buf1), &c1, NULL);
     iui_textfield(ctx, buf2, sizeof(buf2), &c2, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Focus should have transferred to buf2 via actual click handling */
     ASSERT_EQ(ctx->focused_edit, buf2);
@@ -381,14 +393,14 @@ static void test_disabled_field_clears_focus(void)
     iui_edit_state cursor = {0};
 
     /* Frame 1: Click to focus the field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, buf, sizeof(buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     ASSERT_EQ(ctx->focused_edit, buf);
 
@@ -420,21 +432,21 @@ static void test_read_only_field_ignores_typing(void)
     iui_edit_state cursor = {0};
 
     /* Frame 1: Click to focus the field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, buf, sizeof(buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     ASSERT_EQ(ctx->focused_edit, buf);
 
     /* Frame 2: Same field, now read_only, receives a character. It keeps focus
      * for selection but neither edits nor consumes the input.
      */
-    iui_update_char(ctx, 'x');
+    test_char(ctx, 'x');
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield_options opts = {.read_only = true};
@@ -463,8 +475,8 @@ static void test_slider_unrendered_clears_active(void)
     float value = 50.0f;
 
     /* Frame 1: Render slider and start interaction */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     value = iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
@@ -472,7 +484,7 @@ static void test_slider_unrendered_clears_active(void)
     iui_end_frame(ctx);
 
     /* Frame 2: Keep mouse down, slider should be active */
-    iui_update_mouse_pos(ctx, 220.0f, 150.0f);
+    test_mouse_pos(ctx, 220.0f, 150.0f);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     (void) iui_slider(ctx, value, 0.0f, 100.0f, 1.0f, NULL);
@@ -483,14 +495,15 @@ static void test_slider_unrendered_clears_active(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     /* slider intentionally not rendered */
-    iui_button(ctx, "Other", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Other",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     /* Active slider should be cleared */
     ASSERT_EQ(ctx->slider.active_id & IUI_SLIDER_ID_MASK, 0);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     free(buffer);
     PASS();
 }
@@ -507,35 +520,36 @@ static void test_rerender_after_skip_frame(void)
     iui_edit_state cursor = {0};
 
     /* Frame 1: Render and focus textfield */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, buf, sizeof(buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     ASSERT_EQ(ctx->focused_edit, buf);
 
     /* Frame 2: Skip rendering textfield - focus should be cleared */
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    iui_button(ctx, "Other", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Other",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     ASSERT_NULL(ctx->focused_edit);
 
     /* Frame 3: Re-render textfield and click to refocus */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, buf, sizeof(buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Should be able to regain focus after being re-rendered */
     ASSERT_EQ(ctx->focused_edit, buf);

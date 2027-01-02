@@ -23,11 +23,11 @@ static bool nav_fab(iui_context *ctx,
 
 /* Navigation Rail */
 
-void iui_nav_rail_begin(iui_context *ctx,
-                        iui_nav_rail_state *state,
-                        float x,
-                        float y,
-                        float height)
+static void rail_begin(iui_context *ctx,
+                       iui_nav_rail_state *state,
+                       float x,
+                       float y,
+                       float height)
 {
     if (!ctx || !state)
         return;
@@ -51,9 +51,9 @@ void iui_nav_rail_begin(iui_context *ctx,
     state->clipped = iui_push_clip(ctx, rail_rect);
 }
 
-bool iui_nav_rail_fab(iui_context *ctx,
-                      iui_nav_rail_state *state,
-                      const char *icon)
+static bool rail_fab(iui_context *ctx,
+                     iui_nav_rail_state *state,
+                     const char *icon)
 {
     if (!ctx || !state || !icon)
         return false;
@@ -66,11 +66,11 @@ bool iui_nav_rail_fab(iui_context *ctx,
     return nav_fab(ctx, fab_rect, fab, icon);
 }
 
-bool iui_nav_rail_item(iui_context *ctx,
-                       iui_nav_rail_state *state,
-                       const char *icon,
-                       const char *label,
-                       int index)
+static bool rail_item(iui_context *ctx,
+                      iui_nav_rail_state *state,
+                      const char *icon,
+                      const char *label,
+                      int index)
 {
     if (!ctx || !state || !icon)
         return false;
@@ -181,7 +181,7 @@ bool iui_nav_rail_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state)
+static void rail_end(iui_context *ctx, iui_nav_rail_state *state)
 {
     if (!ctx || !state)
         return;
@@ -193,12 +193,12 @@ void iui_nav_rail_end(iui_context *ctx, iui_nav_rail_state *state)
 
 /* Navigation Bar */
 
-void iui_nav_bar_begin(iui_context *ctx,
-                       iui_nav_bar_state *state,
-                       float x,
-                       float y,
-                       float width,
-                       int total_items)
+static void bar_begin(iui_context *ctx,
+                      iui_nav_bar_state *state,
+                      float x,
+                      float y,
+                      float width,
+                      int total_items)
 {
     if (!ctx || !state)
         return;
@@ -220,11 +220,11 @@ void iui_nav_bar_begin(iui_context *ctx,
     state->clipped = iui_push_clip(ctx, bar_rect);
 }
 
-bool iui_nav_bar_item(iui_context *ctx,
-                      iui_nav_bar_state *state,
-                      const char *icon,
-                      const char *label,
-                      int index)
+static bool bar_item(iui_context *ctx,
+                     iui_nav_bar_state *state,
+                     const char *icon,
+                     const char *label,
+                     int index)
 {
     if (!ctx || !state || !icon)
         return false;
@@ -297,7 +297,7 @@ bool iui_nav_bar_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_bar_end(iui_context *ctx, iui_nav_bar_state *state)
+static void bar_end(iui_context *ctx, iui_nav_bar_state *state)
 {
     if (!ctx || !state)
         return;
@@ -309,23 +309,23 @@ void iui_nav_bar_end(iui_context *ctx, iui_nav_bar_state *state)
 
 /* Navigation Drawer */
 
-void iui_nav_drawer_open(iui_nav_drawer_state *state)
+void ov_nav_drawer_open(iui_nav_drawer_state *state)
 {
     if (state)
         state->open = true;
 }
 
-void iui_nav_drawer_close(iui_nav_drawer_state *state)
+void ov_nav_drawer_close(iui_nav_drawer_state *state)
 {
     if (state)
         state->open = false;
 }
 
-bool iui_nav_drawer_begin(iui_context *ctx,
-                          iui_nav_drawer_state *state,
-                          float x,
-                          float y,
-                          float height)
+static bool drawer_begin(iui_context *ctx,
+                         iui_nav_drawer_state *state,
+                         float x,
+                         float y,
+                         float height)
 {
     if (!ctx || !state)
         return false;
@@ -394,11 +394,11 @@ bool iui_nav_drawer_begin(iui_context *ctx,
     return true;
 }
 
-bool iui_nav_drawer_item(iui_context *ctx,
-                         iui_nav_drawer_state *state,
-                         const char *icon,
-                         const char *label,
-                         int index)
+static bool drawer_item(iui_context *ctx,
+                        iui_nav_drawer_state *state,
+                        const char *icon,
+                        const char *label,
+                        int index)
 {
     if (!ctx || !state)
         return false;
@@ -453,7 +453,7 @@ bool iui_nav_drawer_item(iui_context *ctx,
     return false;
 }
 
-void iui_nav_drawer_divider(iui_context *ctx, iui_nav_drawer_state *state)
+static void drawer_divider(iui_context *ctx, iui_nav_drawer_state *state)
 {
     if (!ctx || !state)
         return;
@@ -467,7 +467,7 @@ void iui_nav_drawer_divider(iui_context *ctx, iui_nav_drawer_state *state)
     state->content_h += 8.f + 1.f + 8.f;
 }
 
-void iui_nav_drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
+static void drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
 {
     if (!ctx || !state)
         return;
@@ -486,11 +486,11 @@ void iui_nav_drawer_end(iui_context *ctx, iui_nav_drawer_state *state)
  * Reference: https://m3.material.io/components/bottom-app-bar
  */
 
-void iui_bottom_app_bar_begin(iui_context *ctx,
-                              iui_bottom_app_bar_state *state,
-                              float x,
-                              float y,
-                              float width)
+static void bottom_bar_begin(iui_context *ctx,
+                             iui_bottom_app_bar_state *state,
+                             float x,
+                             float y,
+                             float width)
 {
     if (!ctx || !state)
         return;
@@ -511,9 +511,9 @@ void iui_bottom_app_bar_begin(iui_context *ctx,
     state->clipped = iui_push_clip(ctx, bar_rect);
 }
 
-bool iui_bottom_app_bar_action(iui_context *ctx,
-                               iui_bottom_app_bar_state *state,
-                               const char *icon)
+static bool bottom_bar_action(iui_context *ctx,
+                              iui_bottom_app_bar_state *state,
+                              const char *icon)
 {
     if (!ctx || !state || !icon)
         return false;
@@ -537,10 +537,10 @@ bool iui_bottom_app_bar_action(iui_context *ctx,
     return comp_state == IUI_STATE_PRESSED;
 }
 
-bool iui_bottom_app_bar_fab(iui_context *ctx,
-                            const iui_bottom_app_bar_state *state,
-                            const char *icon,
-                            iui_fab_size_t size)
+static bool bottom_bar_fab(iui_context *ctx,
+                           const iui_bottom_app_bar_state *state,
+                           const char *icon,
+                           iui_fab_size_t size)
 {
     if (!ctx || !state || !icon)
         return false;
@@ -554,7 +554,7 @@ bool iui_bottom_app_bar_fab(iui_context *ctx,
     return nav_fab(ctx, fab_rect, fab, icon);
 }
 
-void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
+static void bottom_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
 {
     if (!ctx || !state)
         return;
@@ -566,22 +566,22 @@ void iui_bottom_app_bar_end(iui_context *ctx, iui_bottom_app_bar_state *state)
 
 /* MD3 Side Sheet */
 
-void iui_side_sheet_open(iui_side_sheet_state *state)
+void ov_side_sheet_open(iui_side_sheet_state *state)
 {
     if (state)
         state->open = true;
 }
 
-void iui_side_sheet_close(iui_side_sheet_state *state)
+void ov_side_sheet_close(iui_side_sheet_state *state)
 {
     if (state)
         state->open = false;
 }
 
-bool iui_side_sheet_begin(iui_context *ctx,
-                          iui_side_sheet_state *state,
-                          float screen_width,
-                          float screen_height)
+bool ov_side_sheet_begin(iui_context *ctx,
+                         iui_side_sheet_state *state,
+                         float screen_width,
+                         float screen_height)
 {
     if (!ctx || !state)
         return false;
@@ -674,7 +674,7 @@ bool iui_side_sheet_begin(iui_context *ctx,
      */
     if (scrim &&
         iui_overlay_pressed_outside(ctx, state, sheet_rect, (iui_rect_t) {0}))
-        iui_side_sheet_close(state);
+        ov_side_sheet_close(state);
 
     /* Track component for MD3 validation */
     iui_md3_track(ctx, IUI_MD3_COMP_SIDE_SHEET, sheet_rect, 0.f);
@@ -682,7 +682,7 @@ bool iui_side_sheet_begin(iui_context *ctx,
     return true;
 }
 
-void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
+void ov_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
 {
     if (!ctx || !state)
         return;
@@ -703,4 +703,82 @@ void iui_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state)
     /* Release the modal of a sheet closed and hidden during this frame */
     iui_overlay_modal_end(ctx, state,
                           state->open || state->anim_progress >= 0.01f);
+}
+
+/* Navigation dispatch: one lifecycle for the rail, bar, drawer and bottom app
+ * bar (see iui_nav_kind_t)
+ */
+
+bool iui_nav_begin(iui_context *ctx, const iui_nav_opts_t *nav)
+{
+    if (!ctx || !nav || !nav->state)
+        return false;
+    switch (nav->kind) {
+    case IUI_NAV_RAIL:
+        rail_begin(ctx, nav->state, nav->x, nav->y, nav->size);
+        return true;
+    case IUI_NAV_BAR:
+        bar_begin(ctx, nav->state, nav->x, nav->y, nav->size, nav->total_items);
+        return true;
+    case IUI_NAV_DRAWER:
+        return drawer_begin(ctx, nav->state, nav->x, nav->y, nav->size);
+    case IUI_NAV_BOTTOM_APP_BAR:
+        bottom_bar_begin(ctx, nav->state, nav->x, nav->y, nav->size);
+        return true;
+    }
+    return false;
+}
+
+bool iui_nav_item(iui_context *ctx,
+                  const iui_nav_opts_t *nav,
+                  const iui_nav_item_t *item)
+{
+    if (!ctx || !nav || !nav->state || !item)
+        return false;
+    switch (nav->kind) {
+    case IUI_NAV_RAIL:
+        if (item->type == IUI_NAV_ITEM_FAB)
+            return rail_fab(ctx, nav->state, item->icon);
+        if (item->type == IUI_NAV_ITEM_DESTINATION)
+            return rail_item(ctx, nav->state, item->icon, item->label,
+                             item->index);
+        return false;
+    case IUI_NAV_BAR:
+        return item->type == IUI_NAV_ITEM_DESTINATION &&
+               bar_item(ctx, nav->state, item->icon, item->label, item->index);
+    case IUI_NAV_DRAWER:
+        if (item->type == IUI_NAV_ITEM_DIVIDER) {
+            drawer_divider(ctx, nav->state);
+            return false;
+        }
+        return item->type == IUI_NAV_ITEM_DESTINATION &&
+               drawer_item(ctx, nav->state, item->icon, item->label,
+                           item->index);
+    case IUI_NAV_BOTTOM_APP_BAR:
+        if (item->type == IUI_NAV_ITEM_FAB)
+            return bottom_bar_fab(ctx, nav->state, item->icon, item->fab_size);
+        return item->type == IUI_NAV_ITEM_DESTINATION &&
+               bottom_bar_action(ctx, nav->state, item->icon);
+    }
+    return false;
+}
+
+void iui_nav_end(iui_context *ctx, const iui_nav_opts_t *nav)
+{
+    if (!ctx || !nav || !nav->state)
+        return;
+    switch (nav->kind) {
+    case IUI_NAV_RAIL:
+        rail_end(ctx, nav->state);
+        break;
+    case IUI_NAV_BAR:
+        bar_end(ctx, nav->state);
+        break;
+    case IUI_NAV_DRAWER:
+        drawer_end(ctx, nav->state);
+        break;
+    case IUI_NAV_BOTTOM_APP_BAR:
+        bottom_bar_end(ctx, nav->state);
+        break;
+    }
 }

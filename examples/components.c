@@ -10,13 +10,21 @@ void components_tab_buttons(iui_context *ui)
     /* Buttons Tab */
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "BUTTON STYLES");
     iui_grid_begin(ui, 2, 170, 30, 4);
-    iui_button_styled(ui, "Filled", IUI_ALIGN_CENTER, IUI_BUTTON_FILLED);
+    iui_button(ui, &(iui_button_options) {.label = "Filled",
+                                          .alignment = IUI_ALIGN_CENTER,
+                                          .style = IUI_BUTTON_FILLED});
     iui_grid_next(ui);
-    iui_button_styled(ui, "Tonal", IUI_ALIGN_CENTER, IUI_BUTTON_TONAL);
+    iui_button(ui, &(iui_button_options) {.label = "Tonal",
+                                          .alignment = IUI_ALIGN_CENTER,
+                                          .style = IUI_BUTTON_TONAL});
     iui_grid_next(ui);
-    iui_button_styled(ui, "Elevated", IUI_ALIGN_CENTER, IUI_BUTTON_ELEVATED);
+    iui_button(ui, &(iui_button_options) {.label = "Elevated",
+                                          .alignment = IUI_ALIGN_CENTER,
+                                          .style = IUI_BUTTON_ELEVATED});
     iui_grid_next(ui);
-    iui_button_styled(ui, "Text", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT);
+    iui_button(ui, &(iui_button_options) {.label = "Text",
+                                          .alignment = IUI_ALIGN_CENTER,
+                                          .style = IUI_BUTTON_TEXT});
     iui_grid_end(ui);
 
 #ifdef CONFIG_MODULE_ACTION
@@ -24,25 +32,49 @@ void components_tab_buttons(iui_context *ui)
 
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "ICON BUTTONS");
     iui_grid_begin(ui, 6, 60, 44, 4);
-    iui_icon_button(ui, "settings", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "settings",
+                                      .icon_style = IUI_ICON_BUTTON_STANDARD});
     iui_grid_next(ui);
-    iui_icon_button(ui, "search", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "search",
+                                      .icon_style = IUI_ICON_BUTTON_STANDARD});
     iui_grid_next(ui);
-    iui_icon_button(ui, "menu", IUI_ICON_BUTTON_STANDARD, NULL);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "menu",
+                                      .icon_style = IUI_ICON_BUTTON_STANDARD});
     iui_grid_next(ui);
-    iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_FILLED, NULL);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "favorite",
+                                      .icon_style = IUI_ICON_BUTTON_FILLED});
     iui_grid_next(ui);
-    iui_icon_button(ui, "share", IUI_ICON_BUTTON_TONAL, NULL);
+    iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                          .icon = "share",
+                                          .icon_style = IUI_ICON_BUTTON_TONAL});
     iui_grid_next(ui);
-    iui_icon_button(ui, "add", IUI_ICON_BUTTON_OUTLINED, NULL);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "add",
+                                      .icon_style = IUI_ICON_BUTTON_OUTLINED});
     iui_grid_end(ui);
 
     static bool icon_toggle_1 = false;
     static bool icon_toggle_2 = true;
     iui_grid_begin(ui, 2, 60, 44, 4);
-    iui_icon_button(ui, "favorite", IUI_ICON_BUTTON_STANDARD, &icon_toggle_1);
+    iui_button(ui,
+               &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                      .icon = "favorite",
+                                      .icon_style = IUI_ICON_BUTTON_STANDARD,
+                                      .selected = &icon_toggle_1});
     iui_grid_next(ui);
-    iui_icon_button(ui, "bookmark", IUI_ICON_BUTTON_FILLED, &icon_toggle_2);
+    iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON,
+                                          .icon = "bookmark",
+                                          .icon_style = IUI_ICON_BUTTON_FILLED,
+                                          .selected = &icon_toggle_2});
     iui_grid_end(ui);
 
     iui_divider(ui);
@@ -53,9 +85,17 @@ void components_tab_buttons(iui_context *ui)
     float fab_y = layout.y + 8.f;
     float x = win_rect.x + 12.f;
 
-    iui_fab(ui, x, fab_y, "add", IUI_FAB_STANDARD);
+    iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB,
+                                          .x = x,
+                                          .y = fab_y,
+                                          .icon = "add",
+                                          .fab_size = IUI_FAB_STANDARD});
     x += 64.f;
-    iui_fab_extended(ui, x, fab_y, "compose", "New");
+    iui_button(ui, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB,
+                                          .x = x,
+                                          .y = fab_y,
+                                          .icon = "compose",
+                                          .label = "New"});
 
     if (iui_box_begin(ui,
                       &(iui_box_config_t) {.child_count = 1, .cross = 64.f})) {

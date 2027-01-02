@@ -234,9 +234,9 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims)
 /* Deliver a full left click (press and release) at (x, y) for the next frame */
 void test_simulate_click(iui_context *ctx, float x, float y)
 {
-    iui_update_mouse_pos(ctx, x, y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, x, y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 }
 
 bool test_frame_status_ok(const iui_context *ctx, const char *what)

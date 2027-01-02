@@ -26,7 +26,8 @@ static void test_grid_basic(void)
     ASSERT_NEAR(r.height, 30.0f, 0.001f);
 
     for (int i = 0; i < 9; i++) {
-        iui_button(ctx, "X", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "X",
+                                               .alignment = IUI_ALIGN_CENTER});
         r = iui_grid_next(ctx);
         /* Each advanced cell should also have cell dimensions */
         ASSERT_NEAR(r.width, 50.0f, 0.001f);
@@ -338,19 +339,19 @@ static void test_release_keeps_new_window_drag(void)
     float title_y = ctx->padding + ctx->row_height * 0.5f;
 
     /* Drag A by 20 */
-    iui_update_mouse_pos(ctx, 100.f, title_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, title_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     two_windows_frame(ctx, &a);
-    iui_update_mouse_pos(ctx, 120.f, title_y);
+    test_mouse_pos(ctx, 120.f, title_y);
     two_windows_frame(ctx, &a);
     float a_moved = a.x;
 
     /* Release A and press on B's title in one frame */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 400.f, title_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 400.f, title_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     two_windows_frame(ctx, &a);
-    iui_update_mouse_pos(ctx, 430.f, title_y + 10.f);
+    test_mouse_pos(ctx, 430.f, title_y + 10.f);
     b = two_windows_frame(ctx, &a);
     free(buffer);
 

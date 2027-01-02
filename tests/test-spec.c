@@ -802,10 +802,18 @@ static void test_accessibility_functions(void)
     memset(&g_a11y_log, 0, sizeof(g_a11y_log));
 
     /* Without callbacks every notification is a silent no-op */
-    iui_a11y_notify_focus(ctx, &hint, bounds);
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = &hint,
+                                              .bounds = bounds});
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 50.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.focus_count + g_a11y_log.state_count +
                   g_a11y_log.value_count,
               0);
@@ -820,7 +828,9 @@ static void test_accessibility_functions(void)
     iui_set_a11y_callbacks(ctx, &cbs);
 
     /* Each notification reaches its callback with the original arguments */
-    iui_a11y_notify_focus(ctx, &hint, bounds);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = &hint,
+                                              .bounds = bounds});
     ASSERT_EQ(g_a11y_log.focus_count, 1);
     ASSERT_TRUE(g_a11y_log.widget == &hint);
     ASSERT_NEAR(g_a11y_log.bounds.x, 10.f, 0.001f);
@@ -829,31 +839,51 @@ static void test_accessibility_functions(void)
     ASSERT_NEAR(g_a11y_log.bounds.height, 30.f, 0.001f);
     ASSERT_TRUE(g_a11y_log.user == &user_token);
 
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.old_state, IUI_A11Y_STATE_NONE);
     ASSERT_EQ(g_a11y_log.new_state, IUI_A11Y_STATE_CHECKED);
     ASSERT_TRUE(g_a11y_log.user == &user_token);
 
-    iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 50.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.value_count, 1);
     ASSERT_TRUE(g_a11y_log.widget == &slider_hint);
     ASSERT_NEAR(g_a11y_log.old_value, 50.0f, 0.001f);
     ASSERT_NEAR(g_a11y_log.new_value, 60.0f, 0.001f);
 
     /* Unchanged state or value is not reported */
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_CHECKED,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, &slider_hint, 60.0f, 60.0f);
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_CHECKED,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 60.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.value_count, 1);
 
     /* A NULL widget is rejected before reaching the platform */
-    iui_a11y_notify_focus(ctx, NULL, bounds);
-    iui_a11y_notify_state(ctx, NULL, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, NULL, 0.f, 1.f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = NULL,
+                                              .bounds = bounds});
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = NULL,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = NULL,
+                                              .old_value = 0.f,
+                                              .new_value = 1.f});
     ASSERT_EQ(g_a11y_log.focus_count, 1);
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.value_count, 1);
@@ -1285,7 +1315,9 @@ static void test_md3_runtime_frame(void)
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "MD3", 0, 0, 400, 600, 0);
         for (int i = 0; i < 4; i++)
-            iui_button(ctx, i ? "More" : "First", IUI_ALIGN_CENTER);
+            iui_button(ctx,
+                       &(iui_button_options) {.label = i ? "More" : "First",
+                                              .alignment = IUI_ALIGN_CENTER});
         iui_end_window(ctx);
         iui_end_frame(ctx);
         ASSERT_EQ(iui_md3_get_tracked_count(ctx), 4);

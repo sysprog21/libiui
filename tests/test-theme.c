@@ -64,7 +64,8 @@ static void test_theme_render_consistency(void)
     reset_counters();
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Dark Button", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Dark Button",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 

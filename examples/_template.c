@@ -28,7 +28,8 @@ static void template_draw(const demo_env_t *env)
     demo_window_begin(env, &demo_template);
     iui_text(ui, IUI_ALIGN_LEFT, "Template demo, %.1f s", elapsed);
     iui_newline(ui);
-    if (iui_button(ui, "Click me", IUI_ALIGN_LEFT))
+    if (iui_button(ui, &(iui_button_options) {.label = "Click me",
+                                              .alignment = IUI_ALIGN_LEFT}))
         clicks++;
     iui_text(ui, IUI_ALIGN_LEFT, "Clicks: %d", clicks);
     demo_window_end(env);

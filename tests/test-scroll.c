@@ -60,7 +60,7 @@ static void test_scroll_null_safety(void)
 
     iui_scroll_by(NULL, 10.f, 10.f);
     iui_scroll_to(NULL, 0.f, 0.f);
-    iui_update_scroll(NULL, 10.f, 10.f);
+    test_scroll(NULL, 10.f, 10.f);
 
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
@@ -187,14 +187,14 @@ static void test_scroll_update_input(void)
     iui_scroll_state scroll = {0};
     scroll.content_h = 500.f;
 
-    iui_update_scroll(ctx, 0.f, 30.f);
+    test_scroll(ctx, 0.f, 30.f);
 
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
     iui_rect_t layout = iui_get_layout_rect(ctx);
     float viewport_x = layout.x + 100.f, viewport_y = layout.y + 75.f;
-    iui_update_mouse_pos(ctx, viewport_x, viewport_y);
+    test_mouse_pos(ctx, viewport_x, viewport_y);
 
     iui_scroll_begin(ctx, &scroll, 200.f, 150.f);
 
@@ -320,12 +320,12 @@ static void test_scroll_horizontal(void)
     iui_scroll_state scroll = {0};
 
     /* Simulate horizontal scroll input */
-    iui_update_scroll(ctx, 50.f, 0.f);
+    test_scroll(ctx, 50.f, 0.f);
 
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
 
-    iui_update_mouse_pos(ctx, 110.f, 110.f);
+    test_mouse_pos(ctx, 110.f, 110.f);
 
     iui_scroll_begin(ctx, &scroll, 100.f, 100.f);
     /* Wide content that should enable horizontal scrolling */
@@ -404,8 +404,8 @@ static void test_scroll_drag_ends_without_scrollbar(void)
     iui_scroll_state scroll = {0};
     iui_rect_t view = scroll_rows_frame(ctx, &scroll, 10);
     float thumb_x = view.x + view.width - IUI_SCROLLBAR_W * 0.5f;
-    iui_update_mouse_pos(ctx, thumb_x, view.y + 5.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, thumb_x, view.y + 5.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     scroll_rows_frame(ctx, &scroll, 10);
     ASSERT_TRUE(ctx->scroll_dragging == &scroll);
 
@@ -414,7 +414,7 @@ static void test_scroll_drag_ends_without_scrollbar(void)
     ASSERT_NULL(ctx->scroll_dragging);
 
     /* It grows back while the button is still held and the pointer moves */
-    iui_update_mouse_pos(ctx, thumb_x, view.y + 90.f);
+    test_mouse_pos(ctx, thumb_x, view.y + 90.f);
     scroll_rows_frame(ctx, &scroll, 10);
     ASSERT_NULL(ctx->scroll_dragging);
     ASSERT_NEAR(scroll.scroll_y, 0.f, 0.01f);
@@ -470,11 +470,11 @@ static void test_scroll_short_thumb_press_keeps_offset(void)
         if (frame == 1)
             iui_scroll_to(&scroll, 0.f, 30.f);
         if (frame == 2) {
-            iui_update_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 6.f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 6.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         if (frame == 3)
-            iui_update_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 2.f);
+            test_mouse_pos(ctx, view.x + view.width - 2.f, view.y + 2.f);
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
         view = iui_scroll_begin(ctx, &scroll, 200.f, 12.f);
@@ -529,10 +529,10 @@ static void test_scroll_wheel_at_pointer_not_press(void)
     two_regions_frame(ctx, &sa, &sb, &a, &b);
 
     /* Pressed in A, moved into B, then the wheel */
-    iui_update_mouse_pos(ctx, a.x + 20.f, a.y + 20.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_pos(ctx, b.x + 20.f, b.y + 20.f);
-    iui_update_scroll(ctx, 0.f, -30.f);
+    test_mouse_pos(ctx, a.x + 20.f, a.y + 20.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, b.x + 20.f, b.y + 20.f);
+    test_scroll(ctx, 0.f, -30.f);
     two_regions_frame(ctx, &sa, &sb, &a, &b);
     free(buffer);
 

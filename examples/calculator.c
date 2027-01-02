@@ -134,70 +134,90 @@ static void calculator_draw(const demo_env_t *env)
 
     iui_grid_begin(ui, CALC_COLS, CALC_BTN_W, CALC_BTN_H, CALC_BTN_PAD);
 
-    if (iui_button(ui, "C", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "C",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_clear(calc);
     iui_grid_next(ui);
-    if (iui_button(ui, "+/-", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "+/-",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_negate(calc);
     iui_grid_next(ui);
-    if (iui_button(ui, "AC", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "AC",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_clear_all(calc);
     iui_grid_next(ui);
-    if (iui_button(ui, "/", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "/",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_operation(calc, '/');
     iui_grid_next(ui);
 
-    if (iui_button(ui, "7", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "7",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '7');
     iui_grid_next(ui);
-    if (iui_button(ui, "8", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "8",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '8');
     iui_grid_next(ui);
-    if (iui_button(ui, "9", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "9",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '9');
     iui_grid_next(ui);
-    if (iui_button(ui, "*", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "*",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_operation(calc, '*');
     iui_grid_next(ui);
 
-    if (iui_button(ui, "4", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "4",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '4');
     iui_grid_next(ui);
-    if (iui_button(ui, "5", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "5",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '5');
     iui_grid_next(ui);
-    if (iui_button(ui, "6", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "6",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '6');
     iui_grid_next(ui);
-    if (iui_button(ui, "-", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "-",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_operation(calc, '-');
     iui_grid_next(ui);
 
-    if (iui_button(ui, "1", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "1",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '1');
     iui_grid_next(ui);
-    if (iui_button(ui, "2", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "2",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '2');
     iui_grid_next(ui);
-    if (iui_button(ui, "3", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "3",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '3');
     iui_grid_next(ui);
-    if (iui_button(ui, "+", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "+",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_operation(calc, '+');
     iui_grid_next(ui);
 
-    if (iui_button(ui, "0", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "0",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_digit(calc, '0');
     iui_grid_next(ui);
-    if (iui_button(ui, "00", IUI_ALIGN_CENTER)) {
+    if (iui_button(ui, &(iui_button_options) {.label = "00",
+                                              .alignment = IUI_ALIGN_CENTER})) {
         calc_input_digit(calc, '0');
         calc_input_digit(calc, '0');
     }
     iui_grid_next(ui);
-    if (iui_button(ui, ".", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = ".",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_input_decimal(calc);
     iui_grid_next(ui);
-    if (iui_button(ui, "=", IUI_ALIGN_CENTER))
+    if (iui_button(ui, &(iui_button_options) {.label = "=",
+                                              .alignment = IUI_ALIGN_CENTER}))
         calc_equals(calc);
 
     iui_grid_end(ui);

@@ -73,7 +73,7 @@ static bool fab_draw(iui_context *ctx,
     return state == IUI_STATE_PRESSED;
 }
 
-bool iui_fab(iui_context *ctx,
+bool btn_fab(iui_context *ctx,
              float x,
              float y,
              const char *icon,
@@ -83,7 +83,7 @@ bool iui_fab(iui_context *ctx,
 }
 
 /* Extended FAB with label */
-bool iui_fab_extended(iui_context *ctx,
+bool btn_fab_extended(iui_context *ctx,
                       float x,
                       float y,
                       const char *icon,
@@ -96,10 +96,10 @@ bool iui_fab_extended(iui_context *ctx,
 
 /* Icon buttons */
 
-bool iui_icon_button(iui_context *ctx,
-                     const char *icon,
-                     iui_icon_button_style_t style,
-                     bool *selected)
+bool btn_icon(iui_context *ctx,
+              const char *icon,
+              iui_icon_button_style_t style,
+              bool *selected)
 {
     if (!ctx || !icon)
         return false;

@@ -154,7 +154,7 @@ void frame(float dt)
         });
 
         iui_box_next(ctx);
-        iui_button(ctx, "General", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "General", .alignment = IUI_ALIGN_LEFT});
         iui_box_next(ctx);
         static bool enabled = true;
         iui_checkbox(ctx, "Enable feature", &enabled);
@@ -211,23 +211,23 @@ Applications that need real typography provide `draw_text` and `text_width` back
 
 ```c
 /* Single column */
-iui_button(ctx, "First", IUI_ALIGN_LEFT);
-iui_button(ctx, "Second", IUI_ALIGN_LEFT);
+iui_button(ctx, &(iui_button_options) {.label = "First", .alignment = IUI_ALIGN_LEFT});
+iui_button(ctx, &(iui_button_options) {.label = "Second", .alignment = IUI_ALIGN_LEFT});
 
 /* Box: one grow share, a fixed 100px slot, two grow shares */
 const iui_sizing_t sizes[] = {IUI_GROW(1), IUI_FIXED(100), IUI_GROW(2)};
 iui_box_begin(ctx, &(iui_box_config_t) {
     .direction = IUI_DIR_ROW, .child_count = 3, .sizes = sizes, .gap = 4,
 });
-iui_box_next(ctx); iui_button(ctx, "1/3", IUI_ALIGN_LEFT);
-iui_box_next(ctx); iui_button(ctx, "100px", IUI_ALIGN_LEFT);
-iui_box_next(ctx); iui_button(ctx, "2/3", IUI_ALIGN_LEFT);
+iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "1/3", .alignment = IUI_ALIGN_LEFT});
+iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "100px", .alignment = IUI_ALIGN_LEFT});
+iui_box_next(ctx); iui_button(ctx, &(iui_button_options) {.label = "2/3", .alignment = IUI_ALIGN_LEFT});
 iui_box_end(ctx);
 
 /* Grid: 4 cols, 60x40 cells, 4px gap */
 iui_grid_begin(ctx, 4, 60, 40, 4);
 for (int i = 0; i < 12; i++) {
-    iui_button(ctx, labels[i], IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = labels[i], .alignment = IUI_ALIGN_CENTER});
     iui_grid_next(ctx);
 }
 iui_grid_end(ctx);
@@ -263,10 +263,12 @@ destination alpha; see the comment on `iui_blend_pixel()`.
 ## Input
 
 ```c
-iui_update_mouse_pos(ctx, x, y);
-iui_update_mouse_buttons(ctx, pressed_mask, released_mask);
-iui_update_key(ctx, keycode);
-iui_update_char(ctx, codepoint);
+iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_POS, .x = x, .y = y});
+iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                               .pressed = pressed_mask,
+                               .released = released_mask});
+iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = keycode});
+iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = codepoint});
 ```
 
 ## Testing
@@ -275,6 +277,7 @@ iui_update_char(ctx, codepoint);
 make check                # C unit tests and headless UI tests
 make check-unit           # C unit tests only
 make check-headless       # Headless UI and MD3 compliance tests only
+make check-api            # Public function count within tests/api-budget.txt
 ```
 
 To run the tests under AddressSanitizer and UBSan, enable `CONFIG_SANITIZERS`

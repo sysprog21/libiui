@@ -16,11 +16,12 @@ static void test_mouse_negative_coords(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, -100.0f, -50.0f);
+    test_mouse_pos(ctx, -100.0f, -50.0f);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -35,11 +36,12 @@ static void test_mouse_large_coords(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 100000.0f, 100000.0f);
+    test_mouse_pos(ctx, 100000.0f, 100000.0f);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -59,8 +61,8 @@ static void test_keyboard_edit_navigation(void)
     char text_buf[32] = "Hello";
     iui_edit_state cursor = {.cursor = 2};
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -68,10 +70,10 @@ static void test_keyboard_edit_navigation(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Test Home key */
-    iui_update_key(ctx, IUI_KEY_HOME);
+    test_key(ctx, IUI_KEY_HOME);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -80,7 +82,7 @@ static void test_keyboard_edit_navigation(void)
     ASSERT_EQ(cursor.cursor, 0);
 
     /* Test End key */
-    iui_update_key(ctx, IUI_KEY_END);
+    test_key(ctx, IUI_KEY_END);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -103,21 +105,21 @@ static void test_keyboard_word_navigation(void)
     iui_edit_state cursor = {0};
 
     /* Focus the edit field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* The focusing click placed the caret; start from the beginning */
     cursor = (iui_edit_state) {0};
 
     /* Test Ctrl+Right: move to next word boundary */
-    iui_update_modifiers(ctx, IUI_MOD_CTRL);
-    iui_update_key(ctx, IUI_KEY_RIGHT);
+    test_modifiers(ctx, IUI_MOD_CTRL);
+    test_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -126,7 +128,7 @@ static void test_keyboard_word_navigation(void)
     ASSERT_EQ(cursor.cursor, 6); /* After "hello " */
 
     /* Test Ctrl+Right again: move to next word */
-    iui_update_key(ctx, IUI_KEY_RIGHT);
+    test_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -135,7 +137,7 @@ static void test_keyboard_word_navigation(void)
     ASSERT_EQ(cursor.cursor, 12); /* After "world " */
 
     /* Test Ctrl+Left: move to previous word boundary */
-    iui_update_key(ctx, IUI_KEY_LEFT);
+    test_key(ctx, IUI_KEY_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -144,8 +146,8 @@ static void test_keyboard_word_navigation(void)
     ASSERT_EQ(cursor.cursor, 6); /* Back to start of "world" */
 
     /* Clear modifiers and verify normal navigation */
-    iui_update_modifiers(ctx, IUI_MOD_NONE);
-    iui_update_key(ctx, IUI_KEY_RIGHT);
+    test_modifiers(ctx, IUI_MOD_NONE);
+    test_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -167,8 +169,8 @@ static void test_keyboard_delete_at_end(void)
     char text_buf[32] = "Hello";
     iui_edit_state cursor = {.cursor = 5};
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -176,9 +178,9 @@ static void test_keyboard_delete_at_end(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
-    iui_update_key(ctx, IUI_KEY_DELETE);
+    test_key(ctx, IUI_KEY_DELETE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -201,8 +203,8 @@ static void test_keyboard_backspace_at_start(void)
     char text_buf[32] = "Hello";
     iui_edit_state cursor = {0};
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -210,12 +212,12 @@ static void test_keyboard_backspace_at_start(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* The focusing click placed the caret; move it to the start */
     cursor = (iui_edit_state) {0};
 
-    iui_update_key(ctx, IUI_KEY_BACKSPACE);
+    test_key(ctx, IUI_KEY_BACKSPACE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &cursor, NULL);
@@ -259,8 +261,8 @@ static void test_edit_with_selection_basic(void)
     state.cursor = 5;
 
     /* Focus the edit field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -289,18 +291,18 @@ static void test_shift_arrow_selection(void)
     state.selection_end = 5;
 
     /* Focus the edit field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Test Shift+Right: extend selection right */
-    iui_update_modifiers(ctx, IUI_MOD_SHIFT);
-    iui_update_key(ctx, IUI_KEY_RIGHT);
+    test_modifiers(ctx, IUI_MOD_SHIFT);
+    test_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -315,7 +317,7 @@ static void test_shift_arrow_selection(void)
     state.cursor = 5;
     state.selection_start = 5;
     state.selection_end = 5;
-    iui_update_key(ctx, IUI_KEY_LEFT);
+    test_key(ctx, IUI_KEY_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -325,7 +327,7 @@ static void test_shift_arrow_selection(void)
     ASSERT_TRUE(state.selection_start != state.selection_end ||
                 state.cursor != 5);
 
-    iui_update_modifiers(ctx, IUI_MOD_NONE);
+    test_modifiers(ctx, IUI_MOD_NONE);
 
     free(buffer);
     PASS();
@@ -345,18 +347,18 @@ static void test_shift_home_end_selection(void)
     state.selection_end = 5;
 
     /* Focus the edit field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* Test Shift+End: select to end */
-    iui_update_modifiers(ctx, IUI_MOD_SHIFT);
-    iui_update_key(ctx, IUI_KEY_END);
+    test_modifiers(ctx, IUI_MOD_SHIFT);
+    test_key(ctx, IUI_KEY_END);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -371,7 +373,7 @@ static void test_shift_home_end_selection(void)
     state.cursor = 5;
     state.selection_start = 5;
     state.selection_end = 5;
-    iui_update_key(ctx, IUI_KEY_HOME);
+    test_key(ctx, IUI_KEY_HOME);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -381,7 +383,7 @@ static void test_shift_home_end_selection(void)
     ASSERT_EQ(state.cursor, 0);
     ASSERT_EQ(state.selection_start, 0);
 
-    iui_update_modifiers(ctx, IUI_MOD_NONE);
+    test_modifiers(ctx, IUI_MOD_NONE);
 
     free(buffer);
     PASS();
@@ -455,8 +457,8 @@ static void test_delete_selection(void)
     iui_edit_state state = {0};
 
     /* Focus the edit field first */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -464,7 +466,7 @@ static void test_delete_selection(void)
     iui_end_frame(ctx);
 
     /* Release mouse to end click and clear mouse_held/is_dragging */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -477,7 +479,7 @@ static void test_delete_selection(void)
     state.selection_end = 9;
 
     /* Press backspace to delete selection */
-    iui_update_key(ctx, IUI_KEY_BACKSPACE);
+    test_key(ctx, IUI_KEY_BACKSPACE);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
@@ -506,8 +508,8 @@ static void test_type_replaces_selection(void)
     iui_edit_state state = {0};
 
     /* Focus the edit field first */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -515,7 +517,7 @@ static void test_type_replaces_selection(void)
     iui_end_frame(ctx);
 
     /* Release mouse to end click and clear mouse_held/is_dragging */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -528,7 +530,7 @@ static void test_type_replaces_selection(void)
     state.selection_end = 5;
 
     /* Type 'X' to replace selection */
-    iui_update_char(ctx, 'X');
+    test_char(ctx, 'X');
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     bool modified = iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
@@ -543,7 +545,7 @@ static void test_type_replaces_selection(void)
 
     state.selection_start = 0;
     state.selection_end = 1;
-    iui_update_char(ctx, 0x1F600);
+    test_char(ctx, 0x1F600);
     iui_begin_frame(ctx, 1.f / 60.f);
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
     ASSERT_FALSE(
@@ -557,7 +559,7 @@ static void test_type_replaces_selection(void)
 
     /* DEL is a control character, not text */
     state.selection_start = state.selection_end = state.cursor = 1;
-    iui_update_char(ctx, 127);
+    test_char(ctx, 127);
     iui_begin_frame(ctx, 1.f / 60.f);
     ASSERT_TRUE(iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0));
     ASSERT_FALSE(iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL)
@@ -601,10 +603,9 @@ static void test_textfield_caret_at_press(void)
     for (int frame = 0; frame < 2; frame++) {
         if (frame == 1) {
             /* Press just inside the text start, then move far right */
-            iui_update_mouse_pos(ctx, field.x + 18.f, field.y + 28.f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-            iui_update_mouse_pos(ctx, field.x + field.width - 4.f,
-                                 field.y + 28.f);
+            test_mouse_pos(ctx, field.x + 18.f, field.y + 28.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, field.x + field.width - 4.f, field.y + 28.f);
         }
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 200, 0);
@@ -640,8 +641,8 @@ static void test_textfield_with_selection(void)
     };
 
     /* Focus the edit field */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -903,21 +904,21 @@ static void test_selection_left_arrow(void)
     iui_edit_state state = {0};
 
     /* Focus and set selection */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     state.cursor = 8;
     state.selection_start = 5;
     state.selection_end = 8; /* " Wo" selected */
 
     /* Press Left: should move cursor to selection_start and clear selection */
-    iui_update_key(ctx, IUI_KEY_LEFT);
+    test_key(ctx, IUI_KEY_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -947,21 +948,21 @@ static void test_selection_right_arrow(void)
     iui_edit_state state = {0};
 
     /* Focus and set selection */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     state.cursor = 5;
     state.selection_start = 5;
     state.selection_end = 8; /* " Wo" selected */
 
     /* Press Right: should move cursor to selection_end and clear selection */
-    iui_update_key(ctx, IUI_KEY_RIGHT);
+    test_key(ctx, IUI_KEY_RIGHT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
     iui_textfield(ctx, text_buf, sizeof(text_buf), &state, NULL);
@@ -987,31 +988,37 @@ static void test_button_state_sequence(void)
 
     bool clicked = false;
 
-    iui_update_mouse_pos(ctx, 250.0f, 150.0f);
+    test_mouse_pos(ctx, 250.0f, 150.0f);
 
     /* Idle state */
-    iui_update_mouse_buttons(ctx, 0, 0);
+    test_mouse_buttons(ctx, 0, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    clicked = iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    clicked = iui_button(
+        ctx,
+        &(iui_button_options) {.label = "Test", .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_FALSE(clicked);
 
     /* Pressed state */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    clicked = iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    clicked = iui_button(
+        ctx,
+        &(iui_button_options) {.label = "Test", .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_TRUE(clicked);
 
     /* Released state */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-    clicked = iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    clicked = iui_button(
+        ctx,
+        &(iui_button_options) {.label = "Test", .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_FALSE(clicked);
@@ -1028,19 +1035,20 @@ static void test_input_update_functions(void)
     ASSERT_NOT_NULL(ctx);
 
     /* Test mouse button update with multiple buttons */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT | IUI_MOUSE_RIGHT, 0);
 
     /* Test character update */
-    iui_update_char(ctx, 'A');
+    test_char(ctx, 'A');
 
     /* Test modifier update */
-    iui_update_modifiers(ctx, IUI_MOD_CTRL | IUI_MOD_SHIFT);
+    test_modifiers(ctx, IUI_MOD_CTRL | IUI_MOD_SHIFT);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     /* Use the updated input state */
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1069,11 +1077,12 @@ static void test_dropdown_consumes_field_and_outside_clicks(void)
         iui_begin_frame(ctx, 0.016f);
         iui_begin_window(ctx, "Dropdown", 0, 0, 400, 300, 0);
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 5.f,
-                             frame == 3 ? 280.f : row.y + 5.f);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        test_mouse_pos(ctx, row.x + 5.f, frame == 3 ? 280.f : row.y + 5.f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
         ASSERT_FALSE(iui_dropdown(ctx, &options));
-        ASSERT_EQ(iui_is_modal_active(ctx), frame % 2 == 0);
+        ASSERT_EQ(iui_overlay_is_open(
+                      ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}),
+                  frame % 2 == 0);
         ASSERT_EQ(ctx->mouse_pressed, 0);
         ASSERT_EQ(ctx->mouse_released, 0);
         iui_end_window(ctx);
@@ -1097,23 +1106,24 @@ static void test_modal_blocks_background_textfield(void)
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
     iui_rect_t row = iui_get_layout_rect(ctx);
-    iui_update_mouse_pos(ctx, row.x + 5.f, row.y + 5.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, row.x + 5.f, row.y + 5.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     (void) iui_textfield(ctx, value, sizeof(value), &cursor, NULL);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     iui_begin_frame(ctx, 0.016f);
     iui_begin_window(ctx, "Text", 0, 0, 400, 300, 0);
-    iui_begin_modal(ctx, "modal");
-    iui_end_modal(ctx);
+    iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL, .id = "modal"});
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
 
-    iui_update_char(ctx, 'x');
+    test_char(ctx, 'x');
     ASSERT_FALSE(
         iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
     ASSERT_EQ(value[0], '\0');
 
-    iui_close_modal(ctx);
+    iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
     ASSERT_TRUE(
         iui_textfield(ctx, value, sizeof(value), &cursor, NULL).value_changed);
     ASSERT_EQ(value[0], 'x');
@@ -1195,15 +1205,15 @@ static void test_dropdown_menu_draws_on_open(void)
 
     int selected = 0;
     iui_rect_t field = dropdown_frame(ctx, &selected, NULL);
-    iui_update_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     g_text_log_count = 0;
     dropdown_frame(ctx, &selected, NULL);
     ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
     ASSERT_EQ(selected, 0);
 
     /* Still open after the release */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     g_text_log_count = 0;
     dropdown_frame(ctx, &selected, NULL);
     ASSERT_NOT_NULL(test_find_logged_text(g_dropdown_items[1]));
@@ -1231,16 +1241,18 @@ static void test_dropdown_long_list_scrolls(void)
 
     test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
     dropdown_frame(ctx, &selected, NULL);
-    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_TRUE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     /* Scroll to the end, then click the last visible row */
-    iui_update_mouse_pos(ctx, field.x + 5.f, menu_y + 10.f);
-    iui_update_scroll(ctx, 0.f, -1000.f);
+    test_mouse_pos(ctx, field.x + 5.f, menu_y + 10.f);
+    test_scroll(ctx, 0.f, -1000.f);
     dropdown_frame(ctx, &selected, NULL);
     test_simulate_click(ctx, field.x + 5.f, menu_bottom - 5.f);
     dropdown_frame(ctx, &selected, NULL);
     ASSERT_EQ(selected, 9);
-    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     /* Reopened with "9" selected, the menu starts scrolled to it; a click just
      * below the menu is outside and selects nothing.
@@ -1250,7 +1262,8 @@ static void test_dropdown_long_list_scrolls(void)
     test_simulate_click(ctx, field.x + 5.f, menu_bottom + 5.f);
     dropdown_frame(ctx, &selected, NULL);
     ASSERT_EQ(selected, 9);
-    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     free(buffer);
     PASS();
@@ -1274,14 +1287,16 @@ static void test_two_dropdowns_are_independent(void)
     test_simulate_click(ctx, field.x + 5.f, second_y + 5.f);
     dropdown_frame(ctx, &first, &second);
     dropdown_frame(ctx, &first, &second);
-    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_TRUE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
     test_simulate_click(
         ctx, field.x + 5.f,
         second_y + IUI_DROPDOWN_HEIGHT + 1.5f * IUI_DROPDOWN_ITEM_HEIGHT);
     dropdown_frame(ctx, &first, &second);
     ASSERT_EQ(second, 1);
     ASSERT_EQ(first, 0);
-    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     free(buffer);
     PASS();
@@ -1327,11 +1342,13 @@ static void test_dropdown_hidden_field_closes(void)
     iui_rect_t field = dropdown_half_clipped_frame(ctx, &selected);
     test_simulate_click(ctx, field.x + 5.f, field.y + 5.f);
     dropdown_half_clipped_frame(ctx, &selected);
-    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_TRUE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     test_simulate_click(ctx, field.x + field.width * 0.75f, field.y + 5.f);
     dropdown_half_clipped_frame(ctx, &selected);
-    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
     ASSERT_EQ(selected, 0);
 
     free(buffer);
@@ -1348,38 +1365,38 @@ static void test_consumed_click_lost_release(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_consume_left_click(ctx);
     iui_end_frame(ctx);
 
     /* The release was lost; a new click arrives */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
     iui_end_frame(ctx);
 
     /* A release batched with a new press belongs to the new click */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_consume_left_click(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
     ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
     iui_end_frame(ctx);
 
     /* The release of the consumed click itself is still hidden */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_consume_left_click(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_released, 0);
     iui_end_frame(ctx);
@@ -1399,14 +1416,14 @@ static void test_release_then_press_in_one_frame(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 10.f, 10.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 10.f, 10.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 200.f, 50.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 200.f, 50.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_released, IUI_MOUSE_LEFT);
     ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
@@ -1416,11 +1433,11 @@ static void test_release_then_press_in_one_frame(void)
     iui_end_frame(ctx);
 
     /* A click in one call releases the press it reports */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     iui_end_frame(ctx);
-    iui_update_mouse_pos(ctx, 30.f, 40.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 30.f, 40.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_held, 0);
     ASSERT_NEAR(ctx->left_release_press_pos.x, 30.f, 0.01f);
@@ -1440,15 +1457,15 @@ static void test_release_press_release_consumed(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 10.f, 10.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 10.f, 10.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 200.f, 50.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 200.f, 50.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(ctx->mouse_pressed, IUI_MOUSE_LEFT);
     ASSERT_EQ(ctx->mouse_held, 0);
@@ -1561,8 +1578,8 @@ static void test_port_batched_release_then_press(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 10.f, 10.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 10.f, 10.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     iui_consume_left_click(ctx);
     iui_end_frame(ctx);
@@ -1671,9 +1688,9 @@ static void test_password_click_maps_to_mask(void)
         if (frame == 1) {
             /* Two asterisks into the text: after the second code point */
             float text_x = ctx->layout.x + ctx->padding;
-            iui_update_mouse_pos(ctx, text_x + 2.f * 8.f,
-                                 ctx->layout.y + IUI_TEXTFIELD_HEIGHT * 0.5f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, text_x + 2.f * 8.f,
+                           ctx->layout.y + IUI_TEXTFIELD_HEIGHT * 0.5f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         iui_textfield(ctx, pw, sizeof(pw), &state, &opts);
         iui_end_window(ctx);
@@ -1728,17 +1745,17 @@ static iui_search_bar_result click_search_trailing(iui_context *ctx,
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
         if (frame == 1) {
             iui_rect_t bar = iui_get_layout_rect(ctx);
-            iui_update_mouse_pos(ctx,
-                                 bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
-                                     IUI_SEARCH_BAR_ICON_SIZE * 0.5f,
-                                 bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx,
+                           bar.x + bar.width - IUI_SEARCH_BAR_PADDING_H -
+                               IUI_SEARCH_BAR_ICON_SIZE * 0.5f,
+                           bar.y + IUI_SEARCH_BAR_HEIGHT * 0.5f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         r = iui_search_bar(ctx, buf, size, cursor, &opts);
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     return r;
 }
 
@@ -1778,21 +1795,34 @@ static void test_search_view_suggestion_full_width(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_search_view_state search = {0};
-    iui_search_view_open(&search);
+    iui_overlay_open(ctx,
+                     &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                            .state = &search});
     bool clicked = false;
     for (int frame = 0; frame < 3; frame++) {
         if (frame == 2) {
             /* Near the right edge of the 800px view, on the suggestion row */
-            iui_update_mouse_pos(ctx, 760.f,
-                                 IUI_SEARCH_VIEW_HEADER_HEIGHT +
-                                     IUI_SEARCH_VIEW_SUGGESTION_HEIGHT * 0.5f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, 760.f,
+                           IUI_SEARCH_VIEW_HEADER_HEIGHT +
+                               IUI_SEARCH_VIEW_SUGGESTION_HEIGHT * 0.5f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "Narrow", 0, 0, 200, 300, 0);
-        if (iui_search_view_begin(ctx, &search, 800.f, 600.f, "Search")) {
-            clicked = iui_search_view_suggestion(ctx, &search, NULL, "One");
-            iui_search_view_end(ctx, &search);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                            .state = &search,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f,
+                                            .placeholder = "Search"})) {
+            clicked = iui_overlay_item(
+                ctx,
+                &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                       .state = &search},
+                &(iui_overlay_item_t) {.leading_icon = NULL, .text = "One"});
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                            .state = &search});
         }
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -1842,8 +1872,8 @@ static void test_textfield_advances_full_height(void)
     two_fields_frame(ctx, a, &sa, b, &sb, &y0, &advance);
     ASSERT_TRUE(advance >= IUI_TEXTFIELD_HEIGHT);
 
-    iui_update_mouse_pos(ctx, 100.f, y0 + IUI_TEXTFIELD_HEIGHT - 8.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, y0 + IUI_TEXTFIELD_HEIGHT - 8.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     two_fields_frame(ctx, a, &sa, b, &sb, NULL, NULL);
     ASSERT_TRUE(ctx->focused_edit == a);
 
@@ -2029,8 +2059,8 @@ static void test_textfield_trailing_hover_blocked(void)
 
     iui_rect_t trailing =
         trailing_icon_frame(ctx, text, sizeof(text), &state, false);
-    iui_update_mouse_pos(ctx, trailing.x + trailing.width * 0.5f,
-                         trailing.y + trailing.height * 0.5f);
+    test_mouse_pos(ctx, trailing.x + trailing.width * 0.5f,
+                   trailing.y + trailing.height * 0.5f);
     g_box_log_count = 0;
     trailing_icon_frame(ctx, text, sizeof(text), &state, true);
     ASSERT_TRUE(box_logged_at(trailing));
@@ -2057,9 +2087,9 @@ static void test_search_bar_focus_at_press_point(void)
     size_t cursor = 3;
     ctx->focused_edit = text;
 
-    iui_update_mouse_pos(ctx, 100.f, 250.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_pos(ctx, 100.f, 60.f);
+    test_mouse_pos(ctx, 100.f, 250.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, 60.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
     iui_rect_t bar = iui_get_layout_rect(ctx);

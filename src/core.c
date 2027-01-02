@@ -826,39 +826,27 @@ void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority)
     ctx->a11y_callbacks.announce(text, priority, ctx->a11y_callbacks.user);
 }
 
-void iui_a11y_notify_state(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           uint32_t old_state,
-                           uint32_t new_state)
+void iui_a11y_notify(iui_context *ctx, const iui_a11y_event_t *event)
 {
-    if (!ctx || !ctx->a11y_callbacks.on_state || !widget)
+    if (!ctx || !event || !event->widget)
         return;
-    if (old_state == new_state)
-        return;
-    ctx->a11y_callbacks.on_state(widget, old_state, new_state,
-                                 ctx->a11y_callbacks.user);
-}
-
-void iui_a11y_notify_value(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           float old_value,
-                           float new_value)
-{
-    if (!ctx || !ctx->a11y_callbacks.on_value || !widget)
-        return;
-    if (old_value == new_value)
-        return;
-    ctx->a11y_callbacks.on_value(widget, old_value, new_value,
-                                 ctx->a11y_callbacks.user);
-}
-
-void iui_a11y_notify_focus(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           iui_rect_t bounds)
-{
-    if (!ctx || !ctx->a11y_callbacks.on_focus || !widget)
-        return;
-    ctx->a11y_callbacks.on_focus(widget, bounds, ctx->a11y_callbacks.user);
+    const iui_a11y_callbacks *cb = &ctx->a11y_callbacks;
+    switch (event->type) {
+    case IUI_A11Y_EVENT_FOCUS:
+        if (cb->on_focus)
+            cb->on_focus(event->widget, event->bounds, cb->user);
+        break;
+    case IUI_A11Y_EVENT_STATE:
+        if (cb->on_state && event->old_state != event->new_state)
+            cb->on_state(event->widget, event->old_state, event->new_state,
+                         cb->user);
+        break;
+    case IUI_A11Y_EVENT_VALUE:
+        if (cb->on_value && event->old_value != event->new_value)
+            cb->on_value(event->widget, event->old_value, event->new_value,
+                         cb->user);
+        break;
+    }
 }
 
 static const char *a11y_role_name(iui_a11y_role_t role)
@@ -1137,5 +1125,31 @@ void iui_field_tracking_frame_end(iui_context *ctx)
         ctx->slider.active_id = 0;
         ctx->slider.drag_offset = 0.f;
         ctx->slider.anim_t = 0.f;
+    }
+}
+
+bool iui_button(iui_context *ctx, const iui_button_options *options)
+{
+    if (!ctx || !options)
+        return false;
+    switch (options->kind) {
+#ifdef CONFIG_MODULE_BASIC
+    case IUI_BUTTON_KIND_TEXT:
+        return btn_text(ctx, options->label, options->alignment,
+                        options->style);
+#endif
+#ifdef CONFIG_MODULE_ACTION
+    case IUI_BUTTON_KIND_ICON:
+        return btn_icon(ctx, options->icon, options->icon_style,
+                        options->selected);
+    case IUI_BUTTON_KIND_FAB:
+        return btn_fab(ctx, options->x, options->y, options->icon,
+                       options->fab_size);
+    case IUI_BUTTON_KIND_EXTENDED_FAB:
+        return btn_fab_extended(ctx, options->x, options->y, options->icon,
+                                options->label);
+#endif
+    default:
+        return false;
     }
 }

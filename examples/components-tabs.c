@@ -151,13 +151,15 @@ void components_tab_extras(iui_context *ui)
     /* Tooltip demo */
     iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "TOOLTIPS");
     iui_grid_begin(ui, 2, 170, 36, 8);
-    if (iui_button_styled(ui, "Hover for tip", IUI_ALIGN_CENTER,
-                          IUI_BUTTON_FILLED))
+    if (iui_button(ui, &(iui_button_options) {.label = "Hover for tip",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_FILLED}))
         (void) 0;
     iui_tooltip(ui, "This is a plain tooltip");
     iui_grid_next(ui);
-    if (iui_button_styled(ui, "Rich tooltip", IUI_ALIGN_CENTER,
-                          IUI_BUTTON_TONAL))
+    if (iui_button(ui, &(iui_button_options) {.label = "Rich tooltip",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_TONAL}))
         (void) 0;
     if (iui_tooltip_rich(ui, "Rich Tooltip", "Detailed explanation here",
                          "Learn more"))
@@ -174,8 +176,10 @@ void components_tab_extras(iui_context *ui)
         iui_rect_t notif_slot = iui_box_next(ui);
         float notif_cx = notif_slot.x + notif_slot.width * 0.5f;
         float notif_cy = notif_slot.y + notif_slot.height * 0.5f;
-        if (iui_icon_button(ui, "notifications", IUI_ICON_BUTTON_STANDARD,
-                            NULL))
+        if (iui_button(ui, &(iui_button_options) {
+                               .kind = IUI_BUTTON_KIND_ICON,
+                               .icon = "notifications",
+                               .icon_style = IUI_ICON_BUTTON_STANDARD}))
             (void) 0;
         iui_badge_dot(ui, notif_cx + 12.f, notif_cy - 12.f);
 
@@ -183,7 +187,10 @@ void components_tab_extras(iui_context *ui)
         iui_rect_t mail_slot = iui_box_next(ui);
         float mail_cx = mail_slot.x + mail_slot.width * 0.5f;
         float mail_cy = mail_slot.y + mail_slot.height * 0.5f;
-        if (iui_icon_button(ui, "mail", IUI_ICON_BUTTON_STANDARD, NULL))
+        if (iui_button(ui, &(iui_button_options) {
+                               .kind = IUI_BUTTON_KIND_ICON,
+                               .icon = "mail",
+                               .icon_style = IUI_ICON_BUTTON_STANDARD}))
             (void) 0;
         iui_badge_number(ui, mail_cx + 12.f, mail_cy - 12.f, 7, 99);
 
@@ -191,7 +198,10 @@ void components_tab_extras(iui_context *ui)
         iui_rect_t chat_slot = iui_box_next(ui);
         float chat_cx = chat_slot.x + chat_slot.width * 0.5f;
         float chat_cy = chat_slot.y + chat_slot.height * 0.5f;
-        if (iui_icon_button(ui, "chat", IUI_ICON_BUTTON_STANDARD, NULL))
+        if (iui_button(ui, &(iui_button_options) {
+                               .kind = IUI_BUTTON_KIND_ICON,
+                               .icon = "chat",
+                               .icon_style = IUI_ICON_BUTTON_STANDARD}))
             (void) 0;
         iui_badge_number(ui, chat_cx + 12.f, chat_cy - 12.f, 150, 99);
 
@@ -199,7 +209,10 @@ void components_tab_extras(iui_context *ui)
         iui_rect_t inbox_slot = iui_box_next(ui);
         float inbox_cx = inbox_slot.x + inbox_slot.width * 0.5f;
         float inbox_cy = inbox_slot.y + inbox_slot.height * 0.5f;
-        if (iui_icon_button(ui, "inbox", IUI_ICON_BUTTON_STANDARD, NULL))
+        if (iui_button(ui, &(iui_button_options) {
+                               .kind = IUI_BUTTON_KIND_ICON,
+                               .icon = "inbox",
+                               .icon_style = IUI_ICON_BUTTON_STANDARD}))
             (void) 0;
         iui_badge_number(ui, inbox_cx + 12.f, inbox_cy - 12.f, 0, 99);
 
@@ -224,8 +237,9 @@ void components_tab_extras(iui_context *ui)
             show_banner = false;
         }
     } else {
-        if (iui_button_styled(ui, "Show Banner", IUI_ALIGN_LEFT,
-                              IUI_BUTTON_TEXT))
+        if (iui_button(ui, &(iui_button_options) {.label = "Show Banner",
+                                                  .alignment = IUI_ALIGN_LEFT,
+                                                  .style = IUI_BUTTON_TEXT}))
             show_banner = true;
         iui_newline(ui); /* Advance layout to match banner height */
     }

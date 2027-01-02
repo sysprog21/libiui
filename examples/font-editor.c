@@ -136,13 +136,15 @@ static void font_editor_draw(const demo_env_t *env)
 
     /* Row 1: Prev/Next + character info */
     iui_grid_begin(ui, 3, 50.f, 24, 4.f);
-    if (iui_button(ui, "Prev", IUI_ALIGN_CENTER)) {
+    if (iui_button(ui, &(iui_button_options) {.label = "Prev",
+                                              .alignment = IUI_ALIGN_CENTER})) {
         st.selected_char--;
         if (st.selected_char < 0x20)
             st.selected_char = 0x7E;
     }
     iui_grid_next(ui);
-    if (iui_button(ui, "Next", IUI_ALIGN_CENTER)) {
+    if (iui_button(ui, &(iui_button_options) {.label = "Next",
+                                              .alignment = IUI_ALIGN_CENTER})) {
         st.selected_char++;
         if (st.selected_char > 0x7E)
             st.selected_char = 0x20;

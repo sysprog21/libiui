@@ -36,7 +36,8 @@ static void test_focus_set_and_check(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     /* Create a button to focus */
-    iui_button(ctx, "TestButton", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "TestButton",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     /* Set focus programmatically */
     iui_set_focus(ctx, "TestButton");
@@ -62,7 +63,8 @@ static void test_focus_clear(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "TestButton", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "TestButton",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_set_focus(ctx, "TestButton");
     ASSERT_TRUE(iui_get_focused_id(ctx) != 0);
 
@@ -90,7 +92,8 @@ static void test_focus_next_single_widget(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "OnlyButton", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "OnlyButton",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     /* Focus next when no focus - should focus first widget */
     iui_focus_next(ctx);
@@ -115,7 +118,8 @@ static void test_focus_prev_single_widget(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "OnlyButton", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "OnlyButton",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     /* Focus prev when no focus - should focus last widget */
     iui_focus_prev(ctx);
@@ -140,11 +144,14 @@ static void test_focus_navigation_multiple_widgets(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "Button1", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button1",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_newline(ctx);
-    iui_button(ctx, "Button2", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button2",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_newline(ctx);
-    iui_button(ctx, "Button3", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button3",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_focus_next(ctx); /* Should focus Button1 */
 
@@ -159,11 +166,14 @@ static void test_focus_navigation_multiple_widgets(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "Button1", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button1",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_newline(ctx);
-    iui_button(ctx, "Button2", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button2",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_newline(ctx);
-    iui_button(ctx, "Button3", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button3",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     iui_focus_next(ctx); /* Should focus Button2 */
 
@@ -189,9 +199,11 @@ static void test_focus_wrap_around(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-        iui_button(ctx, "Button1", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "Button1",
+                                               .alignment = IUI_ALIGN_CENTER});
         iui_newline(ctx);
-        iui_button(ctx, "Button2", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "Button2",
+                                               .alignment = IUI_ALIGN_CENTER});
 
         iui_focus_next(ctx);
 
@@ -218,7 +230,8 @@ static void test_focus_cleared_on_mouse_click(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_button(ctx, "Button1", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button1",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_set_focus(ctx, "Button1");
 
     iui_end_window(ctx);
@@ -227,12 +240,13 @@ static void test_focus_cleared_on_mouse_click(void)
     ASSERT_TRUE(iui_get_focused_id(ctx) != 0);
 
     /* Simulate mouse click - focus should be cleared */
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Button1", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button1",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -352,7 +366,8 @@ static void focus_frame(iui_context *ctx, bool *clicked)
 {
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-    bool c = iui_button(ctx, "OK", IUI_ALIGN_LEFT);
+    bool c = iui_button(ctx, &(iui_button_options) {
+                                 .label = "OK", .alignment = IUI_ALIGN_LEFT});
     if (clicked)
         *clicked = c;
     iui_end_window(ctx);
@@ -372,14 +387,14 @@ static void test_focus_by_name_outside_scope(void)
     ASSERT_TRUE(iui_has_focus(ctx, "OK"));
 
     bool clicked = false;
-    iui_update_key(ctx, IUI_KEY_ENTER);
+    test_key(ctx, IUI_KEY_ENTER);
     focus_frame(ctx, &clicked);
     ASSERT_TRUE(clicked);
 
     /* Named after it was drawn */
     iui_clear_focus(ctx);
     iui_set_focus(ctx, "OK");
-    iui_update_key(ctx, IUI_KEY_ENTER);
+    test_key(ctx, IUI_KEY_ENTER);
     focus_frame(ctx, &clicked);
     ASSERT_TRUE(clicked);
 
@@ -412,11 +427,14 @@ static void test_focus_prev_through_duplicate_labels(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
         ASSERT_TRUE(iui_push_id(ctx, "row", sizeof("row")));
-        iui_button(ctx, "Other", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Other",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_pop_id(ctx);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -439,11 +457,13 @@ static void delete_windows_frame(iui_context *ctx, bool hide_b)
 {
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "A", 0, 0, 300, 300, 0);
-    iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+    iui_button(ctx, &(iui_button_options) {.label = "Delete",
+                                           .alignment = IUI_ALIGN_LEFT});
     iui_end_window(ctx);
     if (!hide_b) {
         iui_begin_window(ctx, "B", 400, 0, 300, 300, 0);
-        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Delete",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_end_window(ctx);
     }
     iui_end_frame(ctx);
@@ -481,9 +501,11 @@ static void test_focus_recovery_stays_in_window(void)
         iui_begin_window(ctx, "C", 0, 0, 300, 300, 0);
         if (frame == 2)
             iui_newline(ctx);
-        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Delete",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
-        iui_button(ctx, "Delete", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Delete",
+                                               .alignment = IUI_ALIGN_LEFT});
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }

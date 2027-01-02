@@ -44,3 +44,123 @@ members it does not set must be zeroed (`= {0}` or designated initializers)
 so the new hook is NULL, which never reports. A port that buffers path points
 sets it to report dropped points as `IUI_DETAIL_PATH_POINTS`; with
 `ports/port-sw.h`, wrap `iui_path_take_overflow()`.
+
+## One function per family
+
+Functions that differed only in the widget they drew now share one lifecycle
+and take a small options structure, so the public API is about two thirds the
+size. Each old function is deleted: there is no compatibility header and no
+`_ex` variant. `scripts/api-count.sh --check` holds the function count in
+`include/iui.h` to the budget in `tests/api-budget.txt`.
+
+`scripts/migrate-api.py FILE...` rewrites calls to the old names into the new
+forms in place (review its diff: a call it cannot parse is left alone).
+
+### Input
+
+One function delivers every event; set `type` and the members it names. Events
+apply in call order, as before.
+
+| Old | New | Note |
+|---|---|---|
+| `iui_update_mouse_pos(ctx, x, y)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_POS, .x = x, .y = y})` | |
+| `iui_update_mouse_buttons(ctx, p, r)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS, .pressed = p, .released = r})` | |
+| `iui_update_key(ctx, key)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = key})` | |
+| `iui_update_char(ctx, cp)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = cp})` | |
+| `iui_update_modifiers(ctx, m)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MODIFIERS, .modifiers = m})` | |
+| `iui_update_scroll(ctx, dx, dy)` | `iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = dx, .y = dy})` | |
+
+### Overlays
+
+Every overlay is driven by `iui_overlay_open`, `_begin`, `_item`, `_end` and
+`_close` with an `iui_overlay_opts_t` that names the kind and the state
+structure (the state types are unchanged). `iui_overlay_begin()` returns an
+`int`: 1 or 0 for a kind with content, the clicked button index or -1 for a
+dialog, and 1 on the action or confirmation for a snackbar and the pickers
+(see the comment above `iui_overlay_opts_t`). `iui_menu_item` is now
+`iui_overlay_item_t`.
+
+| Old | New | Note |
+|---|---|---|
+| `iui_begin_modal(ctx, id)` | `iui_overlay_begin(ctx, &o)` | `o.kind = IUI_OVERLAY_MODAL`, `o.id = id` |
+| `iui_end_modal(ctx)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_close_modal(ctx)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_is_modal_active(ctx)` | `iui_overlay_is_open(ctx, &o)` | MODAL with a NULL `state` |
+| `iui_modal_should_close(ctx)` | `iui_overlay_dismissed(ctx)` | |
+| `iui_menu_open(&m, x, y)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_MENU`, `o.x`, `o.y` |
+| `iui_menu_close(&m)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_menu_begin(ctx, &m, opts)` | `iui_overlay_begin(ctx, &o)` | `o.menu = opts` |
+| `iui_menu_add_item(ctx, &m, &item)` | `iui_overlay_item(ctx, &o, &item)` | |
+| `iui_menu_end(ctx, &m)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_dialog_show(&d, title, msg, buttons)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_DIALOG`, `o.title`, `o.message`, `o.buttons` |
+| `iui_dialog_close(&d)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_dialog(ctx, &d, w, h)` | `iui_overlay_begin(ctx, &o)` | `o.screen_w`, `o.screen_h`; needs no end |
+| `iui_snackbar_show(&s, msg, secs, action)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_SNACKBAR`, `o.message`, `o.duration`, `o.buttons` is the action label |
+| `iui_snackbar_close(&s)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_snackbar(ctx, &s, w, h)` | `iui_overlay_begin(ctx, &o)` | 1 when the action was clicked |
+| `iui_bottom_sheet_open/close(&s)` | `iui_overlay_open/close(ctx, &o)` | `IUI_OVERLAY_BOTTOM_SHEET` |
+| `iui_bottom_sheet_begin(ctx, &s, w, h)` | `iui_overlay_begin(ctx, &o)` | |
+| `iui_bottom_sheet_end(ctx, &s)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_side_sheet_open/close(&s)` | `iui_overlay_open/close(ctx, &o)` | `IUI_OVERLAY_SIDE_SHEET` |
+| `iui_side_sheet_begin(ctx, &s, w, h)` | `iui_overlay_begin(ctx, &o)` | |
+| `iui_side_sheet_end(ctx, &s)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_nav_drawer_open/close(&s)` | `iui_overlay_open/close(ctx, &o)` | `IUI_OVERLAY_NAV_DRAWER` |
+| `iui_fullscreen_dialog_open(&d, title)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_FULLSCREEN_DIALOG`, `o.title` |
+| `iui_fullscreen_dialog_close(&d)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_fullscreen_dialog_begin(ctx, &d, w, h)` | `iui_overlay_begin(ctx, &o)` | |
+| `iui_fullscreen_dialog_action(ctx, &d, label)` | `iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = label})` | |
+| `iui_fullscreen_dialog_end(ctx, &d)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_search_view_open/close(&s)` | `iui_overlay_open/close(ctx, &o)` | `IUI_OVERLAY_SEARCH_VIEW` |
+| `iui_search_view_begin(ctx, &s, w, h, ph)` | `iui_overlay_begin(ctx, &o)` | `o.placeholder = ph` |
+| `iui_search_view_suggestion(ctx, &s, icon, text)` | `iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.leading_icon = icon, .text = text})` | |
+| `iui_search_view_end(ctx, &s)` | `iui_overlay_end(ctx, &o)` | |
+| `iui_date_picker_show(&p, y, m, d)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_DATE_PICKER`, `o.year`, `o.month`, `o.day` |
+| `iui_date_picker_close(&p)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_date_picker(ctx, &p, w, h)` | `iui_overlay_begin(ctx, &o)` | 1 on confirm |
+| `iui_time_picker_show(&p, h, m, use_24h)` | `iui_overlay_open(ctx, &o)` | `IUI_OVERLAY_TIME_PICKER`, `o.hour`, `o.minute`, `o.use_24h` |
+| `iui_time_picker_close(&p)` | `iui_overlay_close(ctx, &o)` | |
+| `iui_time_picker(ctx, &p, w, h)` | `iui_overlay_begin(ctx, &o)` | 1 on confirm |
+
+`iui_overlay_open()` and `iui_overlay_close()` read `ctx` only to close a
+modal, so a caller without a context may pass NULL for every other kind.
+
+### Navigation
+
+| Old | New | Note |
+|---|---|---|
+| `iui_nav_rail_begin(ctx, &r, x, y, h)` | `iui_nav_begin(ctx, &n)` | `IUI_NAV_RAIL`, `n.size = h` |
+| `iui_nav_rail_fab(ctx, &r, icon)` | `iui_nav_item(ctx, &n, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = icon})` | |
+| `iui_nav_rail_item(ctx, &r, icon, label, i)` | `iui_nav_item(ctx, &n, &(iui_nav_item_t) {.icon = icon, .label = label, .index = i})` | |
+| `iui_nav_rail_end(ctx, &r)` | `iui_nav_end(ctx, &n)` | |
+| `iui_nav_bar_begin(ctx, &b, x, y, w, total)` | `iui_nav_begin(ctx, &n)` | `IUI_NAV_BAR`, `n.size = w`, `n.total_items = total` |
+| `iui_nav_bar_item(ctx, &b, icon, label, i)` | `iui_nav_item(ctx, &n, &item)` | |
+| `iui_nav_bar_end(ctx, &b)` | `iui_nav_end(ctx, &n)` | |
+| `iui_nav_drawer_begin(ctx, &d, x, y, h)` | `iui_nav_begin(ctx, &n)` | `IUI_NAV_DRAWER`, `n.size = h`; false while closed |
+| `iui_nav_drawer_item(ctx, &d, icon, label, i)` | `iui_nav_item(ctx, &n, &item)` | |
+| `iui_nav_drawer_divider(ctx, &d)` | `iui_nav_item(ctx, &n, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER})` | |
+| `iui_nav_drawer_end(ctx, &d)` | `iui_nav_end(ctx, &n)` | |
+| `iui_bottom_app_bar_begin(ctx, &b, x, y, w)` | `iui_nav_begin(ctx, &n)` | `IUI_NAV_BOTTOM_APP_BAR`, `n.size = w` |
+| `iui_bottom_app_bar_action(ctx, &b, icon)` | `iui_nav_item(ctx, &n, &(iui_nav_item_t) {.icon = icon})` | |
+| `iui_bottom_app_bar_fab(ctx, &b, icon, size)` | `iui_nav_item(ctx, &n, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = icon, .fab_size = size})` | |
+| `iui_bottom_app_bar_end(ctx, &b)` | `iui_nav_end(ctx, &n)` | |
+
+### Buttons
+
+`iui_button()` now takes an `iui_button_options` (its old three-argument form is
+gone); `kind` picks the form and the zero value is the text button.
+
+| Old | New | Note |
+|---|---|---|
+| `iui_button(ctx, label, align)` | `iui_button(ctx, &(iui_button_options) {.label = label, .alignment = align})` | |
+| `iui_button_styled(ctx, label, align, style)` | `iui_button(ctx, &(iui_button_options) {.label = label, .alignment = align, .style = style})` | |
+| `iui_icon_button(ctx, icon, style, sel)` | `iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = icon, .icon_style = style, .selected = sel})` | |
+| `iui_fab(ctx, x, y, icon, size)` | `iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = x, .y = y, .icon = icon, .fab_size = size})` | |
+| `iui_fab_extended(ctx, x, y, icon, label)` | `iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB, .x = x, .y = y, .icon = icon, .label = label})` | |
+
+### Accessibility notifications
+
+| Old | New | Note |
+|---|---|---|
+| `iui_a11y_notify_focus(ctx, w, bounds)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS, .widget = w, .bounds = bounds})` | |
+| `iui_a11y_notify_state(ctx, w, old, new)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE, .widget = w, .old_state = old, .new_state = new})` | equal values still report nothing |
+| `iui_a11y_notify_value(ctx, w, old, new)` | `iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE, .widget = w, .old_value = old, .new_value = new})` | equal values still report nothing |

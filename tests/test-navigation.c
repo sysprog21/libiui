@@ -26,7 +26,12 @@ static void test_nav_bar_basic(void)
     static iui_nav_bar_state bar = {0};
 
     /* Begin navigation bar with 3 items */
-    iui_nav_bar_begin(ctx, &bar, 0, 220, 400, 3);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 0,
+                                          .y = 220,
+                                          .size = 400,
+                                          .total_items = 3});
 
     /* Verify state was initialized */
     ASSERT_EQ(bar.item_count, 0);
@@ -34,16 +39,23 @@ static void test_nav_bar_basic(void)
     ASSERT_NEAR(bar.width, 400.f, 0.1f);
 
     /* Add items */
-    bool clicked1 = iui_nav_bar_item(ctx, &bar, "home", "Home", 0);
+    bool clicked1 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
     ASSERT_EQ(bar.item_count, 1);
 
-    bool clicked2 = iui_nav_bar_item(ctx, &bar, "search", "Search", 1);
+    bool clicked2 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
     ASSERT_EQ(bar.item_count, 2);
 
-    bool clicked3 = iui_nav_bar_item(ctx, &bar, "settings", "Settings", 2);
+    bool clicked3 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {
+            .icon = "settings", .label = "Settings", .index = 2});
     ASSERT_EQ(bar.item_count, 3);
 
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
 
     /* Verify draw calls were made (background + items) */
     ASSERT_TRUE(g_draw_box_calls > 0);
@@ -73,13 +85,24 @@ static void test_nav_bar_selection(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_nav_bar_begin(ctx, &bar, 0, 220, 400, 3);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 0,
+                                          .y = 220,
+                                          .size = 400,
+                                          .total_items = 3});
 
-    iui_nav_bar_item(ctx, &bar, "home", "Home", 0);
-    iui_nav_bar_item(ctx, &bar, "search", "Search", 1);
-    iui_nav_bar_item(ctx, &bar, "settings", "Settings", 2);
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+    iui_nav_item(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+                 &(iui_nav_item_t) {
+                     .icon = "settings", .label = "Settings", .index = 2});
 
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
 
     /* Verify selected state persists */
     ASSERT_EQ(bar.selected, 1);
@@ -106,14 +129,24 @@ static void test_nav_bar_item_width_calculation(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     /* 3 items - each should be 400/3 = 133.3 pixels wide */
-    iui_nav_bar_begin(ctx, &bar3, 0, 100, 300, 3);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar3,
+                                          .x = 0,
+                                          .y = 100,
+                                          .size = 300,
+                                          .total_items = 3});
     ASSERT_EQ(bar3.total_items, 3);
-    iui_nav_bar_end(ctx, &bar3);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar3});
 
     /* 5 items - each should be 400/5 = 80 pixels wide */
-    iui_nav_bar_begin(ctx, &bar5, 0, 180, 400, 5);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar5,
+                                          .x = 0,
+                                          .y = 180,
+                                          .size = 400,
+                                          .total_items = 5});
     ASSERT_EQ(bar5.total_items, 5);
-    iui_nav_bar_end(ctx, &bar5);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar5});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -134,19 +167,31 @@ static void test_nav_bar_click_detection(void)
     /* Simulate click on second item. For 3 items at width 300, each item is
      * 100px wide. Item 0: 0-100, Item 1: 100-200, Item 2: 200-300
      */
-    iui_update_mouse_pos(ctx, 150.f, 230.f); /* Middle of item 1 */
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 150.f, 230.f); /* Middle of item 1 */
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_nav_bar_begin(ctx, &bar, 0, 220, 300, 3);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 0,
+                                          .y = 220,
+                                          .size = 300,
+                                          .total_items = 3});
 
-    bool c0 = iui_nav_bar_item(ctx, &bar, "home", "Home", 0);
-    bool c1 = iui_nav_bar_item(ctx, &bar, "search", "Search", 1);
-    bool c2 = iui_nav_bar_item(ctx, &bar, "settings", "Settings", 2);
+    bool c0 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    bool c1 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+    bool c2 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {
+            .icon = "settings", .label = "Settings", .index = 2});
 
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
 
     /* Second item should have been clicked */
     ASSERT_FALSE(c0);
@@ -171,18 +216,26 @@ static int narrow_nav_bar_press(iui_context *ctx, float x)
     iui_nav_bar_state bar = {.selected = -1};
     static const char *icons[] = {"home", "search", "settings", "add", "edit"};
     int clicked = -1;
-    iui_update_mouse_pos(ctx, x, 230.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, x, 230.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_nav_bar_begin(ctx, &bar, 0, 220, 200, 5);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 0,
+                                          .y = 220,
+                                          .size = 200,
+                                          .total_items = 5});
     for (int i = 0; i < 5; i++)
-        if (iui_nav_bar_item(ctx, &bar, icons[i], NULL, i))
+        if (iui_nav_item(ctx,
+                         &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+                         &(iui_nav_item_t) {
+                             .icon = icons[i], .label = NULL, .index = i}))
             clicked = i;
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
     iui_end_window(ctx);
     iui_end_frame(ctx);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_end_frame(ctx);
     return clicked;
@@ -216,18 +269,35 @@ static void test_nav_bar_null_safety(void)
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
     /* NULL context - should not crash */
-    iui_nav_bar_begin(NULL, NULL, 0, 0, 100, 3);
+    iui_nav_begin(NULL, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                           .state = NULL,
+                                           .x = 0,
+                                           .y = 0,
+                                           .size = 100,
+                                           .total_items = 3});
 
     static iui_nav_bar_state bar = {0};
 
     /* NULL state - should not crash */
-    iui_nav_bar_begin(ctx, NULL, 0, 0, 100, 3);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = NULL,
+                                          .x = 0,
+                                          .y = 0,
+                                          .size = 100,
+                                          .total_items = 3});
 
     /* NULL icon - should return false and not crash */
-    iui_nav_bar_begin(ctx, &bar, 0, 0, 100, 3);
-    bool result = iui_nav_bar_item(ctx, &bar, NULL, "Label", 0);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 0,
+                                          .y = 0,
+                                          .size = 100,
+                                          .total_items = 3});
+    bool result = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = NULL, .label = "Label", .index = 0});
     ASSERT_FALSE(result);
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -253,13 +323,22 @@ static void test_nav_drawer_basic(void)
     static iui_nav_drawer_state drawer = {0};
     drawer.open = true;
 
-    iui_nav_drawer_begin(ctx, &drawer, 0, 0, 300);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                          .state = &drawer,
+                                          .x = 0,
+                                          .y = 0,
+                                          .size = 300});
 
     /* Add drawer items */
-    bool clicked1 = iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
-    bool clicked2 = iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 1);
+    bool clicked1 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    bool clicked2 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+        &(iui_nav_item_t) {.icon = "inbox", .label = "Inbox", .index = 1});
 
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
 
     /* Verify draw calls were made */
     ASSERT_TRUE(g_draw_box_calls > 0);
@@ -291,14 +370,25 @@ static void test_nav_drawer_divider_between_items(void)
         .open = true, .anim_progress = 1.f, .selected = 1};
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 300, 300, 400, 300, 0);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0, 0, 600));
-    iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0,
+                                                      .y = 0,
+                                                      .size = 600}));
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
     g_box_log_count = 0;
-    iui_nav_drawer_divider(ctx, &drawer);
+    iui_nav_item(ctx,
+                 &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+                 &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
     iui_rect_t divider = test_last_box_of(theme->outline_variant);
-    iui_nav_drawer_item(ctx, &drawer, "inbox", "Inbox", 1);
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+        &(iui_nav_item_t) {.icon = "inbox", .label = "Inbox", .index = 1});
     iui_rect_t second = test_last_box_of(theme->secondary_container);
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -329,9 +419,16 @@ static void test_nav_drawer_closed(void)
 
     int initial_box_calls = g_draw_box_calls;
 
-    iui_nav_drawer_begin(ctx, &drawer, 0, 0, 300);
-    iui_nav_drawer_item(ctx, &drawer, "home", "Home", 0);
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                          .state = &drawer,
+                                          .x = 0,
+                                          .y = 0,
+                                          .size = 300});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
 
     /* When closed, minimal or no draw calls for drawer content */
     (void) initial_box_calls; /* Silence unused warning */
@@ -359,13 +456,23 @@ static void test_nav_rail_basic(void)
 
     static iui_nav_rail_state rail = {0};
 
-    iui_nav_rail_begin(ctx, &rail, 0, 0, 300);
+    iui_nav_begin(
+        ctx,
+        &(iui_nav_opts_t) {
+            .kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 300});
 
-    bool clicked1 = iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
-    bool clicked2 = iui_nav_rail_item(ctx, &rail, "search", "Search", 1);
-    bool clicked3 = iui_nav_rail_item(ctx, &rail, "settings", "Settings", 2);
+    bool clicked1 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    bool clicked2 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+    bool clicked3 = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {
+            .icon = "settings", .label = "Settings", .index = 2});
 
-    iui_nav_rail_end(ctx, &rail);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
     /* Verify draw calls were made */
     ASSERT_TRUE(g_draw_box_calls > 0);
@@ -394,15 +501,22 @@ static void test_nav_rail_fab(void)
 
     static iui_nav_rail_state rail = {0};
 
-    iui_nav_rail_begin(ctx, &rail, 0, 0, 300);
+    iui_nav_begin(
+        ctx,
+        &(iui_nav_opts_t) {
+            .kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 300});
 
     /* Add FAB to rail */
-    bool fab_clicked = iui_nav_rail_fab(ctx, &rail, "add");
+    bool fab_clicked = iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = "add"});
     ASSERT_FALSE(fab_clicked); /* Not clicked initially */
 
-    iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
 
-    iui_nav_rail_end(ctx, &rail);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -424,12 +538,19 @@ static void test_nav_rail_expanded(void)
     static iui_nav_rail_state rail = {0};
     rail.expanded = true; /* Expanded mode shows labels */
 
-    iui_nav_rail_begin(ctx, &rail, 0, 0, 300);
+    iui_nav_begin(
+        ctx,
+        &(iui_nav_opts_t) {
+            .kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 300});
 
-    iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
-    iui_nav_rail_item(ctx, &rail, "search", "Search", 1);
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
 
-    iui_nav_rail_end(ctx, &rail);
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
     /* Expanded state should persist */
     ASSERT_TRUE(rail.expanded);
@@ -459,22 +580,45 @@ static void test_nav_components_coexist(void)
     static iui_nav_bar_state bar = {0};
 
     /* Rail on left */
-    iui_nav_rail_begin(ctx, &rail, 0, 0, 500);
-    iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
-    iui_nav_rail_end(ctx, &rail);
+    iui_nav_begin(
+        ctx,
+        &(iui_nav_opts_t) {
+            .kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 500});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
     /* Drawer (closed by default) */
     drawer.open = false;
-    iui_nav_drawer_begin(ctx, &drawer, 80, 0, 500);
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                          .state = &drawer,
+                                          .x = 80,
+                                          .y = 0,
+                                          .size = 500});
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
 
     /* Bar at bottom */
-    iui_nav_bar_begin(ctx, &bar, 80, 520, 720, 4);
-    iui_nav_bar_item(ctx, &bar, "home", "Home", 0);
-    iui_nav_bar_item(ctx, &bar, "search", "Search", 1);
-    iui_nav_bar_item(ctx, &bar, "inbox", "Inbox", 2);
-    iui_nav_bar_item(ctx, &bar, "profile", "Profile", 3);
-    iui_nav_bar_end(ctx, &bar);
+    iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR,
+                                          .state = &bar,
+                                          .x = 80,
+                                          .y = 520,
+                                          .size = 720,
+                                          .total_items = 4});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "inbox", .label = "Inbox", .index = 2});
+    iui_nav_item(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar},
+        &(iui_nav_item_t) {.icon = "profile", .label = "Profile", .index = 3});
+    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = &bar});
 
     /* All should work without interference */
 
@@ -500,18 +644,41 @@ static void test_nav_surfaces_dialog_inside_keep_layers_balanced(void)
     iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
     iui_side_sheet_state sheet = {.open = true, .anim_progress = 1.f};
     iui_dialog_state dialog = {0};
-    iui_dialog_show(&dialog, "Title", "Message", "OK");
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                 .state = &dialog,
+                                                 .title = "Title",
+                                                 .message = "Message",
+                                                 .buttons = "OK"});
 
     for (int frame = 0; frame < IUI_MAX_INPUT_LAYERS + 2; frame++) {
         iui_begin_frame(ctx, 0.016f);
-        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f)) {
-            iui_dialog(ctx, &dialog, 800.f, 600.f);
-            iui_nav_drawer_end(ctx, &drawer);
+        if (iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                  .state = &drawer,
+                                                  .x = 0.f,
+                                                  .y = 0.f,
+                                                  .size = 600.f})) {
+            iui_overlay_begin(ctx,
+                              &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                     .state = &dialog,
+                                                     .screen_w = 800.f,
+                                                     .screen_h = 600.f});
+            iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                .state = &drawer});
         }
         ASSERT_EQ(ctx->input_layer.layer_depth, 0);
-        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f)) {
-            iui_dialog(ctx, &dialog, 800.f, 600.f);
-            iui_side_sheet_end(ctx, &sheet);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f})) {
+            iui_overlay_begin(ctx,
+                              &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                     .state = &dialog,
+                                                     .screen_w = 800.f,
+                                                     .screen_h = 600.f});
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &sheet});
         }
         ASSERT_EQ(ctx->input_layer.layer_depth, 0);
         iui_end_frame(ctx);
@@ -536,41 +703,66 @@ static void test_modal_drawer_blocks_and_consumes_scrim_click(void)
     iui_rect_t background = {500, 100, 200, 40}; /* right of the drawer */
 
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
-    iui_nav_drawer_end(ctx, &drawer);
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f}));
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_frame(ctx);
 
-    iui_update_mouse_pos(ctx, 550.f, 110.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
+    test_mouse_pos(ctx, 550.f, 110.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_RIGHT, IUI_MOUSE_RIGHT);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(iui_get_component_state(ctx, background, false),
               IUI_STATE_DEFAULT);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
-    iui_nav_drawer_end(ctx, &drawer);
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f}));
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_frame(ctx);
     ASSERT_TRUE(drawer.open);
 
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 0.016f);
     ASSERT_EQ(iui_get_component_state(ctx, background, false),
               IUI_STATE_DEFAULT);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f}));
     ASSERT_FALSE(drawer.open);
     ASSERT_EQ(ctx->mouse_pressed & IUI_MOUSE_LEFT, 0);
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_frame(ctx);
 
     /* Fully closed: the drawer releases its modal */
     for (int i = 0; i < 60 && drawer.anim_progress > 0.f; i++) {
         iui_begin_frame(ctx, 0.016f);
-        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
-            iui_nav_drawer_end(ctx, &drawer);
+        if (iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                  .state = &drawer,
+                                                  .x = 0.f,
+                                                  .y = 0.f,
+                                                  .size = 600.f}))
+            iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                .state = &drawer});
         iui_end_frame(ctx);
     }
     iui_begin_frame(ctx, 0.016f);
-    ASSERT_FALSE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    ASSERT_FALSE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                       .state = &drawer,
+                                                       .x = 0.f,
+                                                       .y = 0.f,
+                                                       .size = 600.f}));
     iui_end_frame(ctx);
-    ASSERT_FALSE(iui_is_modal_active(ctx));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     free(buffer);
     PASS();
@@ -590,12 +782,18 @@ static void test_modal_side_sheet_consumes_scrim_press(void)
         .open = true, .modal = true, .anim_progress = 1.f};
     for (int frame = 0; frame < 2; frame++) {
         if (frame == 1) {
-            iui_update_mouse_pos(ctx, 50.f, 300.f); /* scrim, left of sheet */
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, 50.f, 300.f); /* scrim, left of sheet */
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         iui_begin_frame(ctx, 0.016f);
-        if (iui_side_sheet_begin(ctx, &sheet, 800.f, 600.f))
-            iui_side_sheet_end(ctx, &sheet);
+        if (iui_overlay_begin(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &sheet,
+                                            .screen_w = 800.f,
+                                            .screen_h = 600.f}))
+            iui_overlay_end(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &sheet});
         iui_end_frame(ctx);
     }
     ASSERT_FALSE(sheet.open);
@@ -620,60 +818,100 @@ static void test_drawer_and_side_sheet_close(void)
         iui_nav_drawer_state drawer = {.modal = true};
         iui_side_sheet_state side = {.modal = true};
         if (sheet)
-            iui_side_sheet_open(&side);
+            iui_overlay_open(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &side});
         else
-            iui_nav_drawer_open(&drawer);
+            iui_overlay_open(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_NAV_DRAWER,
+                                            .state = &drawer});
         ASSERT_TRUE(sheet ? side.open : drawer.open);
 
         /* Open: shown after its animation, holding the modal */
         bool shown = false;
         for (int i = 0; i < 60; i++) {
             iui_begin_frame(ctx, 0.016f);
-            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
-                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            shown = sheet
+                        ? iui_overlay_begin(ctx,
+                                            &(iui_overlay_opts_t) {
+                                                .kind = IUI_OVERLAY_SIDE_SHEET,
+                                                .state = &side,
+                                                .screen_w = 800.f,
+                                                .screen_h = 600.f})
+                        : iui_nav_begin(
+                              ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f});
             if (shown) {
                 if (sheet)
-                    iui_side_sheet_end(ctx, &side);
+                    iui_overlay_end(ctx, &(iui_overlay_opts_t) {
+                                             .kind = IUI_OVERLAY_SIDE_SHEET,
+                                             .state = &side});
                 else
-                    iui_nav_drawer_end(ctx, &drawer);
+                    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                        .state = &drawer});
             }
             iui_end_frame(ctx);
         }
         ASSERT_TRUE(shown);
         ASSERT_NEAR(sheet ? side.anim_progress : drawer.anim_progress, 1.f,
                     0.001f);
-        ASSERT_TRUE(iui_is_modal_active(ctx));
+        ASSERT_TRUE(iui_overlay_is_open(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
         if (sheet)
-            iui_side_sheet_close(&side);
+            iui_overlay_close(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                            .state = &side});
         else
-            iui_nav_drawer_close(&drawer);
+            iui_overlay_close(
+                ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_NAV_DRAWER,
+                                            .state = &drawer});
         ASSERT_FALSE(sheet ? side.open : drawer.open);
 
         /* Still drawn while it animates out, then gone */
         int shown_frames = 0;
         for (int i = 0; i < 60; i++) {
             iui_begin_frame(ctx, 0.016f);
-            shown = sheet ? iui_side_sheet_begin(ctx, &side, 800.f, 600.f)
-                          : iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f);
+            shown = sheet
+                        ? iui_overlay_begin(ctx,
+                                            &(iui_overlay_opts_t) {
+                                                .kind = IUI_OVERLAY_SIDE_SHEET,
+                                                .state = &side,
+                                                .screen_w = 800.f,
+                                                .screen_h = 600.f})
+                        : iui_nav_begin(
+                              ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f});
             if (shown) {
                 shown_frames++;
                 if (sheet)
-                    iui_side_sheet_end(ctx, &side);
+                    iui_overlay_end(ctx, &(iui_overlay_opts_t) {
+                                             .kind = IUI_OVERLAY_SIDE_SHEET,
+                                             .state = &side});
                 else
-                    iui_nav_drawer_end(ctx, &drawer);
+                    iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                        .state = &drawer});
             }
             iui_end_frame(ctx);
         }
         ASSERT_FALSE(shown);
         ASSERT_TRUE(shown_frames > 0);
         ASSERT_EQ(sheet ? side.anim_progress : drawer.anim_progress, 0.f);
-        ASSERT_FALSE(iui_is_modal_active(ctx));
+        ASSERT_FALSE(iui_overlay_is_open(
+            ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
         ASSERT_EQ(ctx->clip.depth, 0);
     }
 
-    iui_nav_drawer_close(NULL);
-    iui_side_sheet_close(NULL);
+    iui_overlay_close(ctx, &(iui_overlay_opts_t) {
+                               .kind = IUI_OVERLAY_NAV_DRAWER, .state = NULL});
+    iui_overlay_close(ctx, &(iui_overlay_opts_t) {
+                               .kind = IUI_OVERLAY_SIDE_SHEET, .state = NULL});
 
     free(buffer);
     PASS();
@@ -707,8 +945,13 @@ static void test_modal_drawer_scrim_covers_offset_drawer(void)
         .modal = true, .open = true, .anim_progress = 1.f};
     g_box_log_count = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
-    if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 100.f, 500.f))
-        iui_nav_drawer_end(ctx, &drawer);
+    if (iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                              .state = &drawer,
+                                              .x = 0.f,
+                                              .y = 100.f,
+                                              .size = 500.f}))
+        iui_nav_end(
+            ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_frame(ctx);
     ASSERT_NEAR(scrim_height(), 600.f, 0.01f);
 
@@ -728,12 +971,17 @@ static void test_drawer_in_window_not_clipped_to_it(void)
 
     iui_nav_drawer_state drawer = {.open = true, .anim_progress = 1.f};
     iui_rect_t item = {20.f, 500.f, 100.f, 30.f};
-    iui_update_mouse_pos(ctx, 40.f, 510.f);
+    test_mouse_pos(ctx, 40.f, 510.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f}));
     iui_state_t state = iui_get_component_state(ctx, item, false);
-    iui_nav_drawer_end(ctx, &drawer);
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     ASSERT_EQ(state, IUI_STATE_HOVERED);
@@ -757,13 +1005,18 @@ static void test_modal_drawer_in_window_press(void)
     float press_x[] = {0.f, 40.f, 600.f};
     for (int frame = 0; frame < 3; frame++) {
         if (frame > 0) {
-            iui_update_mouse_pos(ctx, press_x[frame], 500.f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+            test_mouse_pos(ctx, press_x[frame], 500.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
         }
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
-        if (iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f))
-            iui_nav_drawer_end(ctx, &drawer);
+        if (iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                  .state = &drawer,
+                                                  .x = 0.f,
+                                                  .y = 0.f,
+                                                  .size = 600.f}))
+            iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                .state = &drawer});
         iui_end_window(ctx);
         iui_end_frame(ctx);
         ASSERT_EQ(drawer.open, frame < 2);
@@ -843,8 +1096,13 @@ static void test_edge_surfaces_drawn_past_window(void)
     iui_nav_drawer_state drawer = {
         .modal = true, .open = true, .anim_progress = 1.f};
     edge_surface_frame_begin(ctx);
-    ASSERT_TRUE(iui_nav_drawer_begin(ctx, &drawer, 0.f, 0.f, 600.f));
-    iui_nav_drawer_end(ctx, &drawer);
+    ASSERT_TRUE(iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER,
+                                                      .state = &drawer,
+                                                      .x = 0.f,
+                                                      .y = 0.f,
+                                                      .size = 600.f}));
+    iui_nav_end(ctx,
+                &(iui_nav_opts_t) {.kind = IUI_NAV_DRAWER, .state = &drawer});
     edge_surface_frame_end(ctx);
     ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 10000.f, 600.f}));
     ASSERT_TRUE(
@@ -853,8 +1111,13 @@ static void test_edge_surfaces_drawn_past_window(void)
     iui_side_sheet_state side = {.open = true, .anim_progress = 1.f};
     float side_x = 800.f - IUI_SIDE_SHEET_WIDTH;
     edge_surface_frame_begin(ctx);
-    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
-    iui_side_sheet_end(ctx, &side);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                    .state = &side,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                                .state = &side});
     edge_surface_frame_end(ctx);
     ASSERT_TRUE(box_drawn_whole((iui_rect_t) {side_x - 1.f, 0, 1.f, 600.f}));
     ASSERT_TRUE(
@@ -863,8 +1126,13 @@ static void test_edge_surfaces_drawn_past_window(void)
     side = (iui_side_sheet_state) {
         .modal = true, .open = true, .anim_progress = 1.f};
     edge_surface_frame_begin(ctx);
-    ASSERT_TRUE(iui_side_sheet_begin(ctx, &side, 800.f, 600.f));
-    iui_side_sheet_end(ctx, &side);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                    .state = &side,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                                .state = &side});
     edge_surface_frame_end(ctx);
     ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
     ASSERT_TRUE(
@@ -873,8 +1141,14 @@ static void test_edge_surfaces_drawn_past_window(void)
     iui_bottom_sheet_state bottom = {
         .modal = true, .open = true, .anim_progress = 1.f, .height = 200.f};
     edge_surface_frame_begin(ctx);
-    ASSERT_TRUE(iui_bottom_sheet_begin(ctx, &bottom, 800.f, 600.f));
-    iui_bottom_sheet_end(ctx, &bottom);
+    ASSERT_TRUE(iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                    .state = &bottom,
+                                    .screen_w = 800.f,
+                                    .screen_h = 600.f}));
+    iui_overlay_end(ctx,
+                    &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_BOTTOM_SHEET,
+                                           .state = &bottom});
     edge_surface_frame_end(ctx);
     ASSERT_TRUE(box_drawn_whole((iui_rect_t) {0, 0, 800.f, 600.f}));
 

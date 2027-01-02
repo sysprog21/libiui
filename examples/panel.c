@@ -84,10 +84,14 @@ static void draw_menu_bar(iui_context *ui)
                            .child_count = 2, .sizes = menu_sizes, .gap = 4}))
         return;
     iui_rect_t file_slot = iui_box_next(ui);
-    if (iui_button_styled(ui, "File", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT))
+    if (iui_button(ui, &(iui_button_options) {.label = "File",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_TEXT}))
         overlay_open_menu(true, file_slot.x, file_slot.y + file_slot.height);
     iui_rect_t edit_slot = iui_box_next(ui);
-    if (iui_button_styled(ui, "Edit", IUI_ALIGN_CENTER, IUI_BUTTON_TEXT))
+    if (iui_button(ui, &(iui_button_options) {.label = "Edit",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_TEXT}))
         overlay_open_menu(false, edit_slot.x, edit_slot.y + edit_slot.height);
     iui_box_end(ui);
 }
@@ -121,8 +125,9 @@ static void draw_actions(iui_context *ui)
     for (int i = 0; i < ACTION_COUNT; i++) {
         if (i > 0)
             iui_grid_next(ui);
-        if (iui_button_styled(ui, actions[i].label, IUI_ALIGN_CENTER,
-                              actions[i].style))
+        if (iui_button(ui, &(iui_button_options) {.label = actions[i].label,
+                                                  .alignment = IUI_ALIGN_CENTER,
+                                                  .style = actions[i].style}))
             actions[i].run();
     }
     iui_grid_end(ui);

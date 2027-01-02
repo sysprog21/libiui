@@ -639,7 +639,8 @@ static void test_headless_stride_export(void)
         g_iui_port.configure(ports[i]);
         g_iui_port.begin_frame(ports[i]);
         iui_renderer_t ops = g_iui_port.get_renderer_callbacks(ports[i]);
-        ops.draw_box((iui_rect_t) {-2, -2, W + 4, 5}, 3.f, 0xFF3366CC, ops.user);
+        ops.draw_box((iui_rect_t) {-2, -2, W + 4, 5}, 3.f, 0xFF3366CC,
+                     ops.user);
         ops.draw_box((iui_rect_t) {4, 3, W, H}, 2.f, 0x80FFFFFF, ops.user);
         g_iui_port.end_frame(ports[i]);
     }

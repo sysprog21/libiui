@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""Rewrite calls to the old libiui functions into the consolidated forms.
+
+Usage: scripts/migrate-api.py FILE...
+
+Each FILE is rewritten in place. The rules are the ones in docs/migration.md:
+input events go through iui_input(), overlays through iui_overlay_*(),
+navigation through iui_nav_*(), buttons through iui_button() with an options
+structure, and accessibility notifications through iui_a11y_notify().
+
+The rewrite is textual. A call it cannot parse (unbalanced parentheses, or too
+few arguments) is left as it is, so review the diff and build afterwards. Calls
+that had no context argument (iui_menu_open(), iui_dialog_show() and the like)
+get the context name most used nearby, which may need adjusting; pass NULL
+where no context is in scope, as it is not read for those.
+"""
+
+import re
+import sys
+
+CTX_NAMES = r"ctx|ui|c"
+
+
+def find_calls(text, name):
+    """Return (start, end, args) for each call of name, args as stripped text."""
+    pattern = re.compile(r"(?<![\w>.])" + re.escape(name) + r"\s*\(")
+    calls = []
+    pos = 0
+    while True:
+        match = pattern.search(text, pos)
+        if not match:
+            return calls
+        depth, cur, i, quote = 1, match.end(), match.end(), None
+        args = []
+        while i < len(text) and depth:
+            ch = text[i]
+            if quote:
+                if ch == "\\":
+                    i += 1
+                elif ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif text.startswith("/*", i):
+                i = text.find("*/", i) + 1
+                if i == 0:
+                    break
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if not depth:
+                    break
+            elif ch == "," and depth == 1:
+                args.append(text[cur:i])
+                cur = i + 1
+            i += 1
+        if depth:
+            pos = match.end()
+            continue
+        if text[cur:i].strip() or args:
+            args.append(text[cur:i])
+        calls.append((match.start(), i + 1, [" ".join(a.split()) for a in args]))
+        pos = i + 1
+
+
+def rewrite(text, name, build):
+    """Replace each call of name with build(args, text, start), if it returns one."""
+    out, last = [], 0
+    for start, end, args in find_calls(text, name):
+        if start < last:  # inside a call rewritten above; a later pass gets it
+            continue
+        try:
+            new = build(args, text, start)
+        except IndexError:
+            new = None
+        if new is not None:
+            out.append(text[last:start])
+            out.append(new)
+            last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def ctx_near(text, pos):
+    """The context name used by the closest earlier call."""
+    names = re.findall(r"\biui_\w+\(\s*(" + CTX_NAMES + r")\s*[,)]", text[:pos])
+    return names[-1] if names else "ctx"
+
+
+def literal(type_name, **members):
+    body = ", ".join(f".{k} = {v}" for k, v in members.items() if v is not None)
+    return f"&({type_name}) {{{body}}}"
+
+
+# Input -----------------------------------------------------------------
+
+INPUT = [
+    ("iui_update_mouse_pos", "MOUSE_POS", ["x", "y"]),
+    ("iui_update_mouse_buttons", "MOUSE_BUTTONS", ["pressed", "released"]),
+    ("iui_update_key", "KEY", ["key"]),
+    ("iui_update_char", "CHAR", ["codepoint"]),
+    ("iui_update_modifiers", "MODIFIERS", ["modifiers"]),
+    ("iui_update_scroll", "SCROLL", ["x", "y"]),
+]
+
+
+def migrate_input(text):
+    for old, kind, fields in INPUT:
+
+        def build(args, _text, _start, kind=kind, fields=fields):
+            event = literal(
+                "iui_input_t", type="IUI_INPUT_" + kind, **dict(zip(fields, args[1:]))
+            )
+            return f"iui_input({args[0]}, {event})"
+
+        text = rewrite(text, old, build)
+    return text
+
+
+# Overlays ----------------------------------------------------------------
+
+# old name, kind, operation, takes ctx first, state and option members in order
+OVERLAY = [
+    ("iui_menu_open", "MENU", "open", False, ["state", "x", "y"]),
+    ("iui_menu_close", "MENU", "close", False, ["state"]),
+    ("iui_menu_begin", "MENU", "begin", True, ["state", "menu"]),
+    ("iui_menu_end", "MENU", "end", True, ["state"]),
+    (
+        "iui_dialog_show",
+        "DIALOG",
+        "open",
+        False,
+        ["state", "title", "message", "buttons"],
+    ),
+    ("iui_dialog_close", "DIALOG", "close", False, ["state"]),
+    ("iui_dialog", "DIALOG", "begin", True, ["state", "screen_w", "screen_h"]),
+    (
+        "iui_fullscreen_dialog_open",
+        "FULLSCREEN_DIALOG",
+        "open",
+        False,
+        ["state", "title"],
+    ),
+    ("iui_fullscreen_dialog_close", "FULLSCREEN_DIALOG", "close", False, ["state"]),
+    (
+        "iui_fullscreen_dialog_begin",
+        "FULLSCREEN_DIALOG",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h"],
+    ),
+    ("iui_fullscreen_dialog_end", "FULLSCREEN_DIALOG", "end", True, ["state"]),
+    ("iui_search_view_open", "SEARCH_VIEW", "open", False, ["state"]),
+    ("iui_search_view_close", "SEARCH_VIEW", "close", False, ["state"]),
+    (
+        "iui_search_view_begin",
+        "SEARCH_VIEW",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h", "placeholder"],
+    ),
+    ("iui_search_view_end", "SEARCH_VIEW", "end", True, ["state"]),
+    ("iui_side_sheet_open", "SIDE_SHEET", "open", False, ["state"]),
+    ("iui_side_sheet_close", "SIDE_SHEET", "close", False, ["state"]),
+    (
+        "iui_side_sheet_begin",
+        "SIDE_SHEET",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h"],
+    ),
+    ("iui_side_sheet_end", "SIDE_SHEET", "end", True, ["state"]),
+    ("iui_bottom_sheet_open", "BOTTOM_SHEET", "open", False, ["state"]),
+    ("iui_bottom_sheet_close", "BOTTOM_SHEET", "close", False, ["state"]),
+    (
+        "iui_bottom_sheet_begin",
+        "BOTTOM_SHEET",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h"],
+    ),
+    ("iui_bottom_sheet_end", "BOTTOM_SHEET", "end", True, ["state"]),
+    (
+        "iui_snackbar_show",
+        "SNACKBAR",
+        "open",
+        False,
+        ["state", "message", "duration", "buttons"],
+    ),
+    ("iui_snackbar_close", "SNACKBAR", "close", False, ["state"]),
+    ("iui_snackbar", "SNACKBAR", "begin", True, ["state", "screen_w", "screen_h"]),
+    (
+        "iui_date_picker_show",
+        "DATE_PICKER",
+        "open",
+        False,
+        ["state", "year", "month", "day"],
+    ),
+    ("iui_date_picker_close", "DATE_PICKER", "close", False, ["state"]),
+    (
+        "iui_date_picker",
+        "DATE_PICKER",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h"],
+    ),
+    (
+        "iui_time_picker_show",
+        "TIME_PICKER",
+        "open",
+        False,
+        ["state", "hour", "minute", "use_24h"],
+    ),
+    ("iui_time_picker_close", "TIME_PICKER", "close", False, ["state"]),
+    (
+        "iui_time_picker",
+        "TIME_PICKER",
+        "begin",
+        True,
+        ["state", "screen_w", "screen_h"],
+    ),
+    ("iui_nav_drawer_open", "NAV_DRAWER", "open", False, ["state"]),
+    ("iui_nav_drawer_close", "NAV_DRAWER", "close", False, ["state"]),
+]
+
+# old name, kind, builds the item literal from the arguments after the state
+OVERLAY_ITEMS = [
+    ("iui_menu_add_item", "MENU", lambda a: a[0]),
+    (
+        "iui_fullscreen_dialog_action",
+        "FULLSCREEN_DIALOG",
+        lambda a: literal("iui_overlay_item_t", text=a[0]),
+    ),
+    (
+        "iui_search_view_suggestion",
+        "SEARCH_VIEW",
+        lambda a: literal("iui_overlay_item_t", leading_icon=a[0], text=a[1]),
+    ),
+]
+
+MODAL = [
+    ("iui_begin_modal", "begin", lambda a: {"id": a[1]}),
+    ("iui_end_modal", "end", lambda a: {}),
+    ("iui_close_modal", "close", lambda a: {}),
+    ("iui_is_modal_active", "is_open", lambda a: {}),
+]
+
+
+def migrate_overlays(text):
+    for old, kind, op, has_ctx, members in OVERLAY:
+
+        def build(
+            args, text, start, kind=kind, op=op, has_ctx=has_ctx, members=members
+        ):
+            ctx = args[0] if has_ctx else ctx_near(text, start)
+            rest = args[1:] if has_ctx else args
+            if len(rest) < len(members):
+                return None
+            opts = dict(zip(members, rest))
+            if opts.get("menu") == "NULL":
+                del opts["menu"]
+            o = literal("iui_overlay_opts_t", kind="IUI_OVERLAY_" + kind, **opts)
+            return f"iui_overlay_{op}({ctx}, {o})"
+
+        text = rewrite(text, old, build)
+
+    for old, kind, item in OVERLAY_ITEMS:
+
+        def build(args, _text, _start, kind=kind, item=item):
+            o = literal("iui_overlay_opts_t", kind="IUI_OVERLAY_" + kind, state=args[1])
+            return f"iui_overlay_item({args[0]}, {o}, {item(args[2:])})"
+
+        text = rewrite(text, old, build)
+
+    for old, op, extra in MODAL:
+
+        def build(args, _text, _start, op=op, extra=extra):
+            o = literal("iui_overlay_opts_t", kind="IUI_OVERLAY_MODAL", **extra(args))
+            return f"iui_overlay_{op}({args[0]}, {o})"
+
+        text = rewrite(text, old, build)
+    text = rewrite(
+        text, "iui_modal_should_close", lambda a, t, s: f"iui_overlay_dismissed({a[0]})"
+    )
+    return re.sub(r"\biui_menu_item\b", "iui_overlay_item_t", text)
+
+
+# Navigation --------------------------------------------------------------
+
+NAV_BEGIN = [
+    ("iui_nav_rail_begin", "RAIL", ["state", "x", "y", "size"]),
+    ("iui_nav_bar_begin", "BAR", ["state", "x", "y", "size", "total_items"]),
+    ("iui_nav_drawer_begin", "DRAWER", ["state", "x", "y", "size"]),
+    ("iui_bottom_app_bar_begin", "BOTTOM_APP_BAR", ["state", "x", "y", "size"]),
+]
+
+
+def nav_item(**members):
+    return literal("iui_nav_item_t", **members)
+
+
+def destination(a):
+    return nav_item(icon=a[0], label=a[1], index=a[2])
+
+
+NAV_ITEMS = [
+    (
+        "iui_nav_rail_fab",
+        "RAIL",
+        lambda a: nav_item(type="IUI_NAV_ITEM_FAB", icon=a[0]),
+    ),
+    ("iui_nav_rail_item", "RAIL", destination),
+    ("iui_nav_bar_item", "BAR", destination),
+    ("iui_nav_drawer_item", "DRAWER", destination),
+    (
+        "iui_nav_drawer_divider",
+        "DRAWER",
+        lambda a: nav_item(type="IUI_NAV_ITEM_DIVIDER"),
+    ),
+    ("iui_bottom_app_bar_action", "BOTTOM_APP_BAR", lambda a: nav_item(icon=a[0])),
+    (
+        "iui_bottom_app_bar_fab",
+        "BOTTOM_APP_BAR",
+        lambda a: nav_item(type="IUI_NAV_ITEM_FAB", icon=a[0], fab_size=a[1]),
+    ),
+]
+
+NAV_END = [
+    ("iui_nav_rail_end", "RAIL"),
+    ("iui_nav_bar_end", "BAR"),
+    ("iui_nav_drawer_end", "DRAWER"),
+    ("iui_bottom_app_bar_end", "BOTTOM_APP_BAR"),
+]
+
+
+def migrate_nav(text):
+    for old, kind, members in NAV_BEGIN:
+
+        def build(args, _text, _start, kind=kind, members=members):
+            if len(args) < len(members) + 1:
+                return None
+            o = literal(
+                "iui_nav_opts_t",
+                kind="IUI_NAV_" + kind,
+                **dict(zip(members, args[1:])),
+            )
+            return f"iui_nav_begin({args[0]}, {o})"
+
+        text = rewrite(text, old, build)
+    for old, kind, item in NAV_ITEMS:
+
+        def build(args, _text, _start, kind=kind, item=item):
+            o = literal("iui_nav_opts_t", kind="IUI_NAV_" + kind, state=args[1])
+            return f"iui_nav_item({args[0]}, {o}, {item(args[2:])})"
+
+        text = rewrite(text, old, build)
+    for old, kind in NAV_END:
+
+        def build(args, _text, _start, kind=kind):
+            o = literal("iui_nav_opts_t", kind="IUI_NAV_" + kind, state=args[1])
+            return f"iui_nav_end({args[0]}, {o})"
+
+        text = rewrite(text, old, build)
+    return text
+
+
+# Buttons -----------------------------------------------------------------
+
+# old name, kind (None for the text button), members, members dropped when NULL
+BUTTONS = [
+    ("iui_button_styled", None, ["label", "alignment", "style"], ()),
+    (
+        "iui_icon_button",
+        "ICON",
+        ["icon", "icon_style", "selected"],
+        ("selected",),
+    ),
+    (
+        "iui_fab_extended",
+        "EXTENDED_FAB",
+        ["x", "y", "icon", "label"],
+        ("icon",),
+    ),
+    ("iui_fab", "FAB", ["x", "y", "icon", "fab_size"], ()),
+    ("iui_button", None, ["label", "alignment"], ()),
+]
+
+
+def migrate_buttons(text):
+    for old, kind, members, optional in BUTTONS:
+
+        def build(
+            args, _text, _start, old=old, kind=kind, members=members, optional=optional
+        ):
+            if len(args) != len(members) + 1:
+                return None  # also leaves an iui_button() already migrated
+            opts = {
+                m: v
+                for m, v in zip(members, args[1:])
+                if v != "NULL" or m not in optional
+            }
+            if kind:
+                opts = {"kind": "IUI_BUTTON_KIND_" + kind, **opts}
+            return f"iui_button({args[0]}, {literal('iui_button_options', **opts)})"
+
+        text = rewrite(text, old, build)
+    return text
+
+
+# Accessibility -----------------------------------------------------------
+
+A11Y = [
+    ("iui_a11y_notify_focus", "FOCUS", ["bounds"]),
+    ("iui_a11y_notify_state", "STATE", ["old_state", "new_state"]),
+    ("iui_a11y_notify_value", "VALUE", ["old_value", "new_value"]),
+]
+
+
+def migrate_a11y(text):
+    for old, kind, members in A11Y:
+
+        def build(args, _text, _start, kind=kind, members=members):
+            if len(args) != len(members) + 2:
+                return None
+            event = literal(
+                "iui_a11y_event_t",
+                type="IUI_A11Y_EVENT_" + kind,
+                widget=args[1],
+                **dict(zip(members, args[2:])),
+            )
+            return f"iui_a11y_notify({args[0]}, {event})"
+
+        text = rewrite(text, old, build)
+    return text
+
+
+def migrate(text):
+    for step in (
+        migrate_input,
+        migrate_overlays,
+        migrate_nav,
+        migrate_buttons,
+        migrate_a11y,
+    ):
+        # a call nested in another call's arguments is rewritten on a later pass
+        for _ in range(3):
+            new = step(text)
+            if new == text:
+                break
+            text = new
+    return text
+
+
+def main(paths):
+    if not paths:
+        print(__doc__.strip().split("\n\n")[0], file=sys.stderr)
+        return 2
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+        new = migrate(old)
+        if new != old:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new)
+            print(f"rewrote {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

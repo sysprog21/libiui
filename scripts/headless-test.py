@@ -145,7 +145,7 @@ TESTS = {
         name="button",
         description="Button click response",
         state_vars="static int click_count = 0;",
-        code='if (iui_button(ctx, "Click Me", IUI_ALIGN_LEFT)) click_count++;',
+        code='if (iui_button(ctx, &(iui_button_options) {.label = "Click Me", .alignment = IUI_ALIGN_LEFT})) click_count++;',
         inject_code="if (frame == 1) iui_headless_inject_click(port, 80.0f, 50.0f);",
         validate_code="""
         if (frame == 4) {
@@ -267,9 +267,9 @@ static int focus_changes = 0;""",
     "divider": TestCase(
         name="divider",
         description="Divider rendering",
-        code="""iui_button(ctx, "Above", IUI_ALIGN_LEFT);
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Above", .alignment = IUI_ALIGN_LEFT});
         iui_divider(ctx);
-        iui_button(ctx, "Below", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
         min_box_calls=2,
     ),
@@ -277,17 +277,17 @@ static int focus_changes = 0;""",
         name="card",
         description="Card container",
         code="""iui_card_begin(ctx, 20, 20, 340, 100, IUI_CARD_ELEVATED);
-        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Inside Card", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
     ),
     "layout": TestCase(
         name="layout",
         description="Multi-row layout",
-        code="""iui_button(ctx, "Left", IUI_ALIGN_LEFT);
-        iui_button(ctx, "Center", IUI_ALIGN_CENTER);
-        iui_button(ctx, "Right", IUI_ALIGN_RIGHT);
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Left", .alignment = IUI_ALIGN_LEFT});
+        iui_button(ctx, &(iui_button_options) {.label = "Center", .alignment = IUI_ALIGN_CENTER});
+        iui_button(ctx, &(iui_button_options) {.label = "Right", .alignment = IUI_ALIGN_RIGHT});
         iui_newline(ctx);
-        iui_button(ctx, "Row 2", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Row 2", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
         min_box_calls=4,
     ),
@@ -300,7 +300,7 @@ static int focus_changes = 0;""",
         (void)vp;
         for (int i = 0; i < 10; i++) {
             char lbl[32]; snprintf(lbl, sizeof(lbl), "Item %d", i);
-            iui_button(ctx, lbl, IUI_ALIGN_LEFT);
+            iui_button(ctx, &(iui_button_options) {.label = lbl, .alignment = IUI_ALIGN_LEFT});
             iui_newline(ctx);
         }
         iui_scroll_end(ctx, &scroll);""",
@@ -762,7 +762,7 @@ int main(int argc, char **argv) {
         iui_begin_window(ctx, "Test", 10, 10, 580, 580, 0);
 
         /* Render various widgets - these should call iui_md3_track() */
-        iui_button(ctx, "Test Button", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Test Button", .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
 
         static bool checked = false;
@@ -797,8 +797,8 @@ int main(int argc, char **argv) {
         static bool chip_selected = false;
         iui_chip(ctx, "Filter Chip", IUI_CHIP_FILTER, NULL, &chip_selected);
 
-        iui_fab(ctx, 60.f, 420.f, "add", IUI_FAB_STANDARD);
-        iui_fab(ctx, 160.f, 420.f, "edit", IUI_FAB_LARGE);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 60.f, .y = 420.f, .icon = "add", .fab_size = IUI_FAB_STANDARD});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 160.f, .y = 420.f, .icon = "edit", .fab_size = IUI_FAB_LARGE});
 
         static char search_buf[64] = "";
         static size_t search_cur = 0;
@@ -806,8 +806,8 @@ int main(int argc, char **argv) {
             &(iui_search_bar_options){.placeholder = "Search..."});
 
         static iui_side_sheet_state side_sheet = { .open = true, .modal = false };
-        if (iui_side_sheet_begin(ctx, &side_sheet, 580.f, 580.f)) {
-            iui_side_sheet_end(ctx, &side_sheet);
+        if (iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &side_sheet, .screen_w = 580.f, .screen_h = 580.f})) {
+            iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &side_sheet});
         }
 
         static iui_carousel_state carousel;
@@ -816,9 +816,9 @@ int main(int argc, char **argv) {
         iui_carousel_end(ctx, &carousel);
 
         static iui_nav_rail_state rail = {.expanded = false};
-        iui_nav_rail_begin(ctx, &rail, 0, 0, 580);
-        iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
-        iui_nav_rail_end(ctx, &rail);
+        iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 580});
+        iui_nav_item(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail}, &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+        iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -1214,7 +1214,7 @@ int main(void) {
         g_iui_port.begin_frame(port);
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
         iui_begin_window(ctx, "main", 10, 10, 380, 280, 0);
-        iui_button(ctx, "Test Button", 0);
+        iui_button(ctx, &(iui_button_options) {.label = "Test Button", .alignment = 0});
         iui_end_window(ctx);
         iui_end_frame(ctx);
         g_iui_port.end_frame(port);

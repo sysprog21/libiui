@@ -253,7 +253,7 @@ static void test_slider_drag_interaction(void)
 
     /* Frame 1: render with the mouse away to learn the layout row */
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     reset_counters();
     float value = slider_frame(ctx, 50.f, NULL, &row);
     ASSERT_NEAR(value, 50.f, 0.001f);
@@ -262,36 +262,36 @@ static void test_slider_drag_interaction(void)
     float y = slider_track_y(row);
 
     /* Frame 2: press on the thumb; grabbing it must not move the value */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 50.f, 1.f);
 
     /* Frame 3: drag right while held; value follows the cursor */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
+    test_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 80.f, 1.f);
 
     /* Frame 4: dragging far past the track end clamps to max, even with the
      * cursor outside the slider and its touch target.
      */
-    iui_update_mouse_pos(ctx, 399, y + 60.f);
+    test_mouse_pos(ctx, 399, y + 60.f);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 100.f, 0.001f);
 
     /* Frame 5: drag back left */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), y);
+    test_mouse_pos(ctx, slider_track_x(row, 0.25f), y);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 25.f, 1.f);
     float dropped = value;
 
     /* Frame 6: release ends the drag where the thumb was */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, dropped, 0.001f);
 
     /* Frame 7: moving without the button no longer changes the value */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.9f), y);
+    test_mouse_pos(ctx, slider_track_x(row, 0.9f), y);
     value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, dropped, 0.001f);
 
@@ -327,15 +327,15 @@ static void test_slider_track_follows_thumb(void)
     iui_slider_options opts = {.active_track_color = g_active_color};
 
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     float value = slider_frame(ctx, 50.f, &opts, &row);
     float y = slider_track_y(row);
 
     /* Grab the thumb, then drag it to 80% */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.5f), y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, &opts, NULL);
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
+    test_mouse_pos(ctx, slider_track_x(row, 0.8f), y);
     value = slider_frame(ctx, value, &opts, NULL);
     ASSERT_NEAR(value, 80.f, 1.f);
     ASSERT_NEAR(g_active_end, slider_track_x(row, value / 100.f), 0.5f);
@@ -366,8 +366,8 @@ static void test_slider_disabled_no_interaction(void)
     /* Frame 2: Try to click on disabled slider */
     float click_x = slider_bounds.x + slider_bounds.width * 0.75f;
     float click_y = slider_bounds.y + slider_bounds.height / 2;
-    iui_update_mouse_pos(ctx, click_x, click_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, click_x, click_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
@@ -378,7 +378,7 @@ static void test_slider_disabled_no_interaction(void)
     /* Value should remain unchanged */
     ASSERT_NEAR(value, 25.f, 0.001f);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     free(buffer);
     PASS();
@@ -392,15 +392,15 @@ static void test_slider_click_to_value(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     float value = slider_frame(ctx, 0.f, NULL, &row);
     ASSERT_NEAR(value, 0.f, 0.001f);
 
     /* Click the track at 75%, far from the thumb at 0 */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, NULL, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     /* The thumb animates toward the click instead of jumping there */
     ASSERT_TRUE(value > 0.f);
@@ -412,10 +412,10 @@ static void test_slider_click_to_value(void)
     ASSERT_NEAR(value, 75.f, 1.f);
 
     /* A click on the track at 25% moves it back down */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, NULL, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     for (int i = 0; i < 30; i++)
         value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 25.f, 1.f);
@@ -435,15 +435,15 @@ static void test_slider_click_at_press_point(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     float value = slider_frame(ctx, 0.f, NULL, &row);
 
     /* Pressed at 75%, then moved to 25% within the same frame */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
+    test_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.25f), slider_track_y(row));
     value = slider_frame(ctx, value, NULL, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     for (int i = 0; i < 30; i++)
         value = slider_frame(ctx, value, NULL, NULL);
     ASSERT_NEAR(value, 75.f, 1.f);
@@ -465,7 +465,7 @@ static void test_slider_labelled_click(void)
 
     /* Frame 1: find the label row and, via the MD3 tracker, the thumb */
     iui_rect_t label_row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     float value = slider_frame(ctx, 0.f, &opts, &label_row);
     ASSERT_NEAR(value, 0.f, 0.001f);
     ASSERT_EQ(ctx->md3.count, 1);
@@ -478,20 +478,20 @@ static void test_slider_labelled_click(void)
                 slider_track_x(label_row, 0.f), 0.5f);
 
     /* A click on the label row at 75% does not move the slider */
-    iui_update_mouse_pos(ctx, slider_track_x(label_row, 0.75f),
-                         slider_track_y(label_row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(label_row, 0.75f),
+                   slider_track_y(label_row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, &opts, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     for (int i = 0; i < 30; i++)
         value = slider_frame(ctx, value, &opts, NULL);
     ASSERT_NEAR(value, 0.f, 0.001f);
 
     /* A click on the track row at 75% moves it there */
-    iui_update_mouse_pos(ctx, slider_track_x(label_row, 0.75f), track_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(label_row, 0.75f), track_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     value = slider_frame(ctx, value, &opts, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     for (int i = 0; i < 30; i++)
         value = slider_frame(ctx, value, &opts, NULL);
     ASSERT_NEAR(value, 75.f, 1.f);
@@ -532,14 +532,14 @@ static void test_slider_stacked_windows(void)
 
     float back = 50.f, front = 50.f;
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     stacked_sliders_frame(ctx, &back, &front, &row);
     stacked_sliders_frame(ctx, &back, &front, NULL);
 
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.5f), slider_track_y(row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.5f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     stacked_sliders_frame(ctx, &back, &front, NULL);
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.8f), slider_track_y(row));
+    test_mouse_pos(ctx, slider_track_x(row, 0.8f), slider_track_y(row));
     stacked_sliders_frame(ctx, &back, &front, NULL);
     stacked_sliders_frame(ctx, &back, &front, NULL);
     free(buffer);
@@ -586,19 +586,19 @@ static void test_range_slider_tracks_final_thumb(void)
 
     iui_range_slider_state rs = {.value_low = 20.f, .value_high = 80.f};
     iui_rect_t row;
-    iui_update_mouse_pos(ctx, 0, 299);
+    test_mouse_pos(ctx, 0, 299);
     float x = range_slider_tracked_frame(ctx, &rs, &row);
     ASSERT_NEAR(x, slider_track_x(row, 0.2f), 0.5f);
 
     /* Press the low thumb, then drag it to 47%: it snaps to 50 */
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.2f), slider_track_y(row));
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, slider_track_x(row, 0.2f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     range_slider_tracked_frame(ctx, &rs, NULL);
-    iui_update_mouse_pos(ctx, slider_track_x(row, 0.47f), slider_track_y(row));
+    test_mouse_pos(ctx, slider_track_x(row, 0.47f), slider_track_y(row));
     x = range_slider_tracked_frame(ctx, &rs, NULL);
     ASSERT_NEAR(rs.value_low, 50.f, 0.001f);
     ASSERT_NEAR(x, slider_track_x(row, 0.5f), 0.5f);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     range_slider_tracked_frame(ctx, &rs, NULL);
 
     free(buffer);
