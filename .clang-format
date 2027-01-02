@@ -1,5 +1,7 @@
 BasedOnStyle: Chromium
 MaxEmptyLinesToKeep: 3
+# commentflow owns comment reflow; clang-format must not rewrap comments.
+ReflowComments: Never
 IndentCaseLabels: false
 AllowShortIfStatementsOnASingleLine: false
 AllowShortCaseLabelsOnASingleLine: false
