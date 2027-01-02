@@ -364,6 +364,53 @@ static void run_demo_sheets(void)
     PASS();
 }
 
+#ifdef CONFIG_DEMO_VECTOR
+static int g_vector_arcs, g_vector_backward_arcs;
+
+static void count_arc(float cx,
+                      float cy,
+                      float radius,
+                      float start_angle,
+                      float end_angle,
+                      float width,
+                      uint32_t color,
+                      void *user)
+{
+    (void) cx, (void) cy, (void) radius, (void) width, (void) color;
+    (void) user;
+    g_vector_arcs++;
+    if (end_angle < start_angle)
+        g_vector_backward_arcs++; /* the rasterizer wraps it past 0 */
+}
+
+/* Every arc of the vector demo sweeps forward, so none wraps into a ring */
+static void run_vector_arcs(void)
+{
+    TEST(vector_demo_arcs_sweep_forward);
+
+    void *buffer = NULL;
+    iui_config_t cfg = {.renderer = {.draw_box = test_log_draw_box,
+                                     .draw_text = test_log_draw_text,
+                                     .draw_arc = count_arc,
+                                     .set_clip_rect = mock_set_clip,
+                                     .text_width = mock_text_width}};
+    iui_context *ui = test_make_ctx(&buffer, &cfg);
+    ASSERT_NOT_NULL(ui);
+
+    g_vector_arcs = g_vector_backward_arcs = 0;
+    demo_env_t env = {.ui = ui};
+    for (int i = 0; i < 3; i++) {
+        iui_begin_frame(ui, 1.f / 60.f);
+        demo_vector.draw(&env);
+        iui_end_frame(ui);
+    }
+    ASSERT_TRUE(g_vector_arcs > 0);
+    ASSERT_EQ(g_vector_backward_arcs, 0);
+    free(buffer);
+    PASS();
+}
+#endif
+
 #ifdef CONFIG_DEMO_CALCULATOR
 /* One frame of the calculator, logging its text */
 static void calc_frame(iui_context *ui)
@@ -582,6 +629,9 @@ void run_example_tests(void)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
     run_demo_sheets();
+#ifdef CONFIG_DEMO_VECTOR
+    run_vector_arcs();
+#endif
 #ifdef CONFIG_DEMO_CALCULATOR
     run_calculator_keys();
 #endif

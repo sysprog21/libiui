@@ -65,13 +65,17 @@ static void vector_draw(const demo_env_t *env)
         float cy2 = area.y + 70.f;
         float radius2 = 55.f;
 
-        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI, (float) M_PI * 0.7f,
+        /* Bands from the needle's rest angle (PI) down to 0, each drawn with
+         * its start below its end: an arc whose end is below its start runs the
+         * long way round through 0
+         */
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.7f, (float) M_PI,
                      10.f, COLOR_GREEN);
-        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.7f,
-                     (float) M_PI * 0.4f, 10.f, COLOR_YELLOW);
         iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.4f,
-                     (float) M_PI * 0.15f, 10.f, COLOR_ORANGE);
-        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.15f, 0, 10.f,
+                     (float) M_PI * 0.7f, 10.f, COLOR_YELLOW);
+        iui_draw_arc(ui, cx2, cy2, radius2, (float) M_PI * 0.15f,
+                     (float) M_PI * 0.4f, 10.f, COLOR_ORANGE);
+        iui_draw_arc(ui, cx2, cy2, radius2, 0, (float) M_PI * 0.15f, 10.f,
                      COLOR_RED);
 
         float needle_angle = (float) M_PI - progress_value * (float) M_PI;
