@@ -1484,6 +1484,13 @@ static inline void iui_emit_box(iui_context *ctx,
     ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
 
+/* Text width cache (draw.c). Off by default; not part of the public API.
+ * Call iui_text_cache_clear() after changing the renderer font; it also resets
+ * the hit and miss counts.
+ */
+void iui_text_cache_enable(iui_context *ctx, bool enable);
+void iui_text_cache_clear(iui_context *ctx);
+void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses);
 void iui_text_cache_frame_end(iui_context *ctx);
 
 /* Per-frame field tracking functions (core.c) */

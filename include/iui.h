@@ -3055,21 +3055,6 @@ void iui_ink_bounds_enable(iui_context *ctx, bool enable);
  */
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
 
-/* Text Width Caching
- *
- * Enable/disable text measurement caching. When enabled, text width
- * calculations are cached to avoid redundant measurements.
- */
-void iui_text_cache_enable(iui_context *ctx, bool enable);
-
-/* Clear cached widths after changing the renderer font. This also resets the
- * hit and miss counts that iui_text_cache_stats() reports.
- */
-void iui_text_cache_clear(iui_context *ctx);
-
-/* Query text cache statistics */
-void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses);
-
 #ifdef __cplusplus
 }
 #endif
