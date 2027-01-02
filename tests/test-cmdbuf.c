@@ -505,6 +505,20 @@ static void test_cmdbuf_mirrors_capabilities(void)
     ASSERT_TRUE(cb.renderer.draw_arc == NULL);
     ASSERT_TRUE(cb.renderer.user == &cb);
     ASSERT_NOT_NULL(cb.vector_ops);
+
+    /* A vector missing a path callback stays incomplete, and has no fill
+     * without one
+     */
+    iui_vector_t partial = g_log_vector;
+    partial.path_curve = NULL;
+    partial.path_fill = NULL;
+    iui_cmdbuf_wrap(&cb, &bare, &partial);
+    ASSERT_NOT_NULL(cb.vector_ops);
+    ASSERT_NOT_NULL(cb.vector_ops->path_move);
+    ASSERT_NOT_NULL(cb.vector_ops->path_line);
+    ASSERT_NOT_NULL(cb.vector_ops->path_stroke);
+    ASSERT_TRUE(cb.vector_ops->path_curve == NULL);
+    ASSERT_TRUE(cb.vector_ops->path_fill == NULL);
     PASS();
 }
 

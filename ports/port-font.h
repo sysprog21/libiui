@@ -147,11 +147,13 @@ static inline float iui_font5x7_text_width(const char *text, void *user)
     return (float) (n * IUI_FONT5X7_ADVANCE * IUI_FONT5X7_DOT);
 }
 
-/* @a v rounded to the nearest integer (halves away from zero); |v| is below
- * IUI_RASTER_COORD_LIMIT plus the text length, so the conversion is defined
+/* @a v rounded to the nearest integer (halves away from zero) and held within
+ * +-IUI_RASTER_COORD_LIMIT, so the conversion is defined at any scale; the
+ * rectangle drawn from it is clipped anyway
  */
 static inline int iui_font5x7_edge(float v)
 {
+    v = fminf(fmaxf(v, -IUI_RASTER_COORD_LIMIT), IUI_RASTER_COORD_LIMIT);
     return (int) (v < 0.f ? v - 0.5f : v + 0.5f);
 }
 

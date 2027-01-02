@@ -1287,6 +1287,14 @@ static void test_font5x7_draws_and_measures(void)
     iui_font5x7_draw_text(NAN, 0.f, "!", 0xFFFFFFFF, &q);
     iui_font5x7_draw_text(0.f, 1e30f, "!", 0xFFFFFFFF, &q);
     ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFF000000u);
+
+    /* A scale so large that every dot edge is out of range draws without an
+     * out-of-range conversion (which the sanitizer build would trap)
+     */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    q.scale = 1e30f;
+    iui_font5x7_draw_text(0.f, 0.f, "Hi!", 0xFFFFFFFF, &q);
+    q.scale = 1.f;
     iui_sw_surface_free(&s);
     iui_sw_surface_free(&q);
     PASS();

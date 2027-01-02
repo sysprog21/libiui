@@ -817,7 +817,8 @@ static inline iui_renderer_ext_t iui_cmdbuf_renderer_ext(void)
  * replay will draw into; the recorder supports the callbacks it has, so the
  * core takes the same drawing paths as it would with @renderer itself. Its
  * text_width is used while recording. @vector is the vector font a replay will
- * draw into (NULL = none). Neither is kept by pointer.
+ * draw into (NULL = none); the recorder has the path callbacks it has. Neither
+ * is kept by pointer.
  */
 static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
                                    const iui_renderer_t *renderer,
@@ -841,10 +842,19 @@ static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
 
     cb->vector_ops = NULL;
     if (vector) {
-        cb->vector_data = (iui_vector_t) {.path_move = iui_cmdbuf_rec_move,
-                                          .path_line = iui_cmdbuf_rec_path_line,
-                                          .path_curve = iui_cmdbuf_rec_curve,
-                                          .path_stroke = iui_cmdbuf_rec_stroke};
+        /* Only the callbacks the target has, so a vector it lacks a callback of
+         * stays incomplete and iui_init() refuses it, as it would the target's
+         * own
+         */
+        cb->vector_data = (iui_vector_t) {0};
+        if (vector->path_move)
+            cb->vector_data.path_move = iui_cmdbuf_rec_move;
+        if (vector->path_line)
+            cb->vector_data.path_line = iui_cmdbuf_rec_path_line;
+        if (vector->path_curve)
+            cb->vector_data.path_curve = iui_cmdbuf_rec_curve;
+        if (vector->path_stroke)
+            cb->vector_data.path_stroke = iui_cmdbuf_rec_stroke;
         if (vector->path_fill)
             cb->vector_data.path_fill = iui_cmdbuf_rec_fill;
         cb->vector_ops = &cb->vector_data;
