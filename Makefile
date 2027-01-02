@@ -9,7 +9,7 @@
 
 # Goals handled by mk/test.mk (they generate their own config). Add new test
 # goals here only; CONFIG_TARGETS, .PHONY and the test config filter use it.
-TEST_GOALS := check check-unit check-headless check-visual golden-update \
+TEST_GOALS := check check-unit check-headless check-visual check-visual-tolerant golden-update \
               check-dead check-gen check-capacity libiui_test .build/test/libiui.a bench
 
 # Targets that don't require .config

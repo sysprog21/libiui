@@ -182,12 +182,19 @@ check-headless: $$(TEST_BUILD_DIR)/libiui.a
 	@python3 scripts/test-headless-golden.py
 
 # Visual regression: exact byte equality against tests/golden (canonical gate).
-# Fails when tests/golden holds no PNG. Use scripts/headless-test.py --visual
-# --tolerant for non-canonical backends.
+# Fails when tests/golden holds no PNG. See check-visual-tolerant for a relaxed
+# comparison.
 check-visual: $$(TEST_BUILD_DIR)/libiui.a
 	@echo ""
 	@echo "=== Running visual regression (exact) ==="
 	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --visual --exact
+
+# Same scenes as check-visual, compared with the tolerance of --tolerant instead
+# of byte equality. Diagnostic only; check-visual is the gate.
+check-visual-tolerant: $$(TEST_BUILD_DIR)/libiui.a
+	@echo ""
+	@echo "=== Running visual regression (tolerant) ==="
+	@python3 scripts/headless-test.py --lib $$(TEST_BUILD_DIR)/libiui.a --visual --tolerant
 
 # Regenerate tests/golden from the current software rasterizer
 golden-update: $$(TEST_BUILD_DIR)/libiui.a
