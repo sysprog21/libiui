@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v7
       - name: Test changed files
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files: |
               .ci/**
@@ -54,6 +54,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install formatting tools
         run: .ci/install-deps.sh format
       # commentflow ships no apt package; fetch the latest release and verify
@@ -82,6 +84,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh analysis
       - name: Scan for dead code and run scan-build
@@ -110,6 +114,8 @@ jobs:
         os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test
@@ -126,6 +132,8 @@ jobs:
         preset: [tiny, desktop, no_accessibility, no_animation, no_shadows]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Unit suite on the ${{ matrix.preset }} preset
@@ -138,6 +146,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Run headless tests and visual regression (exact)
@@ -162,6 +172,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test with ASan and UBSan
@@ -174,6 +186,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Build the library and run the unit tests with each module disabled alone
@@ -186,6 +200,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build with all demos, then with each demo disabled alone
@@ -198,6 +214,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh headless
       - name: Time cold, no-op, one-file and header builds (report only)
@@ -210,6 +228,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install the Cortex-M toolchain
         run: .ci/install-deps.sh mcu
       - name: Check the core links without printf, fmod or double helpers
@@ -222,6 +242,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh fuzz
       - name: Fuzz the rasterizer, text editing and frame API
@@ -234,13 +256,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Cache Emscripten
         uses: actions/cache@v6
         with:
           path: emsdk-cache
           key: emsdk-7.0.5-${{ runner.os }}
       - name: Setup Emscripten
-        uses: emscripten-core/setup-emsdk@v16
+        uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
           version: 7.0.5
           actions-cache-folder: emsdk-cache
@@ -262,13 +286,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Cache Emscripten
         uses: actions/cache@v6
         with:
           path: emsdk-cache
           key: emsdk-7.0.5-${{ runner.os }}
       - name: Setup Emscripten
-        uses: emscripten-core/setup-emsdk@v16
+        uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
           version: 7.0.5
           actions-cache-folder: emsdk-cache
@@ -293,6 +319,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           sparse-checkout: .ci
       - name: Wait for automatic Pages build
         env:

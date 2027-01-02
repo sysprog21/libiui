@@ -23,7 +23,8 @@ root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 cc=${CC:-cc}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-find-dead.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 failures=0
 fail() {

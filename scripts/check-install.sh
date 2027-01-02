@@ -13,7 +13,8 @@ root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/install.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 make O="$tmp/build" DESTDIR="$tmp/stage" PREFIX=/opt/iui "$@" install >/dev/null
 

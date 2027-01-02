@@ -39,7 +39,8 @@ if [ -z "$sdl_libs" ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sdl2-texture.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # The library holds the headless port; the SDL2 port replaces it
 mkdir "$tmp/objects"

@@ -22,7 +22,8 @@ head=$(git -C "$src" rev-parse HEAD)
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/dynamic-ref.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # Type errors from the missing test-runner types do not stop the emit
 tsc -p "$src/typescript" --outDir "$tmp/ref" --module es2020 \

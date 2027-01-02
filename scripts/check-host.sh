@@ -23,7 +23,8 @@ stream=$dir/host-stream.txt
 bad=$dir/host-stream-bad.txt
 plain=$dir/trap-probe-plain
 trapped=$dir/trap-probe-trapped
-trap 'rm -f "$stream" "$bad"' EXIT INT TERM
+trap 'rm -f "$stream" "$bad"' EXIT
+trap 'exit 1' INT TERM
 
 fail() {
 	echo "check-host: $*" >&2

@@ -14,10 +14,11 @@ root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/profiles.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 checksums() { # checksums <dir>: checksum of every object, by relative path
-	(cd "$1" && find . -name '*.o' | sort | xargs md5sum | md5sum)
+	(cd "$1" && find . -name '*.o' | sort | xargs cksum | cksum)
 }
 
 # Build the benchmark programs without running them
@@ -33,9 +34,9 @@ fi
 
 # The tiny profile builds from configs/tiny_defconfig in its own tree, whatever
 # .config says, and leaves .config as it was
-before=$(md5sum .config 2>/dev/null || echo none)
+before=$(cksum .config 2>/dev/null || echo none)
 make O="$tmp/c" "$@" PROFILE=tiny all >/dev/null
-after=$(md5sum .config 2>/dev/null || echo none)
+after=$(cksum .config 2>/dev/null || echo none)
 if [ "$before" != "$after" ]; then
 	echo "check-profiles: the tiny profile changed .config" >&2
 	exit 1

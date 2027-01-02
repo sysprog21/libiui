@@ -128,7 +128,7 @@ gen-md3:
 	@python3 $(MD3_GEN_SCRIPT)
 
 check-gen:
-	@tmp=$$(mktemp -d) || exit 1; \
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/libiui-check-gen.XXXXXX") || exit 1; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	python3 $(MD3_GEN_SCRIPT) --outdir "$$tmp" >/dev/null || exit 1; \
 	rc=0; \

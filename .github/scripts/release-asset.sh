@@ -26,7 +26,7 @@ fi
 release=$(curl --fail --silent --show-error --location \
 	-H "Accept: application/vnd.github+json" \
 	-H "X-GitHub-Api-Version: 2022-11-28" \
-	"${auth[@]}" \
+	${auth[@]+"${auth[@]}"} \
 	"https://api.github.com/repos/$REPO/releases/latest")
 
 # "jq -e" exits non-zero when the release carries no such asset, instead of

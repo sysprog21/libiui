@@ -18,7 +18,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 header=$root/include/iui.h
 cc=${CC:-cc}
 cflags=${CFLAGS:-}
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/signature.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 

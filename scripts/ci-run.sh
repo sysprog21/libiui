@@ -12,6 +12,7 @@ set -eu
 
 tool=${1:?usage: ci-run.sh <tool> <job> <command> [args...]}
 job=${2:?usage: ci-run.sh <tool> <job> <command> [args...]}
+: "${3:?usage: ci-run.sh <tool> <job> <command> [args...]}"
 shift 2
 
 if command -v "$tool" >/dev/null 2>&1; then

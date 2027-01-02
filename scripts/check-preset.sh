@@ -24,7 +24,8 @@ defconfig=configs/${preset}_defconfig
 }
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/preset.XXXXXX")
-trap 'rm -f "$tmp"' EXIT INT TERM
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # The lines of the test configuration win over those of the preset, except for
 # the features: a preset that turns a feature off is tested with it off. A line

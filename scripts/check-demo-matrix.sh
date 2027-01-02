@@ -18,7 +18,8 @@ root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/demo-matrix.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # The components demo shows the carousel and the side sheet: a call that goes
 # away takes the only demonstration of the widget with it.

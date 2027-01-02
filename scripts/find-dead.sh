@@ -52,7 +52,8 @@ if [ -n "${DEAD_REQUIRE_WASM:-}" ] && ! command -v emcc >/dev/null 2>&1; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/find-dead.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # Strip C comments, keeping line structure. A comment opener inside a string or
 # a character constant ("http://...") starts nothing, a string that ends its

@@ -68,6 +68,13 @@ for s in $(grep -o '\.ci/[A-Za-z0-9_/.-]*\.sh' "$workflow" | sort -u); do
 	[ -x "$s" ] || fail "$workflow runs $s, which is missing or not executable"
 done
 
+# Actions outside the actions/ organisation run with a commit hash, not a tag a
+# maintainer (or an attacker) can move
+grep -E '^[[:space:]-]*uses:' "$workflow" | grep -v 'uses: actions/' |
+	grep -Ev '@[0-9a-f]{40}( |$)' >"$tmp/unpinned" || true
+[ ! -s "$tmp/unpinned" ] ||
+	fail "$workflow uses an action that is not pinned to a commit: $(tr -s ' \t' ' ' <"$tmp/unpinned")"
+
 cat >"$tmp/dump.mk" <<'EOM'
 dump:
 	@$(foreach g,$(CI_GOALS),echo '$(g)';)
