@@ -311,6 +311,17 @@ config FEATURE_PRINTF
       strings, characters and fixed-point %f with integer arithmetic only, so
       the core links without snprintf, fmod or any soft-float double routine.
 
+config FEATURE_DYNAMIC_COLOR
+    bool "Dynamic color"
+    default n
+    help
+      iui_theme_from_seed(): a complete theme from one seed color, by the
+      Material color algorithm (HCT, TonalSpot scheme, contrast level 0),
+      computed with single-precision float and libm (powf, atan2f).
+      The solver is a few KiB of code and a few dozen solves per theme:
+      call it when the seed or the mode changes, never per frame.
+      See docs/dynamic-color.md.
+
 config FEATURE_FOCUS
     bool "Keyboard Focus System"
     default y

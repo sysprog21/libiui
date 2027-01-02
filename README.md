@@ -118,6 +118,7 @@ Available configuration options:
 | `CONFIG_FEATURE_SHADOWS` | Elevation shadows (disabled: flat surfaces) |
 | `CONFIG_FEATURE_TYPOGRAPHY` | MD3 type scale (disabled: `iui_text_styled()` draws every role at the default text size) |
 | `CONFIG_FEATURE_FOCUS` | Keyboard focus traversal and focus ring |
+| `CONFIG_FEATURE_DYNAMIC_COLOR` | `iui_theme_from_seed()`: a theme from one seed color (off by default; [docs/dynamic-color.md](docs/dynamic-color.md)) |
 
 A minimal embedded configuration disables optional features, yielding a smaller binary that still provides full MD3-compliant widgets.
 Use `make config` to customize for your target platform.

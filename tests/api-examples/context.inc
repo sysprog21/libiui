@@ -22,6 +22,12 @@ static void api_example_context(iui_context *ctx)
     (void) current;
     /* end */
 
+    /* example: iui_theme_from_seed */
+    iui_theme_t seeded; /* rebuild on a seed or mode change, never per frame */
+    if (iui_theme_from_seed(0xff6750a4, /* dark */ false, &seeded))
+        iui_set_theme(ctx, &seeded);
+    /* end */
+
     /* example: iui_relative_luminance iui_contrast_ratio iui_theme_validate_contrast */
     float luminance = iui_relative_luminance(0xff336699);
     float ratio = iui_contrast_ratio(0xff000000, 0xffffffff); /* 21:1 */

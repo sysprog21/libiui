@@ -1461,6 +1461,20 @@ iui_set_theme(ctx, iui_theme_light());
 (void) current;
 ```
 
+### `iui_theme_from_seed`
+
+A theme from one seed color (needs FEATURE_DYNAMIC_COLOR).
+
+```c
+bool iui_theme_from_seed(uint32_t argb, bool dark, iui_theme_t *out);
+```
+
+```c
+iui_theme_t seeded; /* rebuild on a seed or mode change, never per frame */
+if (iui_theme_from_seed(0xff6750a4, /* dark */ false, &seeded))
+    iui_set_theme(ctx, &seeded);
+```
+
 ### `iui_relative_luminance`
 
 WCAG relative luminance of a color.

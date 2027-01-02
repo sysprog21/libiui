@@ -21,12 +21,14 @@
 #   FEATURES                features that add a test (CONFIG_FEATURE_<NAME>)
 #   FEATURE_TESTS.<NAME>    tests built when the feature is on
 
+# dynamic-color.c is empty unless CONFIG_FEATURE_DYNAMIC_COLOR is set.
 # icons.c is shared by nearly every widget module; unused objects are not
 # pulled from the static archive at link time, so it costs nothing to keep.
 # modal.c holds the modal owner stack that the frame hooks in layout.c and
 # every overlay (menus, dialogs, sheets, drawers, pickers) rely on.
 CORE_SRCS := \
     src/core.c \
+    src/dynamic-color.c \
     src/event.c \
     src/layout.c \
     src/draw.c \
@@ -83,9 +85,10 @@ MODULE_SRCS.PICKER := src/pickers.c
 MODULE_SRCS.SEARCH := src/searchbar.c
 MODULE_SRCS.ACTION := src/fab.c
 
-FEATURES := ACCESSIBILITY FOCUS
+FEATURES := ACCESSIBILITY FOCUS DYNAMIC_COLOR
 FEATURE_TESTS.ACCESSIBILITY := tests/test-spec.c
 FEATURE_TESTS.FOCUS := tests/test-focus.c
+FEATURE_TESTS.DYNAMIC_COLOR := tests/test-dynamic-color.c
 
 # The entries of the enabled modules (kind: SRCS or TESTS) and features
 module-files = $(foreach m,$(MODULES),$(if $(filter y,$(CONFIG_MODULE_$(m))),$(MODULE_$(1).$(m))))

@@ -252,6 +252,10 @@ CATEGORIES = [
             ("iui_theme_light", "The built-in light theme."),
             ("iui_theme_dark", "The built-in dark theme."),
             ("iui_set_theme", "Copy a theme into the context."),
+            (
+                "iui_theme_from_seed",
+                "A theme from one seed color (needs FEATURE_DYNAMIC_COLOR).",
+            ),
             ("iui_relative_luminance", "WCAG relative luminance of a color."),
             ("iui_contrast_ratio", "WCAG contrast ratio of two colors."),
             (

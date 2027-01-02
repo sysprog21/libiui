@@ -1133,6 +1133,19 @@ const iui_theme_t *iui_theme_light(void);
 /* Returns the built-in dark theme */
 const iui_theme_t *iui_theme_dark(void);
 
+/* Builds a theme from a seed color (0xAARRGGBB, alpha ignored) by the Material
+ * color algorithm: CAM16 hue of the seed, TonalSpot palettes, contrast level 0;
+ * @dark selects the dark tones. Every color of @out is opaque. A gray seed has
+ * no hue and yields the scheme of hue 0. Returns false, leaving @out alone, if
+ * @out is NULL.
+ *
+ * Available only when the library is built with CONFIG_FEATURE_DYNAMIC_COLOR
+ * (off by default). It costs a few dozen color solves in single-precision
+ * float: call it when the seed or the mode changes, never per frame, and pass
+ * the result to iui_set_theme(). See docs/dynamic-color.md.
+ */
+bool iui_theme_from_seed(uint32_t argb, bool dark, iui_theme_t *out);
+
 /* Sets the current theme. Pass NULL to keep current theme unchanged. Changes
  * take effect immediately for subsequent draw calls.
  */
