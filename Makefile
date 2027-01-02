@@ -10,12 +10,12 @@
 # Goals handled by mk/test.mk (they generate their own config). Add new test
 # goals here only; CONFIG_TARGETS, .PHONY and the test config filter use it.
 TEST_GOALS := check check-unit check-headless check-visual golden-update \
-              check-dead libiui_test .build/test/libiui.a bench
+              check-dead check-gen libiui_test .build/test/libiui.a bench
 
 # Targets that don't require .config
 # The test targets generate their own configuration under .build/test.
 CONFIG_TARGETS := config defconfig oldconfig savedefconfig clean distclean indent \
-                  $(TEST_GOALS)
+                  $(TEST_GOALS) gen-md3
 
 # Targets that generate .config (skip validation if these are in goals)
 CONFIG_GENERATORS := config defconfig oldconfig
@@ -142,8 +142,26 @@ MD3_DSL := src/md3-spec.dsl
 MD3_GEN_SCRIPT := scripts/gen-md3-validate.py
 MD3_GENERATED := $(MD3_GEN_FLAGS) $(MD3_GEN_HEADER) $(MD3_GEN_TESTS)
 
-.PHONY: gen-md3
-gen-md3: $(MD3_GENERATED)
+.PHONY: gen-md3 check-gen
+# Always regenerate, even when the outputs look newer than the DSL.
+gen-md3:
+	$(md3-gen)
+
+# Regenerate into a scratch tree and diff against the committed outputs.
+# The outputs stay committed so MCU builds need no Python.
+check-gen:
+	@tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	python3 $(MD3_GEN_SCRIPT) --outdir "$$tmp" >/dev/null || exit 1; \
+	rc=0; \
+	for f in $(MD3_GENERATED); do \
+		diff -u "$$f" "$$tmp/$$f" || rc=1; \
+	done; \
+	if [ $$rc -ne 0 ]; then \
+		echo "check-gen: generated files are stale; run 'make gen-md3'" >&2; \
+		exit 1; \
+	fi; \
+	echo "check-gen: generated files are up to date"
 
 define md3-gen
 @echo "  GEN     MD3 validation (from DSL)"
@@ -299,7 +317,6 @@ clean: clean-build
 
 distclean: clean
 	rm -f .config $(CONFIG_HEADER) libiui.a libiui_example libiui_test
-	rm -f src/md3-flags-gen.inc src/md3-validate-gen.inc tests/test-md3-gen.inc
 	rm -f tests/nyancat-data.h
 	rm -rf $(KCONFIG_DIR)
 
@@ -334,4 +351,4 @@ wasm-install: $(target-y)
 all: wasm-install
 endif
 
-.PHONY: all config defconfig oldconfig savedefconfig $(TEST_GOALS) indent clean distclean wasm-install
+.PHONY: all config defconfig oldconfig savedefconfig $(TEST_GOALS) indent clean distclean gen-md3 wasm-install

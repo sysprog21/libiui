@@ -60,6 +60,8 @@ jobs:
         run: .ci/check-newline.sh
       - name: Check code formatting
         run: .ci/check-format.sh
+      - name: Check generated files are up to date
+        run: make check-gen
 
   static-analysis:
     needs: [detect-code-related-file-changes]
