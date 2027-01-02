@@ -40,6 +40,6 @@ PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION \
 PROFILE_GOALS.default :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-visual-tolerant golden-update check-dead \
-                      check-capacity check-api check-docs libiui_test
+                      check-capacity check-api check-docs check-parity libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=

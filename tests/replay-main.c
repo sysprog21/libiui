@@ -1,0 +1,91 @@
+/*
+ * replay: run a script on one port and record what it drew and reported
+ *
+ *   replay <adapter> <script> <out-dir>
+ *
+ * writes <out-dir>/frames.rgba (every frame's RGBA bytes, in order) and
+ * <out-dir>/actions.log (one line per frame). Exit status 0 on success, 1 on a
+ * failure, 2 when the port is not available here (nothing is written).
+ */
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "common.h"
+#include "replay.h"
+
+#ifdef REPLAY_SDL2
+const replay_adapter *replay_adapter_sdl2(void);
+#endif
+
+static const replay_adapter *find_adapter(const char *name)
+{
+    const replay_adapter *list[] = {
+#ifdef REPLAY_SDL2
+        replay_adapter_sdl2(),
+#else
+        replay_adapter_headless(IUI_PIXEL_ARGB8888),
+        replay_adapter_headless(IUI_PIXEL_RGB565),
+#endif
+    };
+    for (size_t i = 0; i < sizeof(list) / sizeof(list[0]); i++)
+        if (!strcmp(list[i]->name, name))
+            return list[i];
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 4) {
+        fprintf(stderr, "usage: %s <adapter> <script> <out-dir>\n", argv[0]);
+        return 1;
+    }
+    const replay_adapter *adapter = find_adapter(argv[1]);
+    if (!adapter) {
+        fprintf(stderr, "replay: no adapter '%s' in this build\n", argv[1]);
+        return 1;
+    }
+
+    replay_script script;
+    char err[128];
+    if (!replay_script_load(argv[2], &script, err, sizeof(err))) {
+        fprintf(stderr, "replay: %s: %s\n", argv[2], err);
+        return 1;
+    }
+
+    char path[512];
+    snprintf(path, sizeof(path), "%s/frames.rgba", argv[3]);
+    FILE *frames = fopen(path, "wb");
+    snprintf(path, sizeof(path), "%s/actions.log", argv[3]);
+    FILE *log = fopen(path, "wb");
+    if (!frames || !log) {
+        fprintf(stderr, "replay: cannot write in %s\n", argv[3]);
+        if (frames)
+            fclose(frames);
+        if (log)
+            fclose(log);
+        replay_script_free(&script);
+        return 1;
+    }
+
+    replay_result res = {.frames = frames, .log = log};
+    const char *reason = "";
+    bool ok = replay_run(adapter, &script, &res, &reason);
+    bool wrote = true;
+    wrote &= fclose(frames) == 0;
+    wrote &= fclose(log) == 0;
+    replay_script_free(&script);
+    if (!ok) {
+        fprintf(stderr, "replay: %s: %s\n", adapter->name, reason);
+        /* A port that cannot open is unavailable, a failed run is a failure */
+        return res.unavailable ? 2 : 1;
+    }
+    if (!wrote) {
+        fprintf(stderr, "replay: writing %s failed\n", argv[3]);
+        return 1;
+    }
+    printf("%s: %u frames, pixels %016llx, log %016llx\n", adapter->name,
+           res.frame_count, (unsigned long long) res.pixel_digest,
+           (unsigned long long) res.log_digest);
+    return 0;
+}

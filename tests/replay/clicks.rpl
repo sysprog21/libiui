@@ -1,0 +1,60 @@
+# Clicks and drags on buttons, a checkbox, a switch and a slider.
+# Pointer coordinates are integers; the scene is in docs/replay.md.
+
+# Hover Save for two frames
+move 45 58
+step
+step
+
+# A quick click: press and release reach the frame together
+press
+release
+step
+step
+
+# A click over three frames
+move 30 112
+step
+press
+step
+release
+step
+
+# A switch, with a longer frame on the press
+move 272 139
+press
+step 33
+release
+step
+
+# Slider: click mid-track, drag, and release far outside the window
+move 100 166
+press
+step
+move 180 166
+step
+move 400 170
+step
+release
+step
+
+# Press on Save, drag off it and release elsewhere: no activation
+move 45 58
+press
+step
+move 200 300
+step
+release
+step
+
+# A right click does nothing to a button; a press and release twice in a frame
+move 45 58
+press right
+release right
+step
+press
+release
+press
+release
+step
+step

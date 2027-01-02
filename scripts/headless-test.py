@@ -310,7 +310,7 @@ static int focus_changes = 0;""",
         if (frame == 2) {
             iui_port_input in = {0};
             in.mouse_x = 100.0f; in.mouse_y = 60.0f;
-            in.scroll_y = -30.0f;
+            in.scroll_y = -30.0f; /* wheel down: toward the end */
             iui_headless_inject_input(port, &in);
         }""",
         validate_code="""

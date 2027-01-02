@@ -80,6 +80,7 @@ int main(int argc, char **argv)
     run_core_input_tests();
     run_api_example_tests();
     run_port_tests();
+    run_replay_tests();
     run_example_tests();
 
     /* Summary */

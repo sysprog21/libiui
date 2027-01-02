@@ -278,6 +278,50 @@ static void test_scroll_wheel_interaction(void)
     PASS();
 }
 
+/* A wheel turned down (a negative delta) scrolls toward the end of the
+ * content, and one turned up scrolls back; the sign iui.h documents for
+ * IUI_INPUT_SCROLL, which every port reports
+ */
+static void test_scroll_wheel_sign(void)
+{
+    TEST(scroll_wheel_sign);
+
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_scroll_state scroll = {0};
+    const float deltas[] = {0.f, -40.f, 0.f, 40.f};
+    float seen[4];
+
+    for (int f = 0; f < 4; f++) {
+        iui_input(ctx, &(iui_input_t) {
+                           .type = IUI_INPUT_MOUSE_POS, .x = 100.f, .y = 60.f});
+        if (deltas[f] != 0.f)
+            iui_input(
+                ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .y = deltas[f]});
+        iui_begin_frame(ctx, 0.016f);
+        iui_begin_window(ctx, "test", 10, 10, 400, 300, 0);
+        iui_scroll_begin(ctx, &scroll, 200.f, 100.f);
+        for (int i = 0; i < 30; i++) {
+            iui_text(ctx, IUI_ALIGN_LEFT, "Line %d", i);
+            iui_newline(ctx);
+        }
+        iui_scroll_end(ctx, &scroll);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        seen[f] = scroll.scroll_y;
+    }
+
+    ASSERT_NEAR(seen[0], 0.f, 0.001f);
+    ASSERT_NEAR(seen[1], 40.f, 0.001f);
+    ASSERT_NEAR(seen[2], 40.f, 0.001f);
+    ASSERT_NEAR(seen[3], 0.f, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_scroll_negative_clamping(void)
 {
     TEST(scroll_negative_clamping);
@@ -555,6 +599,7 @@ void run_scroll_tests(void)
     test_scroll_non_scrollable();
     /* Interaction tests */
     test_scroll_wheel_interaction();
+    test_scroll_wheel_sign();
     test_scroll_negative_clamping();
     test_scroll_horizontal();
     test_carousel_keeps_layout_height();

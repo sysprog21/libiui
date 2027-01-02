@@ -399,6 +399,7 @@ void run_render_cache_tests(void);
 void run_core_input_tests(void);
 void run_api_example_tests(void);
 void run_port_tests(void);
+void run_replay_tests(void);
 void run_example_tests(void);
 
 #endif /* TEST_COMMON_H */

@@ -108,14 +108,16 @@ const rgba = (img) => Array.from(new Uint8ClampedArray(img.data.buffer));
     eq(C.position({ clientX: 7.9, clientY: 9.2 }), { x: 5, y: 7 });
 }
 
-/* One wheel step is 20 units in every deltaMode */
+/* One wheel step is 20 units in every deltaMode; a browser's page-down
+ * (positive deltaY) is a negative library delta, which scrolls toward the end
+ */
 {
     const { C } = load();
     const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
-    near(C.wheel({ deltaMode: 0, deltaX: 0, deltaY: 100 }).y, 20);
-    near(C.wheel({ deltaMode: 1, deltaX: 0, deltaY: 3 }).y, 20);
-    near(C.wheel({ deltaMode: 2, deltaX: 0, deltaY: 1 }).y, 100);
-    near(C.wheel({ deltaMode: 0, deltaX: -50, deltaY: 0 }).x, -10);
+    near(C.wheel({ deltaMode: 0, deltaX: 0, deltaY: 100 }).y, -20);
+    near(C.wheel({ deltaMode: 1, deltaX: 0, deltaY: 3 }).y, -20);
+    near(C.wheel({ deltaMode: 2, deltaX: 0, deltaY: 1 }).y, -100);
+    near(C.wheel({ deltaMode: 0, deltaX: -50, deltaY: 0 }).x, 10);
 }
 
 console.log("wasm glue: ok");

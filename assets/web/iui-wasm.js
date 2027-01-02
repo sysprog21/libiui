@@ -120,7 +120,8 @@ const IuiCanvas = {
     /* A wheel event in the units of IUI_PORT_WHEEL_STEP per step (the backend
      * sets wheelStep from it). Browsers
      * report pixels (about 100 per step), lines (3 per step) or pages, as
-     * deltaMode says; a page counts as 5 steps.
+     * deltaMode says; a page counts as 5 steps. The library's sign is the
+     * opposite of a browser's (positive deltaY is down), so both are negated.
      */
     wheelStep: 20,
     wheel: function (e) {
@@ -130,7 +131,7 @@ const IuiCanvas = {
             case 2: k = this.wheelStep * 5; break;
             default: k = this.wheelStep / 100; break;
         }
-        return { x: e.deltaX * k, y: e.deltaY * k };
+        return { x: -e.deltaX * k, y: -e.deltaY * k };
     },
 
     /* Initialize Canvas context */

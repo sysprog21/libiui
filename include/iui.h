@@ -1079,10 +1079,18 @@ typedef enum {
     IUI_INPUT_SCROLL,        /* wheel or trackpad delta: x, y */
 } iui_input_type_t;
 
-/* One input event; only the members named for its type are read */
+/* One input event; only the members named for its type are read
+ *
+ * Scroll sign: IUI_INPUT_SCROLL uses the sign of a wheel that turns up and
+ * away from the user, as SDL reports it. A positive y scrolls content toward
+ * its start (the view moves up); a negative y, a wheel turned down, scrolls
+ * toward its end. A positive x scrolls toward the start horizontally (left).
+ * A port that reads a device with the opposite sign, such as a browser's
+ * deltaY where positive is down, negates it before it calls iui_input().
+ */
 typedef struct {
     iui_input_type_t type;
-    float x, y;        /* MOUSE_POS: screen pixels; SCROLL: delta */
+    float x, y;        /* MOUSE_POS: screen pixels; SCROLL: delta, see below */
     uint8_t pressed;   /* MOUSE_BUTTONS: buttons pressed */
     uint8_t released;  /* MOUSE_BUTTONS: buttons released */
     uint8_t modifiers; /* MODIFIERS: bitfield of iui_modifier_t flags */

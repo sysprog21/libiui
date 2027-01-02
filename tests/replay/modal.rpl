@@ -1,0 +1,71 @@
+# A modal: opened by a click; the window behind it is blocked; Tab moves focus
+# between its buttons and Enter answers; a click outside dismisses it; a click
+# on a button answers and closes it.
+
+move 45 85
+step
+press
+release
+step
+step
+
+# Over Save, but under the modal window: this click must not reach Save
+move 45 58
+press
+release
+step
+step
+
+# Tab twice, back once with shift, then Enter on the focused button
+key tab
+step
+step
+key tab
+step
+step
+key tab shift
+step
+key enter
+step
+step
+
+# Open again and dismiss with a click outside the modal
+move 45 85
+step
+press
+release
+step
+move 300 340
+step
+press
+release
+step
+step
+
+# Open again and answer with the mouse: press on Yes, leave, come back, release
+move 45 85
+step
+press
+release
+step
+step
+move 57 150
+step
+press
+step
+move 200 20
+step
+move 57 150
+step
+release
+step
+step
+
+# Escape with nothing open, then Save is reachable again
+key escape
+step
+move 45 58
+press
+release
+step
+step

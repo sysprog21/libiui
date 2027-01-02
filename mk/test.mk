@@ -25,6 +25,10 @@ TEST_SRCS := \
     tests/test-core.c \
     tests/test-port.c \
     tests/test-api-examples.c \
+    tests/test-replay.c \
+    tests/replay.c \
+    tests/replay-scene.c \
+    tests/replay-headless.c \
     tests/main.c
 
 # Module-dependent tests
@@ -108,11 +112,23 @@ check-api:
 check-docs:
 	@python3 scripts/gen-api-map.py --check
 
+# Replay scripted input on every available port and compare the frames and the
+# action logs (tests/replay, docs/replay.md). PARITY_REQUIRE="sdl2" makes a
+# missing port a failure.
+PARITY_REQUIRE ?=
+check-parity: $(T)/libiui.a
+	@echo ""
+	@echo "=== Running replay parity ==="
+	@python3 scripts/test-check-parity.py
+	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
+	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)'
+
 # Combined check target: run all tests
-check: check-unit check-headless check-dead check-capacity check-api check-docs
+check: check-unit check-headless check-dead check-capacity check-api check-docs \
+        check-parity
 	@echo ""
 	@echo "=== All tests passed ==="
 
 .PHONY: libiui_test check check-unit check-headless check-visual \
         check-visual-tolerant golden-update check-dead check-capacity \
-        check-api check-docs
+        check-api check-docs check-parity
