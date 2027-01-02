@@ -38,10 +38,15 @@ make -s -f mk/profiles.mk -f mk/help.mk -f mk/ci.mk -f "$tmp/dump.mk" dump >"$tm
 
 # Every .PHONY name of the build files except the internal ones (patterns,
 # profile.<name>, FORCE)
-awk '/^\.PHONY:/ { on = 1 }
-	on { print; if ($0 !~ /\\$/) on = 0 }' Makefile mk/*.mk |
-	tr -d '\\' | sed 's/^\.PHONY://' | tr -s ' \t' '\n\n' |
-	grep -v '[$]\|^profile\.\|^FORCE$\|^$' >"$tmp/phony" || true
+awk '/^\.PHONY:/ { on = 1; sub(/^\.PHONY:/, "") }
+	on {
+		cont = ($0 ~ /\\$/)
+		gsub(/\\/, "")
+		for (i = 1; i <= NF; i++)
+			if ($i !~ /[$]/ && $i !~ /^profile\./ && $i != "FORCE")
+				print $i
+		if (!cont) on = 0
+	}' Makefile mk/*.mk >"$tmp/phony"
 awk '$1 == "goal" { print $2 }' "$tmp/table" >>"$tmp/phony"
 sort -u "$tmp/phony" -o "$tmp/goals"
 awk '$1 == "help" { print $2 }' "$tmp/table" | sort >"$tmp/helped"
