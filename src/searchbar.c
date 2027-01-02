@@ -41,7 +41,7 @@ static void search_draw_text(iui_context *ctx,
         iui_emit_box(
             ctx,
             (iui_rect_t) {x + caret_w, text_y, IUI_TEXTFIELD_CURSOR_WIDTH,
-                          ctx->font_height},
+                          iui_text_line_height(ctx)},
             0.f, ctx->colors.primary);
     if (clipped)
         iui_pop_clip(ctx);
@@ -61,13 +61,13 @@ static void search_draw_text(iui_context *ctx,
  * - Leading/trailing icon spacing: 16dp from edges
  */
 
-iui_search_bar_result iui_search_bar(iui_context *ctx,
-                                     char *buffer,
-                                     size_t size,
-                                     size_t *cursor,
-                                     const iui_search_bar_options *options)
+iui_value_result iui_search_bar(iui_context *ctx,
+                                char *buffer,
+                                size_t size,
+                                size_t *cursor,
+                                const iui_search_bar_options *options)
 {
-    iui_search_bar_result result = {0};
+    iui_value_result result = {0};
 
     /* The text is drawn and measured as a C string: without a terminator within
      * @size, that would read past the buffer.
@@ -145,12 +145,13 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
      * custom one is reported to the caller.
      */
     bool trail_pressed = (trail_state == IUI_STATE_PRESSED);
-    if (trail_pressed && trailing_icon) {
-        result.trailing_clicked = true;
-    } else if (trail_pressed) {
-        buffer[0] = '\0';
-        *cursor = 0;
-        result.cleared = true;
+    if (trail_pressed) {
+        result.activated = true;
+        if (!trailing_icon) {
+            buffer[0] = '\0';
+            *cursor = 0;
+            result.changed = true;
+        }
     }
 
     /* Focus handling, as for a text field (see iui_edit_has_focus()) */
@@ -168,12 +169,12 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
 
     /* Handle keyboard input when focused */
     if (has_focus) {
-        /* Handle Enter key (submit) first */
-        if (ctx->key_pressed == IUI_KEY_ENTER)
-            result.submitted = true;
-
-        result.value_changed =
-            iui_edit_process_cursor(ctx, buffer, size, cursor);
+        /* An icon click takes the frame: its keys are dropped, not applied */
+        if (!trail_pressed) {
+            if (ctx->key_pressed == IUI_KEY_ENTER)
+                result.committed = result.activated = true;
+            result.changed = iui_edit_process_cursor(ctx, buffer, size, cursor);
+        }
 
         /* Clear key/char after processing */
         ctx->key_pressed = IUI_KEY_NONE;
@@ -196,7 +197,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
 
     /* Text or placeholder, and the caret (kept in the text area) when focused
      */
-    float text_y = bar_rect.y + (bar_height - ctx->font_height) * 0.5f;
+    float text_y = bar_rect.y + (bar_height - iui_text_line_height(ctx)) * 0.5f;
     float text_end = bar_rect.x + bar_rect.width - padding_h;
     if (trail_icon)
         text_end -= icon_size + icon_gap;
@@ -229,7 +230,7 @@ iui_search_bar_result iui_search_bar(iui_context *ctx,
  * Full-screen modal search experience with suggestions
  */
 
-void iui_search_view_open(iui_search_view_state *search)
+void ov_search_open(iui_search_view_state *search)
 {
     if (!search)
         return;
@@ -240,7 +241,7 @@ void iui_search_view_open(iui_search_view_state *search)
     search->suggestion_y = 0.f;
 }
 
-void iui_search_view_close(iui_search_view_state *search)
+void ov_search_close(iui_search_view_state *search)
 {
     if (!search)
         return;
@@ -248,14 +249,15 @@ void iui_search_view_close(iui_search_view_state *search)
     search->open = false;
 }
 
-bool iui_search_view_begin(iui_context *ctx,
-                           iui_search_view_state *search,
-                           float screen_width,
-                           float screen_height,
-                           const char *placeholder)
+bool ov_search_begin(iui_context *ctx,
+                     iui_search_view_state *search,
+                     float screen_width,
+                     float screen_height,
+                     const char *placeholder)
 {
     if (!ctx || !search)
         return false;
+    search->query[sizeof(search->query) - 1] = '\0';
 
     /* If search view was closed externally (e.g., via suggestion click), clean
      * up the orphaned modal state to prevent blocking other modals; otherwise
@@ -263,6 +265,12 @@ bool iui_search_view_begin(iui_context *ctx,
      */
     if (!iui_overlay_modal_enter(ctx, search, search->open))
         return false;
+
+    /* Escape closes the view */
+    if (iui_overlay_escape_end(ctx, search)) {
+        ov_search_close(search);
+        return false;
+    }
 
     /* The view covers the screen, not just a window it is begun in: clip to the
      * screen so it shows, and takes input, everywhere.
@@ -283,7 +291,7 @@ bool iui_search_view_begin(iui_context *ctx,
     if (iui_fullscreen_surface(ctx, screen_width, screen_height, header_h,
                                padding, "arrow_back", icon_size)) {
         iui_pop_clip(ctx);
-        iui_search_view_close(search);
+        ov_search_close(search);
         iui_overlay_modal_end(ctx, search, false);
         return false;
     }
@@ -314,7 +322,7 @@ bool iui_search_view_begin(iui_context *ctx,
 
     /* Calculate text area */
     float text_x = field_x + padding;
-    float text_y = field_y + (field_h - ctx->font_height) * 0.5f;
+    float text_y = field_y + (field_h - iui_text_line_height(ctx)) * 0.5f;
 
     /* Text or placeholder, and the caret */
     bool has_text = (search->query[0] != '\0');
@@ -348,14 +356,15 @@ bool iui_search_view_begin(iui_context *ctx,
     /* Suggestions span the view below the header */
     search->suggestion_y = header_h;
     search->width = screen_width;
+    search->clip_depth = ctx->clip.depth;
 
     return true;
 }
 
-bool iui_search_view_suggestion(iui_context *ctx,
-                                iui_search_view_state *search,
-                                const char *icon,
-                                const char *text)
+bool ov_search_item(iui_context *ctx,
+                    iui_search_view_state *search,
+                    const char *icon,
+                    const char *text)
 {
     if (!ctx || !search || !search->open || !text ||
         !iui_overlay_modal_owns(ctx, search))
@@ -386,7 +395,7 @@ bool iui_search_view_suggestion(iui_context *ctx,
     }
 
     /* Draw suggestion text */
-    float text_y = item_y + (item_h - ctx->font_height) * 0.5f;
+    float text_y = item_y + (item_h - iui_text_line_height(ctx)) * 0.5f;
     iui_internal_draw_text(ctx, content_x, text_y, text,
                            ctx->colors.on_surface);
 
@@ -396,14 +405,27 @@ bool iui_search_view_suggestion(iui_context *ctx,
     return iui_overlay_clicked(ctx, state);
 }
 
-void iui_search_view_end(iui_context *ctx, iui_search_view_state *search)
+void ov_search_end(iui_context *ctx, iui_search_view_state *search)
 {
     if (!ctx || !search)
         return;
 
+    /* Clips the body left open go first: popping once would drop one of them
+     * and keep the view's own, which would then clip the rest of the frame. A
+     * body that popped more than it pushed has already taken the view's clip. A
+     * view that never began has no depth of its own to restore.
+     */
+    int depth = search->clip_depth;
+    search->clip_depth = 0;
+    if (depth > 0 && ctx->clip.depth != depth)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    if (depth > 0 && ctx->clip.depth > depth)
+        ctx->clip.depth = depth;
+
     /* Drop the screen clip, then end modal content, releasing it if a
      * suggestion handler closed the view during this frame
      */
-    iui_pop_clip(ctx);
+    if (depth > 0 && ctx->clip.depth == depth)
+        iui_pop_clip(ctx);
     iui_overlay_modal_end(ctx, search, search->open);
 }

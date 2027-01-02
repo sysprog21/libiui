@@ -1,0 +1,5 @@
+# libiui no_animation preset
+# The animation system off; every other option keeps its Kconfig default.
+
+CONFIG_PORT_HEADLESS=y
+# CONFIG_FEATURE_ANIMATION is not set

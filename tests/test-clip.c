@@ -421,6 +421,7 @@ static void test_ink_bounds(void)
     PASS();
 }
 
+#if IUI_TEXT_CACHE_SIZE > 0
 static float wide_text_width(const char *text, void *user)
 {
     (void) user;
@@ -500,6 +501,7 @@ static void test_text_cache(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Ink tracking measures a left-aligned text only when its width could grow the
  * bounds: text inside a window that is already ink is drawn without asking the
@@ -605,8 +607,10 @@ static void stroke_path(float width, uint32_t color, void *user)
 static void test_ink_bounds_vector_text(void)
 {
     TEST(ink_bounds_vector_text);
-    static const iui_vector_t vector = {stroke_move, stroke_line, stroke_curve,
-                                        stroke_path};
+    static const iui_vector_t vector = {.path_move = stroke_move,
+                                        .path_line = stroke_line,
+                                        .path_curve = stroke_curve,
+                                        .path_stroke = stroke_path};
     static const char *texts[] = {"gjpqy", "|[]()", "\xc3\x85\xc3\x89", "BDP"};
     static union {
         uint8_t buf[65536];
@@ -648,6 +652,7 @@ static void test_ink_bounds_vector_text(void)
     PASS();
 }
 
+#if IUI_TEXT_CACHE_SIZE > 0
 /* Width that depends on every character, so a wrong entry shows */
 static float content_text_width(const char *text, void *user)
 {
@@ -748,6 +753,7 @@ static void test_text_cache_capacity(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runners */
 
@@ -793,6 +799,7 @@ static void test_clip_limits_ink_bounds(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A back window with a button, then a front window over it drawn under a narrow
  * clip.
  *
@@ -803,7 +810,9 @@ static bool clipped_front_frame(iui_context *ctx, iui_rect_t *button)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Back", 0, 0, 400, 300, 0);
     *button = iui_get_layout_rect(ctx);
-    bool clicked = iui_button(ctx, "Back button", IUI_ALIGN_LEFT);
+    bool clicked =
+        iui_button(ctx, &(iui_button_options) {.label = "Back button",
+                                               .alignment = IUI_ALIGN_LEFT});
     iui_end_window(ctx);
     iui_push_clip(ctx, (iui_rect_t) {0, 0, 10, 10});
     iui_begin_window(ctx, "Front", 0, 0, 400, 300, 0);
@@ -826,10 +835,10 @@ static void test_clipped_window_blocks_only_visible_part(void)
     iui_rect_t b;
     clipped_front_frame(ctx, &b);
     clipped_front_frame(ctx, &b);
-    iui_update_mouse_pos(ctx, b.x + 30.f, b.y + b.height * 0.5f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, b.x + 30.f, b.y + b.height * 0.5f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     bool clicked = clipped_front_frame(ctx, &b);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     clicked |= clipped_front_frame(ctx, &b);
     free(buffer);
 
@@ -837,6 +846,7 @@ static void test_clipped_window_blocks_only_visible_part(void)
     ASSERT_TRUE(clicked);
     PASS();
 }
+#endif
 
 void run_clip_tests(void)
 {
@@ -854,7 +864,9 @@ void run_clip_tests(void)
     test_clip_pop_without_push();
     test_clip_outside_window();
     test_clip_limits_ink_bounds();
+#if defined(CONFIG_MODULE_BASIC)
     test_clipped_window_blocks_only_visible_part();
+#endif
     SECTION_END();
 }
 
@@ -862,9 +874,13 @@ void run_render_cache_tests(void)
 {
     SECTION_BEGIN("Ink Bounds & Text Cache");
     test_ink_bounds();
+#if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache();
+#endif
     test_ink_bounds_text_measure();
     test_ink_bounds_vector_text();
+#if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache_capacity();
+#endif
     SECTION_END();
 }

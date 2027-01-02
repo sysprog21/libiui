@@ -2,7 +2,7 @@
 
 /* Modal owner stack
  *
- * Every modal overlay (user modals from iui_begin_modal and built-in overlays
+ * Every modal overlay (user modals from IUI_OVERLAY_MODAL and built-in overlays
  * such as menus, dialogs, pickers and modal sheets) is an owner on a small
  * stack. An overlay opened while another is open, typically from inside its
  * content (a dropdown inside a full-screen dialog), is pushed above it, and
@@ -109,8 +109,12 @@ static int modal_renew(iui_context *ctx,
         slot--;
 
     if (slot < 0) {
-        if (!push || m->depth >= IUI_MODAL_STACK_DEPTH)
+        if (!push)
             return -1;
+        if (m->depth >= IUI_MODAL_STACK_DEPTH) {
+            iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_MODAL_DEPTH);
+            return -1;
+        }
         slot = m->depth++;
         m->stack[slot] = (iui_modal_entry) {
             .owner = owner,
@@ -120,6 +124,8 @@ static int modal_renew(iui_context *ctx,
         };
     }
     m->stack[slot].renewed = true;
+    /* Every frame an open owner is renewed, so a reset of the marks sees it */
+    iui_mark(&ctx->marks.modal_depth, m->depth);
     return slot;
 }
 
@@ -196,13 +202,13 @@ bool iui_overlay_pressed_outside(iui_context *ctx,
     return true;
 }
 
-bool iui_begin_modal(iui_context *ctx, const char *id)
+bool ov_modal_begin(iui_context *ctx, const char *id)
 {
     return ctx && id &&
            modal_draw(ctx, modal_renew(ctx, NULL, iui_hash_str(id), true));
 }
 
-void iui_end_modal(iui_context *ctx)
+void ov_modal_end(iui_context *ctx)
 {
     if (!ctx)
         return;
@@ -211,11 +217,11 @@ void iui_end_modal(iui_context *ctx)
         m->rendering = m->stack[m->rendering - 1].prev_rendering;
 
     /* The owner stays open until closed, so clicks outside it can still be
-     * detected with iui_modal_should_close().
+     * detected with ov_modal_dismissed().
      */
 }
 
-void iui_close_modal(iui_context *ctx)
+void ov_modal_close(iui_context *ctx)
 {
     if (!ctx)
         return;
@@ -228,7 +234,7 @@ void iui_close_modal(iui_context *ctx)
     modal_release_slot(ctx, slot);
 }
 
-bool iui_is_modal_active(const iui_context *ctx)
+bool ov_modal_active(const iui_context *ctx)
 {
     return ctx && ctx->modal.depth > 0;
 }
@@ -236,7 +242,7 @@ bool iui_is_modal_active(const iui_context *ctx)
 /* True on the release of a left click that both started and ended outside the
  * topmost user modal. Built-in overlays handle their own dismissal.
  */
-bool iui_modal_should_close(const iui_context *ctx)
+bool ov_modal_dismissed(const iui_context *ctx)
 {
     if (!ctx)
         return false;
@@ -291,4 +297,275 @@ void iui_modal_frame_end(iui_context *ctx)
             i++;
     }
     m->rendering = 0;
+}
+
+/* Overlay dispatch
+ *
+ * One lifecycle for every overlay kind (see iui_overlay_kind_t). Each case
+ * forwards to the kind's own functions, which live next to the widget; the
+ * CONFIG_MODULE_* guards keep a disabled module's kinds from being linked.
+ */
+
+/* Options that name an overlay: a state structure, except for a user modal */
+static bool overlay_valid(const iui_overlay_opts_t *o)
+{
+    return o && (o->kind == IUI_OVERLAY_MODAL || o->state);
+}
+
+void iui_overlay_open(iui_context *ctx, const iui_overlay_opts_t *o)
+{
+    (void) ctx;
+    if (!overlay_valid(o))
+        return;
+    switch (o->kind) {
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        ov_menu_open(o->state, o->x, o->y);
+        break;
+    case IUI_OVERLAY_DIALOG:
+        ov_dialog_open(o->state, o->title, o->message, o->buttons);
+        break;
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        ov_fullscreen_open(o->state, o->title);
+        break;
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    case IUI_OVERLAY_SNACKBAR:
+        ov_snackbar_open(o->state, o->message, o->duration, o->buttons);
+        break;
+    case IUI_OVERLAY_BOTTOM_SHEET:
+        ov_bottom_sheet_open(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    case IUI_OVERLAY_SIDE_SHEET:
+        ov_side_sheet_open(o->state);
+        break;
+    case IUI_OVERLAY_NAV_DRAWER:
+        ov_nav_drawer_open(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        ov_search_open(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_PICKER
+    case IUI_OVERLAY_DATE_PICKER:
+        ov_date_picker_open(o->state, o->year, o->month, o->day);
+        break;
+    case IUI_OVERLAY_TIME_PICKER:
+        ov_time_picker_open(o->state, o->hour, o->minute, o->use_24h);
+        break;
+#endif
+    default:
+        break;
+    }
+}
+
+void iui_overlay_close(iui_context *ctx, const iui_overlay_opts_t *o)
+{
+    if (!overlay_valid(o))
+        return;
+    switch (o->kind) {
+    case IUI_OVERLAY_MODAL:
+        ov_modal_close(ctx);
+        break;
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        ov_menu_close(o->state);
+        break;
+    case IUI_OVERLAY_DIALOG:
+        ov_dialog_close(o->state);
+        break;
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        ov_fullscreen_close(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    case IUI_OVERLAY_SNACKBAR:
+        ov_snackbar_close(o->state);
+        break;
+    case IUI_OVERLAY_BOTTOM_SHEET:
+        ov_bottom_sheet_close(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    case IUI_OVERLAY_SIDE_SHEET:
+        ov_side_sheet_close(o->state);
+        break;
+    case IUI_OVERLAY_NAV_DRAWER:
+        ov_nav_drawer_close(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        ov_search_close(o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_PICKER
+    case IUI_OVERLAY_DATE_PICKER:
+        ov_date_picker_close(o->state);
+        break;
+    case IUI_OVERLAY_TIME_PICKER:
+        ov_time_picker_close(o->state);
+        break;
+#endif
+    default:
+        break;
+    }
+}
+
+int iui_overlay_begin(iui_context *ctx, const iui_overlay_opts_t *o)
+{
+    int none = (o && o->kind == IUI_OVERLAY_DIALOG) ? -1 : 0;
+    if (!ctx || !overlay_valid(o))
+        return none;
+    switch (o->kind) {
+    case IUI_OVERLAY_MODAL:
+        return ov_modal_begin(ctx, o->id);
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        return ov_menu_begin(ctx, o->state, o->menu);
+    case IUI_OVERLAY_DIALOG:
+        return ov_dialog_begin(ctx, o->state, o->screen_w, o->screen_h);
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        return ov_fullscreen_begin(ctx, o->state, o->screen_w, o->screen_h);
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    case IUI_OVERLAY_SNACKBAR:
+        return ov_snackbar_begin(ctx, o->state, o->screen_w, o->screen_h);
+    case IUI_OVERLAY_BOTTOM_SHEET:
+        return ov_bottom_sheet_begin(ctx, o->state, o->screen_w, o->screen_h);
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    case IUI_OVERLAY_SIDE_SHEET:
+        return ov_side_sheet_begin(ctx, o->state, o->screen_w, o->screen_h);
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        return ov_search_begin(ctx, o->state, o->screen_w, o->screen_h,
+                               o->placeholder);
+#endif
+#ifdef CONFIG_MODULE_PICKER
+    case IUI_OVERLAY_DATE_PICKER:
+        return ov_date_picker_begin(ctx, o->state, o->screen_w, o->screen_h);
+    case IUI_OVERLAY_TIME_PICKER:
+        return ov_time_picker_begin(ctx, o->state, o->screen_w, o->screen_h);
+#endif
+    default:
+        return none;
+    }
+}
+
+void iui_overlay_end(iui_context *ctx, const iui_overlay_opts_t *o)
+{
+    if (!ctx || !overlay_valid(o))
+        return;
+    switch (o->kind) {
+    case IUI_OVERLAY_MODAL:
+        ov_modal_end(ctx);
+        break;
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        ov_menu_end(ctx, o->state);
+        break;
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        ov_fullscreen_end(ctx, o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    case IUI_OVERLAY_BOTTOM_SHEET:
+        ov_bottom_sheet_end(ctx, o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    case IUI_OVERLAY_SIDE_SHEET:
+        ov_side_sheet_end(ctx, o->state);
+        break;
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        ov_search_end(ctx, o->state);
+        break;
+#endif
+    default:
+        break;
+    }
+}
+
+bool iui_overlay_item(iui_context *ctx,
+                      const iui_overlay_opts_t *o,
+                      const iui_overlay_item_t *item)
+{
+    if (!ctx || !o || !o->state || !item)
+        return false;
+    switch (o->kind) {
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        return ov_menu_item(ctx, o->state, item);
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        return ov_fullscreen_item(ctx, o->state, item->text);
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        return ov_search_item(ctx, o->state, item->leading_icon, item->text);
+#endif
+    default:
+        return false;
+    }
+}
+
+bool iui_overlay_is_open(const iui_context *ctx, const iui_overlay_opts_t *o)
+{
+    if (!o)
+        return false;
+    if (o->kind == IUI_OVERLAY_MODAL)
+        return ov_modal_active(ctx);
+    if (!o->state)
+        return false;
+
+    /* Every state structure keeps its visibility in a member named open. A kind
+     * whose module is disabled is never open: open and close do nothing for it,
+     * so a flag set by hand would stay.
+     */
+    switch (o->kind) {
+#ifdef CONFIG_MODULE_OVERLAY
+    case IUI_OVERLAY_MENU:
+        return ((const iui_menu_state *) o->state)->open;
+    case IUI_OVERLAY_DIALOG:
+        return ((const iui_dialog_state *) o->state)->open;
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        return ((const iui_fullscreen_dialog_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    case IUI_OVERLAY_SNACKBAR:
+        return ((const iui_snackbar_state *) o->state)->open;
+    case IUI_OVERLAY_BOTTOM_SHEET:
+        return ((const iui_bottom_sheet_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    case IUI_OVERLAY_SIDE_SHEET:
+        return ((const iui_side_sheet_state *) o->state)->open;
+    case IUI_OVERLAY_NAV_DRAWER:
+        return ((const iui_nav_drawer_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_SEARCH
+    case IUI_OVERLAY_SEARCH_VIEW:
+        return ((const iui_search_view_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_PICKER
+    case IUI_OVERLAY_DATE_PICKER:
+        return ((const iui_date_picker_state *) o->state)->open;
+    case IUI_OVERLAY_TIME_PICKER:
+        return ((const iui_time_picker_state *) o->state)->open;
+#endif
+    default:
+        return false;
+    }
+}
+
+bool iui_overlay_dismissed(const iui_context *ctx)
+{
+    return ov_modal_dismissed(ctx);
 }

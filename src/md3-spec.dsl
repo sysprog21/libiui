@@ -85,6 +85,14 @@ COMPONENT fab_extended {
     corner_radius @shape.large
 }
 
+COMPONENT fab_menu_item {
+    height EXACT 56
+    icon_size 24
+    padding_h 16
+    gap 8
+    corner_radius 28
+}
+
 COMPONENT chip {
     height MIN 32
     icon_size 18
@@ -98,6 +106,11 @@ COMPONENT textfield {
     height MIN 56
     touch_target 48
     corner_radius @shape.extra_small
+}
+
+COMPONENT textfield_supporting {
+    padding_h 16
+    padding_v 4
 }
 
 COMPONENT icon_button {
@@ -114,6 +127,10 @@ COMPONENT slider {
     touch_target 48
 }
 
+COMPONENT slider_tick {
+    size EXACT 4
+}
+
 COMPONENT range_slider {
     track_height 4
     thumb_idle 20
@@ -127,6 +144,17 @@ COMPONENT switch {
     thumb_size 24
     touch_target 48
     corner_radius @shape.large
+}
+
+COMPONENT checkbox {
+    size EXACT 18
+    corner_radius 2
+    touch_target 48
+}
+
+COMPONENT radio {
+    size EXACT 20
+    touch_target 48
 }
 
 COMPONENT tab {
@@ -356,6 +384,39 @@ COMPONENT badge_label {
 
 COMPONENT progress_bar {
     height EXACT 4
+}
+
+COMPONENT toolbar_docked {
+    height EXACT 64
+    icon_size 24
+    icon_container 48
+}
+
+COMPONENT toolbar_floating {
+    height EXACT 64
+    icon_size 24
+    icon_container 48
+    corner_radius 32
+}
+
+COMPONENT button_group {
+    height EXACT 40
+    gap 2
+    touch_target 48
+    corner_radius @shape.small
+}
+
+COMPONENT split_button {
+    height EXACT 40
+    gap 2
+    min_width 48
+    touch_target 48
+    corner_radius @shape.extra_small
+}
+
+COMPONENT loading_indicator {
+    size EXACT 48 ±1
+    indicator_width 38
 }
 
 # === Dropdown Components ===

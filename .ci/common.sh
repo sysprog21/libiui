@@ -157,7 +157,7 @@ download_to_stdout() {
 
 	case "$DOWNLOAD_TOOL" in
 	curl)
-		curl -fS --retry 5 --retry-delay 2 --retry-max-time 60 -sL "$url"
+		curl -fS --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --retry-delay 2 --retry-max-time 60 -sL "$url"
 		;;
 	wget)
 		wget -qO- "$url"
@@ -179,7 +179,7 @@ download_to_file() {
 	local download_status
 	case "$DOWNLOAD_TOOL" in
 	curl)
-		curl -fS --retry 5 --retry-delay 2 --retry-max-time 60 -sL -o "$output" "$url"
+		curl -fS --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --retry-delay 2 --retry-max-time 60 -sL -o "$output" "$url"
 		download_status=$?
 		;;
 	wget)
@@ -221,7 +221,7 @@ check_url() {
 
 	case "$DOWNLOAD_TOOL" in
 	curl)
-		curl -fS --retry 5 --retry-delay 2 --retry-max-time 60 -sL --head "$url" >/dev/null 2>&1
+		curl -fS --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --retry-delay 2 --retry-max-time 60 -sL --head "$url" >/dev/null 2>&1
 		;;
 	wget)
 		wget --spider -q "$url" 2>/dev/null

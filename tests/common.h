@@ -46,6 +46,51 @@ extern uint16_t g_last_clip_max_x, g_last_clip_max_y;
 extern float g_last_text_x;
 extern uint32_t g_last_line_color;
 
+/* One-event shorthands over iui_input() */
+static inline void test_mouse_pos(iui_context *ctx, float x, float y)
+{
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_MOUSE_POS, .x = x, .y = y});
+}
+
+static inline void test_mouse_buttons(iui_context *ctx,
+                                      uint8_t pressed,
+                                      uint8_t released)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                                   .pressed = pressed,
+                                   .released = released});
+}
+
+static inline void test_key(iui_context *ctx, int key)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = key});
+}
+
+static inline void test_char(iui_context *ctx, int codepoint)
+{
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = codepoint});
+}
+
+static inline void test_modifiers(iui_context *ctx, uint8_t modifiers)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MODIFIERS,
+                                   .modifiers = modifiers});
+}
+
+static inline void test_scroll(iui_context *ctx, float dx, float dy)
+{
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = dx, .y = dy});
+}
+
+/* Color of the state layer a hovered widget draws over on_surface */
+static inline uint32_t test_hover_layer_color(const iui_context *ctx)
+{
+    return iui_state_layer(ctx->colors.on_surface,
+                           iui_state_get_alpha(IUI_STATE_HOVERED));
+}
+
 /* Test Macros */
 
 #define TEST(name)                             \
@@ -274,6 +319,13 @@ extern int g_box_log_count;
 void test_log_draw_box(iui_rect_t rect, float r, uint32_t color, void *user);
 /* Last logged box of @color, or a zero rect */
 iui_rect_t test_last_box_of(uint32_t color);
+/* Number of logged boxes of @color */
+int test_count_boxes_of(uint32_t color);
+
+/* True if a logged box at the origin covers at least @w x @h with a translucent
+ * black fill: a scrim that dims what is behind it without hiding it
+ */
+bool test_scrim_logged(float w, float h);
 
 /* Text clip capture
  *
@@ -292,7 +344,22 @@ void test_capture_text_clip(float x,
 /* Test Context Factory (declaration) */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims);
+
+/* A context over @base (renderer, vector) with a malloc'd buffer of
+ * iui_min_memory_size() bytes, stored in @buffer for the caller to free, and a
+ * 16-pixel font.
+ *
+ * Returns NULL, with *buffer NULL, on failure.
+ */
+iui_context *test_make_ctx(void **buffer, const iui_config_t *base);
 void test_simulate_click(iui_context *ctx, float x, float y);
+
+/* Checks, after iui_end_frame(), that the frame broke no call-sequence rule
+ * (iui_get_status() != IUI_ERR_MISUSE). A capacity status is not a failure: a
+ * scene may legitimately fill a table. On misuse it prints @what and the
+ * detail, counts a failure, and returns false.
+ */
+bool test_frame_status_ok(const iui_context *ctx, const char *what);
 
 /* Quick test context initialization (uses static buffer) */
 static inline iui_context *test_init_context(void)
@@ -317,13 +384,23 @@ static inline iui_rect_t test_get_last_widget_bounds(void)
 /* Test Suite Runners (declarations) */
 void run_demo_tests(iui_context *ctx);
 void run_init_tests(void);
+void run_memory_tests(void);
+void run_format_tests(void);
 void run_bounds_tests(void);
 void run_layout_tests(void);
 void run_widget_tests(void);
 void run_input_tests(void);
 void run_animation_tests(void);
 void run_theme_tests(void);
+void run_style_tests(void);
+void run_text_tests(void);
 void run_vector_tests(void);
+void run_blend_tests(void);
+void run_span_tests(void);
+void run_mock_accel_tests(void);
+void run_cmdbuf_tests(void);
+void run_cull_tests(void);
+void run_flatten_tests(void);
 void run_string_tests(void);
 void run_state_machine_tests(void);
 void run_new_component_tests(void);
@@ -336,7 +413,14 @@ void run_menu_tests(void);
 void run_dialog_tests(void);
 void run_slider_tests(void);
 void run_chip_tests(void);
+void run_loading_tests(void);
+void run_fabmenu_tests(void);
+void run_button_group_tests(void);
+void run_toolbar_tests(void);
 void run_spec_tests(void);
+void run_behavior_tests(void);
+void run_dynamic_color_tests(void);
+void run_damage_tests(void);
 void run_focus_tests(void);
 void run_input_layer_tests(void);
 void run_clip_tests(void);
@@ -349,6 +433,24 @@ void run_overlay_click_tests(void);
 void run_overlay_nesting_tests(void);
 void run_render_cache_tests(void);
 void run_core_input_tests(void);
+void run_api_example_tests(void);
 void run_port_tests(void);
+void run_replay_tests(void);
+void run_example_tests(void);
+void run_panel_tests(void);
+
+/* Draw a slider holding @value and return the value it leaves: for tests that
+ * look at the value and have no variable to keep it in
+ */
+static inline float test_slider_value(iui_context *ctx,
+                                      float value,
+                                      float min,
+                                      float max,
+                                      float step,
+                                      const iui_slider_options *options)
+{
+    iui_slider(ctx, &value, min, max, step, options);
+    return value;
+}
 
 #endif /* TEST_COMMON_H */

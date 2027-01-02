@@ -131,10 +131,10 @@ static bool picker_finish(iui_context *ctx,
 
 /* Date Picker */
 
-void iui_date_picker_show(iui_date_picker_state *picker,
-                          int year,
-                          int month,
-                          int day)
+void ov_date_picker_open(iui_date_picker_state *picker,
+                         int year,
+                         int month,
+                         int day)
 {
     if (!picker)
         return;
@@ -159,11 +159,13 @@ void iui_date_picker_show(iui_date_picker_state *picker,
     picker->day = day;
     picker->view_year = year;
     picker->view_month = month;
+    if (!picker->open)
+        picker->scrim = 0.f;
     picker->open = true;
     picker->confirmed = false;
 }
 
-void iui_date_picker_close(iui_date_picker_state *picker)
+void ov_date_picker_close(iui_date_picker_state *picker)
 {
     if (!picker)
         return;
@@ -189,8 +191,8 @@ static void date_picker_nav(iui_context *ctx,
                             iui_rect_t row)
 {
     char title[64];
-    snprintf(title, sizeof(title), "%s %d", iui_month_names[picker->view_month],
-             picker->view_year);
+    iui_format(title, sizeof(title), "%s %d",
+               iui_month_names[picker->view_month], picker->view_year);
     iui_draw_text_centered(ctx, row, title, ctx->colors.on_surface);
 
     float size = IUI_DATE_PICKER_NAV_BUTTON_SIZE;
@@ -252,7 +254,7 @@ static int date_picker_days(iui_context *ctx,
                                  ctx->colors.on_surface, state);
 
         char label[12];
-        snprintf(label, sizeof(label), "%d", day);
+        iui_format(label, sizeof(label), "%d", day);
         iui_draw_text_centered(
             ctx, visual, label,
             selected ? ctx->colors.on_primary : ctx->colors.on_surface);
@@ -263,17 +265,48 @@ static int date_picker_days(iui_context *ctx,
     return clicked;
 }
 
-bool iui_date_picker(iui_context *ctx,
-                     iui_date_picker_state *picker,
-                     float screen_width,
-                     float screen_height)
+static bool ov_date_picker_begin_surface(iui_context *ctx,
+                                         iui_date_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height);
+
+bool ov_date_picker_begin(iui_context *ctx,
+                          iui_date_picker_state *state,
+                          float screen_width,
+                          float screen_height)
+{
+    bool was_open = state && state->open;
+    bool result =
+        ov_date_picker_begin_surface(ctx, state, screen_width, screen_height);
+
+    /* Once closed, the scrim fades out over the frames that follow; the frame
+     * that closed it from a button drew its scrim with the surface already
+     */
+    if (ctx && state && !was_open)
+        iui_modal_scrim_fade_out(ctx, &state->scrim, screen_width,
+                                 screen_height);
+    return result;
+}
+
+static bool ov_date_picker_begin_surface(iui_context *ctx,
+                                         iui_date_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height)
 {
     if (!ctx || !picker)
         return false;
 
-    /* Closed via iui_date_picker_close(): release the modal it still holds */
+    /* Closed via ov_date_picker_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
+
+    /* Escape closes the picker without choosing */
+    if (iui_overlay_escape_end(ctx, picker)) {
+        ov_date_picker_close(picker);
+        iui_modal_scrim_fade_out(ctx, &picker->scrim, screen_width,
+                                 screen_height);
+        return false;
+    }
 
     /* Keep the view inside the supported range. This also bounds the month-name
      * lookup if the caller edited the state directly.
@@ -298,7 +331,7 @@ bool iui_date_picker(iui_context *ctx,
                      padding + PICKER_BUTTON_HEIGHT + padding;
     iui_rect_t dialog =
         iui_modal_surface(ctx, dialog_w, dialog_h, IUI_DIALOG_CORNER_RADIUS,
-                          screen_width, screen_height);
+                          screen_width, screen_height, &picker->scrim);
 
     float nav_y = dialog.y + padding;
     date_picker_nav(ctx, picker,
@@ -323,10 +356,10 @@ bool iui_date_picker(iui_context *ctx,
 
 /* Time Picker */
 
-void iui_time_picker_show(iui_time_picker_state *picker,
-                          int hour,
-                          int minute,
-                          bool use_24h)
+void ov_time_picker_open(iui_time_picker_state *picker,
+                         int hour,
+                         int minute,
+                         bool use_24h)
 {
     if (!picker)
         return;
@@ -355,12 +388,14 @@ void iui_time_picker_show(iui_time_picker_state *picker,
     }
 
     picker->minute = minute;
+    if (!picker->open)
+        picker->scrim = 0.f;
     picker->open = true;
     picker->confirmed = false;
     picker->selecting_minute = false; /* Start with hour selection */
 }
 
-void iui_time_picker_close(iui_time_picker_state *picker)
+void ov_time_picker_close(iui_time_picker_state *picker)
 {
     if (!picker)
         return;
@@ -411,9 +446,9 @@ static void time_picker_header(iui_context *ctx,
                                float ampm_x)
 {
     char hour_str[4], minute_str[4];
-    snprintf(hour_str, sizeof(hour_str), picker->use_24h ? "%02d" : "%d",
-             picker->hour);
-    snprintf(minute_str, sizeof(minute_str), "%02d", picker->minute);
+    iui_format(hour_str, sizeof(hour_str), picker->use_24h ? "%02d" : "%d",
+               picker->hour);
+    iui_format(minute_str, sizeof(minute_str), "%02d", picker->minute);
 
     /* MD3: material_clock_display_width = 96dp per box, full header height */
     float box_w = IUI_TIME_PICKER_DISPLAY_WIDTH, box_h = row.height;
@@ -425,8 +460,8 @@ static void time_picker_header(iui_context *ctx,
                        hour_str, !minute, false, &picker->selecting_minute,
                        false);
     iui_internal_draw_text(ctx, hour_x + box_w,
-                           row.y + (box_h - ctx->font_height) * 0.5f, ":",
-                           ctx->colors.on_surface);
+                           row.y + (box_h - iui_text_line_height(ctx)) * 0.5f,
+                           ":", ctx->colors.on_surface);
     time_picker_toggle(
         ctx, (iui_rect_t) {hour_x + box_w + colon_w, row.y, box_w, box_h},
         minute_str, minute, false, &picker->selecting_minute, true);
@@ -489,8 +524,8 @@ static int time_picker_dial(iui_context *ctx,
                         : ring == 1 ? (i == 0 ? 0 : 12 + i)
                                     : (i == 0 ? 12 : i);
             char label[4];
-            snprintf(label, sizeof(label), minutes || ring == 1 ? "%02d" : "%d",
-                     value);
+            iui_format(label, sizeof(label),
+                       minutes || ring == 1 ? "%02d" : "%d", value);
 
             iui_rect_t rect = {p.x - selector * 0.5f, p.y - selector * 0.5f,
                                selector, selector};
@@ -523,21 +558,52 @@ static int time_picker_dial(iui_context *ctx,
     /* Selector hand from the center toward the selected number */
     float hand = selected_ring == 1 ? inner_radius : outer_radius;
     iui_vec2 tip = dial_point(cx, cy, hand - selector * 0.3f, selected_pos);
-    iui_draw_line(ctx, cx, cy, tip.x, tip.y, 2.f, ctx->colors.primary);
+    iui_draw_line_soft(ctx, cx, cy, tip.x, tip.y, 2.f, ctx->colors.primary);
     return clicked;
 }
 
-bool iui_time_picker(iui_context *ctx,
-                     iui_time_picker_state *picker,
-                     float screen_width,
-                     float screen_height)
+static bool ov_time_picker_begin_surface(iui_context *ctx,
+                                         iui_time_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height);
+
+bool ov_time_picker_begin(iui_context *ctx,
+                          iui_time_picker_state *state,
+                          float screen_width,
+                          float screen_height)
+{
+    bool was_open = state && state->open;
+    bool result =
+        ov_time_picker_begin_surface(ctx, state, screen_width, screen_height);
+
+    /* Once closed, the scrim fades out over the frames that follow; the frame
+     * that closed it from a button drew its scrim with the surface already
+     */
+    if (ctx && state && !was_open)
+        iui_modal_scrim_fade_out(ctx, &state->scrim, screen_width,
+                                 screen_height);
+    return result;
+}
+
+static bool ov_time_picker_begin_surface(iui_context *ctx,
+                                         iui_time_picker_state *picker,
+                                         float screen_width,
+                                         float screen_height)
 {
     if (!ctx || !picker)
         return false;
 
-    /* Closed via iui_time_picker_close(): release the modal it still holds */
+    /* Closed via ov_time_picker_close(): release the modal it still holds */
     if (!iui_overlay_modal_enter(ctx, picker, picker->open))
         return false;
+
+    /* Escape closes the picker without choosing */
+    if (iui_overlay_escape_end(ctx, picker)) {
+        ov_time_picker_close(picker);
+        iui_modal_scrim_fade_out(ctx, &picker->scrim, screen_width,
+                                 screen_height);
+        return false;
+    }
 
     /* Header, dial and confirmation buttons stacked; in 12H mode the AM/PM
      * toggle sits right of the dial column.
@@ -552,7 +618,7 @@ bool iui_time_picker(iui_context *ctx,
         dialog_w += IUI_TIME_PICKER_AMPM_WIDTH + padding;
     iui_rect_t dialog =
         iui_modal_surface(ctx, dialog_w, dialog_h, IUI_SHAPE_EXTRA_LARGE,
-                          screen_width, screen_height);
+                          screen_width, screen_height, &picker->scrim);
 
     float x = dialog.x + padding, header_y = dialog.y + padding;
     time_picker_header(

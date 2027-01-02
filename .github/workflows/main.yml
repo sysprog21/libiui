@@ -20,14 +20,18 @@ jobs:
       has_code_related_changes: ${{ steps.set_has_code_related_changes.outputs.has_code_related_changes }}
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Test changed files
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files: |
               .ci/**
               .github/**
+              assets/**
+              docs/**
               configs/**
               include/**
               mk/**
@@ -35,16 +39,15 @@ jobs:
               scripts/**
               src/**
               tests/**
+              examples/**
+              README.md
               .clang-format
               Makefile
       - name: Set has_code_related_changes
         id: set_has_code_related_changes
-        run: |
-          if [[ ${{ steps.changed-files.outputs.any_changed }} == true ]]; then
-            echo "has_code_related_changes=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_code_related_changes=false" >> $GITHUB_OUTPUT
-          fi
+        env:
+          ANY_CHANGED: ${{ steps.changed-files.outputs.any_changed }}
+        run: .ci/detect-changes.sh
 
   coding-style:
     needs: [detect-code-related-file-changes]
@@ -52,13 +55,23 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install formatting tools
         run: .ci/install-deps.sh format
-      - name: Check newline at end of files
-        run: .ci/check-newline.sh
-      - name: Check code formatting
-        run: .ci/check-format.sh
+      # commentflow ships no apt package. The rolling release asset predates
+      # fixes to the comment engine, so build the commit the style was
+      # written against.
+      - name: Install commentflow
+        run: |
+          cargo install --locked \
+            --git https://github.com/sysprog21/commentflow \
+            --rev 92b154e8fd155ff400498217f503b41db4fe6e95 \
+            --root "$RUNNER_TEMP/commentflow" commentflow
+          echo "$RUNNER_TEMP/commentflow/bin" >> "$GITHUB_PATH"
+      - name: Check newlines, formatting, comment reflow and generated files
+        run: make ci-format
 
   static-analysis:
     needs: [detect-code-related-file-changes]
@@ -66,16 +79,13 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh analysis
-      - name: scan-build
-        run: |
-          make defconfig
-          make clean
-          scan-build-20 --status-bugs \
-            -o /tmp/scan-build-report \
-            make -j$(nproc)
+      - name: Scan for dead code and run scan-build
+        run: make ci-scan-build
       - name: Upload scan-build report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -87,15 +97,7 @@ jobs:
       - name: scan-build (alpha checkers, informational)
         if: always()
         continue-on-error: true
-        run: |
-          make clean
-          scan-build-20 \
-            -enable-checker alpha.deadcode.UnreachableCode \
-            -enable-checker alpha.unix.cstring.OutOfBounds \
-            -o /tmp/scan-build-alpha-report \
-            make -j$(nproc) 2>&1 | tee /tmp/alpha-output.txt
-          WARNINGS=$(grep -c "warning:" /tmp/alpha-output.txt || true)
-          echo "::notice::Alpha checkers found $WARNINGS warnings (informational only)"
+        run: make ci-scan-build-alpha
 
   unit-tests:
     needs: [detect-code-related-file-changes]
@@ -107,15 +109,31 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
       - name: Build and test
-        run: |
-          source .ci/common.sh
-          make defconfig
-          make $PARALLEL
-          make check
+        run: make ci-test
+
+  presets:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [tiny, desktop, no_accessibility, no_animation, no_shadows]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: .ci/install-deps.sh headless
+      - name: Unit suite on the ${{ matrix.preset }} preset
+        run: make ci-preset PRESET=${{ matrix.preset }}
 
   headless-tests:
     needs: [detect-code-related-file-changes, unit-tests]
@@ -123,14 +141,13 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh headless
-      - name: Run headless tests
-        run: |
-          source .ci/common.sh
-          make defconfig
-          make check-headless $PARALLEL
+      - name: Run headless tests and visual regression (exact)
+        run: make ci-headless
       - name: Save screenshots on failure
         if: failure()
         run: python3 scripts/headless-test.py --lib .build/test/libiui.a -s
@@ -140,7 +157,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-screenshots
-          path: build/*.png
+          path: .build/headless/*.png
+          include-hidden-files: true
           retention-days: 7
 
   sanitizers:
@@ -149,42 +167,83 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
-      - name: Build and test with ASan
-        run: |
-          make defconfig
-          echo "CONFIG_SANITIZERS=y" >> .config
-          make check
+      - name: Build and test with ASan and UBSan
+        run: make ci-sanitize
 
-  build-matrix:
+  module-matrix:
     needs: [detect-code-related-file-changes]
     if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - config: "minimal"
-            modules: ""
-          - config: "basic"
-            modules: "CONFIG_MODULE_BASIC=y"
-          - config: "full"
-            modules: "CONFIG_MODULE_BASIC=y CONFIG_MODULE_INPUT=y CONFIG_MODULE_CONTAINER=y"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: .ci/install-deps.sh headless
+      - name: Build the library and run the unit tests with each module disabled alone
+        run: make ci-modules
+
+  demo-matrix:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: .ci/install-deps.sh sdl2
-      - name: Build ${{ matrix.config }}
-        run: |
-          source .ci/common.sh
-          make defconfig
-          for mod in ${{ matrix.modules }}; do echo "$mod" >> .config; done
-          make libiui.a $PARALLEL
-          size libiui.a || true
-          ls -lh libiui.a
+      - name: Build with all demos, then with each demo disabled alone
+        run: make ci-demos
+
+  build-time:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: .ci/install-deps.sh headless
+      - name: Time cold, no-op, one-file and header builds (report only)
+        run: make ci-build-time
+
+  mcu:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the Cortex-M toolchain
+        run: .ci/install-deps.sh mcu
+      - name: Check the core links without printf, fmod or double helpers
+        run: make ci-mcu
+
+  fuzz:
+    needs: [detect-code-related-file-changes, unit-tests]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: .ci/install-deps.sh fuzz
+      - name: Fuzz the rasterizer, text editing and frame API
+        run: make ci-fuzz
 
   wasm-build:
     needs: [detect-code-related-file-changes]
@@ -192,19 +251,21 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Cache Emscripten
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: emsdk-cache
-          key: emsdk-4.0.3-${{ runner.os }}
+          key: emsdk-7.0.5-${{ runner.os }}
       - name: Setup Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+        uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
-          version: 4.0.3
+          version: 7.0.5
           actions-cache-folder: emsdk-cache
       - name: Build WebAssembly
-        run: .ci/build-wasm.sh build
+        run: make ci-wasm
       - name: Prepare deployment
         run: .ci/build-wasm.sh deploy-prep
       - name: Upload WASM artifacts
@@ -213,6 +274,30 @@ jobs:
           name: wasm-build
           path: deploy/
           retention-days: 7
+
+  wasm-browser:
+    needs: [detect-code-related-file-changes]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cache Emscripten
+        uses: actions/cache@v6
+        with:
+          path: emsdk-cache
+          key: emsdk-7.0.5-${{ runner.os }}
+      - name: Setup Emscripten
+        uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+        with:
+          version: 7.0.5
+          actions-cache-folder: emsdk-cache
+      - name: Install Playwright and Chromium
+        run: .ci/install-deps.sh browser
+      - name: Present the WebAssembly port in a browser
+        run: make ci-wasm-browser
 
   deploy-pages:
     needs: [wasm-build]
@@ -228,52 +313,28 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .ci
       - name: Wait for automatic Pages build
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # The automatic pages-build-deployment workflow (Jekyll) runs on
-          # every push and renders README.md. Wait for it to finish so our
-          # WASM deployment is always the final one.
-          #
-          # Filter by commit SHA to wait only for the run from this push.
-          sleep 10
-          WAITED=false
-          for i in $(seq 1 30); do
-            RUNNING=$(gh run list -R "${{ github.repository }}" \
-              --workflow=pages-build-deployment \
-              --commit "${{ github.sha }}" \
-              --json status \
-              --jq '[.[] | select(.status != "completed")] | length' \
-              2>/dev/null) || RUNNING="error"
-            if [ "$RUNNING" = "error" ]; then
-              echo "Could not query pages-build-deployment (may be disabled)"
-              WAITED=true
-              break
-            fi
-            if [ "$RUNNING" = "0" ]; then
-              echo "No competing Pages deployment running for this commit"
-              WAITED=true
-              break
-            fi
-            echo "Waiting for automatic Pages build... (${i}/30)"
-            sleep 5
-          done
-          if [ "$WAITED" = false ]; then
-            echo "::error::Timed out waiting for pages-build-deployment to finish"
-            exit 1
-          fi
-      - uses: actions/download-artifact@v6
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: .ci/wait-pages.sh
+      - uses: actions/download-artifact@v8
         with:
           name: wasm-build
           path: deploy/
       - name: Disable Jekyll processing
         run: touch deploy/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: deploy/
+          # The .nojekyll marker is a dotfile, which the action skips by default
+          include-hidden-files: true
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

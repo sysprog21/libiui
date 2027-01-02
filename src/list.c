@@ -64,9 +64,9 @@ static void draw_leading_element(iui_context *ctx,
 
     case IUI_LIST_LEADING_AVATAR:
         /* Draw circular avatar placeholder */
-        iui_draw_circle(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
-                        IUI_LIST_AVATAR_SIZE * 0.5f,
-                        ctx->colors.secondary_container, 0, 0);
+        iui_draw_circle_soft(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
+                             IUI_LIST_AVATAR_SIZE * 0.5f,
+                             ctx->colors.secondary_container, 0, 0);
         /* Draw avatar icon if provided */
         if (item->leading_icon)
             iui_draw_icon(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
@@ -100,12 +100,13 @@ static void draw_leading_element(iui_context *ctx,
             /* Draw outer circle */
             uint32_t circle_color =
                 selected ? ctx->colors.primary : ctx->colors.outline;
-            iui_draw_circle(ctx, cx, cy, radio_radius, 0, circle_color, 2.f);
+            iui_draw_circle_soft(ctx, cx, cy, radio_radius, 0, circle_color,
+                                 2.f);
 
             /* Draw inner dot if selected */
             if (selected)
-                iui_draw_circle(ctx, cx, cy, radio_radius * 0.5f,
-                                ctx->colors.primary, 0, 0);
+                iui_draw_circle_soft(ctx, cx, cy, radio_radius * 0.5f,
+                                     ctx->colors.primary, 0, 0);
 
             /* Handle click */
             if (state == IUI_STATE_PRESSED && !item->disabled) {
@@ -150,7 +151,7 @@ static void draw_trailing_element(iui_context *ctx,
         if (item->trailing_text) {
             float text_width = iui_get_text_width(ctx, item->trailing_text);
             iui_internal_draw_text_w(ctx, x - text_width,
-                                     cy - ctx->font_height * 0.5f,
+                                     cy - iui_text_line_height(ctx) * 0.5f,
                                      item->trailing_text, text_width,
                                      ctx->colors.on_surface_variant);
         }
@@ -193,8 +194,8 @@ static void draw_trailing_element(iui_context *ctx,
             uint32_t thumb_color = *item->checkbox_value
                                        ? ctx->colors.on_primary
                                        : ctx->colors.outline;
-            iui_draw_circle(ctx, thumb_x, cy, thumb_size * 0.5f, thumb_color, 0,
-                            0);
+            iui_draw_circle_soft(ctx, thumb_x, cy, thumb_size * 0.5f,
+                                 thumb_color, 0, 0);
 
             if (state == IUI_STATE_PRESSED && !item->disabled) {
                 *item->checkbox_value = !*item->checkbox_value;
@@ -275,10 +276,11 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
                               &trailing_clicked);
 
     /* Draw text content based on type */
+    float line_h = iui_text_line_height(ctx);
     switch (type) {
     case IUI_LIST_ONE_LINE: {
         /* Single line: headline centered vertically */
-        float text_y = cy - ctx->font_height * 0.5f;
+        float text_y = cy - line_h * 0.5f;
         iui_internal_draw_text(ctx, text_x, text_y, item->headline,
                                headline_color);
         break;
@@ -287,7 +289,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
     case IUI_LIST_TWO_LINE: {
         /* Two lines: headline and supporting */
         float line_gap = 4.f;
-        float total_text_h = ctx->font_height * 2 + line_gap;
+        float total_text_h = line_h * 2 + line_gap;
         float text_start_y = cy - total_text_h * 0.5f;
 
         iui_internal_draw_text(ctx, text_x, text_start_y, item->headline,
@@ -295,7 +297,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
 
         if (item->supporting)
             iui_internal_draw_text(ctx, text_x,
-                                   text_start_y + ctx->font_height + line_gap,
+                                   text_start_y + line_h + line_gap,
                                    item->supporting, supporting_color);
         break;
     }
@@ -306,15 +308,15 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
         float text_start_y;
 
         if (item->overline) {
-            float total_text_h = ctx->font_height * 3 + line_gap * 2;
+            float total_text_h = line_h * 3 + line_gap * 2;
             text_start_y = cy - total_text_h * 0.5f;
 
             /* Draw overline (smaller, label style) */
             iui_internal_draw_text(ctx, text_x, text_start_y, item->overline,
                                    supporting_color);
-            text_start_y += ctx->font_height + line_gap;
+            text_start_y += line_h + line_gap;
         } else {
-            float total_text_h = ctx->font_height * 2 + line_gap;
+            float total_text_h = line_h * 2 + line_gap;
             text_start_y = cy - total_text_h * 0.5f;
         }
 
@@ -322,7 +324,7 @@ bool iui_list_item(iui_context *ctx, const iui_list_item_options *item)
                                headline_color);
 
         if (item->supporting) {
-            text_start_y += ctx->font_height + line_gap;
+            text_start_y += line_h + line_gap;
             iui_internal_draw_text(ctx, text_x, text_start_y, item->supporting,
                                    supporting_color);
         }

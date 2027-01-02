@@ -1,285 +1,168 @@
 # Modular build with Kconfig support
+#
+# This file dispatches goals and holds the tasks that need no build tree. A
+# build goal runs in a sub-make (mk/profile.mk) for the profile it belongs to;
+# mk/profiles.mk lists the profiles and their goals.
 
 .DEFAULT_GOAL := all
 
-# Load configuration (safe include for unconfigured builds)
--include .config
-
-# Configuration validation
-
-# Targets that don't require .config
-# The test targets generate their own configuration under .build/test.
-CONFIG_TARGETS := config defconfig oldconfig savedefconfig clean distclean indent \
-                  check check-unit check-headless libiui_test .build/test/libiui.a \
-                  bench
-
-# Targets that generate .config (skip validation if these are in goals)
-CONFIG_GENERATORS := config defconfig oldconfig
-
-# Require .config if ANY build target is requested, unless a config generator is also present
-# This allows: 'make defconfig all' to work (defconfig creates .config before all runs)
-BUILD_GOALS := $(filter-out $(CONFIG_TARGETS),$(MAKECMDGOALS))
-HAS_CONFIG_GEN := $(filter $(CONFIG_GENERATORS),$(MAKECMDGOALS))
-ifneq ($(BUILD_GOALS),)
-ifeq ($(HAS_CONFIG_GEN),)
-ifneq "$(CONFIG_CONFIGURED)" "y"
-    $(info )
-    $(info *** Configuration file ".config" not found!)
-    $(info *** Please run 'make config' or 'make defconfig' first.)
-    $(info )
-    $(error Configuration required)
+O ?= .build
+ifeq ($(O),)
+    override O := .build
 endif
-endif
+V ?=
+# PROFILE selects a profile only when given on the command line
+ifneq ($(origin PROFILE),command line)
+    override PROFILE :=
 endif
 
-# Check if src/iui_config.h exists when building (after .config check passes)
-ifeq ($(wildcard src/iui_config.h),)
-  ifneq ($(BUILD_GOALS),)
-    ifeq ($(HAS_CONFIG_GEN),)
-      $(info )
-      $(info *** Header file "src/iui_config.h" not found!)
-      $(info *** Please run 'make config' or 'make defconfig' first to generate it.)
-      $(info )
-      $(error Missing configuration header)
-    endif
-  endif
+# Running the scripts must not leave __pycache__ in the source tree
+export PYTHONDONTWRITEBYTECODE := 1
+
+ifneq ($(V),1)
+    MAKEFLAGS += --no-print-directory
 endif
 
-# Include build framework
-# test.mk comes first: its test-mode overrides decide the toolchain.
-include mk/test.mk
-include mk/toolchain.mk
-include mk/deps.mk
+include mk/mcu-toolchain.mk
+include mk/profiles.mk
+include mk/help.mk
+include mk/kconfig.mk
+include mk/ci.mk
 
-# Core Library
-
-target.a-y := libiui.a
-
-libiui.a_includes-y := include src
-libiui.a_cflags-y :=
-libiui.a_depends-y := $(MD3_GENERATED)
-
-# Core modules (always included)
-# icons.c is shared by nearly every widget module; unused objects are not
-# pulled from the static archive at link time, so it costs nothing to keep.
-# modal.c holds the modal owner stack that the frame hooks in layout.c and
-# every overlay (menus, dialogs, sheets, drawers, pickers) rely on.
-libiui.a_files-y := \
-    src/core.c \
-    src/event.c \
-    src/layout.c \
-    src/draw.c \
-    src/edit.c \
-    src/font.c \
-    src/icons.c \
-    src/modal.c
-
-# Optional modules based on config
-libiui.a_files-$(CONFIG_MODULE_BASIC)     += src/basic.c
-libiui.a_files-$(CONFIG_MODULE_INPUT)     += src/input.c
-libiui.a_files-$(CONFIG_MODULE_CONTAINER) += src/container.c
-libiui.a_files-$(CONFIG_MODULE_LIST)      += src/list.c
-# Compound widget modules (functional grouping)
-libiui.a_files-$(CONFIG_MODULE_NAVIGATION) += src/appbar.c src/tabs.c src/navigation.c
-libiui.a_files-$(CONFIG_MODULE_OVERLAY)    += src/menu.c src/dialog.c
-libiui.a_files-$(CONFIG_MODULE_SELECTION)  += src/chips.c
-libiui.a_files-$(CONFIG_MODULE_PICKER)     += src/pickers.c
-libiui.a_files-$(CONFIG_MODULE_SEARCH)     += src/searchbar.c
-libiui.a_files-$(CONFIG_MODULE_ACTION)     += src/fab.c
-
-# Backend Selection
-
-PORT := none
-TARGET_LIBS :=
-GLOBAL_EXTRA_CFLAGS :=
-
-ifeq ($(CONFIG_PORT_SDL2),y)
-    PORT := sdl2
-    libiui.a_files-y += ports/sdl2.c
-    libiui.a_cflags-y += $(call dep,cflags,sdl2)
-    TARGET_LIBS += $(call dep,libs,sdl2)
-    # Export SDL2 cflags globally for example.c
-    GLOBAL_EXTRA_CFLAGS += $(call dep,cflags,sdl2)
+ifneq ($(PROFILE),)
+ifeq ($(filter $(PROFILE),$(PROFILES)),)
+    $(error unknown profile '$(PROFILE)'; choose one of: $(PROFILES))
+endif
 endif
 
-ifeq ($(CONFIG_PORT_HEADLESS),y)
-    PORT := headless
-    libiui.a_files-y += ports/headless.c
-endif
+# Goals handled in this file; every other goal is a build goal
+MD3_GENERATED := src/md3-flags-gen.inc src/md3-validate-gen.inc tests/test-md3-gen.inc
+PRESET_GOALS := $(addsuffix _defconfig,$(PRESETS))
+LOCAL_GOALS := $(MD3_GENERATED) config defconfig oldconfig savedefconfig clean distclean \
+               clean-build indent check-comments install-hooks uninstall-hooks gen-md3 check-gen help $(CI_GOALS) $(PRESET_GOALS)
+CONFIG_GOALS := config defconfig oldconfig $(PRESET_GOALS)
 
-# Pure WebAssembly backend (no SDL dependency)
-ifeq ($(CONFIG_PORT_WASM),y)
-    PORT := wasm
-    libiui.a_files-y += ports/wasm.c
-    # Emscripten size optimization
-    libiui.a_cflags-$(CC_IS_EMCC) += -Oz
-endif
+GOALS := $(or $(MAKECMDGOALS),all)
+BUILD_GOALS := $(filter-out $(LOCAL_GOALS),$(GOALS))
 
-# Emscripten base flags (PORT_WASM only - SDL2+Emscripten not supported)
-ifeq ($(CC_IS_EMCC),1)
-    TARGET_LIBS += -sWASM=1 -sINITIAL_MEMORY=33554432
-endif
+# The profile of a goal: PROFILE=, else the profile that lists the goal or owns
+# the path (<O>/<profile>/...), else default
+goal-profile = $(or $(PROFILE),$(firstword \
+    $(foreach p,$(PROFILES),$(if $(or $(filter $(1),$(PROFILE_GOALS.$(p))),$(filter $(O)/$(p)/%,$(1))),$(p))) \
+    default))
 
-# Demo Application
-
-# Generate nyancat data if demo enabled
-ifeq ($(CONFIG_DEMO_NYANCAT),y)
-NYANCAT_DATA := tests/nyancat-data.h
-$(NYANCAT_DATA):
-	@echo "  GEN     $@"
-	@python3 scripts/gen-nyancat-data.py -o $@
-endif
-
-# MD3 validation code generation from DSL
-MD3_GEN_FLAGS := src/md3-flags-gen.inc
-MD3_GEN_HEADER := src/md3-validate-gen.inc
-MD3_GEN_TESTS := tests/test-md3-gen.inc
-MD3_DSL := src/md3-spec.dsl
-MD3_GEN_SCRIPT := scripts/gen-md3-validate.py
-MD3_GENERATED := $(MD3_GEN_FLAGS) $(MD3_GEN_HEADER) $(MD3_GEN_TESTS)
-
-.PHONY: gen-md3
-gen-md3: $(MD3_GENERATED)
-
-define md3-gen
-@echo "  GEN     MD3 validation (from DSL)"
-@python3 $(MD3_GEN_SCRIPT)
+# One sub-make per profile with all of its goals: two profiles never share a
+# process, and one profile never builds twice.
+define run-profile
+.PHONY: profile.$(1)
+profile.$(1): | $(KCONFIG_DIR)/kconfiglib.py $(filter $(CONFIG_GOALS) clean distclean clean-build,$(GOALS))
+	@$$(MAKE) -f mk/profile.mk PROFILE=$(1) O=$(O) $(2)
 endef
 
-# One generator run writes all three files. GNU Make 4.3 and later know that
-# from a grouped target; older ones run the recipe once per stale file, which
-# is safe because the generator replaces each file atomically.
-ifneq ($(filter grouped-target,$(.FEATURES)),)
-$(MD3_GENERATED) &: $(MD3_DSL) $(MD3_GEN_SCRIPT)
-	$(md3-gen)
-else
-$(MD3_GENERATED): $(MD3_DSL) $(MD3_GEN_SCRIPT)
-	$(md3-gen)
-endif
+define forward-goal
+.PHONY: $(1)
+$(1): profile.$(2)
+	@:
+endef
 
-ifeq ($(CONFIG_DEMO_EXAMPLE),y)
-    target-y += libiui_example
+RUN_PROFILES := $(sort $(foreach g,$(BUILD_GOALS),$(call goal-profile,$(g))))
+$(foreach p,$(RUN_PROFILES),$(eval $(call run-profile,$(p),$(foreach g,$(BUILD_GOALS),$(if $(filter $(p),$(call goal-profile,$(g))),$(g))))))
+# A profile that builds the tree of another one (PROFILE_BUILDS) waits for that
+# one when both run: -j must not make two makes write the same tree
+$(foreach p,$(RUN_PROFILES),$(foreach q,$(filter $(RUN_PROFILES),$(PROFILE_BUILDS.$(p))),$(eval profile.$(p): | profile.$(q))))
 
-    libiui_example_files-y := tests/example.c
-    libiui_example_files-$(CONFIG_DEMO_PIXELWALL) += tests/pixelwall-demo.c
-    libiui_example_files-$(CONFIG_DEMO_FORTHSALON) += tests/forthsalon-demo.c
-    libiui_example_includes-y := include ports externals tests
-    libiui_example_depends-y := libiui.a $(NYANCAT_DATA)
-    libiui_example_ldflags-y := libiui.a $(TARGET_LIBS)
-
-    # Backend-specific flags for example
-    ifeq ($(CONFIG_PORT_SDL2),y)
-        libiui_example_cflags-y := $(call dep,cflags,sdl2)
-    endif
-
-    # Emscripten-specific linker flags for WebAssembly
-    ifeq ($(CC_IS_EMCC),1)
-        libiui_example_cflags-y += -Oz
-        libiui_example_ldflags-y += \
-            -sEXPORTED_FUNCTIONS='["_main","_iui_wasm_mouse_motion","_iui_wasm_mouse_button","_iui_wasm_scroll","_iui_wasm_key","_iui_wasm_char","_iui_wasm_get_width","_iui_wasm_get_height","_iui_wasm_shutdown"]' \
-            -sALLOW_MEMORY_GROWTH=1 \
-            -sASYNCIFY
-    endif
-endif
-
-# Set generated file prerequisites for compilation rules
-PREREQ_GENERATED := $(MD3_GENERATED)
-
-# Include generic build rules
-include mk/common.mk
+$(foreach g,$(BUILD_GOALS),$(eval $(call forward-goal,$(g),$(call goal-profile,$(g)))))
 
 # Kconfig targets
 
-KCONFIG_DIR := tools/kconfig
-KCONFIG := configs/Kconfig
-CONFIG_HEADER := src/iui_config.h
-
-# Kconfig tool source (kconfiglib)
-KCONFIGLIB_REPO := https://github.com/sysprog21/Kconfiglib
-
-# Download and setup Kconfig tools if missing
-$(KCONFIG_DIR)/kconfiglib.py:
-	@echo "  CLONE   Kconfiglib"
-	@git clone --depth=1 -q $(KCONFIGLIB_REPO) $(KCONFIG_DIR)
-	@echo "Kconfig tools installed to $(KCONFIG_DIR)"
-
-# Ensure all Kconfig tools exist
-$(KCONFIG_DIR)/menuconfig.py $(KCONFIG_DIR)/defconfig.py $(KCONFIG_DIR)/genconfig.py \
-$(KCONFIG_DIR)/oldconfig.py $(KCONFIG_DIR)/savedefconfig.py: $(KCONFIG_DIR)/kconfiglib.py
-
-# Detect library availability for Kconfig
-export HAVE_SDL2 := $(call pkg-exists,sdl2)
+# The configuration is .config; each build derives its iui_config.h from it.
 
 config: $(KCONFIG_DIR)/menuconfig.py
 	@python3 $(KCONFIG_DIR)/menuconfig.py $(KCONFIG)
-	@python3 $(KCONFIG_DIR)/genconfig.py --header-path $(CONFIG_HEADER) $(KCONFIG)
-	@echo "Configuration saved to .config and $(CONFIG_HEADER)"
+	@echo "Configuration saved to .config"
+
+# 'make defconfig' picks a preset from the toolchain: wasm when CC is emcc,
+# else the SDL2 default when SDL2 is installed, else headless. 'make
+# <name>_defconfig' writes .config from configs/<name>_defconfig.
+DEFCONFIG_FILE = $(if $(findstring emcc,$(notdir $(firstword $(CC)))),configs/wasm_defconfig,$(if \
+    $(shell pkg-config --exists sdl2 2>/dev/null && echo y),configs/defconfig,configs/headless_defconfig))
 
 defconfig: $(KCONFIG_DIR)/defconfig.py
-	@python3 $(KCONFIG_DIR)/defconfig.py --kconfig $(KCONFIG) configs/defconfig
-	@python3 $(KCONFIG_DIR)/genconfig.py --header-path $(CONFIG_HEADER) $(KCONFIG)
-	@echo "Default configuration applied (SDL2, all features)"
-ifneq ($(BUILD_GOALS),)
-	@echo "Rebuilding with new configuration..."
-	@$(MAKE) $(BUILD_GOALS)
-endif
+	@python3 $(KCONFIG_DIR)/defconfig.py --kconfig $(KCONFIG) $(DEFCONFIG_FILE)
+	@echo "Default configuration applied: $(DEFCONFIG_FILE)"
+
+define preset-rule
+$(1)_defconfig: $$(KCONFIG_DIR)/defconfig.py
+	@KCONFIG_CONFIG=.config.preset python3 $$(KCONFIG_DIR)/defconfig.py --kconfig $$(KCONFIG) configs/$(1)_defconfig
+	@grep '^CONFIG_[A-Z0-9_]*=y$$$$' configs/$(1)_defconfig | while read -r line; do \
+		grep -qx "$$$$line" .config.preset || { echo "$(1)_defconfig: $$$${line%=y} is not available here" >&2; rm -f .config.preset; exit 1; }; \
+	done
+	@mv -f .config.preset .config
+	@echo "Preset $(1) applied: configs/$(1)_defconfig"
+endef
+$(foreach p,$(PRESETS),$(eval $(call preset-rule,$(p))))
 
 oldconfig: $(KCONFIG_DIR)/oldconfig.py
 	@python3 $(KCONFIG_DIR)/oldconfig.py $(KCONFIG)
-	@python3 $(KCONFIG_DIR)/genconfig.py --header-path $(CONFIG_HEADER) $(KCONFIG)
 
 savedefconfig: $(KCONFIG_DIR)/savedefconfig.py
 	@python3 $(KCONFIG_DIR)/savedefconfig.py --kconfig $(KCONFIG) --out configs/defconfig
 	@echo "Configuration saved to configs/defconfig"
 
-# ============================================================================
-# Standard targets
-# ============================================================================
+# MD3 validation code generation from DSL. The three outputs are committed and
+# no build rule depends on the DSL or the generator, so building never runs
+# Python for them (an MCU build needs none), whatever the file times say, for
+# example after a checkout. Regeneration is explicit:
+#   make gen-md3    rewrite the outputs from src/md3-spec.dsl
+#   make check-gen  fail if the outputs differ from what the generator writes;
+#                   it compares the working tree, so CI runs it on a clean
+#                   checkout
+MD3_GEN_SCRIPT := scripts/gen-md3-validate.py
+# Builds never write them: asking for one by name points at the goal that does
+$(MD3_GENERATED):
+	@echo "$@ is committed; run 'make gen-md3' to regenerate it" >&2; exit 1
 
-# Check if configuration header exists before building
-config-checked:
-	@if [ ! -f src/iui_config.h ]; then \
-		echo ""; \
-		echo "*** Header file \"src/iui_config.h\" not found!"; \
-		echo "*** Please run 'make config' or 'make defconfig' first to generate it."; \
-		echo ""; \
+.PHONY: gen-md3 check-gen
+gen-md3:
+	@echo "  GEN     MD3 validation (from DSL)"
+	@python3 $(MD3_GEN_SCRIPT)
+
+check-gen:
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/libiui-check-gen.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	python3 $(MD3_GEN_SCRIPT) --outdir "$$tmp" >/dev/null || exit 1; \
+	rc=0; \
+	for f in $(MD3_GENERATED); do \
+		diff -u "$$f" "$$tmp/$$f" || rc=1; \
+	done; \
+	python3 scripts/gen-loading-contours.py --check || rc=1; \
+	if [ $$rc -ne 0 ]; then \
+		echo "check-gen: generated files are stale; run 'make gen-md3' or scripts/gen-loading-contours.py" >&2; \
 		exit 1; \
-	fi
-
-# When config generator handles BUILD_GOALS via recursive make, skip here
-ifneq ($(HAS_CONFIG_GEN),)
-ifneq ($(BUILD_GOALS),)
-all: config-checked
-	@: # Already built by recursive make in config generator
-else
-all: config-checked $(target.a-y) $(target-y)
-	@echo "Build complete: $(target.a-y) $(target-y)"
-endif
-else
-all: config-checked $(target.a-y) $(target-y)
-	@echo "Build complete: $(target.a-y) $(target-y)"
-endif
-
-# Explicit dependency: example.o requires nyancat-data.h if enabled
-ifdef NYANCAT_DATA
-$(BUILD_DIR)/example.o: $(NYANCAT_DATA)
-endif
-
-# Test target (built on demand, via 'make check')
-# Rules defined in mk/test.mk, evaluated here after BUILD_DIR is set
-
-$(eval $(TEST_RULES))
+	fi; \
+	echo "check-gen: generated files are up to date"
 
 # Prefer clang-format-20, the version CI checks with
 CLANG_FORMAT ?= $(shell command -v clang-format-20 2>/dev/null || \
 	echo clang-format)
 
+# commentflow reflows C, header and shell comments (.clang-format sets
+# ReflowComments: Never, so clang-format leaves them alone)
+COMMENTFLOW ?= commentflow
+
+# Comment blocks are wrapped to the column limit; run 'make indent' to fix
+check-comments:
+	@COMMENTFLOW=$(COMMENTFLOW) .ci/check-commentflow.sh
+
 indent:
+	@echo "Reflowing comments..."
+	@COMMENTFLOW=$(COMMENTFLOW) .ci/check-commentflow.sh --write
 	@echo "Formatting C source files..."
 	@$(CLANG_FORMAT) -i include/*.h
 	@$(CLANG_FORMAT) -i src/*.c src/*.h
 	@$(CLANG_FORMAT) -i ports/*.c ports/*.h
 	@$(CLANG_FORMAT) -i tests/*.c tests/*.h
+	@$(CLANG_FORMAT) -i $(wildcard examples/*.c examples/*.h examples/engine/*.c examples/engine/*.h)
 	@echo "Formatting Python scripts..."
 	@case "$$(black --version 2>/dev/null)" in \
 		"black, 26."* | "black 26."*) ;; \
@@ -288,46 +171,27 @@ indent:
 	@black -q $$(git ls-files '*.py')
 	@echo "Done."
 
+# Link scripts/git-pre-commit.sh as the pre-commit hook, or remove that link
+install-hooks:
+	@scripts/install-git-hooks.sh
+
+uninstall-hooks:
+	@scripts/install-git-hooks.sh --uninstall
+
+# Remove the build tree of the default profile
+clean-build:
+	rm -rf $(O)/default
+
+# Remove every profile's tree; the directory O itself may hold other things
 clean: clean-build
-	rm -rf .build/test .build/bench
-	rm -f libiui_test
-	rm -f src/*.o tests/*.o ports/*.o
+	rm -rf $(addprefix $(O)/,$(filter-out default,$(PROFILES))) $(O)/headless \
+	    $(O)/preset-* $(O)/syms-*
+	-rmdir $(O) 2>/dev/null
 
+# Also remove what earlier layouts left in the source tree
 distclean: clean
-	rm -f .config $(CONFIG_HEADER) libiui.a libiui_example libiui_test
-	rm -f src/md3-flags-gen.inc src/md3-validate-gen.inc tests/test-md3-gen.inc
-	rm -f tests/nyancat-data.h
 	rm -rf $(KCONFIG_DIR)
+	rm -f .config .config.old src/iui_config.h libiui.a libiui_example libiui_test
 
-# WebAssembly Installation Target
-
-.PHONY: wasm-install
-wasm-install:
-	@if [ "$(CC_IS_EMCC)" = "1" ]; then \
-		echo "Installing WebAssembly files to assets/web/..."; \
-		if [ ! -f libiui_example ] || [ ! -f libiui_example.wasm ]; then \
-			echo "Error: WASM build artifacts not found"; \
-			echo "Expected: libiui_example and libiui_example.wasm"; \
-			exit 1; \
-		fi; \
-		mkdir -p assets/web; \
-		cp -f libiui_example assets/web/libiui_example.js; \
-		cp -f libiui_example.wasm assets/web/; \
-		echo ""; \
-		echo "WebAssembly build installed to assets/web/"; \
-		echo "To test, run:"; \
-		echo "  \033[1;34mpython3 scripts/serve-wasm.py\033[0m"; \
-		echo "Then open http://localhost:8000 in your browser."; \
-	else \
-		echo "wasm-install requires Emscripten toolchain."; \
-		echo "Build with: make"; \
-	fi
-
-# Add wasm-install as post-build step for Emscripten
-# wasm-install depends on the actual build targets to avoid race conditions
-ifeq ($(CC_IS_EMCC), 1)
-wasm-install: $(target-y)
-all: wasm-install
-endif
-
-.PHONY: all config defconfig oldconfig savedefconfig check check-unit check-headless bench indent clean distclean wasm-install
+.PHONY: config defconfig oldconfig savedefconfig indent check-comments \
+        install-hooks uninstall-hooks clean distclean clean-build gen-md3 check-gen $(PRESET_GOALS)

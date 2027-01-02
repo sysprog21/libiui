@@ -22,8 +22,9 @@ static void test_slider_min_equals_max(void)
      * drawn for it.
      */
     reset_counters();
-    float value = iui_slider(
-        ctx, 42.0f, 50.0f, 50.0f, 1.0f,
+    float value = 42.0f;
+    iui_slider(
+        ctx, &value, 50.0f, 50.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 42.0f);
     ASSERT_EQ(g_draw_box_calls, 0);
@@ -71,11 +72,12 @@ static void test_slider_min_greater_than_max(void)
      * outside both bounds, instead of being clamped against them.
      */
     reset_counters();
-    float value = iui_slider(
-        ctx, 50.0f, 100.0f, 0.0f, 1.0f,
+    float value = 50.0f;
+    iui_slider(
+        ctx, &value, 100.0f, 0.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 50.0f);
-    value = iui_slider(ctx, -7.5f, 100.0f, 0.0f, 1.0f, NULL);
+    value = test_slider_value(ctx, -7.5f, 100.0f, 0.0f, 1.0f, NULL);
     ASSERT_EQ(value, -7.5f);
     ASSERT_EQ(g_draw_box_calls, 0);
 
@@ -99,12 +101,13 @@ static void test_slider_step_larger_than_range(void)
     /* With no interaction, a step wider than the range snaps the value to the
      * nearest step multiple (0) and keeps it inside [min, max].
      */
-    float value = iui_slider(
-        ctx, 5.0f, 0.0f, 10.0f, 100.0f,
+    float value = 5.0f;
+    iui_slider(
+        ctx, &value, 0.0f, 10.0f, 100.0f,
         &(iui_slider_options) {.start_text = "Test", .value_format = "%.0f"});
     ASSERT_EQ(value, 0.0f);
     iui_newline(ctx);
-    value = iui_slider(ctx, 60.0f, 0.0f, 10.0f, 100.0f, NULL);
+    value = test_slider_value(ctx, 60.0f, 0.0f, 10.0f, 100.0f, NULL);
     ASSERT_EQ(value, 0.0f);
 
     iui_end_window(ctx);
@@ -120,20 +123,22 @@ static void test_slider_step_larger_than_range(void)
 static void test_slider_returns_untouched_value(void)
 {
     BEGIN_TEST_WINDOW(slider_returns_untouched_value);
-    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+    test_mouse_pos(ctx, 1000.f, 1000.f);
 
     /* Continuous values round-trip through the thumb position */
-    ASSERT_NEAR(iui_slider(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f, 1e-3);
+    ASSERT_NEAR(test_slider_value(ctx, 30.f, 0.f, 100.f, 0.f, NULL), 30.f,
+                1e-3);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 30.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    ASSERT_EQ(test_slider_value(ctx, 30.f, 0.f, 100.f, 10.f, NULL), 30.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 33.f, 0.f, 100.f, 10.f, NULL), 30.f);
+    ASSERT_EQ(test_slider_value(ctx, 33.f, 0.f, 100.f, 10.f, NULL), 30.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 150.f, 0.f, 100.f, 0.f, NULL), 100.f);
+    ASSERT_EQ(test_slider_value(ctx, 150.f, 0.f, 100.f, 0.f, NULL), 100.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, -5.f, 0.f, 100.f, 0.f, NULL), 0.f);
+    ASSERT_EQ(test_slider_value(ctx, -5.f, 0.f, 100.f, 0.f, NULL), 0.f);
     iui_newline(ctx);
-    ASSERT_NEAR(iui_slider(ctx, 0.25f, 0.f, 1.f, 0.f, NULL), 0.25f, 1e-5);
+    ASSERT_NEAR(test_slider_value(ctx, 0.25f, 0.f, 1.f, 0.f, NULL), 0.25f,
+                1e-5);
 
     END_TEST_WINDOW();
 }
@@ -142,11 +147,11 @@ static void test_slider_returns_untouched_value(void)
 static void test_slider_step_anchored_at_min(void)
 {
     BEGIN_TEST_WINDOW(slider_step_anchored_at_min);
-    iui_update_mouse_pos(ctx, 1000.f, 1000.f);
+    test_mouse_pos(ctx, 1000.f, 1000.f);
 
-    ASSERT_EQ(iui_slider(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
+    ASSERT_EQ(test_slider_value(ctx, 3.f, 3.f, 10.f, 2.f, NULL), 3.f);
     iui_newline(ctx);
-    ASSERT_EQ(iui_slider(ctx, 5.f, 3.f, 10.f, 2.f, NULL), 5.f);
+    ASSERT_EQ(test_slider_value(ctx, 5.f, 3.f, 10.f, 2.f, NULL), 5.f);
 
     END_TEST_WINDOW();
 }
@@ -168,6 +173,45 @@ static void test_segmented_empty_entries(void)
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
+/* Hover layers drawn while the pointer sweeps a row of three segments */
+static int segmented_hover_layers(iui_context *ctx, uint32_t selected)
+{
+    const char *entries[] = {"A", "B", "C"};
+    uint32_t layer = test_hover_layer_color(ctx);
+    int total = 0;
+    for (int x = 20; x < 400; x += 20) {
+        test_mouse_pos(ctx, (float) x, 60.f);
+        iui_begin_frame(ctx, 1.f / 60.f);
+        iui_begin_window(ctx, "Test", 0, 0, 400, 100, 0);
+        g_box_log_count = 0;
+        iui_segmented(ctx, entries, 3, &selected);
+        total += test_count_boxes_of(layer);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+    }
+    return total;
+}
+
+/* Only an unselected segment shows the hover layer: with one of the three
+ * selected the sweep meets fewer layers than with none
+ */
+static void test_segmented_hover_skips_selected(void)
+{
+    TEST(segmented_hover_skips_selected);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    int none = segmented_hover_layers(ctx, 100);
+    int one = segmented_hover_layers(ctx, 1);
+    ASSERT_TRUE(one > 0);
+    ASSERT_TRUE(none > one);
 
     free(buffer);
     PASS();
@@ -196,6 +240,7 @@ static void test_segmented_selected_out_of_range(void)
 
 /* Edit Field Edge Cases */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_edit_cursor_beyond_length(void)
 {
     TEST(edit_cursor_beyond_length);
@@ -244,8 +289,8 @@ static void test_edit_buffer_size_one(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -257,8 +302,8 @@ static void test_edit_buffer_size_one(void)
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_char(ctx, 'A');
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_char(ctx, 'A');
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
@@ -271,9 +316,11 @@ static void test_edit_buffer_size_one(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Widgets Outside Window */
 
+#if defined(CONFIG_MODULE_INPUT)
 static void test_widgets_outside_window(void)
 {
     TEST(widgets_outside_window);
@@ -289,18 +336,20 @@ static void test_widgets_outside_window(void)
     iui_divider(ctx);
 
     static bool b = false;
+    static iui_checkbox_state_t check = IUI_CHECKBOX_UNCHECKED;
     iui_switch(ctx, "Toggle", &b, NULL, NULL);
-    iui_checkbox(ctx, "Check", &b);
+    iui_checkbox(ctx, "Check", &check);
 
     static int r = 0;
     iui_radio(ctx, "Radio", &r, 0);
 
     static float v = 0.0f;
-    v = iui_slider(
-        ctx, v, 0.0f, 100.0f, 1.0f,
+    iui_slider(
+        ctx, &v, 0.0f, 100.0f, 1.0f,
         &(iui_slider_options) {.start_text = "Slider", .value_format = "%.0f"});
 
-    iui_button(ctx, "Button", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Button",
+                                           .alignment = IUI_ALIGN_CENTER});
 
     static char buf[32] = "";
     static iui_edit_state cursor = {0};
@@ -310,18 +359,23 @@ static void test_widgets_outside_window(void)
     static uint32_t sel = 0;
     iui_segmented(ctx, entries, 2, &sel);
 
-    iui_grid_begin(ctx, 2, 50.0f, 30.0f, 5.0f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
-    iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 2, .cross = 30.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx,
+                     &(iui_layout_opts_t) {.child_count = 2, .cross = 30.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
-    iui_box_begin(ctx, &(iui_box_config_t) {
-                           .child_count = 2, .cross = 30.0f, .gap = 4.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                              .child_count = 2, .cross = 30.0f, .gap = 4.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
     iui_end_frame(ctx);
 
@@ -331,7 +385,9 @@ static void test_widgets_outside_window(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
 /* Widget entry points accept a NULL context like the rest of the API */
 static void test_widgets_null_context(void)
 {
@@ -340,15 +396,19 @@ static void test_widgets_null_context(void)
     bool flag = false;
     int choice = 0;
 
-    ASSERT_NEAR(iui_slider(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f, 0.001f);
-    ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL));
+    ASSERT_NEAR(test_slider_value(NULL, 5.f, 0.f, 10.f, 1.f, NULL), 5.f,
+                0.001f);
+    ASSERT_FALSE(iui_range_slider(NULL, &range, 0.f, 100.f, 1.f, NULL).changed);
     ASSERT_FALSE(
-        iui_button_styled(NULL, "B", IUI_ALIGN_LEFT, IUI_BUTTON_FILLED));
+        iui_button(NULL, &(iui_button_options) {.label = "B",
+                                                .alignment = IUI_ALIGN_LEFT,
+                                                .style = IUI_BUTTON_FILLED}));
     iui_progress_linear(NULL, 1.f, 2.f, false);
     iui_progress_circular(NULL, 1.f, 2.f, 24.f, false);
-    ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL));
-    ASSERT_FALSE(iui_checkbox(NULL, "C", &flag));
-    ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1));
+    ASSERT_FALSE(iui_switch(NULL, "S", &flag, NULL, NULL).changed);
+    iui_checkbox_state_t state = IUI_CHECKBOX_UNCHECKED;
+    ASSERT_FALSE(iui_checkbox(NULL, "C", &state).changed);
+    ASSERT_FALSE(iui_radio(NULL, "R", &choice, 1).activated);
     iui_text(NULL, IUI_ALIGN_LEFT, "t");
     iui_text_styled(NULL, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "t");
     iui_divider(NULL);
@@ -356,6 +416,7 @@ static void test_widgets_null_context(void)
 
     PASS();
 }
+#endif
 
 /* Drag a range slider from @from_frac to @to_frac of its row width */
 static void drag_range_slider(iui_context *ctx,
@@ -370,11 +431,11 @@ static void drag_range_slider(iui_context *ctx,
                                 : from_frac + (to_frac - from_frac) *
                                                   (float) (frame - 1) / 9.f;
         float y = ctx->layout.y + ctx->layout.height * 0.5f;
-        iui_update_mouse_pos(ctx, ctx->layout.x + ctx->layout.width * frac, y);
+        test_mouse_pos(ctx, ctx->layout.x + ctx->layout.width * frac, y);
         if (frame == 1)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 11)
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
         iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -424,11 +485,11 @@ static void drag_range_slider_from_value(iui_context *ctx,
         float x =
             frame <= 1 ? from : from + (to - from) * (float) (frame - 1) / 9.f;
         float y = ctx->layout.y + ctx->layout.height * 0.5f;
-        iui_update_mouse_pos(ctx, x, y);
+        test_mouse_pos(ctx, x, y);
         if (frame == 1)
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         if (frame == 11)
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
         iui_range_slider(ctx, rs, 0.f, 100.f, 0.f, NULL);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -459,6 +520,7 @@ static void test_range_slider_stacked_exact_center(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_LIST)
 /* The list item type comes from its options; zero means one line */
 static void test_list_item_type_in_options(void)
 {
@@ -483,6 +545,7 @@ static void test_list_item_type_in_options(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Two buttons with the same label literal must keep separate hover state: the
  * hovered one shows its hover layer while its twin stays idle.
@@ -495,21 +558,25 @@ static void test_same_label_buttons_hover_independently(void)
     ASSERT_NOT_NULL(ctx);
 
     uint32_t idle_bg = iui_get_theme(ctx)->surface_container;
-    uint32_t hovered_bg = 0;
+    uint32_t hovered_bg = 0, twin_bg = 0;
     for (int frame = 0; frame < 3; frame++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
+        twin_bg = g_last_box_color;
         iui_newline(ctx);
         /* Hover the second button, placed after the first in the frame */
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         hovered_bg = g_last_box_color;
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }
     ASSERT_TRUE(hovered_bg != idle_bg);
+    ASSERT_EQ(twin_bg, idle_bg);
 
     free(buffer);
     PASS();
@@ -531,12 +598,14 @@ static void test_same_label_buttons_in_scope_hover_independently(void)
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "W", 0, 0, 300, 200, 0);
         ASSERT_TRUE(iui_push_id(ctx, "scope", sizeof("scope")));
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         first_bg = g_last_box_color;
         iui_newline(ctx);
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_button(ctx, "Same", IUI_ALIGN_LEFT);
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        iui_button(ctx, &(iui_button_options) {.label = "Same",
+                                               .alignment = IUI_ALIGN_LEFT});
         hovered_bg = g_last_box_color;
         iui_pop_id(ctx);
         iui_end_window(ctx);
@@ -571,9 +640,11 @@ static void test_button_animation_preserves_widget_id(void)
         ASSERT_EQ(iui_label_id(ctx, first) ^ iui_label_id(ctx, second), 1u);
 
         iui_rect_t row = iui_get_layout_rect(ctx);
-        iui_update_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
-        iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
-        ASSERT_TRUE(iui_button(ctx, labels[i], IUI_ALIGN_LEFT));
+        test_mouse_pos(ctx, row.x + 10.f, row.y + row.height * 0.5f);
+        test_mouse_buttons(ctx, IUI_MOUSE_LEFT, IUI_MOUSE_LEFT);
+        ASSERT_TRUE(iui_button(
+            ctx, &(iui_button_options) {.label = labels[i],
+                                        .alignment = IUI_ALIGN_LEFT}));
         iui_pop_id(ctx);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -582,6 +653,7 @@ static void test_button_animation_preserves_widget_id(void)
     PASS();
 }
 
+#if defined(CONFIG_MODULE_INPUT)
 /* Test Suite Runner Toggles given no state pointer draw nothing and report no
  * toggle, even when pressed, rather than dereferencing NULL
  */
@@ -596,13 +668,13 @@ static void test_toggles_null_state(void)
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
         if (frame == 1) {
-            iui_update_mouse_pos(ctx, ctx->layout.x + 4.f, ctx->layout.y + 4.f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, ctx->layout.x + 4.f, ctx->layout.y + 4.f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
         }
         float y = ctx->layout.y;
-        ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL));
-        ASSERT_FALSE(iui_checkbox(ctx, "C", NULL));
-        ASSERT_FALSE(iui_radio(ctx, "R", NULL, 1));
+        ASSERT_FALSE(iui_switch(ctx, "S", NULL, NULL, NULL).changed);
+        ASSERT_FALSE(iui_checkbox(ctx, "C", NULL).changed);
+        ASSERT_FALSE(iui_radio(ctx, "R", NULL, 1).activated);
         ASSERT_EQ(ctx->layout.y, y);
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -611,6 +683,7 @@ static void test_toggles_null_state(void)
     free(buffer);
     PASS();
 }
+#endif
 
 void run_widget_tests(void)
 {
@@ -623,15 +696,24 @@ void run_widget_tests(void)
     test_slider_step_anchored_at_min();
     test_segmented_empty_entries();
     test_segmented_selected_out_of_range();
+    test_segmented_hover_skips_selected();
+#if defined(CONFIG_MODULE_INPUT)
     test_edit_cursor_beyond_length();
     test_edit_empty_buffer();
     test_edit_buffer_size_one();
     test_widgets_outside_window();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_INPUT)
     test_widgets_null_context();
+#endif
+#if defined(CONFIG_MODULE_INPUT)
     test_toggles_null_state();
+#endif
     test_range_slider_stacked_thumbs();
     test_range_slider_stacked_exact_center();
+#if defined(CONFIG_MODULE_LIST)
     test_list_item_type_in_options();
+#endif
     test_same_label_buttons_hover_independently();
     test_same_label_buttons_in_scope_hover_independently();
     test_button_animation_preserves_widget_id();

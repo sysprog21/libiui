@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Install build dependencies for CI
-# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis]
+# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis|mcu|fuzz|browser]
 
 set -euo pipefail
 
@@ -71,9 +71,38 @@ analysis)
 	setup_llvm_repo
 	sudo apt-get install -y -q=2 --no-install-recommends clang-20 clang-tools-20
 	;;
+mcu)
+	if [ "$OS_TYPE" != "Linux" ]; then
+		print_error "The Cortex-M toolchain job only runs on Linux"
+		exit 1
+	fi
+	sudo apt-get update -q=2
+	sudo apt-get install -y -q=2 --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm python3
+	;;
+fuzz)
+	if [ "$OS_TYPE" != "Linux" ]; then
+		print_error "The fuzz job only runs on Linux"
+		exit 1
+	fi
+	sudo apt-get update -q=2
+	sudo apt-get install -y -q=2 --no-install-recommends clang libclang-rt-dev python3
+	;;
+browser)
+
+	# Playwright is not a dependency of the repository: it goes where
+	# scripts/check-wasm-browser.py looks, with Chromium and the libraries it
+	# needs
+	if [ "$OS_TYPE" != "Linux" ]; then
+		print_error "The browser job only runs on Linux"
+		exit 1
+	fi
+	npm install --no-audit --no-fund --prefix .build/browser-tools playwright
+	# The installed program itself, not a launcher that may fetch another copy
+	.build/browser-tools/node_modules/.bin/playwright install --with-deps chromium
+	;;
 *)
 	print_error "Unknown mode: $MODE"
-	echo "Usage: $0 [sdl2|headless|format|analysis]"
+	echo "Usage: $0 [sdl2|headless|format|analysis|mcu|fuzz|browser]"
 	exit 1
 	;;
 esac

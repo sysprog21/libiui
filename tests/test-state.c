@@ -17,7 +17,8 @@ static void test_animation_delta_time_zero(void)
 
     iui_begin_frame(ctx, 0.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -34,7 +35,8 @@ static void test_animation_delta_time_negative(void)
 
     iui_begin_frame(ctx, -1.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -51,7 +53,8 @@ static void test_animation_delta_time_large(void)
 
     iui_begin_frame(ctx, 1000.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -66,22 +69,24 @@ static void test_hover_animation_sequence(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
 
-    iui_update_mouse_pos(ctx, 0.0f, 0.0f);
+    test_mouse_pos(ctx, 0.0f, 0.0f);
 
     for (int i = 0; i < 20; i++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-        iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                               .alignment = IUI_ALIGN_CENTER});
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }
 
-    iui_update_mouse_pos(ctx, 200.0f, 150.0f);
+    test_mouse_pos(ctx, 200.0f, 150.0f);
 
     for (int i = 0; i < 20; i++) {
         iui_begin_frame(ctx, 1.0f / 60.0f);
         iui_begin_window(ctx, "Test", 100, 100, 300, 200, 0);
-        iui_button(ctx, "Test", IUI_ALIGN_CENTER);
+        iui_button(ctx, &(iui_button_options) {.label = "Test",
+                                               .alignment = IUI_ALIGN_CENTER});
         iui_end_window(ctx);
         iui_end_frame(ctx);
     }
@@ -102,11 +107,15 @@ static void test_motion_system(void)
         .enter_easing = IUI_EASING_STANDARD_DECELERATE,
         .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
     };
+#ifdef CONFIG_FEATURE_ANIMATION
     ASSERT_NEAR(iui_motion_progress(0.1f, true, &motion),
                 iui_ease(0.5f, motion.enter_easing), 0.001f);
     ASSERT_NEAR(iui_motion_progress(0.1f, false, &motion), 1.f, 0.001f);
     ASSERT_NEAR(iui_motion_progress(-1.f, true, &motion), 0.f, 0.001f);
     ASSERT_NEAR(iui_motion_progress(NAN, true, &motion), 0.f, 0.001f);
+#else
+    (void) motion;
+#endif
 
     PASS();
 }
@@ -124,16 +133,21 @@ static void test_unclosed_layout_at_window_end(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_grid_begin(ctx, 2, 50.0f, 30.0f, 5.0f);
-    iui_box_begin(ctx, &(iui_box_config_t) {
-                           .child_count = 2, .cross = 30.0f, .gap = 4.0f});
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {
+                              .child_count = 2, .cross = 30.0f, .gap = 4.0f});
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test2", 0, 0, 400, 300, 0);
-    iui_button(ctx, "Should Work", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Should Work",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -151,7 +165,7 @@ static void test_nested_window_prevention(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Outer", 0, 0, 400, 300, 0);
 
-    iui_begin_window(ctx, "Inner", 50, 50, 200, 200, 0);
+    ASSERT_FALSE(iui_begin_window(ctx, "Inner", 50, 50, 200, 200, 0));
     iui_end_window(ctx);
 
     iui_end_window(ctx);
@@ -209,15 +223,17 @@ static void test_layout_contamination_between_windows(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
 
     iui_begin_window(ctx, "Window1", 0, 0, 200, 200, 0);
-    iui_box_begin(ctx, &(iui_box_config_t) {.child_count = 3, .cross = 30.0f});
-    iui_box_next(ctx);
-    iui_box_end(ctx);
+    iui_layout_begin(ctx,
+                     &(iui_layout_opts_t) {.child_count = 3, .cross = 30.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
     iui_end_window(ctx);
 
     iui_begin_window(ctx, "Window2", 250, 0, 200, 200, 0);
     iui_rect_t layout = iui_get_layout_rect(ctx);
     ASSERT_TRUE(layout.width > 0);
-    iui_button(ctx, "Clean State", IUI_ALIGN_CENTER);
+    iui_button(ctx, &(iui_button_options) {.label = "Clean State",
+                                           .alignment = IUI_ALIGN_CENTER});
     iui_end_window(ctx);
 
     iui_end_frame(ctx);

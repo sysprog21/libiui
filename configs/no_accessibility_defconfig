@@ -1,0 +1,6 @@
+# libiui no_accessibility preset
+# Accessibility off (no contrast checks, no screen-reader notifications);
+# every other option keeps its Kconfig default.
+
+CONFIG_PORT_HEADLESS=y
+# CONFIG_FEATURE_ACCESSIBILITY is not set

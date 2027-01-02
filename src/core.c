@@ -1,6 +1,9 @@
 #include <limits.h>
+#include <stddef.h>
 
 #include "internal.h"
+
+#include "format.inc"
 
 #ifdef CONFIG_FEATURE_ANIMATION
 /* Cubic Bezier Easing Functions
@@ -51,7 +54,7 @@ static float bezier_solve_t(float target_x, float x1, float x2)
             break;
 
         t -= error / dx;
-        t = fmaxf(0.f, fminf(1.f, t));
+        t = clamp_float(0.f, 1.f, t);
     }
 
     return t;
@@ -307,27 +310,61 @@ size_t iui_min_memory_size(void)
     return sizeof(iui_context);
 }
 
-static bool config_is_valid(const iui_config_t *config)
+/* IUI_INIT_OK, or why @config is refused (renderer contract: iui.h) */
+static iui_init_result_t config_check(const iui_config_t *config)
 {
     if (!config || !config->buffer ||
         config->buffer_size < sizeof(iui_context) ||
         (uintptr_t) config->buffer % _Alignof(iui_context) != 0 ||
-        !isfinite(config->font_height) || config->font_height <= 0.f ||
-        !config->renderer.draw_box || !config->renderer.set_clip_rect)
-        return false;
+        !isfinite(config->font_height) || config->font_height <= 0.f)
+        return IUI_INIT_ERR_CONFIG;
+
+    if (!config->renderer.draw_box || !config->renderer.set_clip_rect)
+        return IUI_INIT_ERR_RENDERER;
 
     const iui_vector_t *vector = config->vector;
     if (vector && (!vector->path_move || !vector->path_line ||
                    !vector->path_curve || !vector->path_stroke))
-        return false;
+        return IUI_INIT_ERR_RENDERER;
 
-    return vector ||
-           (config->renderer.draw_text && config->renderer.text_width);
+    /* Text needs the raster pair, or the vector font */
+    if (!vector && !(config->renderer.draw_text && config->renderer.text_width))
+        return IUI_INIT_ERR_RENDERER;
+    return IUI_INIT_OK;
 }
 
-iui_context *iui_init(const iui_config_t *config)
+/* Outcome of the latest init call of this thread; see iui_init_result() */
+#if defined(IUI_NO_THREAD_LOCAL) || \
+    (defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M')
+#define IUI_THREAD_LOCAL /* no TLS runtime (microcontrollers): shared */
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && \
+    !defined(__STDC_NO_THREADS__)
+#define IUI_THREAD_LOCAL _Thread_local
+#elif defined(__GNUC__)
+#define IUI_THREAD_LOCAL __thread
+#else
+#define IUI_THREAD_LOCAL /* no thread-local storage: shared */
+#endif
+static IUI_THREAD_LOCAL iui_init_result_t g_init_result = IUI_INIT_OK;
+
+iui_init_result_t iui_init_result(void)
 {
-    if (!config_is_valid(config))
+    return g_init_result;
+}
+
+iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature)
+{
+    if (signature != IUI_CONFIG_SIGNATURE) {
+        g_init_result = IUI_INIT_ERR_MISMATCH;
+        return NULL;
+    }
+    return (iui_init) (config);
+}
+
+iui_context *(iui_init) (const iui_config_t *config)
+{
+    g_init_result = config_check(config);
+    if (g_init_result != IUI_INIT_OK)
         return NULL;
 
     iui_context *ctx = config->buffer;
@@ -345,6 +382,9 @@ iui_context *iui_init(const iui_config_t *config)
         .spacing = iui_spacing_tokens_default,
     };
     iui_ink_bounds_clip(ctx, (iui_clip_rect) {0, 0, UINT16_MAX, UINT16_MAX});
+#ifdef CONFIG_FEATURE_DAMAGE
+    iui_damage_init(ctx, config->screen_w, config->screen_h);
+#endif
 
     /* Measurement and drawing must use the same font. */
     if (!ctx->renderer.draw_text || !ctx->renderer.text_width) {
@@ -356,6 +396,108 @@ iui_context *iui_init(const iui_config_t *config)
         ctx->font_ascent = iui_vector_font_ascent();
 
     return ctx;
+}
+
+/* The extension's layout is fixed: new fields go at the end, so these offsets
+ * never change (the array size is negative, a compile error, when one does)
+ */
+typedef char iui_renderer_ext_layout_check
+    [(offsetof(iui_renderer_ext_t, size) == 0 &&
+      offsetof(iui_renderer_ext_t, version) == 4 &&
+      offsetof(iui_renderer_ext_t, caps) == 8 &&
+      offsetof(iui_renderer_ext_t, overflowed) == 16 &&
+      offsetof(iui_renderer_ext_t, draw_text_vec) == 16 + sizeof(void *))
+         ? 1
+         : -1];
+
+bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
+{
+    if (!ctx)
+        return false;
+
+    uint64_t caps = 0;
+    bool (*overflowed)(void *) = NULL;
+    void (*text_vec)(float, float, const char *, float, int, uint32_t, void *) =
+        NULL;
+    if (ext) {
+        if (ext->size < offsetof(iui_renderer_ext_t, caps))
+            return false;
+
+        /* Only a field that lies whole within @size counts: a partial one is
+         * missing, not half read
+         */
+        if (ext->size >= offsetof(iui_renderer_ext_t, caps) + sizeof(ext->caps))
+            caps = ext->caps & IUI_RENDERER_CAP_VECTOR_TEXT;
+        if (ext->version >= 2u &&
+            ext->size >= offsetof(iui_renderer_ext_t, overflowed) +
+                             sizeof(ext->overflowed))
+            overflowed = ext->overflowed;
+        if (ext->version >= 3u &&
+            ext->size >= offsetof(iui_renderer_ext_t, draw_text_vec) +
+                             sizeof(ext->draw_text_vec))
+            text_vec = ext->draw_text_vec;
+    }
+
+    /* The text width cache keys on the measuring source (see
+     * iui_text_is_raster()), so it needs no flush when the source changes.
+     */
+    ctx->renderer_caps = (uint32_t) caps;
+    ctx->renderer_overflowed = overflowed;
+    ctx->renderer_text_vec = text_vec;
+    return true;
+}
+
+/* IDs the frame ID set stores: a quarter of its slots stay empty, and at least
+ * one does, so the probe of frame_id_claim() always ends, even for
+ * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
+ */
+static int frame_id_limit(void)
+{
+    enum { SLOTS = IUI_FRAME_ID_SLOTS };
+    int limit = SLOTS - SLOTS / 4;
+    return limit >= SLOTS ? SLOTS - 1 : limit;
+}
+
+bool iui_get_memory_stats(iui_context *ctx, iui_memory_stats_t *out, bool reset)
+{
+    if (!ctx || !out)
+        return false;
+
+    *out = (iui_memory_stats_t) {0};
+    size_t accounted = 0;
+#define ADD(category, member)               \
+    do {                                    \
+        size_t bytes = sizeof(ctx->member); \
+        accounted += bytes;                 \
+        out->category += bytes;             \
+    } while (0);
+    IUI_CONTEXT_ACCOUNTED(ADD)
+#undef ADD
+    out->core = sizeof(*ctx) - accounted;
+
+    const iui_memory_marks *m = &ctx->marks;
+#define MARK(field, peak, capacity) \
+    out->field = (iui_memory_mark_t) {(uint32_t) (peak), (uint32_t) (capacity)}
+    MARK(windows_used, ctx->num_windows, IUI_MAX_WINDOWS);
+    MARK(box_depth, m->box_depth, IUI_MAX_LAYOUT_DEPTH);
+    MARK(focus_widgets, m->focus_widgets, IUI_MAX_FOCUSABLE_WIDGETS);
+    MARK(frame_ids, m->frame_ids, frame_id_limit());
+    MARK(clip_depth, m->clip_depth, IUI_CLIP_STACK_SIZE);
+    MARK(id_depth, m->id_depth, IUI_ID_STACK_SIZE);
+    MARK(input_layers, m->input_layers, IUI_MAX_INPUT_LAYERS);
+    MARK(blocking_regions, m->blocking_regions, IUI_MAX_BLOCKING_REGIONS);
+    MARK(modal_depth, m->modal_depth, IUI_MODAL_STACK_DEPTH);
+#if IUI_TEXT_CACHE_SIZE > 0
+    MARK(text_cache_entries, m->text_cache_entries, IUI_TEXT_CACHE_SIZE);
+#endif
+#undef MARK
+
+    if (reset) {
+        /* The text cache only grows: its mark is its fill, not a peak */
+        uint32_t cache_entries = m->text_cache_entries;
+        ctx->marks = (iui_memory_marks) {.text_cache_entries = cache_entries};
+    }
+    return true;
 }
 
 const iui_theme_t *iui_get_theme(const iui_context *ctx)
@@ -380,12 +522,81 @@ void iui_set_theme(iui_context *ctx, const iui_theme_t *theme)
     ctx->colors = *theme;
 }
 
-bool iui_push_id(iui_context *ctx, const void *data, size_t size)
+/* A table of floats (a token struct) holds distances or sizes in px: finite,
+ * not negative, at most 4096, and above zero from the field @positive_from on
+ */
+static bool style_table_valid(const void *table,
+                              size_t bytes,
+                              size_t positive_from)
 {
-    if (!ctx || (!data && size != 0) ||
-        ctx->id_stack_index >= IUI_ID_STACK_SIZE)
+    for (size_t i = 0; i < bytes / sizeof(float); i++) {
+        float v;
+        memcpy(&v, (const char *) table + i * sizeof(float), sizeof(v));
+        if (!isfinite(v) || v < 0.f || v > 4096.f ||
+            (i >= positive_from && v == 0.f))
+            return false;
+    }
+    return true;
+}
+
+bool iui_set_style(iui_context *ctx, const iui_style *style)
+{
+    if (!ctx || !style || style->version != IUI_STYLE_VERSION ||
+        style->size < sizeof(*style))
         return false;
 
+    /* Check every table first, so a bad one leaves the context as it was. The
+     * ten roles of iui_text_style_t are the last ten sizes of the scale; the
+     * five display and headline sizes before them may stay 0.
+     */
+    if ((style->typography &&
+         !style_table_valid(style->typography, sizeof(*style->typography),
+                            5)) ||
+        (style->shapes &&
+         !style_table_valid(style->shapes, sizeof(*style->shapes), SIZE_MAX)) ||
+        (style->spacing &&
+         !style_table_valid(style->spacing, sizeof(*style->spacing), SIZE_MAX)))
+        return false;
+
+    if (style->typography)
+        ctx->typography = *style->typography;
+    if (style->shapes)
+        ctx->shapes = *style->shapes;
+    if (style->spacing)
+        ctx->spacing = *style->spacing;
+    return true;
+}
+
+void iui_status_report(iui_context *ctx,
+                       iui_status status,
+                       iui_status_detail_t detail)
+{
+    if (ctx->status != IUI_OK)
+        return;
+    ctx->status = status;
+    ctx->status_detail = detail;
+}
+
+iui_status iui_get_status(const iui_context *ctx)
+{
+    return ctx ? ctx->status : IUI_OK;
+}
+
+iui_status_detail_t iui_get_status_detail(const iui_context *ctx)
+{
+    return ctx ? ctx->status_detail : IUI_DETAIL_NONE;
+}
+
+bool iui_push_id(iui_context *ctx, const void *data, size_t size)
+{
+    if (!ctx || (!data && size != 0))
+        return false;
+    if (ctx->id_stack_index >= IUI_ID_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_ID_STACK);
+        return false;
+    }
+
+    iui_mark(&ctx->marks.id_depth, ctx->id_stack_index + 1);
     uint32_t key = iui_hash(data, size);
     uint32_t seed = iui_id_seed(ctx);
     ctx->id_stack[ctx->id_stack_index++] =
@@ -415,29 +626,76 @@ void iui_pop_id(iui_context *ctx)
  */
 static bool frame_id_claim(iui_context *ctx, uint32_t id)
 {
-    size_t slot = id % IUI_FRAME_ID_SLOTS;
+    enum { SLOTS = IUI_FRAME_ID_SLOTS }; /* whole, whatever its spelling */
+    size_t slot = id % SLOTS;
     while (ctx->frame_ids[slot] != 0) {
         if (ctx->frame_ids[slot] == id)
             return false;
-        slot = (slot + 1) % IUI_FRAME_ID_SLOTS;
+        slot = (slot + 1) % SLOTS;
     }
 
-    /* At least one slot stays empty, so the probe above always ends, even for
-     * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
-     */
-    int limit = IUI_FRAME_ID_SLOTS - IUI_FRAME_ID_SLOTS / 4;
-    if (limit >= IUI_FRAME_ID_SLOTS)
-        limit = IUI_FRAME_ID_SLOTS - 1;
-    if (ctx->frame_id_count < limit) {
+    if (ctx->frame_id_count < frame_id_limit()) {
         ctx->frame_ids[slot] = id;
         ctx->frame_id_count++;
+        iui_mark(&ctx->marks.frame_ids, ctx->frame_id_count);
+    } else {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_FRAME_IDS);
     }
     return true;
 }
 
-static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
+/* Window of a focusable widget as a 16-bit tag: its slot in the windows table
+ * plus one, 0 for none, 0xFFFF for a full-screen surface (which is not in the
+ * table). Windows are never moved or removed, so a tag stays valid.
+ */
+static uint16_t window_tag(const iui_context *ctx)
 {
-    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+    const iui_window *w = ctx->current_window;
+    if (!w)
+        return 0;
+    if (w >= ctx->windows && w < ctx->windows + IUI_MAX_WINDOWS)
+        return (uint16_t) (w - ctx->windows + 1);
+    return UINT16_MAX;
+}
+
+/* Offset that brings [@pos, @pos + @size) into [@lo, @lo + @extent): 0 if it is
+ * inside already, and the start of a span longer than the view
+ */
+static float reveal_delta(float pos, float size, float lo, float extent)
+{
+    if (pos < lo)
+        return pos - lo;
+    if (pos + size > lo + extent)
+        return fminf(pos + size - (lo + extent), pos - lo);
+    return 0.f;
+}
+
+/* Ask the scroll region being drawn, if any, to show the focused widget at @r:
+ * iui_scroll_end() applies the offset, once the content it was laid out in is
+ * measured, so the rest of the frame is drawn consistently
+ */
+static void focus_reveal(iui_context *ctx, iui_rect_t r)
+{
+    if (!ctx->active_scroll)
+        return;
+    iui_rect_t view = ctx->scroll_viewport;
+    ctx->reveal_scroll = ctx->active_scroll;
+    ctx->reveal_dx = reveal_delta(r.x, r.width, view.x, view.width);
+    ctx->reveal_dy = reveal_delta(r.y, r.height, view.y, view.height);
+}
+
+/* A coordinate in the 16-bit focus table */
+static int16_t focus_coord(float v)
+{
+    return (int16_t) clamp_float(-32768.f, 32767.f, roundf(v));
+}
+
+static void register_focusable(iui_context *ctx,
+                               uint32_t id,
+                               uint32_t key,
+                               iui_rect_t rect)
+{
+    uint16_t window = window_tag(ctx);
 
     /* Focus set by name before its widget was drawn lands on the first one */
     if (ctx->focus_by_name_pending && key == ctx->focused_key) {
@@ -453,6 +711,10 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
         ctx->focus_seen = true;
         ctx->focus_window = window;
         ctx->focus_window_known = true;
+        if (ctx->focus_reveal) {
+            ctx->focus_reveal = false;
+            focus_reveal(ctx, rect);
+        }
     } else if (key == ctx->focused_key &&
                (!ctx->focus_window_known || window == ctx->focus_window)) {
         if (!ctx->focus_key_match)
@@ -461,33 +723,68 @@ static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
             ctx->focus_key_ambiguous = true;
     }
 
-    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS ||
-        iui_modal_blocks_input(ctx))
+    if (iui_modal_blocks_input(ctx))
         return;
+    if (ctx->focus_count >= IUI_MAX_FOCUSABLE_WIDGETS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_FOCUSABLE_WIDGETS);
+        return;
+    }
 
     if (id == ctx->focused_widget_id)
         ctx->focus_index = ctx->focus_count;
     ctx->focus_windows[ctx->focus_count] = window;
     ctx->focus_keys[ctx->focus_count] = key;
+    ctx->focus_centers[ctx->focus_count][0] =
+        focus_coord(rect.x + rect.width * .5f);
+    ctx->focus_centers[ctx->focus_count][1] =
+        focus_coord(rect.y + rect.height * .5f);
     ctx->focus_order[ctx->focus_count++] = id;
+    iui_mark(&ctx->marks.focus_widgets, ctx->focus_count);
 }
 
-uint32_t iui_widget_register(iui_context *ctx,
-                             const char *label,
-                             iui_rect_t rect)
+static uint32_t claim_id(iui_context *ctx,
+                         uint32_t key,
+                         iui_rect_t rect,
+                         bool by_name)
 {
-    uint32_t key = iui_label_id(ctx, label);
     /* ID 0 means no widget */
-    uint32_t base = iui_widget_id_from_key(ctx, key, rect);
+    uint32_t base = by_name ? iui_widget_id_named(ctx, key)
+                            : iui_widget_id_from_key(ctx, key, rect);
     uint32_t id = base ? base : 1;
     for (uint32_t n = 1; !frame_id_claim(ctx, id); n++) {
         id = iui_hash_extend(base, &n, sizeof(n));
         if (!id)
             id = 1;
     }
-
-    register_focusable(ctx, id, key);
     return id;
+}
+
+uint32_t iui_widget_claim(iui_context *ctx,
+                          const char *label,
+                          iui_rect_t rect,
+                          uint32_t *key_out)
+{
+    uint32_t key = iui_label_id(ctx, label);
+    if (key_out)
+        *key_out = key;
+    return claim_id(ctx, key, rect, false);
+}
+
+uint32_t iui_widget_register_key(iui_context *ctx,
+                                 uint32_t key,
+                                 iui_rect_t rect,
+                                 bool by_name)
+{
+    uint32_t id = claim_id(ctx, key, rect, by_name);
+    register_focusable(ctx, id, key, rect);
+    return id;
+}
+
+uint32_t iui_widget_register(iui_context *ctx,
+                             const char *label,
+                             iui_rect_t rect)
+{
+    return iui_widget_register_key(ctx, iui_label_id(ctx, label), rect, false);
 }
 
 /* Set focus to a widget by name, resolved in the current ID scope */
@@ -497,6 +794,7 @@ void iui_set_focus(iui_context *ctx, const char *id)
         return;
     ctx->focus_index = -1;
     ctx->focus_by_name_pending = false;
+    ctx->focused_edit = NULL; /* a text field gives up editing */
     ctx->focused_key = id ? iui_label_id(ctx, id) : 0;
     ctx->focused_widget_id = ctx->focused_key;
     ctx->focus_window_known = false;
@@ -544,6 +842,7 @@ void iui_focus_next(iui_context *ctx)
         return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = 1;
+    ctx->focus_move = 0;
 }
 
 /* Move focus to the previous focusable widget (Shift+Tab) */
@@ -553,6 +852,16 @@ void iui_focus_prev(iui_context *ctx)
         return;
     ctx->focus_navigation_pending = true;
     ctx->focus_navigation_direction = -1;
+    ctx->focus_move = 0;
+}
+
+/* Move focus to the nearest focusable widget in direction @dir */
+void iui_focus_move(iui_context *ctx, iui_focus_direction dir)
+{
+    if (!ctx || dir < IUI_FOCUS_UP || dir > IUI_FOCUS_RIGHT)
+        return;
+    ctx->focus_move = dir;
+    ctx->focus_navigation_pending = false;
 }
 
 /* Get the currently focused widget ID (0 if none) */
@@ -588,38 +897,129 @@ static void focus_follow_name(iui_context *ctx)
     }
 }
 
+/* Entry of the focus table that focus moves to from entry @cur in direction
+ * @dir: among the entries in the same window that lie that way (their centers
+ * farther along @dir), the one nearest by straight distance, preferring those
+ * within about 60 degrees of @dir over the rest (the first drawn on a tie).
+ * With none that way, the one at the opposite end that is nearest across, so
+ * focus wraps to the far side of a grid row or column. @cur itself if it is
+ * alone.
+ */
+static int focus_scan(const iui_context *ctx, int cur, int dir)
+{
+    const int vertical = dir == IUI_FOCUS_UP || dir == IUI_FOCUS_DOWN;
+    const int sign = dir == IUI_FOCUS_DOWN || dir == IUI_FOCUS_RIGHT ? 1 : -1;
+    const int16_t *c = ctx->focus_centers[cur];
+    const int along = c[vertical], across = c[!vertical];
+
+    /* The cost is a squared distance, past 32 bits for a far entry; entries
+     * outside the cone cost more than any inside it
+     */
+    const long long outside = 1ll << 40;
+    long long best_cost = 0;
+    int best = -1, far = INT_MAX;
+
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (i == cur || ctx->focus_windows[i] != ctx->focus_windows[cur])
+            continue;
+        const int16_t *r = ctx->focus_centers[i];
+        int dist = sign * (r[vertical] - along);
+        int lateral = r[!vertical] - across;
+        if (lateral < 0)
+            lateral = -lateral;
+        long long cost =
+            (long long) dist * dist + (long long) lateral * lateral;
+        if (dist > 0 && 2 * dist < lateral)
+            cost += outside;
+        if (dist > 0 && (best < 0 || cost < best_cost)) {
+            best = i;
+            best_cost = cost;
+        }
+        if (sign * r[vertical] < far)
+            far = sign * r[vertical];
+    }
+    if (best >= 0)
+        return best;
+
+    /* Nothing that way: wrap to the far end (the entry itself competes) */
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (ctx->focus_windows[i] != ctx->focus_windows[cur])
+            continue;
+        const int16_t *r = ctx->focus_centers[i];
+        long long dist = sign * r[vertical] - far;
+        long long lateral = r[!vertical] - across;
+        if (lateral < 0)
+            lateral = -lateral;
+        long long cost = dist + 8 * lateral; /* the same column or row first */
+        if (best < 0 || cost < best_cost) {
+            best = i;
+            best_cost = cost;
+        }
+    }
+    return best < 0 ? cur : best;
+}
+
+/* Give focus to entry @index of the focus table */
+static void focus_entry(iui_context *ctx, int index)
+{
+    ctx->focus_index = index;
+    ctx->focused_widget_id = ctx->focus_order[index];
+    ctx->focused_key = ctx->focus_keys[index];
+    ctx->focus_window = ctx->focus_windows[index];
+    ctx->focus_window_known = true;
+    ctx->focus_by_name_pending = false;
+}
+
+void iui_widget_focus(iui_context *ctx, uint32_t id)
+{
+    for (int i = 0; i < ctx->focus_count; i++) {
+        if (ctx->focus_order[i] == id) {
+            focus_entry(ctx, i);
+            return;
+        }
+    }
+}
+
+/* Move focus to entry @index, and the region it is in to show it */
+static void focus_commit(iui_context *ctx, int index)
+{
+    if (ctx->focus_order[index] != ctx->focused_widget_id)
+        ctx->focused_edit = NULL; /* focus leaves the text field it was in */
+    focus_entry(ctx, index);
+    ctx->focus_reveal = true;
+}
+
 void iui_process_focus_navigation(iui_context *ctx)
 {
     focus_follow_name(ctx);
-    if (!ctx->focus_navigation_pending)
-        return;
+    ctx->focus_reveal = false;
+    ctx->reveal_scroll = NULL;
 
+    int move = ctx->focus_move;
+    bool tab = ctx->focus_navigation_pending;
+    ctx->focus_move = 0;
     ctx->focus_navigation_pending = false;
-    if (ctx->focus_count == 0)
+    if (ctx->focus_count == 0 || (!move && !tab))
         return;
 
-    int min_index = 0;
     int max_index = ctx->focus_count - 1;
-
-    /* If no current focus, start from beginning or end of valid range */
-    if (ctx->focus_index < min_index || ctx->focus_index > max_index) {
-        ctx->focus_index =
-            (ctx->focus_navigation_direction > 0) ? min_index : max_index;
-    } else {
+    int index = ctx->focus_index;
+    if (index < 0 || index > max_index) {
+        /* With no current focus, start from the beginning, or from the end for
+         * Shift+Tab
+         */
+        index = tab && ctx->focus_navigation_direction < 0 ? max_index : 0;
+    } else if (tab) {
         /* Move in direction with wrap-around within bounds */
-        ctx->focus_index += ctx->focus_navigation_direction;
-        if (ctx->focus_index > max_index)
-            ctx->focus_index = min_index;
-        else if (ctx->focus_index < min_index)
-            ctx->focus_index = max_index;
+        index += ctx->focus_navigation_direction;
+        if (index > max_index)
+            index = 0;
+        else if (index < 0)
+            index = max_index;
+    } else {
+        index = focus_scan(ctx, index, move);
     }
-
-    /* Update focused widget ID; the index is in range after the wrap above */
-    ctx->focused_widget_id = ctx->focus_order[ctx->focus_index];
-    ctx->focused_key = ctx->focus_keys[ctx->focus_index];
-    ctx->focus_window = ctx->focus_windows[ctx->focus_index];
-    ctx->focus_window_known = true;
-    ctx->focus_by_name_pending = false;
+    focus_commit(ctx, index);
 }
 
 #ifdef CONFIG_FEATURE_FOCUS
@@ -648,11 +1048,32 @@ void iui_draw_focus_ring(iui_context *ctx,
     iui_draw_round_outline(ctx, ring, corner_radius + offset + stroke, stroke,
                            ctx->colors.primary, behind);
 }
+
+/* The high-contrast variant adds a two-pixel outline just inside the widget,
+ * where it is not lost against a fill of the primary color
+ */
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius)
+{
+    if (ctx->colors.focus_ring)
+        iui_draw_round_outline(ctx, bounds, corner_radius, 2.f,
+                               ctx->colors.focus_ring, 0);
+}
 #else
 /* Stub: Focus ring disabled - draw nothing */
 void iui_draw_focus_ring(iui_context *ctx,
                          iui_rect_t bounds,
                          float corner_radius)
+{
+    (void) ctx;
+    (void) bounds;
+    (void) corner_radius;
+}
+
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius)
 {
     (void) ctx;
     (void) bounds;
@@ -750,39 +1171,27 @@ void iui_announce(iui_context *ctx, const char *text, iui_a11y_live_t priority)
     ctx->a11y_callbacks.announce(text, priority, ctx->a11y_callbacks.user);
 }
 
-void iui_a11y_notify_state(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           uint32_t old_state,
-                           uint32_t new_state)
+void iui_a11y_notify(iui_context *ctx, const iui_a11y_event_t *event)
 {
-    if (!ctx || !ctx->a11y_callbacks.on_state || !widget)
+    if (!ctx || !event || !event->widget)
         return;
-    if (old_state == new_state)
-        return;
-    ctx->a11y_callbacks.on_state(widget, old_state, new_state,
-                                 ctx->a11y_callbacks.user);
-}
-
-void iui_a11y_notify_value(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           float old_value,
-                           float new_value)
-{
-    if (!ctx || !ctx->a11y_callbacks.on_value || !widget)
-        return;
-    if (old_value == new_value)
-        return;
-    ctx->a11y_callbacks.on_value(widget, old_value, new_value,
-                                 ctx->a11y_callbacks.user);
-}
-
-void iui_a11y_notify_focus(iui_context *ctx,
-                           const iui_a11y_hint *widget,
-                           iui_rect_t bounds)
-{
-    if (!ctx || !ctx->a11y_callbacks.on_focus || !widget)
-        return;
-    ctx->a11y_callbacks.on_focus(widget, bounds, ctx->a11y_callbacks.user);
+    const iui_a11y_callbacks *cb = &ctx->a11y_callbacks;
+    switch (event->type) {
+    case IUI_A11Y_EVENT_FOCUS:
+        if (cb->on_focus)
+            cb->on_focus(event->widget, event->bounds, cb->user);
+        break;
+    case IUI_A11Y_EVENT_STATE:
+        if (cb->on_state && event->old_state != event->new_state)
+            cb->on_state(event->widget, event->old_state, event->new_state,
+                         cb->user);
+        break;
+    case IUI_A11Y_EVENT_VALUE:
+        if (cb->on_value && event->old_value != event->new_value)
+            cb->on_value(event->widget, event->old_value, event->new_value,
+                         cb->user);
+        break;
+    }
 }
 
 static const char *a11y_role_name(iui_a11y_role_t role)
@@ -832,14 +1241,9 @@ static size_t append_description(char *buffer,
 
     va_list args;
     va_start(args, format);
-    int count = vsnprintf(buffer + offset, remaining, format, args);
+    size_t count = iui_vformat(buffer + offset, remaining, format, args);
     va_end(args);
-    if (count < 0) {
-        buffer[offset] = '\0';
-        return offset;
-    }
-    return offset +
-           ((size_t) count < remaining ? (size_t) count : remaining - 1);
+    return offset + (count < remaining ? count : remaining - 1);
 }
 
 int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size)
@@ -866,9 +1270,11 @@ int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size)
             written = append_description(buf, buf_size, written, ", %s",
                                          hint->value_text);
         } else {
-            written =
-                append_description(buf, buf_size, written, ", %.0f of %.0f",
-                                   hint->value_now, hint->value_max);
+            char now[48], max[48]; /* sign, 39 digits at most, NUL */
+            iui_format_float(now, sizeof(now), "%.0f", hint->value_now);
+            iui_format_float(max, sizeof(max), "%.0f", hint->value_max);
+            written = append_description(buf, buf_size, written, ", %s of %s",
+                                         now, max);
         }
     }
     if (hint->set_size > 0 && hint->position_in_set > 0)
@@ -923,8 +1329,10 @@ void iui_input_layer_frame_begin(iui_context *ctx)
 bool iui_push_layer(iui_context *ctx, int *layer_id)
 {
     iui_layer_state_t *in = &ctx->input_layer;
-    if (in->layer_depth >= IUI_MAX_INPUT_LAYERS)
+    if (in->layer_depth >= IUI_MAX_INPUT_LAYERS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_INPUT_LAYERS);
         return false;
+    }
 
     /* Hand out an ID once; the surface keeps it so regions it registers in one
      * frame match the layer it pushes in the next.
@@ -937,6 +1345,7 @@ bool iui_push_layer(iui_context *ctx, int *layer_id)
 
     in->layer_stack[in->layer_depth].id = *layer_id;
     in->layer_stack[in->layer_depth++].modal = ctx->modal.rendering;
+    iui_mark(&ctx->marks.input_layers, in->layer_depth);
     return true;
 }
 
@@ -981,9 +1390,12 @@ bool iui_register_region(iui_context *ctx, iui_rect_t bounds, bool window)
     }
 
     int buf = in->current_buffer;
-    if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS)
-        return false; /* Region limit reached */
+    if (in->region_count[buf] >= IUI_MAX_BLOCKING_REGIONS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_BLOCKING_REGIONS);
+        return false;
+    }
 
+    iui_mark(&ctx->marks.blocking_regions, in->region_count[buf] + 1);
     in->regions[buf][in->region_count[buf]++] = (iui_block_region_t) {
         .bounds = bounds,
         .layer_id = current_layer_id(in),
@@ -1060,5 +1472,33 @@ void iui_field_tracking_frame_end(iui_context *ctx)
         ctx->slider.active_id = 0;
         ctx->slider.drag_offset = 0.f;
         ctx->slider.anim_t = 0.f;
+    }
+}
+
+bool iui_button(iui_context *ctx, const iui_button_options *options)
+{
+    if (!ctx || !options)
+        return false;
+    switch (options->kind) {
+#ifdef CONFIG_MODULE_BASIC
+    case IUI_BUTTON_KIND_TEXT:
+        return btn_text(ctx, options->label, options->alignment,
+                        options->style);
+#endif
+#ifdef CONFIG_MODULE_ACTION
+    case IUI_BUTTON_KIND_ICON:
+        return btn_icon(ctx, options->icon, options->icon_style,
+                        options->selected);
+    case IUI_BUTTON_KIND_FAB:
+        return btn_fab(ctx, options->x, options->y, options->icon,
+                       options->fab_size);
+    case IUI_BUTTON_KIND_EXTENDED_FAB:
+        return btn_fab_extended(ctx, options->x, options->y, options->icon,
+                                options->label);
+    case IUI_BUTTON_KIND_FAB_MENU:
+        return btn_fab_menu(ctx, options);
+#endif
+    default:
+        return false;
     }
 }

@@ -45,6 +45,7 @@
 #define IUI_HEADLESS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "port.h"
@@ -77,11 +78,46 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint);
 
 /* Framebuffer Access API */
 
-/* Get raw framebuffer pointer (ARGB32 format)
+/* Create a port like g_iui_port.init() whose framebuffer rows are @a
+ * stride_bytes apart, 0 for packed rows. A stride must be a multiple of 4 and
+ * at least width * 4, and the buffer it implies must fit in size_t. Bytes past
+ * the width * 4 of a row are never written, and screenshots and shared memory
+ * carry packed rows.
+ *
+ * Returns NULL when the layout is not valid or memory runs out.
+ */
+iui_port_ctx *iui_headless_init_stride(int width,
+                                       int height,
+                                       size_t stride_bytes);
+
+/* Like iui_headless_init_stride() for pixels of @a format. An RGB565
+ * framebuffer is opaque uint16_t in host byte order; its stride must be a
+ * multiple of 2 and at least width * 2. Screenshots, shared memory and
+ * iui_headless_get_pixel() carry ARGB32, decoded from RGB565 with alpha 255.
+ * g_iui_port.init() makes ARGB32, unless the build sets PORT_SW_RGB565.
+ *
+ * Returns NULL when the format or layout is not valid or memory runs out.
+ */
+iui_port_ctx *iui_headless_init_format(int width,
+                                       int height,
+                                       size_t stride_bytes,
+                                       iui_pixel_format_t format);
+
+/* Pixel format of the framebuffer; ARGB8888 without one */
+iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx);
+
+/* Bytes between the starts of two framebuffer rows of the raw pointer below, or
+ * 0 if framebuffer not enabled.
+ */
+size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx);
+
+/* Get raw framebuffer pointer. Pixels are uint32_t ARGB32 or uint16_t RGB565,
+ * see iui_headless_get_pixel_format(); cast to that type. Rows are
+ * iui_headless_get_framebuffer_stride() bytes apart.
  *
  * Returns NULL if framebuffer not enabled.
  */
-const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx);
+const void *iui_headless_get_framebuffer(iui_port_ctx *ctx);
 
 /* Get framebuffer dimensions */
 void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
@@ -93,9 +129,6 @@ void iui_headless_get_framebuffer_size(const iui_port_ctx *ctx,
  * Returns 0 if out of bounds.
  */
 uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y);
-
-/* Clear framebuffer to specified ARGB color */
-void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color);
 
 /* Screenshot Export API */
 
@@ -123,19 +156,6 @@ void iui_headless_get_stats(iui_port_ctx *ctx, iui_headless_stats_t *stats);
 
 /* Reset statistics counters */
 void iui_headless_reset_stats(iui_port_ctx *ctx);
-
-/* Color Helpers (for pixel verification)
- *
- * These are thin wrappers around port-sw.h color functions. Provided for API
- * consistency in test code.
- */
-#include "port-sw.h"
-
-#define iui_headless_get_alpha(c) iui_color_alpha(c)
-#define iui_headless_get_red(c) iui_color_red(c)
-#define iui_headless_get_green(c) iui_color_green(c)
-#define iui_headless_get_blue(c) iui_color_blue(c)
-#define iui_headless_make_color(r, g, b, a) iui_make_color(r, g, b, a)
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,46 @@
+# libiui core preset
+# The library alone, for a host that brings its own frame loop, renderer and
+# input (examples/engine/host.c): every module and feature, no printf, no demo.
+# The port option only satisfies the display choice; the host profile builds
+# src/ and links no port.
+
+# CONFIG_PORT_SDL2 is not set
+CONFIG_PORT_HEADLESS=y
+
+CONFIG_MODULE_BASIC=y
+CONFIG_MODULE_INPUT=y
+CONFIG_MODULE_CONTAINER=y
+CONFIG_MODULE_LIST=y
+CONFIG_MODULE_NAVIGATION=y
+CONFIG_MODULE_OVERLAY=y
+CONFIG_MODULE_SELECTION=y
+CONFIG_MODULE_PICKER=y
+CONFIG_MODULE_SEARCH=y
+CONFIG_MODULE_ACTION=y
+
+CONFIG_FEATURE_ACCESSIBILITY=y
+CONFIG_FEATURE_ANIMATION=y
+CONFIG_FEATURE_SHADOWS=y
+CONFIG_FEATURE_TYPOGRAPHY=y
+CONFIG_FEATURE_LOADING_CONTOURS=y
+CONFIG_FEATURE_FOCUS=y
+# CONFIG_FEATURE_PRINTF is not set
+
+# CONFIG_DEMO_EXAMPLE is not set
+# CONFIG_DEMO_CALCULATOR is not set
+# CONFIG_DEMO_VECTOR is not set
+# CONFIG_DEMO_CLOCK is not set
+# CONFIG_DEMO_NYANCAT is not set
+# CONFIG_DEMO_MOTION is not set
+# CONFIG_DEMO_ACCESSIBILITY is not set
+# CONFIG_DEMO_THEME is not set
+# CONFIG_DEMO_FONT_EDITOR is not set
+# CONFIG_DEMO_PIXELWALL is not set
+# CONFIG_DEMO_FORTHSALON is not set
+
+CONFIG_OPTIMIZE_SIZE=y
+# CONFIG_DEBUG_SYMBOLS is not set
+# CONFIG_LTO is not set
+# CONFIG_SANITIZERS is not set
+
+CONFIG_CONFIGURED=y

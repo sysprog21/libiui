@@ -3,9 +3,9 @@
 #include "internal.h"
 
 /* Mouse position update */
-void iui_update_mouse_pos(iui_context *ctx, float x, float y)
+static void input_mouse_pos(iui_context *ctx, float x, float y)
 {
-    if (!ctx)
+    if (!ctx || !isfinite(x) || !isfinite(y))
         return;
     ctx->mouse_pos = (iui_vec2) {x, y};
 }
@@ -14,9 +14,9 @@ void iui_update_mouse_pos(iui_context *ctx, float x, float y)
  * @pressed: buttons pressed this frame
  * @released: buttons released this frame
  */
-void iui_update_mouse_buttons(iui_context *ctx,
-                              uint8_t pressed,
-                              uint8_t released)
+static void input_mouse_buttons(iui_context *ctx,
+                                uint8_t pressed,
+                                uint8_t released)
 {
     if (!ctx)
         return;
@@ -77,7 +77,7 @@ void iui_consume_left_click(iui_context *ctx)
 }
 
 /* Keyboard key update (navigation keys) */
-void iui_update_key(iui_context *ctx, int key)
+static void input_key(iui_context *ctx, int key)
 {
     if (!ctx)
         return;
@@ -85,7 +85,7 @@ void iui_update_key(iui_context *ctx, int key)
 }
 
 /* Text character input */
-void iui_update_char(iui_context *ctx, int codepoint)
+static void input_char(iui_context *ctx, int codepoint)
 {
     if (!ctx)
         return;
@@ -93,7 +93,7 @@ void iui_update_char(iui_context *ctx, int codepoint)
 }
 
 /* Modifier keys update (Ctrl/Shift/Alt) */
-void iui_update_modifiers(iui_context *ctx, uint8_t modifiers)
+static void input_modifiers(iui_context *ctx, uint8_t modifiers)
 {
     if (!ctx)
         return;
@@ -101,7 +101,7 @@ void iui_update_modifiers(iui_context *ctx, uint8_t modifiers)
 }
 
 /* Scroll wheel update */
-void iui_update_scroll(iui_context *ctx, float dx, float dy)
+static void input_scroll(iui_context *ctx, float dx, float dy)
 {
     if (!ctx)
         return;
@@ -112,6 +112,32 @@ void iui_update_scroll(iui_context *ctx, float dx, float dy)
      */
     ctx->scroll_wheel_dx += dx;
     ctx->scroll_wheel_dy += dy;
+}
+
+void iui_input(iui_context *ctx, const iui_input_t *event)
+{
+    if (!ctx || !event)
+        return;
+    switch (event->type) {
+    case IUI_INPUT_MOUSE_POS:
+        input_mouse_pos(ctx, event->x, event->y);
+        break;
+    case IUI_INPUT_MOUSE_BUTTONS:
+        input_mouse_buttons(ctx, event->pressed, event->released);
+        break;
+    case IUI_INPUT_KEY:
+        input_key(ctx, event->key);
+        break;
+    case IUI_INPUT_CHAR:
+        input_char(ctx, event->codepoint);
+        break;
+    case IUI_INPUT_MODIFIERS:
+        input_modifiers(ctx, event->modifiers);
+        break;
+    case IUI_INPUT_SCROLL:
+        input_scroll(ctx, event->x, event->y);
+        break;
+    }
 }
 
 /* Clear input edges after widgets have consumed the frame. */

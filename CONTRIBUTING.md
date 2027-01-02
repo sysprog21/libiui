@@ -50,12 +50,16 @@ Software requirement:
 * [clang-format](https://clang.llvm.org/docs/ClangFormat.html) version 20+.
 * [shfmt](https://github.com/mvdan/sh).
 * [black](https://github.com/psf/black) version 26.x, which CI and `make indent` require.
+* [commentflow](https://github.com/sysprog21/commentflow), which reflows C, header, and shell comment blocks; `clang-format` does not wrap comments here (`ReflowComments: Never`).
 
 To maintain a uniform style across languages, run:
 * `clang-format -i *.{c,h}` to apply the project’s C/C++ formatting rules from the up-to-date .clang-format file.
 * `shfmt -w $(find . -type f -name "*.sh")` to clean and standardize all shell scripts.
 * `black .` to enforce a consistent, idiomatic layout for Python code.
-* `make indent` to run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/`, and `black` over every tracked Python script (it does not run `shfmt`).
+* `make indent` to reflow comments with `commentflow`, run `clang-format` over the C sources and headers in `include/`, `src/`, `ports/`, and `tests/`, and `black` over every tracked Python script (it does not run `shfmt`).
+* `make check-comments` to verify comment reflow without changing files (`.ci/check-commentflow.sh --write` applies it); CI runs the check.
+* `make install-hooks` to link the pre-commit hook, which rejects staged C, header, and shell files whose comments are not reflowed; `make uninstall-hooks` removes the link. The hook skips the check when `commentflow` is not installed, and CI stays the authority.
+* `make gen-md3` to rewrite the committed MD3 validation files (`src/*-gen.inc`, `tests/test-md3-gen.inc`) after editing `src/md3-spec.dsl`; builds never regenerate them, so no build needs Python for this. `make check-gen` fails when they are stale; CI runs it on a clean checkout, because it compares the working tree.
 
 ## Coding Style for Shell Script
 

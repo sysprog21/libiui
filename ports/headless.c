@@ -26,6 +26,7 @@
 #endif
 
 #include "headless.h"
+#include <iui_config.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,8 +50,14 @@
 #include <unistd.h>
 #endif
 
-/* Framebuffer rendering configuration */
-#define HEADLESS_ENABLE_FRAMEBUFFER 1
+/* Pixel format of a port made by g_iui_port.init(): ARGB32 unless the build
+ * asks for RGB565 (Kconfig PORT_SW_RGB565, or -DPORT_SW_RGB565)
+ */
+#if defined(CONFIG_PORT_SW_RGB565) || defined(PORT_SW_RGB565)
+#define IUI_HEADLESS_DEFAULT_FORMAT IUI_PIXEL_RGB565
+#else
+#define IUI_HEADLESS_DEFAULT_FORMAT IUI_PIXEL_ARGB8888
+#endif
 
 /* Headless port context - state for testing and framebuffer rendering. */
 struct iui_port_ctx {
@@ -77,17 +84,14 @@ struct iui_port_ctx {
     iui_vector_t vector_ops;
 
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     /* Framebuffer for software rendering (ARGB32) */
     uint32_t *framebuffer;
-    size_t fb_size; /* width * height */
 
     /* Rasterizer context (shared with port-sw.h) */
     iui_raster_ctx_t raster;
 
     /* Vector path state (shared with port-sw.h) */
     iui_path_state_t path;
-#endif
 
     /* Statistics tracking */
     struct {
@@ -119,22 +123,6 @@ struct iui_port_ctx {
     } shm;
 };
 
-/* Color manipulation - map to public API from headless.h
- *
- * Note: These macros bridge headless.h API to port-common.h implementation
- */
-#define get_alpha(c) iui_color_alpha(c)
-#define get_red(c) iui_color_red(c)
-#define get_green(c) iui_color_green(c)
-#define get_blue(c) iui_color_blue(c)
-#define make_color(r, g, b, a) iui_make_color(r, g, b, a)
-
-/* NOTE: Drawing primitives (fill_rounded_rect, draw_line, fill_circle,
- * stroke_circle, draw_arc) have been consolidated into port-sw.h as shared
- * inline functions: iui_raster_rounded_rect, iui_raster_line,
- * iui_raster_circle_fill, iui_raster_circle_stroke, iui_raster_arc
- */
-
 /* Renderer Callbacks */
 
 static void headless_draw_box(iui_rect_t rect,
@@ -145,15 +133,9 @@ static void headless_draw_box(iui_rect_t rect,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_box_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_rounded_rect(&ctx->raster, rect.x, rect.y, rect.width,
                                 rect.height, radius, srgb_color);
-#else
-    (void) rect;
-    (void) radius;
-    (void) srgb_color;
-#endif
 }
 
 static void headless_set_clip_rect(uint16_t min_x,
@@ -165,19 +147,12 @@ static void headless_set_clip_rect(uint16_t min_x,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.set_clip_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (min_x == 0 && min_y == 0 && max_x == UINT16_MAX &&
         max_y == UINT16_MAX) {
         iui_raster_reset_clip(&ctx->raster);
     } else {
         iui_raster_set_clip(&ctx->raster, min_x, min_y, max_x, max_y);
     }
-#else
-    (void) min_x;
-    (void) min_y;
-    (void) max_x;
-    (void) max_y;
-#endif
 }
 
 static void headless_draw_line(float x0,
@@ -191,17 +166,8 @@ static void headless_draw_line(float x0,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_line_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_line(&ctx->raster, x0, y0, x1, y1, width, srgb_color);
-#else
-    (void) x0;
-    (void) y0;
-    (void) x1;
-    (void) y1;
-    (void) width;
-    (void) srgb_color;
-#endif
 }
 
 static void headless_draw_circle(float cx,
@@ -215,7 +181,6 @@ static void headless_draw_circle(float cx,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_circle_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer) {
         if (fill_color != 0)
             iui_raster_circle_fill(&ctx->raster, cx, cy, radius, fill_color);
@@ -223,14 +188,6 @@ static void headless_draw_circle(float cx,
             iui_raster_circle_stroke(&ctx->raster, cx, cy, radius, stroke_width,
                                      stroke_color);
     }
-#else
-    (void) cx;
-    (void) cy;
-    (void) radius;
-    (void) fill_color;
-    (void) stroke_color;
-    (void) stroke_width;
-#endif
 }
 
 static void headless_draw_arc(float cx,
@@ -245,45 +202,28 @@ static void headless_draw_arc(float cx,
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.draw_arc_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer)
         iui_raster_arc(&ctx->raster, cx, cy, radius, start_angle, end_angle,
                        width, srgb_color);
-#else
-    (void) cx;
-    (void) cy;
-    (void) radius;
-    (void) start_angle;
-    (void) end_angle;
-    (void) width;
-    (void) srgb_color;
-#endif
 }
 
 /* Vector Font Callbacks */
 
+static bool headless_path_overflowed(void *user)
+{
+    return iui_path_take_overflow(&((iui_port_ctx *) user)->path);
+}
+
 static void headless_path_move(float x, float y, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_move_to(&ctx->path, x, y);
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-#endif
 }
 
 static void headless_path_line(float x, float y, void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_line_to(&ctx->path, x, y);
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-#endif
 }
 
 static void headless_path_curve(float x1,
@@ -295,17 +235,7 @@ static void headless_path_curve(float x1,
                                 void *user)
 {
     iui_port_ctx *ctx = (iui_port_ctx *) user;
-#if HEADLESS_ENABLE_FRAMEBUFFER
     iui_path_curve_to(&ctx->path, x1, y1, x2, y2, x3, y3);
-#else
-    (void) ctx;
-    (void) x1;
-    (void) y1;
-    (void) x2;
-    (void) y2;
-    (void) x3;
-    (void) y3;
-#endif
 }
 
 static void headless_path_stroke(float width, uint32_t color, void *user)
@@ -313,27 +243,35 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
     iui_port_ctx *ctx = (iui_port_ctx *) user;
     ctx->stats.path_stroke_calls++;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx->framebuffer || ctx->path.count < 2) {
         iui_path_reset(&ctx->path);
         return;
     }
 
-    /* Use SDL2-compatible path stroke with round caps and consistent AA */
+    /* Stroke the path with round caps and anti-aliased edges */
     iui_raster_path_stroke(&ctx->raster, &ctx->path, width, color);
     iui_path_reset(&ctx->path);
-#else
-    (void) width;
-    (void) color;
-#endif
+}
+
+static void headless_path_fill(uint32_t color, void *user)
+{
+    iui_port_ctx *ctx = (iui_port_ctx *) user;
+
+    if (ctx->framebuffer)
+        iui_raster_path_fill(&ctx->raster, &ctx->path, color);
+    iui_path_reset(&ctx->path);
 }
 
 /* Port Interface Implementation (iui_port_t) */
 
-static iui_port_ctx *headless_init(int width, int height, const char *title)
+/* Create a port whose framebuffer has pixels of @a format and rows @a
+ * stride_bytes apart (0: packed)
+ */
+static iui_port_ctx *headless_create(int width,
+                                     int height,
+                                     size_t stride_bytes,
+                                     iui_pixel_format_t format)
 {
-    (void) title;
-
     iui_port_ctx *ctx = (iui_port_ctx *) calloc(1, sizeof(iui_port_ctx));
     if (!ctx)
         return NULL;
@@ -341,31 +279,39 @@ static iui_port_ctx *headless_init(int width, int height, const char *title)
     ctx->width = width > 0 ? width : 800;
     ctx->height = height > 0 ? height : 600;
     ctx->running = true;
-    ctx->exit_requested = false;
-    ctx->frame_count = 0;
-    ctx->max_frames = 0;                 /* Unlimited by default */
     ctx->delta_time = IUI_PORT_FRAME_DT; /* Fixed ~60fps */
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if ((size_t) ctx->width > SIZE_MAX / sizeof(uint32_t) / ctx->height) {
+    if (format != IUI_PIXEL_ARGB8888 && format != IUI_PIXEL_RGB565) {
         free(ctx);
         return NULL;
     }
-    ctx->fb_size = (size_t) ctx->width * (size_t) ctx->height;
-    ctx->framebuffer = (uint32_t *) calloc(ctx->fb_size, sizeof(uint32_t));
-    if (!ctx->framebuffer) {
+    if (stride_bytes == 0)
+        stride_bytes = (size_t) ctx->width * iui_pixel_bytes(format);
+    if (!iui_raster_layout_valid_format(ctx->width, ctx->height, stride_bytes,
+                                        format)) {
         free(ctx);
         return NULL;
     }
-
-    /* Initialize raster context with framebuffer */
-    iui_raster_init(&ctx->raster, ctx->framebuffer, ctx->width, ctx->height);
+    ctx->framebuffer = (uint32_t *) calloc(
+        1, iui_raster_buffer_bytes(ctx->height, stride_bytes));
+    if (!ctx->framebuffer ||
+        !iui_raster_setup_format(&ctx->raster, ctx->framebuffer, ctx->width,
+                                 ctx->height, stride_bytes, format)) {
+        free(ctx->framebuffer);
+        free(ctx);
+        return NULL;
+    }
 
     /* Initialize path state */
-    iui_path_reset(&ctx->path);
-#endif
+    iui_path_init(&ctx->path);
 
     return ctx;
+}
+
+static iui_port_ctx *headless_init(int width, int height, const char *title)
+{
+    (void) title;
+    return headless_create(width, height, 0, IUI_HEADLESS_DEFAULT_FORMAT);
 }
 
 static void headless_shutdown(iui_port_ctx *ctx)
@@ -375,12 +321,10 @@ static void headless_shutdown(iui_port_ctx *ctx)
 
     iui_headless_disable_shm(ctx);
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (ctx->framebuffer) {
         free(ctx->framebuffer);
         ctx->framebuffer = NULL;
     }
-#endif
 
     free(ctx);
 }
@@ -405,6 +349,8 @@ static void headless_configure(iui_port_ctx *ctx)
     ctx->vector_ops.path_line = headless_path_line;
     ctx->vector_ops.path_curve = headless_path_curve;
     ctx->vector_ops.path_stroke = headless_path_stroke;
+    ctx->vector_ops.path_fill = headless_path_fill;
+    ctx->vector_ops.path_overflowed = headless_path_overflowed;
 }
 
 static bool headless_poll_events(iui_port_ctx *ctx)
@@ -464,8 +410,7 @@ static void headless_begin_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    /* Clear framebuffer with dark background (matches SDL2 backend) */
+    /* Clear framebuffer with dark background */
     if (ctx->framebuffer) {
         uint32_t bg_color = iui_make_color(40, 44, 52, 255);
         iui_raster_clear(&ctx->raster, bg_color);
@@ -473,7 +418,68 @@ static void headless_begin_frame(iui_port_ctx *ctx)
 
     /* Reset clip to full framebuffer */
     iui_raster_reset_clip(&ctx->raster);
+}
+
+/* Get current timestamp in nanoseconds */
+static uint64_t get_timestamp_ns(void)
+{
+#ifdef _WIN32
+    LARGE_INTEGER freq, count;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&count);
+
+    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
+     * about 30 minutes at a 10 MHz counter
+     */
+    uint64_t ticks = (uint64_t) count.QuadPart;
+    uint64_t hz = (uint64_t) freq.QuadPart;
+    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
 #endif
+}
+
+/* Update shared memory statistics. */
+static void update_shm_stats(iui_port_ctx *ctx)
+{
+    if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
+        return;
+
+    iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
+    hdr->running = ctx->running ? 1 : 0;
+    hdr->frame_count = (uint32_t) ctx->frame_count;
+    hdr->timestamp_ns = get_timestamp_ns();
+    hdr->draw_box_calls = ctx->stats.draw_box_calls;
+    hdr->draw_line_calls = ctx->stats.draw_line_calls;
+    hdr->draw_circle_calls = ctx->stats.draw_circle_calls;
+    hdr->draw_arc_calls = ctx->stats.draw_arc_calls;
+    hdr->set_clip_calls = ctx->stats.set_clip_calls;
+    hdr->path_stroke_calls = ctx->stats.path_stroke_calls;
+    hdr->total_pixels_drawn = ctx->stats.total_pixels_drawn;
+}
+
+/* Copy framebuffer to shared memory. */
+static void sync_shm_framebuffer(iui_port_ctx *ctx)
+{
+    if (!ctx || !ctx->shm.enabled || !ctx->shm.base || !ctx->framebuffer)
+        return;
+
+    /* Packed rows: the padding of a strided framebuffer is not published */
+    uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
+    size_t row_bytes = (size_t) ctx->width * sizeof(uint32_t);
+    bool convert = ctx->raster.pixel_format == IUI_PIXEL_RGB565;
+    for (int y = 0; y < ctx->height; y++) {
+        uint32_t *out = shm_fb + (size_t) y * (size_t) ctx->width;
+        if (convert) {
+            /* Published as ARGB32 whatever the framebuffer holds */
+            for (int x = 0; x < ctx->width; x++)
+                out[x] = iui_raster_get(&ctx->raster, x, y);
+        } else {
+            memcpy(out, iui_raster_row(&ctx->raster, y), row_bytes);
+        }
+    }
 }
 
 static void headless_end_frame(iui_port_ctx *ctx)
@@ -481,15 +487,13 @@ static void headless_end_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-#if HEADLESS_ENABLE_FRAMEBUFFER
     /* Update pixel count from rasterizer */
     ctx->stats.total_pixels_drawn = ctx->raster.pixels_drawn;
-#endif
 
     /* Sync shared memory if SHM mode is enabled */
     if (ctx->shm.enabled) {
-        iui_headless_update_shm_stats(ctx);
-        iui_headless_sync_shm_framebuffer(ctx);
+        update_shm_stats(ctx);
+        sync_shm_framebuffer(ctx);
     }
 }
 
@@ -592,14 +596,37 @@ void iui_headless_inject_text(iui_port_ctx *ctx, uint32_t codepoint)
 }
 
 /* Returns NULL if framebuffer not enabled */
-const uint32_t *iui_headless_get_framebuffer(iui_port_ctx *ctx)
+const void *iui_headless_get_framebuffer(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     return ctx ? ctx->framebuffer : NULL;
-#else
-    (void) ctx;
-    return NULL;
-#endif
+}
+
+iui_port_ctx *iui_headless_init_stride(int width,
+                                       int height,
+                                       size_t stride_bytes)
+{
+    return headless_create(width, height, stride_bytes, IUI_PIXEL_ARGB8888);
+}
+
+iui_port_ctx *iui_headless_init_format(int width,
+                                       int height,
+                                       size_t stride_bytes,
+                                       iui_pixel_format_t format)
+{
+    return headless_create(width, height, stride_bytes, format);
+}
+
+iui_pixel_format_t iui_headless_get_pixel_format(const iui_port_ctx *ctx)
+{
+    if (ctx && ctx->framebuffer)
+        return ctx->raster.pixel_format;
+    return IUI_PIXEL_ARGB8888;
+}
+
+/* Bytes between the starts of two framebuffer rows; 0 without a framebuffer */
+size_t iui_headless_get_framebuffer_stride(const iui_port_ctx *ctx)
+{
+    return ctx && ctx->framebuffer ? ctx->raster.stride_bytes : 0;
 }
 
 /* Get framebuffer dimensions. */
@@ -635,9 +662,10 @@ void iui_headless_reset_stats(iui_port_ctx *ctx)
     if (!ctx)
         return;
     memset(&ctx->stats, 0, sizeof(ctx->stats));
+    ctx->raster.pixels_drawn = 0; /* end_frame copies it into the stats */
 }
 
-/* Minimal PNG encoder - uncompressed DEFLATE (store mode) */
+/* Minimal PNG encoder - fixed-Huffman DEFLATE with a 32 KiB LZ77 window */
 
 /* CRC-32 table for PNG */
 static void make_crc_table(uint32_t crc_table[256])
@@ -667,10 +695,17 @@ static uint32_t png_crc(const uint32_t crc_table[256],
 /* Adler-32 checksum for zlib */
 static uint32_t adler32(const uint8_t *data, size_t len)
 {
+    /* Reduce once per 5552 bytes, the most that cannot overflow 32 bits */
     uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < len; i++) {
-        a = (a + data[i]) % 65521;
-        b = (b + a) % 65521;
+    while (len) {
+        size_t n = len < 5552 ? len : 5552;
+        len -= n;
+        while (n--) {
+            a += *data++;
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
     }
     return (b << 16) | a;
 }
@@ -684,11 +719,182 @@ static void write_be32(uint8_t *p, uint32_t v)
     p[3] = v & 0xFF;
 }
 
-/* Write little-endian 16-bit value */
-static void write_le16(uint8_t *p, uint16_t v)
+/* Deflate encoder. The output depends only on the input bytes: one fixed
+ * Huffman block, greedy matching over hash chains that are walked in a fixed
+ * order to a fixed depth, no time, address or table-iteration dependence.
+ */
+#define DEFLATE_WINDOW 32768
+#define DEFLATE_HASH_BITS 15
+#define DEFLATE_MIN_MATCH 3
+#define DEFLATE_MAX_MATCH 258
+#define DEFLATE_MAX_CHAIN 64
+
+/* Bytes a zlib stream of @n input bytes can take: a literal costs 9 bits at
+ * most and a match never costs more per byte
+ */
+#define DEFLATE_BOUND(n) ((n) + (n) / 8 + 16)
+
+typedef struct {
+    uint8_t *buf;
+    size_t pos;
+    uint32_t bits;
+    unsigned nbits;
+} deflate_out;
+
+/* Append the low @n bits of @v, least significant first */
+static void deflate_bits(deflate_out *o, uint32_t v, unsigned n)
 {
-    p[0] = v & 0xFF;
-    p[1] = (v >> 8) & 0xFF;
+    o->bits |= v << o->nbits;
+    o->nbits += n;
+    while (o->nbits >= 8) {
+        o->buf[o->pos++] = (uint8_t) o->bits;
+        o->bits >>= 8;
+        o->nbits -= 8;
+    }
+}
+
+/* Append a Huffman code of @n bits, which is packed most significant first */
+static void deflate_code(deflate_out *o, uint32_t code, unsigned n)
+{
+    uint32_t r = 0;
+    for (unsigned i = 0; i < n; i++)
+        r |= ((code >> i) & 1u) << (n - 1 - i);
+    deflate_bits(o, r, n);
+}
+
+/* Fixed Huffman code of literal/length symbol @sym */
+static void deflate_symbol(deflate_out *o, unsigned sym)
+{
+    if (sym < 144)
+        deflate_code(o, 0x30 + sym, 8);
+    else if (sym < 256)
+        deflate_code(o, 0x190 + (sym - 144), 9);
+    else if (sym < 280)
+        deflate_code(o, sym - 256, 7);
+    else
+        deflate_code(o, 0xC0 + (sym - 280), 8);
+}
+
+static const uint16_t deflate_len_base[29] = {
+    3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23,  27,
+    31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+};
+static const uint8_t deflate_len_extra[29] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+    2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+};
+static const uint16_t deflate_dist_base[30] = {
+    1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
+    33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
+    1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+};
+static const uint8_t deflate_dist_extra[30] = {
+    0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+    6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+};
+
+static void deflate_match(deflate_out *o, unsigned len, unsigned dist)
+{
+    unsigned lc = 28, dc = 29;
+    while (deflate_len_base[lc] > len)
+        lc--;
+    while (deflate_dist_base[dc] > dist)
+        dc--;
+    deflate_symbol(o, 257 + lc);
+    deflate_bits(o, len - deflate_len_base[lc], deflate_len_extra[lc]);
+    deflate_code(o, dc, 5);
+    deflate_bits(o, dist - deflate_dist_base[dc], deflate_dist_extra[dc]);
+}
+
+/* Hash of the three bytes at @p; the hash chains hold position + 1 */
+static unsigned deflate_hash(const uint8_t *p)
+{
+    uint32_t v = (uint32_t) p[0] << 16 | (uint32_t) p[1] << 8 | p[2];
+    return (v * 2654435761u) >> (32 - DEFLATE_HASH_BITS);
+}
+
+/* Longest earlier match of the bytes at @pos within the window, 0 if shorter
+ * than the minimum; the nearest of equally long ones wins.
+ */
+static unsigned deflate_find(const uint8_t *raw,
+                             size_t n,
+                             size_t pos,
+                             const uint32_t *head,
+                             const uint32_t *prev,
+                             unsigned *dist)
+{
+    size_t limit = n - pos < DEFLATE_MAX_MATCH ? n - pos : DEFLATE_MAX_MATCH;
+    unsigned best = 0;
+    uint32_t cand = head[deflate_hash(raw + pos)];
+    for (int chain = 0; cand && chain < DEFLATE_MAX_CHAIN; chain++) {
+        size_t c = cand - 1;
+        if (pos - c > DEFLATE_WINDOW)
+            break;
+        size_t len = 0;
+        while (len < limit && raw[c + len] == raw[pos + len])
+            len++;
+        if (len > best) {
+            best = (unsigned) len;
+            *dist = (unsigned) (pos - c);
+            if (len == limit)
+                break;
+        }
+        cand = prev[c % DEFLATE_WINDOW];
+    }
+    return best >= DEFLATE_MIN_MATCH ? best : 0;
+}
+
+/* Compress @raw into a zlib stream; returns a malloc'd buffer of *out_len
+ * bytes, or NULL when memory runs out. @n must fit in an int32.
+ */
+static uint8_t *zlib_fixed(const uint8_t *raw, size_t n, size_t *out_len)
+{
+    size_t cap = DEFLATE_BOUND(n);
+    uint8_t *buf = (uint8_t *) malloc(cap);
+    uint32_t *head = (uint32_t *) calloc(1u << DEFLATE_HASH_BITS, 4);
+    uint32_t *prev = (uint32_t *) calloc(DEFLATE_WINDOW, 4);
+    if (!buf || !head || !prev) {
+        free(buf);
+        free(head);
+        free(prev);
+        return NULL;
+    }
+
+    deflate_out o = {buf, 0, 0, 0};
+    /* zlib header: CMF=0x78 (deflate, 32K window), FLG=0x01 (no dict, check) */
+    buf[o.pos++] = 0x78;
+    buf[o.pos++] = 0x01;
+    deflate_bits(&o, 1, 1); /* BFINAL */
+    deflate_bits(&o, 1, 2); /* BTYPE=01, fixed Huffman */
+
+    size_t pos = 0;
+    while (pos < n) {
+        unsigned len = 0, dist = 0;
+        if (n - pos >= DEFLATE_MIN_MATCH)
+            len = deflate_find(raw, n, pos, head, prev, &dist);
+        size_t step = len ? len : 1;
+        if (len)
+            deflate_match(&o, len, dist);
+        else
+            deflate_symbol(&o, raw[pos]);
+        for (size_t end = pos + step; pos < end; pos++) {
+            if (n - pos < DEFLATE_MIN_MATCH)
+                continue;
+            unsigned h = deflate_hash(raw + pos);
+            prev[pos % DEFLATE_WINDOW] = head[h];
+            head[h] = (uint32_t) pos + 1;
+        }
+    }
+    deflate_symbol(&o, 256);
+    if (o.nbits)
+        deflate_bits(&o, 0, 8 - o.nbits); /* pad to a byte */
+
+    uint32_t adler = adler32(raw, n);
+    write_be32(buf + o.pos, adler);
+    *out_len = o.pos + 4;
+    free(head);
+    free(prev);
+    return buf;
 }
 
 /* A screenshot being written. A confined path is one a peer named: it must not
@@ -802,30 +1008,25 @@ static bool close_screenshot(screenshot_file *out, const char *path, bool ok)
     return ok;
 }
 
-/* Save framebuffer as PNG (uncompressed) to @path, opened as open_screenshot()
- * does.
+/* Save framebuffer as PNG to @path, opened as open_screenshot() does.
  *
  * Returns true on success.
  */
 static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer || !path)
         return false;
 
     int width = ctx->width, height = ctx->height;
     if (width <= 0 || height <= 0)
         return false;
-    size_t max_block_size = UINT16_MAX;
 
-    /* Fit row filters and deflate overhead within a single IDAT chunk. */
+    /* Row filters and the deflate stream fit within a single IDAT chunk. */
     uint64_t size = (1 + (uint64_t) width * 4) * (uint64_t) height;
     if (size > INT32_MAX)
         return false;
     size_t raw_size = (size_t) size;
-    size_t num_blocks = (raw_size - 1) / max_block_size + 1;
-    size_t zlib_size = raw_size + 5 * num_blocks + 6;
-    if (zlib_size > INT32_MAX)
+    if (DEFLATE_BOUND(raw_size) > INT32_MAX)
         return false;
 
     screenshot_file out;
@@ -870,64 +1071,20 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
         size_t row_offset = (size_t) y * row_bytes;
         raw_data[row_offset] = 0; /* Filter: None */
         for (int x = 0; x < width; x++) {
-            uint32_t pixel = ctx->framebuffer[(size_t) y * (size_t) width + x];
+            uint32_t pixel = iui_raster_get(&ctx->raster, x, y);
             size_t idx = row_offset + 1 + (size_t) x * 4;
-            raw_data[idx + 0] = get_red(pixel);
-            raw_data[idx + 1] = get_green(pixel);
-            raw_data[idx + 2] = get_blue(pixel);
-            raw_data[idx + 3] = get_alpha(pixel);
+            raw_data[idx + 0] = iui_color_red(pixel);
+            raw_data[idx + 1] = iui_color_green(pixel);
+            raw_data[idx + 2] = iui_color_blue(pixel);
+            raw_data[idx + 3] = iui_color_alpha(pixel);
         }
     }
 
-    /* Create uncompressed zlib stream (DEFLATE store mode).
-     *
-     * Format: zlib header (2 bytes) + deflate blocks + adler32 (4 bytes)
-     *
-     * Each deflate store block:
-     * - 1 byte: BFINAL (1 bit) + BTYPE=00 (2 bits) + padding
-     * - 2 bytes: LEN (little-endian)
-     * - 2 bytes: NLEN (~LEN)
-     * - LEN bytes: literal data
-     *
-     * Max block size is 65535 bytes, so we split into multiple blocks.
-     */
-    uint8_t *zlib_data = (uint8_t *) malloc(zlib_size);
-    if (!zlib_data) {
-        free(raw_data);
-        return close_screenshot(&out, path, false);
-    }
-
-    size_t zlib_pos = 0;
-
-    /* zlib header: CMF=0x78 (deflate, 32K window), FLG=0x01 (no dict, check) */
-    zlib_data[zlib_pos++] = 0x78;
-    zlib_data[zlib_pos++] = 0x01;
-
-    /* Write deflate blocks */
-    for (size_t i = 0; i < num_blocks; i++) {
-        size_t block_start = i * max_block_size;
-        size_t block_len = (block_start + max_block_size <= raw_size)
-                               ? max_block_size
-                               : (raw_size - block_start);
-        bool is_final = (i == num_blocks - 1);
-
-        /* Block header */
-        zlib_data[zlib_pos++] = is_final ? 0x01 : 0x00; /* BFINAL + BTYPE=00 */
-        write_le16(zlib_data + zlib_pos, (uint16_t) block_len);
-        zlib_pos += 2;
-        write_le16(zlib_data + zlib_pos, (uint16_t) ~block_len);
-        zlib_pos += 2;
-
-        /* Block data */
-        memcpy(zlib_data + zlib_pos, raw_data + block_start, block_len);
-        zlib_pos += block_len;
-    }
-
-    /* Adler-32 checksum */
-    uint32_t adler = adler32(raw_data, raw_size);
-    write_be32(zlib_data + zlib_pos, adler);
-
+    size_t zlib_size;
+    uint8_t *zlib_data = zlib_fixed(raw_data, raw_size, &zlib_size);
     free(raw_data);
+    if (!zlib_data)
+        return close_screenshot(&out, path, false);
 
     /* IDAT chunk */
     size_t idat_chunk_size = 4 + zlib_size + 4; /* type + data + crc */
@@ -961,12 +1118,6 @@ static bool save_png(iui_port_ctx *ctx, const char *path, bool confined)
     fwrite(iend, 1, 12, fp);
 
     return close_screenshot(&out, path, true);
-#else
-    (void) ctx;
-    (void) path;
-    (void) confined;
-    return false;
-#endif
 }
 
 bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
@@ -979,31 +1130,11 @@ bool iui_headless_save_screenshot(iui_port_ctx *ctx, const char *path)
  */
 uint32_t iui_headless_get_pixel(iui_port_ctx *ctx, int x, int y)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->framebuffer)
         return 0;
     if (x < 0 || x >= ctx->width || y < 0 || y >= ctx->height)
         return 0;
-    return ctx->framebuffer[(size_t) y * (size_t) ctx->width + x];
-#else
-    (void) ctx;
-    (void) x;
-    (void) y;
-    return 0;
-#endif
-}
-
-/* Clear framebuffer to specified color. */
-void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->framebuffer)
-        return;
-    iui_raster_clear(&ctx->raster, color);
-#else
-    (void) ctx;
-    (void) color;
-#endif
+    return iui_raster_get(&ctx->raster, x, y);
 }
 
 /* Shared Memory API Implementation (HEAD3)
@@ -1011,33 +1142,11 @@ void iui_headless_clear_framebuffer(iui_port_ctx *ctx, uint32_t color)
  * Enables external tools to interact with the headless backend via IPC.
  */
 
-/* Get current timestamp in nanoseconds */
-static uint64_t get_timestamp_ns(void)
-{
-#ifdef _WIN32
-    LARGE_INTEGER freq, count;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&count);
-
-    /* Whole seconds and the remainder apart: ticks * 1e9 alone wraps after
-     * about 30 minutes at a 10 MHz counter
-     */
-    uint64_t ticks = (uint64_t) count.QuadPart;
-    uint64_t hz = (uint64_t) freq.QuadPart;
-    return ticks / hz * 1000000000ULL + ticks % hz * 1000000000ULL / hz;
-#else
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
-#endif
-}
-
 /* Enable shared memory mode. Creates a shared memory region that external tools
  * can access.
  */
 bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !shm_name || ctx->shm.enabled)
         return false;
 
@@ -1132,14 +1241,9 @@ bool iui_headless_enable_shm(iui_port_ctx *ctx, const char *shm_name)
     ctx->shm.last_cmd_seq = 0;
 
     return true;
-#else
-    (void) ctx;
-    (void) shm_name;
-    return false;
-#endif
 }
 
-#if HEADLESS_ENABLE_FRAMEBUFFER && !defined(_WIN32)
+#ifndef _WIN32
 /* Whether the object under our SHM name is still the one we mapped. Inode
  * numbers do not tell shared memory objects apart everywhere (macOS reports the
  * same one for all of them), so write two values into our own header and look
@@ -1177,7 +1281,6 @@ static bool shm_name_is_ours(iui_port_ctx *ctx)
 /* Disable shared memory mode. */
 void iui_headless_disable_shm(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled)
         return;
 
@@ -1207,9 +1310,6 @@ void iui_headless_disable_shm(iui_port_ctx *ctx)
 
     ctx->shm.base = NULL;
     ctx->shm.enabled = false;
-#else
-    (void) ctx;
-#endif
 }
 
 /* Set the directory for screenshots requested through SHM. */
@@ -1257,7 +1357,6 @@ static bool shm_coord(float v, int extent, float *out)
 /* Process pending events from the shared memory ring buffer. */
 void iui_headless_process_shm_events(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
         return;
 
@@ -1297,6 +1396,8 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         case IUI_SHM_EVENT_MOUSE_CLICK:
         case IUI_SHM_EVENT_MOUSE_DOWN:
         case IUI_SHM_EVENT_MOUSE_UP:
+            if (ev->key > 0xFF) /* not a button mask */
+                break;
             ctx->pending_input.mouse_x = ev->x;
             ctx->pending_input.mouse_y = ev->y;
             if (ev->type != IUI_SHM_EVENT_MOUSE_UP)
@@ -1329,25 +1430,22 @@ void iui_headless_process_shm_events(iui_port_ctx *ctx)
         /* Advance read index */
         hdr->event_read_idx = ++read;
     }
-#else
-    (void) ctx;
-#endif
 }
 
 /* Process pending commands from external tools. */
 void iui_headless_process_shm_commands(iui_port_ctx *ctx)
 {
-#if HEADLESS_ENABLE_FRAMEBUFFER
     if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
         return;
 
     iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
 
     /* Check for new command */
-    if (hdr->command_seq == ctx->shm.last_cmd_seq)
+    uint32_t seq = hdr->command_seq;
+    if (seq == ctx->shm.last_cmd_seq)
         return;
 
-    ctx->shm.last_cmd_seq = hdr->command_seq;
+    ctx->shm.last_cmd_seq = seq;
     hdr->response_status = IUI_SHM_STATUS_PENDING;
 
     switch (hdr->command) {
@@ -1393,46 +1491,7 @@ void iui_headless_process_shm_commands(iui_port_ctx *ctx)
     }
 
     /* Mark response as complete */
-    hdr->response_seq = hdr->command_seq;
-    hdr->command = IUI_SHM_CMD_NONE;
-#else
-    (void) ctx;
-#endif
-}
-
-/* Update shared memory statistics. */
-void iui_headless_update_shm_stats(iui_port_ctx *ctx)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->shm.enabled || !ctx->shm.base)
-        return;
-
-    iui_shm_header_t *hdr = (iui_shm_header_t *) ctx->shm.base;
-    hdr->running = ctx->running ? 1 : 0;
-    hdr->frame_count = (uint32_t) ctx->frame_count;
-    hdr->timestamp_ns = get_timestamp_ns();
-    hdr->draw_box_calls = ctx->stats.draw_box_calls;
-    hdr->draw_line_calls = ctx->stats.draw_line_calls;
-    hdr->draw_circle_calls = ctx->stats.draw_circle_calls;
-    hdr->draw_arc_calls = ctx->stats.draw_arc_calls;
-    hdr->set_clip_calls = ctx->stats.set_clip_calls;
-    hdr->path_stroke_calls = ctx->stats.path_stroke_calls;
-    hdr->total_pixels_drawn = ctx->stats.total_pixels_drawn;
-#else
-    (void) ctx;
-#endif
-}
-
-/* Copy framebuffer to shared memory. */
-void iui_headless_sync_shm_framebuffer(iui_port_ctx *ctx)
-{
-#if HEADLESS_ENABLE_FRAMEBUFFER
-    if (!ctx || !ctx->shm.enabled || !ctx->shm.base || !ctx->framebuffer)
-        return;
-
-    uint32_t *shm_fb = iui_shm_get_framebuffer(ctx->shm.base);
-    memcpy(shm_fb, ctx->framebuffer, ctx->fb_size * sizeof(uint32_t));
-#else
-    (void) ctx;
-#endif
+    hdr->response_seq = seq;
+    if (hdr->command_seq == seq) /* not a newer command meanwhile */
+        hdr->command = IUI_SHM_CMD_NONE;
 }

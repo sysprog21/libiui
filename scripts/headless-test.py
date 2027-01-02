@@ -23,40 +23,54 @@ Usage:
   python3 scripts/headless-test.py --lib X.a   # Use a prebuilt library
   python3 scripts/headless-test.py -v          # Verbose output
   python3 scripts/headless-test.py --golden    # Generate golden images
-  python3 scripts/headless-test.py --visual    # Run visual regression tests
+  python3 scripts/headless-test.py --visual    # Exact comparison (--tolerant: relaxed)
+  python3 scripts/headless-test.py --visual --tolerant --pixel-format rgb565
+                                               # RGB565 framebuffer vs ARGB goldens
+  IUI_PIXEL_FORMAT=rgb565 make check-visual-tolerant   # same, through make
 """
 
 import argparse
+import atexit
 import importlib.util
+import os
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
-BUILD_DIR = PROJECT_ROOT / ".build" / "headless"  # generated tests, PNGs
+BUILD_ROOT = os.environ.get("O") or ".build"  # same meaning as O= for make
+BUILD_DIR = PROJECT_ROOT / BUILD_ROOT / "headless"  # generated tests, PNGs
 GOLDEN_DIR = PROJECT_ROOT / "tests" / "golden"
-TEST_LIB_TARGET = ".build/test/libiui.a"  # make target, relative to the root
+TEST_LIB_TARGET = f"{BUILD_ROOT}/test/libiui.a"  # make target, relative to the root
 LIB_PATH = PROJECT_ROOT / TEST_LIB_TARGET  # Default, overridden via --lib
+PIXEL_FORMATS = ("argb8888", "rgb565")
+PIXEL_FORMAT = "argb8888"  # framebuffer of the widget tests, set by --pixel-format
+# Tolerant visual comparison of an RGB565 render with the ARGB goldens: one
+# write is rounded to 5 or 6 bits (at most 4 off), and blends over rounded
+# pixels add more. The widget scenes measure at most 11, so 12 is the
+# limit; the differing-pixel limit stays the tolerant default.
+RGB565_TOLERANCE = 12
 
 
-def get_sanitizer_flags():
-    """Read .config and return sanitizer flags if enabled."""
-    config_path = PROJECT_ROOT / ".config"
-    if not config_path.exists():
-        return []
-    try:
-        content = config_path.read_text()
-        if "CONFIG_SANITIZERS=y" in content:
-            return ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
-    except (IOError, OSError):
-        pass
-    return []
+_WORKFILES = []
 
 
-SANITIZER_FLAGS = get_sanitizer_flags()
+def workfile(name):
+    """A per-process path in BUILD_DIR, so that runs in parallel never share
+    one, removed when the process exits."""
+    path = BUILD_DIR / f"{Path(name).stem}_{os.getpid()}{Path(name).suffix}"
+    _WORKFILES.append(path)
+    return path
+
+
+atexit.register(lambda: [p.unlink(missing_ok=True) for p in _WORKFILES])
+
+# Compile and link flags for the sanitizer profile, set by --sanitize
+SANITIZER_FLAGS = []
 
 # =============================================================================
 # Shared Memory Constants (must match headless-shm.h)
@@ -125,6 +139,9 @@ class TestCase:
     inject_code: str = ""  # Input injection (empty = render-only)
     validate_code: str = ""  # State validation
     min_box_calls: int = 1  # Minimum draw calls expected
+    windowless: bool = False  # draw on the screen, in no window (overlays)
+    width: int = 400  # Framebuffer size; a window is 380x280
+    height: int = 300
 
 
 # Consolidated tests: each test is unique and validates both rendering and behavior
@@ -134,7 +151,7 @@ TESTS = {
         name="button",
         description="Button click response",
         state_vars="static int click_count = 0;",
-        code='if (iui_button(ctx, "Click Me", IUI_ALIGN_LEFT)) click_count++;',
+        code='if (iui_button(ctx, &(iui_button_options) {.label = "Click Me", .alignment = IUI_ALIGN_LEFT})) click_count++;',
         inject_code="if (frame == 1) iui_headless_inject_click(port, 80.0f, 50.0f);",
         validate_code="""
         if (frame == 4) {
@@ -145,13 +162,13 @@ TESTS = {
     "checkbox": TestCase(
         name="checkbox",
         description="Checkbox toggle",
-        state_vars="static bool checked = false;",
+        state_vars="static iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;",
         code='iui_checkbox(ctx, "Enable", &checked);',
         inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 50.0f);",
         validate_code="""
         if (frame == 4) {
-            test_passed = checked;
-            printf("checked:%d\\n", checked);
+            test_passed = (checked == IUI_CHECKBOX_CHECKED);
+            printf("checked:%d\\n", (int) checked);
         }""",
     ),
     "switch": TestCase(
@@ -173,7 +190,7 @@ TESTS = {
         code="""iui_radio(ctx, "Option A", &sel, 0);
         iui_radio(ctx, "Option B", &sel, 1);
         iui_radio(ctx, "Option C", &sel, 2);""",
-        inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 70.0f);",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 30.0f, 106.0f);",
         validate_code="""
         if (frame == 4) {
             test_passed = (sel == 1);
@@ -203,7 +220,7 @@ static iui_edit_state cur = {0};""",
         state_vars="static float val = 0.0f;",
         code="""/* Slider without label to avoid newline offset */
         iui_slider_options opts = {.value_format = "%.0f"};
-        val = iui_slider(ctx, val, 0, 100, 1, &opts);""",
+        iui_slider(ctx, &val, 0, 100, 1, &opts);""",
         inject_code="""
         if (frame == 1) {
             /* Click at ~50% of slider track (x=200) at track center (y=57)
@@ -222,7 +239,7 @@ static iui_edit_state cur = {0};""",
         description="Tab switching",
         state_vars="""static int active = 0;
 static const char *labels[] = {"One", "Two", "Three"};""",
-        code="active = iui_tabs(ctx, active, 3, labels, NULL, IUI_TAB_PRIMARY);",
+        code="iui_tabs(ctx, &active, 3, labels, NULL, IUI_TAB_PRIMARY);",
         inject_code="""
         if (frame == 1) {
             /* Click second tab (approximately 1/3 across) */
@@ -238,7 +255,7 @@ static const char *labels[] = {"One", "Two", "Three"};""",
     "focus": TestCase(
         name="focus",
         description="Tab key navigation",
-        state_vars="""static bool c1 = false, c2 = false;
+        state_vars="""static iui_checkbox_state_t c1 = IUI_CHECKBOX_UNCHECKED, c2 = IUI_CHECKBOX_UNCHECKED;
 static int focus_changes = 0;""",
         code="""iui_checkbox(ctx, "First", &c1);
         iui_checkbox(ctx, "Second", &c2);""",
@@ -256,9 +273,9 @@ static int focus_changes = 0;""",
     "divider": TestCase(
         name="divider",
         description="Divider rendering",
-        code="""iui_button(ctx, "Above", IUI_ALIGN_LEFT);
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Above", .alignment = IUI_ALIGN_LEFT});
         iui_divider(ctx);
-        iui_button(ctx, "Below", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
         min_box_calls=2,
     ),
@@ -266,17 +283,17 @@ static int focus_changes = 0;""",
         name="card",
         description="Card container",
         code="""iui_card_begin(ctx, 20, 20, 340, 100, IUI_CARD_ELEVATED);
-        iui_button(ctx, "Inside Card", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Inside Card", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
     ),
     "layout": TestCase(
         name="layout",
         description="Multi-row layout",
-        code="""iui_button(ctx, "Left", IUI_ALIGN_LEFT);
-        iui_button(ctx, "Center", IUI_ALIGN_CENTER);
-        iui_button(ctx, "Right", IUI_ALIGN_RIGHT);
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Left", .alignment = IUI_ALIGN_LEFT});
+        iui_button(ctx, &(iui_button_options) {.label = "Center", .alignment = IUI_ALIGN_CENTER});
+        iui_button(ctx, &(iui_button_options) {.label = "Right", .alignment = IUI_ALIGN_RIGHT});
         iui_newline(ctx);
-        iui_button(ctx, "Row 2", IUI_ALIGN_LEFT);""",
+        iui_button(ctx, &(iui_button_options) {.label = "Row 2", .alignment = IUI_ALIGN_LEFT});""",
         validate_code="test_passed = 1;",
         min_box_calls=4,
     ),
@@ -285,11 +302,10 @@ static int focus_changes = 0;""",
         name="scroll",
         description="Scroll wheel input",
         state_vars="static iui_scroll_state scroll = {0};",
-        code="""iui_rect_t vp = iui_scroll_begin(ctx, &scroll, 200, 80);
-        (void)vp;
+        code="""iui_scroll_begin(ctx, &scroll, 200, 80, NULL);
         for (int i = 0; i < 10; i++) {
             char lbl[32]; snprintf(lbl, sizeof(lbl), "Item %d", i);
-            iui_button(ctx, lbl, IUI_ALIGN_LEFT);
+            iui_button(ctx, &(iui_button_options) {.label = lbl, .alignment = IUI_ALIGN_LEFT});
             iui_newline(ctx);
         }
         iui_scroll_end(ctx, &scroll);""",
@@ -297,7 +313,7 @@ static int focus_changes = 0;""",
         if (frame == 2) {
             iui_port_input in = {0};
             in.mouse_x = 100.0f; in.mouse_y = 60.0f;
-            in.scroll_y = -30.0f;
+            in.scroll_y = -30.0f; /* wheel down: toward the end */
             iui_headless_inject_input(port, &in);
         }""",
         validate_code="""
@@ -305,6 +321,742 @@ static int focus_changes = 0;""",
             test_passed = (scroll.scroll_y > 0.0f);
             printf("scroll_y:%.1f\\n", scroll.scroll_y);
         }""",
+        min_box_calls=2,
+    ),
+    # === Button groups (connected with a chosen button, then standard) ===
+    "button_group": TestCase(
+        name="button_group",
+        description="Connected and standard button groups",
+        state_vars="""static uint32_t sel = 1;
+static const char *labels[] = {"Day", "Week", "Month"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel});
+        iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_STANDARD, .labels = labels, .count = 3, .style = IUI_BUTTON_FILLED});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "split_button": TestCase(
+        name="split_button",
+        description="Split button with its menu open",
+        state_vars="""static bool open = true;
+static const char *labels[] = {"Save"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_SPLIT, .labels = labels, .style = IUI_BUTTON_FILLED, .menu_open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "button_group_elevated": TestCase(
+        name="button_group_elevated",
+        description="Elevated button group and split button with shadows",
+        state_vars="""static uint32_t sel = 1;
+static bool open = false;
+static const char *labels[] = {"Day", "Week", "Month"};
+static const char *save[] = {"Save"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_ELEVATED});
+        iui_button_group(ctx, &(iui_button_group_options) {.kind = IUI_BUTTON_GROUP_SPLIT, .labels = save, .style = IUI_BUTTON_ELEVATED, .menu_open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "button_group_styles": TestCase(
+        name="button_group_styles",
+        description="Outlined and text button groups, and an icon-only group",
+        state_vars="""static uint32_t sel = 1, sel_icon = 0;
+static const char *labels[] = {"Day", "Week", "Month"};
+static const char *icons[] = {"edit", "share", "delete"};""",
+        code="""iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_OUTLINED});
+        iui_button_group(ctx, &(iui_button_group_options) {.labels = labels, .count = 3, .selected = &sel, .style = IUI_BUTTON_TEXT});
+        iui_button_group(ctx, &(iui_button_group_options) {.icons = icons, .count = 3, .selected = &sel_icon});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    # === FAB menu (open, two actions above the close button) ===
+    "fab_menu": TestCase(
+        name="fab_menu",
+        description="FAB menu with its actions shown",
+        state_vars="""static bool open = true;
+static const char *items[] = {"Share", "Edit"};
+static const char *icons[] = {"share", "edit"};""",
+        code="""iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB_MENU, .x = 310.f, .y = 214.f, .icon = "add", .items = items, .item_icons = icons, .count = 2, .open = &open});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    # === Slider tick marks (stepped slider, then a range slider) ===
+    "slider_ticks": TestCase(
+        name="slider_ticks",
+        description="Sliders with a tick mark at each step, one whose last step stops short of the end, a disabled one",
+        state_vars="""static float value = 50.f, uneven = 60.f, dim = 50.f;
+static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""",
+        code="""iui_slider_options opts = {.show_ticks = true};
+        iui_slider(ctx, &value, 0.f, 100.f, 25.f, &opts);
+        iui_range_slider(ctx, &range, 0.f, 100.f, 10.f, &opts);
+        iui_slider(ctx, &uneven, 0.f, 100.f, 30.f, &opts);
+        iui_slider(ctx, &dim, 0.f, 100.f, 25.f, &(iui_slider_options) {.show_ticks = true, .disabled = true});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+    ),
+    # === Toolbars (docked across the window, then floating) ===
+    "toolbar_docked": TestCase(
+        name="toolbar_docked",
+        description="Docked toolbar",
+        state_vars="static iui_toolbar_state tb = {0};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "toolbar_floating": TestCase(
+        name="toolbar_floating",
+        description="Floating toolbar",
+        state_vars="static iui_toolbar_state tb = {.floating = true};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "toolbar_vibrant": TestCase(
+        name="toolbar_vibrant",
+        description="Docked and floating toolbars in the vibrant color scheme",
+        state_vars="""static iui_toolbar_state docked = {.vibrant = true};
+static iui_toolbar_state floating = {.floating = true, .vibrant = true};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &docked, .x = 10, .y = 100, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);
+        nav = (iui_nav_opts_t) {.kind = IUI_NAV_TOOLBAR, .state = &floating, .x = 10, .y = 200, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "toolbar_labels": TestCase(
+        name="toolbar_labels",
+        description="Docked toolbar with labels and an overflow action",
+        state_vars="static iui_toolbar_state tb = {0};",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_TOOLBAR, .state = &tb, .x = 10, .y = 200, .size = 380, .total_items = 4};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "edit", .label = "Edit"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "share", .label = "Share"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "delete", .label = "Delete"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_OVERFLOW});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=1,
+    ),
+    # === Loading indicator (plain, then contained) ===
+    "loading": TestCase(
+        name="loading",
+        description="Loading indicator rendering",
+        code="""iui_loading_indicator(ctx, NULL);
+        iui_loading_indicator(ctx, &(iui_loading_options) {.contained = true});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    # === Buttons and chips: one scene per family, each variant drawn ===
+    "button_styles": TestCase(
+        name="button_styles",
+        description="Filled, outlined, text and elevated buttons",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Filled", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_FILLED});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Outlined", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_OUTLINED});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Text", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_TEXT});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Elevated", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_ELEVATED});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "icon_buttons": TestCase(
+        name="icon_buttons",
+        description="Icon buttons in four styles, plain and toggled",
+        state_vars="static bool off = false, on = true;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID, .cols = 4, .cell_w = 60, .cell_h = 48, .pad = 4});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "settings", .icon_style = IUI_ICON_BUTTON_STANDARD});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "favorite", .icon_style = IUI_ICON_BUTTON_FILLED});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "share", .icon_style = IUI_ICON_BUTTON_TONAL});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "add", .icon_style = IUI_ICON_BUTTON_OUTLINED});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_STANDARD, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_FILLED, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_TONAL, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_OUTLINED, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_FILLED, .selected = &off});
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "fab": TestCase(
+        name="fab",
+        description="Small, standard and large FABs and an extended FAB",
+        code="""iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 30, .y = 70, .icon = "add", .fab_size = IUI_FAB_SMALL});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 90, .y = 70, .icon = "edit", .fab_size = IUI_FAB_STANDARD});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 170, .y = 70, .icon = "add", .fab_size = IUI_FAB_LARGE});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB, .x = 30, .y = 190, .icon = "compose", .label = "New message"});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB, .x = 200, .y = 190, .label = "Label only"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "segmented": TestCase(
+        name="segmented",
+        description="Segmented button with the middle segment chosen",
+        state_vars="""static uint32_t sel = 1;
+static const char *opts[] = {"Day", "Week", "Month"};""",
+        code="iui_segmented(ctx, opts, 3, &sel);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "chips": TestCase(
+        name="chips",
+        description="Assist, filter, input and suggestion chips",
+        state_vars="static bool f_off = false, f_on = true, removed = false;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, "add", NULL);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Plain", IUI_CHIP_ASSIST, NULL, NULL);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Off", IUI_CHIP_FILTER, NULL, &f_off);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "On", IUI_CHIP_FILTER, NULL, &f_on);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 1, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "user@mail.com", IUI_CHIP_INPUT, NULL, &removed);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Popular", IUI_CHIP_SUGGESTION, "search", NULL);
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    # === Selection controls, text fields, sliders, progress, tabs, search ===
+    "selection_controls": TestCase(
+        name="selection_controls",
+        description="Checkboxes, radio buttons and switches, off and on",
+        state_vars="""static iui_checkbox_state_t c_off = IUI_CHECKBOX_UNCHECKED, c_on = IUI_CHECKBOX_CHECKED;
+static bool s_off = false, s_on = true, s_icon_on = true, s_icon_off = false;
+static int sel = 1;""",
+        code="""iui_checkbox(ctx, "Unchecked", &c_off);
+        iui_checkbox(ctx, "Checked", &c_on);
+        iui_radio(ctx, "Option A", &sel, 0);
+        iui_radio(ctx, "Option B", &sel, 1);
+        iui_switch(ctx, "Off", &s_off, NULL, NULL);
+        iui_switch(ctx, "On", &s_on, NULL, NULL);
+        iui_switch(ctx, "Icon on", &s_icon_on, "+", "-");
+        iui_switch(ctx, "Icon off", &s_icon_off, "+", "-");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+        height=440,
+    ),
+    "checkbox_mixed": TestCase(
+        name="checkbox_mixed",
+        description="Unchecked, checked and mixed checkboxes",
+        state_vars="""static iui_checkbox_state_t c_off = IUI_CHECKBOX_UNCHECKED, c_on = IUI_CHECKBOX_CHECKED, c_mixed = IUI_CHECKBOX_MIXED;""",
+        code="""iui_checkbox(ctx, "Unchecked", &c_off);
+        iui_checkbox(ctx, "Checked", &c_on);
+        iui_checkbox(ctx, "Mixed", &c_mixed);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "textfields": TestCase(
+        name="textfields",
+        description="Filled, outlined and icon text fields",
+        state_vars="""static char b1[64] = "Filled", b2[64] = "Outlined", b3[64] = "";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_FILLED});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .placeholder = "Search", .leading_icon = IUI_TEXTFIELD_ICON_SEARCH, .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "textfield_supporting": TestCase(
+        name="textfield_supporting",
+        description="Text fields with supporting text, error text and a counter",
+        state_vars="""static char b1[64] = "Hello", b2[64] = "bad@", b3[64] = "Too long text";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .supporting_text = "Supporting text", .counter_max = 20});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .error_text = "Enter a valid address", .trailing_icon = IUI_TEXTFIELD_ICON_ERROR});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_FILLED, .supporting_text = "At most 10", .counter_max = 10});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "textfield_states": TestCase(
+        name="textfield_states",
+        description="Password, read-only and disabled text fields",
+        state_vars="""static char b1[64] = "secret", b2[64] = "Read only", b3[64] = "Disabled";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .password_mode = true, .trailing_icon = IUI_TEXTFIELD_ICON_VISIBILITY});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .read_only = true});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .disabled = true});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "sliders": TestCase(
+        name="sliders",
+        description="Slider with a value indicator, end labels and custom colors, and a range slider",
+        state_vars="""static float v1 = 30.0f, v2 = 60.0f;
+static iui_range_slider_state rs = {20.0f, 70.0f};""",
+        code="""iui_slider(ctx, &v1, 0, 100, 1, &(iui_slider_options) {.start_text = "0", .end_text = "100", .show_value_indicator = true, .value_format = "%.0f"});
+        iui_slider(ctx, &v2, 0, 100, 1, &(iui_slider_options) {.active_track_color = 0xFFB3261E, .inactive_track_color = 0xFFF9DEDC, .handle_color = 0xFF601410});
+        iui_range_slider(ctx, &rs, 0, 100, 1, NULL);""",
+        inject_code="""
+        /* Hold the first slider's thumb, found by the layout: (137, 78) in the window */
+        if (frame >= 1) {
+            iui_port_input in = {0};
+            in.mouse_x = 137.0f; in.mouse_y = 78.0f;
+            if (frame == 1) in.mouse_pressed = IUI_MOUSE_LEFT;
+            iui_headless_inject_input(port, &in);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+    ),
+    "progress": TestCase(
+        name="progress",
+        description="Linear and circular progress, determinate and indeterminate",
+        code="""iui_progress_linear(ctx, 60, 100, false);
+        iui_progress_linear(ctx, 0, 100, true);
+        iui_progress_circular(ctx, 75, 100, 48, false);
+        iui_progress_circular(ctx, 0, 100, 48, true);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "tabs_secondary": TestCase(
+        name="tabs_secondary",
+        description="Secondary tabs with the second selected",
+        state_vars="""static const char *labels[] = {"One", "Two", "Three"};""",
+        code="static int selected = 1;\n        iui_tabs(ctx, &selected, 3, labels, NULL, IUI_TAB_SECONDARY);",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "search_bar": TestCase(
+        name="search_bar",
+        description="Search bars with a placeholder and with a query",
+        state_vars="""static char q1[64] = "", q2[64] = "material";
+static size_t c1 = 0, c2 = 8;""",
+        code="""iui_search_bar(ctx, q1, sizeof(q1), &c1, &(iui_search_bar_options) {.placeholder = "Search"});
+        iui_search_bar(ctx, q2, sizeof(q2), &c2, NULL);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "dropdown": TestCase(
+        name="dropdown",
+        description="Exposed dropdowns: one closed with helper text, one open",
+        state_vars="""static int sel1 = 0, sel2 = 1;
+static const char *const items[] = {"Apple", "Banana"};""",
+        code="""iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel1, .label = "Fruit", .helper_text = "Pick one"});
+        iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel2, .label = "Other"});""",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 100.0f, 130.0f);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "dropdown_upward": TestCase(
+        name="dropdown_upward",
+        description="An open dropdown at the bottom of a scroll area opens upward",
+        state_vars="""static int sel = 0;
+static iui_scroll_state sc;
+static const char *const items[] = {"Apple", "Banana", "Cherry"};""",
+        code="""iui_rect_t vp;
+        iui_scroll_begin(ctx, &sc, 300.0f, 170.0f, &vp);
+        while (iui_get_layout_rect(ctx).y - vp.y < 80.0f) iui_newline(ctx);
+        iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 3, .selected_index = &sel, .label = "Fruit"});
+        iui_scroll_end(ctx, &sc);""",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 100.0f, 150.0f);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "dividers": TestCase(
+        name="dividers",
+        description="Full width and list inset dividers",
+        code="""iui_text(ctx, IUI_ALIGN_LEFT, "Above");
+        iui_newline(ctx);
+        iui_divider(ctx);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Between");
+        iui_newline(ctx);
+        iui_list_divider(ctx);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Below");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    # === Cards, lists, menus, tables and small surfaces ===
+    "card_styles": TestCase(
+        name="card_styles",
+        description="Filled and outlined cards",
+        code="""iui_card_begin(ctx, 20, 50, 170, 90, IUI_CARD_FILLED);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Filled");
+        iui_card_begin(ctx, 200, 50, 170, 90, IUI_CARD_OUTLINED);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Outlined");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "carousel": TestCase(
+        name="carousel",
+        description="Carousel of scrolling items",
+        state_vars="static iui_carousel_state car = {0};",
+        code="""iui_carousel_begin(ctx, &car, 340, 120);
+        iui_carousel_item(ctx, &car, "One", "First");
+        iui_carousel_item(ctx, &car, "Two", "Second");
+        iui_carousel_item(ctx, &car, "Three", "Third");
+        iui_carousel_end(ctx, &car);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "lists": TestCase(
+        name="lists",
+        description="One, two and three line list items",
+        code="""iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_ONE_LINE, .headline = "One line", .leading_type = IUI_LIST_LEADING_ICON, .leading_icon = "settings", .show_divider = true});
+        iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_TWO_LINE, .headline = "Two lines", .supporting = "Supporting text", .trailing_type = IUI_LIST_TRAILING_TEXT, .trailing_text = "Mon", .show_divider = true});
+        iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_THREE_LINE, .headline = "Three lines", .supporting = "Supporting text that runs over a second line of the item", .overline = "Overline"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "data_table": TestCase(
+        name="data_table",
+        description="Data table with a header and striped rows",
+        state_vars="static iui_table_state tbl;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE, .table = &tbl, .cols = 3, .widths = (const float[]) {-1.f, 80.f, -2.f}, .header = true});
+        iui_layout_next(ctx, "Name");
+        iui_layout_next(ctx, "Age");
+        iui_layout_next(ctx, "Mail");
+        for (int i = 0; i < 3; i++) {
+            iui_layout_next(ctx, "row%d", i);
+            iui_layout_next(ctx, "%d", 40 + i);
+            iui_layout_next(ctx, "user%d@x", i);
+        }
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "menu": TestCase(
+        name="menu",
+        description="Open menu with icons, shortcut text, a divider and a disabled item",
+        state_vars="static iui_menu_state menu = {0};\nstatic bool opened = false;",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_MENU, .state = &menu, .x = 40, .y = 60, .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "New", .leading_icon = "add", .trailing_text = "Ctrl+N"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Edit", .leading_icon = "edit"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.is_divider = true});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Delete", .disabled = true});
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "tooltip_plain": TestCase(
+        name="tooltip_plain",
+        description="Plain tooltip over a hovered button",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Save", .alignment = IUI_ALIGN_LEFT});
+        iui_tooltip(ctx, "Save document");""",
+        inject_code="""
+        { iui_port_input in = {0}; in.mouse_x = 60.0f; in.mouse_y = 50.0f; iui_headless_inject_input(port, &in); }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "tooltip_rich": TestCase(
+        name="tooltip_rich",
+        description="Rich tooltip with a title and an action over a hovered button",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Save", .alignment = IUI_ALIGN_LEFT});
+        iui_tooltip_rich(ctx, "Saving", "Writes the document to disk.", "Learn more");""",
+        inject_code="""
+        { iui_port_input in = {0}; in.mouse_x = 60.0f; in.mouse_y = 50.0f; iui_headless_inject_input(port, &in); }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "banner": TestCase(
+        name="banner",
+        description="Banner with an icon and two actions",
+        code="""iui_banner(ctx, &(iui_banner_options) {.message = "Connection lost", .action1 = "Retry", .action2 = "Dismiss", .icon = "close"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "badges": TestCase(
+        name="badges",
+        description="Dot badge and number badges over icon buttons",
+        code="""iui_rect_t r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "favorite"});
+        iui_badge_dot(ctx, r.x + 40.0f, r.y + 4.0f);
+        iui_newline(ctx);
+        r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "share"});
+        iui_badge_number(ctx, r.x + 40.0f, r.y + 4.0f, 5, 99);
+        iui_newline(ctx);
+        r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "add"});
+        iui_badge_number(ctx, r.x + 40.0f, r.y + 4.0f, 120, 99);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "snackbar": TestCase(
+        name="snackbar",
+        description="Snackbar with an action",
+        state_vars="static iui_snackbar_state sb = {0};\nstatic bool opened = false;",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SNACKBAR, .state = &sb, .message = "Item deleted", .duration = 60.f, .buttons = "Undo", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    # === Navigation, sheets, dialogs and pickers ===
+    "top_app_bars": TestCase(
+        name="top_app_bars",
+        description="Small top app bar with actions, and a medium one",
+        state_vars="""""",
+        code="""iui_top_app_bar(ctx, "Small", IUI_APPBAR_SMALL, 0.f);
+        iui_top_app_bar_action(ctx, "search");
+        iui_top_app_bar_action(ctx, "more_vert");
+        iui_top_app_bar(ctx, "Medium", IUI_APPBAR_MEDIUM, 0.f);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "top_app_bar_large": TestCase(
+        name="top_app_bar_large",
+        description="Large top app bar",
+        state_vars="""""",
+        code="""iui_top_app_bar(ctx, "Large", IUI_APPBAR_LARGE, 0.f);
+        iui_top_app_bar_action(ctx, "search");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "bottom_app_bar": TestCase(
+        name="bottom_app_bar",
+        description="Bottom app bar with actions and a FAB",
+        state_vars="""static iui_bottom_app_bar_state bab = {0};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_BOTTOM_APP_BAR, .state = &bab, .x = 10, .y = 216, .size = 380};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "menu"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = "add"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_bar": TestCase(
+        name="nav_bar",
+        description="Navigation bar with the second destination selected",
+        state_vars="""static iui_nav_bar_state bar = {.selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_BAR, .state = &bar, .x = 10, .y = 206, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_rail": TestCase(
+        name="nav_rail",
+        description="Collapsed navigation rail",
+        state_vars="""static iui_nav_rail_state rail = {.expanded = false, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .x = 10, .y = 40, .size = 200};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_rail_expanded": TestCase(
+        name="nav_rail_expanded",
+        description="Expanded navigation rail",
+        state_vars="""static iui_nav_rail_state rail = {.expanded = true, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .x = 10, .y = 40, .size = 200};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_drawer_modal": TestCase(
+        name="nav_drawer_modal",
+        description="Modal navigation drawer",
+        state_vars="""static iui_nav_drawer_state dr = {.open = true, .modal = true, .anim_progress = 1.f, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_DRAWER, .state = &dr, .x = 0, .y = 0, .size = 300};
+        if (iui_nav_begin(ctx, &nav)) {
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "bookmark", .label = "Inbox", .index = 1});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+            iui_nav_end(ctx, &nav);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_drawer_standard": TestCase(
+        name="nav_drawer_standard",
+        description="Standard navigation drawer",
+        state_vars="""static iui_nav_drawer_state dr = {.open = true, .modal = false, .anim_progress = 1.f, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_DRAWER, .state = &dr, .x = 0, .y = 0, .size = 300};
+        if (iui_nav_begin(ctx, &nav)) {
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "bookmark", .label = "Inbox", .index = 1});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+            iui_nav_end(ctx, &nav);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "dialog": TestCase(
+        name="dialog",
+        description="Basic dialog with two buttons",
+        state_vars="""static iui_dialog_state dlg = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DIALOG, .state = &dlg, .title = "Discard draft?", .message = "Your changes will be lost.", .buttons = "Cancel;Discard", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "dialog_fading": TestCase(
+        name="dialog_fading",
+        description="A dialog closed on frame 7: only its scrim is left, fading out",
+        state_vars="""static iui_dialog_state dlg = {0};
+static int calls = 0;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DIALOG, .state = &dlg, .title = "Discard draft?", .message = "Your changes will be lost.", .buttons = "Cancel;Discard", .screen_w = 400, .screen_h = 300};
+        if (calls == 0) iui_overlay_open(ctx, &o);
+        if (calls == 7) iui_overlay_close(ctx, &o);
+        calls++;
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=1,
+    ),
+    "fullscreen_dialog": TestCase(
+        name="fullscreen_dialog",
+        description="Full-screen dialog with a header action",
+        state_vars="""static iui_fullscreen_dialog_state fdlg = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG, .state = &fdlg, .title = "New event", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Save"});
+            iui_text(ctx, IUI_ALIGN_LEFT, "Content area");
+            iui_overlay_end(ctx, &o);
+        }""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "date_picker": TestCase(
+        name="date_picker",
+        description="Date picker showing a month",
+        state_vars="""static iui_date_picker_state dp = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DATE_PICKER, .state = &dp, .year = 2026, .month = 6, .day = 15, .screen_w = 400, .screen_h = 560};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+        height=560,
+    ),
+    "time_picker": TestCase(
+        name="time_picker",
+        description="Time picker dial, 12-hour",
+        state_vars="""static iui_time_picker_state tp = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_TIME_PICKER, .state = &tp, .hour = 10, .minute = 30, .use_24h = false, .screen_w = 400, .screen_h = 560};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+        height=560,
+    ),
+    "bottom_sheet_standard": TestCase(
+        name="bottom_sheet_standard",
+        description="Standard bottom sheet",
+        state_vars="""static iui_bottom_sheet_state sh = {.open = true, .modal = false, .height = 140.f, .anim_progress = 1.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_BOTTOM_SHEET, .state = &sh, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            /* A sheet does not move the layout: place the content on the sheet by hand */
+            iui_card_begin(ctx, 20, 200, 200, 50, IUI_CARD_OUTLINED);
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "bottom_sheet_modal": TestCase(
+        name="bottom_sheet_modal",
+        description="Modal bottom sheet",
+        state_vars="""static iui_bottom_sheet_state sh = {.open = true, .modal = true, .height = 140.f, .anim_progress = 1.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_BOTTOM_SHEET, .state = &sh, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            /* A sheet does not move the layout: place the content on the sheet by hand */
+            iui_card_begin(ctx, 20, 200, 200, 50, IUI_CARD_OUTLINED);
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "side_sheet_standard": TestCase(
+        name="side_sheet_standard",
+        description="Standard side sheet",
+        state_vars="""static iui_side_sheet_state ss = {.open = true, .modal = false, .anim_progress = 1.f, .width = 220.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Beside", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &ss, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "side_sheet_modal": TestCase(
+        name="side_sheet_modal",
+        description="Modal side sheet",
+        state_vars="""static iui_side_sheet_state ss = {.open = true, .modal = true, .anim_progress = 1.f, .width = 220.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Beside", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &ss, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "search_view": TestCase(
+        name="search_view",
+        description="Search view with a query and suggestions",
+        state_vars="""static iui_search_view_state sv = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SEARCH_VIEW, .state = &sv, .placeholder = "Search", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.leading_icon = "search", .text = "material design"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.leading_icon = "search", .text = "material icons"});
+            iui_overlay_end(ctx, &o);
+        }""",
+        windowless=True,
+        validate_code="test_passed = 1;",
         min_box_calls=2,
     ),
 }
@@ -328,7 +1080,7 @@ static int test_passed = 0;
 int main(int argc, char **argv) {
     const char *png = argc > 1 ? argv[1] : NULL;
 
-    iui_port_ctx *port = g_iui_port.init(400, 300, "Test");
+    iui_port_ctx *port = iui_headless_init_format({WIDTH}, {HEIGHT}, 0, IUI_TEST_PIXEL_FORMAT);
     if (!port) { fprintf(stderr, "port init failed\\n"); return 1; }
 
     g_iui_port.configure(port);
@@ -357,11 +1109,11 @@ int main(int argc, char **argv) {
 
         g_iui_port.begin_frame(port);
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
-        iui_begin_window(ctx, "Test", 10, 10, 380, 280, 0);
+        {WINDOW_BEGIN}
 
         {WIDGET_CODE}
 
-        iui_end_window(ctx);
+        {WINDOW_END}
         iui_end_frame(ctx);
         g_iui_port.end_frame(port);
 
@@ -374,7 +1126,12 @@ int main(int argc, char **argv) {
     printf("frames:%lu\\n", st.frame_count);
     printf("box:%u\\n", st.draw_box_calls);
     printf("passed:%d\\n", test_passed);
-    if (png && iui_headless_save_screenshot(port, png)) printf("saved:%s\\n", png);
+    if (png) {
+        if (iui_headless_save_screenshot(port, png))
+            printf("saved:%s\\n", png);
+        else
+            test_passed = 0; /* a requested screenshot must be written */
+    }
     g_iui_port.shutdown(port);
     return test_passed ? 0 : 1;
 }
@@ -452,7 +1209,7 @@ def build_library():
         return False
 
 
-def run_test(name, screenshot=False, verbose=False):
+def run_test(name, screenshot=False, verbose=False, png=None):
     """Compile and run a unified test. Returns (passed, info_dict)."""
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
@@ -462,14 +1219,23 @@ def run_test(name, screenshot=False, verbose=False):
 
     # Generate test source from unified template
     source = TEST_TEMPLATE
+    source = source.replace("{WIDTH}", str(tc.width)).replace(
+        "{HEIGHT}", str(tc.height)
+    )
+    window = f'iui_begin_window(ctx, "Test", 10, 10, 380, {tc.height - 20}, 0);'
+    begin = "" if tc.windowless else window
+    source = source.replace("{WINDOW_BEGIN}", begin)
+    source = source.replace(
+        "{WINDOW_END}", "" if tc.windowless else "iui_end_window(ctx);"
+    )
     source = source.replace("{STATE_VARS}", tc.state_vars)
     source = source.replace("{INJECT_CODE}", tc.inject_code or "(void)frame;")
     source = source.replace("{WIDGET_CODE}", tc.code)
     source = source.replace("{VALIDATE_CODE}", tc.validate_code or "test_passed = 1;")
 
-    src = BUILD_DIR / f"test_{name}.c"
+    src = workfile(f"test_{name}.c")
     src.write_text(source)
-    exe = BUILD_DIR / f"test_{name}"
+    exe = workfile(f"test_{name}")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -482,7 +1248,9 @@ def run_test(name, screenshot=False, verbose=False):
                 str(exe),
                 str(src),
                 "-DIUI_MD3_RUNTIME_VALIDATION",
+                f"-DIUI_TEST_PIXEL_FORMAT=IUI_PIXEL_{PIXEL_FORMAT.upper()}",
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -497,13 +1265,25 @@ def run_test(name, screenshot=False, verbose=False):
     except subprocess.CalledProcessError as e:
         return False, {"error": f"compile: {e.stderr[:200]}"}
 
-    png_path = str(BUILD_DIR / f"{name}.png") if screenshot else None
-    args = [str(exe)] + ([png_path] if png_path else [])
+    # The test writes with fopen, which follows a symlink planted at a
+    # predictable path: it renders to a fresh file beside the target, and
+    # the rename replaces the target itself, never what it points to.
+    target = Path(png or BUILD_DIR / f"{name}.png") if screenshot else None
+    shot = None
+    if target:
+        fd, shot = tempfile.mkstemp(
+            prefix=f".{target.stem}.", suffix=".png", dir=target.parent
+        )
+        os.close(fd)
+        _WORKFILES.append(Path(shot))
+    args = [str(exe)] + ([shot] if shot else [])
 
     try:
         out = subprocess.run(args, capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
         return False, {"error": "timeout"}
+    if shot and os.path.getsize(shot):
+        os.replace(shot, target)
 
     info = {"frames": 0, "box": 0, "passed": 0}
     for line in out.stdout.split("\n"):
@@ -642,9 +1422,9 @@ def run_md3_tests(verbose=False):
         return False, {"error": "No MD3 checks generated"}
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    src = BUILD_DIR / "test_md3_spec.c"
+    src = workfile("test_md3_spec.c")
     src.write_text(MD3_TEST_TEMPLATE.replace("{CHECKS}", checks))
-    exe = BUILD_DIR / "test_md3_spec"
+    exe = workfile("test_md3_spec")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -657,6 +1437,7 @@ def run_md3_tests(verbose=False):
                 str(exe),
                 str(src),
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -745,10 +1526,10 @@ int main(int argc, char **argv) {
         iui_begin_window(ctx, "Test", 10, 10, 580, 580, 0);
 
         /* Render various widgets - these should call iui_md3_track() */
-        iui_button(ctx, "Test Button", IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = "Test Button", .alignment = IUI_ALIGN_LEFT});
         iui_newline(ctx);
 
-        static bool checked = false;
+        static iui_checkbox_state_t checked = IUI_CHECKBOX_UNCHECKED;
         iui_checkbox(ctx, "Checkbox", &checked);
         iui_newline(ctx);
 
@@ -762,12 +1543,11 @@ int main(int argc, char **argv) {
         iui_newline(ctx);
 
         static float slider_value = 25.f;
-        slider_value = iui_slider(ctx, slider_value, 0.f, 100.f, 1.f,
-            &(iui_slider_options){.value_format = "%.0f"});
+        iui_slider(ctx, &slider_value, 0.f, 100.f, 1.f, &(iui_slider_options){.value_format = "%.0f"});
 
         static int tab_index = 0;
         static const char *tab_labels[] = {"One", "Two", "Three"};
-        tab_index = iui_tabs(ctx, tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
+        iui_tabs(ctx, &tab_index, 3, tab_labels, NULL, IUI_TAB_PRIMARY);
 
         static int radio_sel = 0;
         iui_radio(ctx, "Radio A", &radio_sel, 0);
@@ -780,8 +1560,8 @@ int main(int argc, char **argv) {
         static bool chip_selected = false;
         iui_chip(ctx, "Filter Chip", IUI_CHIP_FILTER, NULL, &chip_selected);
 
-        iui_fab(ctx, 60.f, 420.f, "add", IUI_FAB_STANDARD);
-        iui_fab(ctx, 160.f, 420.f, "edit", IUI_FAB_LARGE);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 60.f, .y = 420.f, .icon = "add", .fab_size = IUI_FAB_STANDARD});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 160.f, .y = 420.f, .icon = "edit", .fab_size = IUI_FAB_LARGE});
 
         static char search_buf[64] = "";
         static size_t search_cur = 0;
@@ -789,8 +1569,8 @@ int main(int argc, char **argv) {
             &(iui_search_bar_options){.placeholder = "Search..."});
 
         static iui_side_sheet_state side_sheet = { .open = true, .modal = false };
-        if (iui_side_sheet_begin(ctx, &side_sheet, 580.f, 580.f)) {
-            iui_side_sheet_end(ctx, &side_sheet);
+        if (iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &side_sheet, .screen_w = 580.f, .screen_h = 580.f})) {
+            iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &side_sheet});
         }
 
         static iui_carousel_state carousel;
@@ -799,9 +1579,9 @@ int main(int argc, char **argv) {
         iui_carousel_end(ctx, &carousel);
 
         static iui_nav_rail_state rail = {.expanded = false};
-        iui_nav_rail_begin(ctx, &rail, 0, 0, 580);
-        iui_nav_rail_item(ctx, &rail, "home", "Home", 0);
-        iui_nav_rail_end(ctx, &rail);
+        iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 580});
+        iui_nav_item(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail}, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
         iui_end_window(ctx);
         iui_end_frame(ctx);
@@ -853,16 +1633,15 @@ int main(int argc, char **argv) {
 def run_md3_runtime_tests(verbose=False):
     """Run MD3 runtime validation tests - checks actual rendered dimensions."""
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    src = BUILD_DIR / "test_md3_runtime.c"
+    src = workfile("test_md3_runtime.c")
     src.write_text(MD3_RUNTIME_TEST_TEMPLATE)
-    exe = BUILD_DIR / "test_md3_runtime"
+    exe = workfile("test_md3_runtime")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
 
     try:
         # Include the test build directory for iui_config.h
-        test_build_dir = LIB_PATH.parent
         subprocess.run(
             [
                 "cc",
@@ -871,7 +1650,7 @@ def run_md3_runtime_tests(verbose=False):
                 str(src),
                 "-DIUI_MD3_RUNTIME_VALIDATION",
                 f"-I{PROJECT_ROOT}/include",
-                f"-I{test_build_dir}",  # For iui_config.h from test build
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 f"-I{PROJECT_ROOT}",
                 *SANITIZER_FLAGS,
@@ -920,6 +1699,10 @@ def run_md3_runtime_tests(verbose=False):
 # =============================================================================
 
 
+# A golden larger than this is rejected, so the set stays small in the tree.
+GOLDEN_MAX_BYTES = 60000
+
+
 def read_png(path: Path) -> tuple:
     """Read PNG file and return (width, height, pixels) where pixels is list of RGBA tuples."""
     with open(path, "rb") as f:
@@ -941,38 +1724,65 @@ def read_png(path: Path) -> tuple:
                 height = struct.unpack(">I", chunk_data[4:8])[0]
                 bit_depth = chunk_data[8]
                 color_type = chunk_data[9]
-                if bit_depth != 8 or color_type != 6:
-                    raise ValueError("Only 8-bit RGBA PNGs supported")
+                if bit_depth != 8 or color_type != 6 or chunk_data[12] != 0:
+                    raise ValueError("Only non-interlaced 8-bit RGBA PNGs supported")
             elif chunk_type == b"IDAT":
                 compressed += chunk_data
             elif chunk_type == b"IEND":
                 break
 
-        # Decompress and decode
+        # Decompress and reverse the per-row PNG filters
         raw = zlib.decompress(compressed)
-        pixels = []
-        row_bytes = 1 + width * 4  # filter byte + RGBA
+        bpp = 4
+        stride = width * bpp
+        if len(raw) != height * (stride + 1):
+            raise ValueError("Unexpected PNG data size")
+        rows = []
+        prev = bytearray(stride)
         for y in range(height):
-            row_start = y * row_bytes + 1  # skip filter byte
-            for x in range(width):
-                idx = row_start + x * 4
-                r, g, b, a = raw[idx], raw[idx + 1], raw[idx + 2], raw[idx + 3]
-                pixels.append((r, g, b, a))
+            ftype = raw[y * (stride + 1)]
+            cur = bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+            for i in range(stride if ftype else 0):  # type 0 (None): no-op
+                a = cur[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                if ftype == 1:
+                    pred = a
+                elif ftype == 2:
+                    pred = b
+                elif ftype == 3:
+                    pred = (a + b) // 2
+                elif ftype == 4:
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                else:
+                    raise ValueError(f"Bad PNG filter type {ftype}")
+                cur[i] = (cur[i] + pred) & 0xFF
+            rows.append(cur)
+            prev = cur
+        pixels = [
+            tuple(row[x * bpp : x * bpp + bpp]) for row in rows for x in range(width)
+        ]
 
         return width, height, pixels
 
 
 def compare_images(
-    img1: tuple, img2: tuple, tolerance: int = 2
+    img1: tuple, img2: tuple, tolerance: int = 0, max_diff_percent: float = 0.0
 ) -> tuple[bool, float, int]:
-    """Compare two images with per-channel tolerance.
+    """Compare two images.
+
+    The default (tolerance 0, max_diff_percent 0) is the canonical exact gate:
+    every channel of every pixel must be equal.  Tolerant mode counts a pixel
+    as different when any channel differs by more than `tolerance`, and
+    matches while at most `max_diff_percent` percent of pixels differ.
 
     Returns (match, similarity_percent, diff_pixels).
     """
     w1, h1, px1 = img1
     w2, h2, px2 = img2
 
-    if w1 != w2 or h1 != h2:
+    if w1 != w2 or h1 != h2 or w1 * h1 == 0:
         return False, 0.0, w1 * h1
 
     diff_count = 0
@@ -982,26 +1792,32 @@ def compare_images(
 
     total = w1 * h1
     similarity = 100.0 * (total - diff_count) / total if total > 0 else 0.0
-    return diff_count == 0, similarity, diff_count
+    return diff_count <= total * max_diff_percent / 100.0, similarity, diff_count
 
 
 def run_visual_test(
-    name: str, generate: bool = False, tolerance: int = 2, verbose: bool = False
+    name: str,
+    generate: bool = False,
+    tolerance: int = 0,
+    max_diff_percent: float = 0.0,
+    verbose: bool = False,
 ) -> tuple[bool, dict]:
     """Run visual regression test for a widget.
 
     If generate=True, saves screenshot as golden image.
-    Otherwise, compares against golden image.
+    Otherwise, compares against golden image (exact unless a tolerance is given).
     """
     if name not in TESTS:
         return False, {"error": f"Unknown test: {name}"}
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    GOLDEN_DIR.mkdir(exist_ok=True)
+    if generate:
+        GOLDEN_DIR.mkdir(exist_ok=True)
 
     # Run test with screenshot
-    screenshot_path = BUILD_DIR / f"{name}.png"
-    passed, info = run_test(name, screenshot=True, verbose=verbose)
+    screenshot_path = workfile(f"{name}.png")
+    screenshot_path.unlink(missing_ok=True)  # never accept a stale screenshot
+    passed, info = run_test(name, screenshot=True, verbose=verbose, png=screenshot_path)
 
     if not passed:
         return False, {"error": f"Test failed: {info.get('error', 'unknown')}"}
@@ -1015,17 +1831,44 @@ def run_visual_test(
         # Copy to golden directory
         import shutil
 
+        size = screenshot_path.stat().st_size
+        if size > GOLDEN_MAX_BYTES:
+            return False, {
+                "error": f"screenshot is {size} bytes, over {GOLDEN_MAX_BYTES}"
+            }
+        try:
+            read_png(screenshot_path)  # a golden must decode
+        except Exception as e:
+            return False, {"error": f"screenshot does not decode: {e}"}
         shutil.copy(screenshot_path, golden_path)
         return True, {"action": "generated", "path": str(golden_path)}
 
     # Compare with golden
     if not golden_path.exists():
-        return False, {"error": f"No golden image: {golden_path.name}"}
+        return False, {
+            "error": f"No golden image: {golden_path.name} (run 'make golden-update')"
+        }
 
     try:
+        size = golden_path.stat().st_size
+        if size > GOLDEN_MAX_BYTES:
+            return False, {
+                "error": f"golden {golden_path.name} is {size} bytes, "
+                f"over {GOLDEN_MAX_BYTES} (run 'make golden-update')"
+            }
+        # Identical bytes hold identical pixels: the exact gate need not decode.
+        # Other encodings of the same pixels fall through to the pixel compare.
+        if (
+            tolerance == 0
+            and max_diff_percent == 0.0
+            and screenshot_path.read_bytes() == golden_path.read_bytes()
+        ):
+            return True, {"similarity": 100.0, "diff_pixels": 0}
         current = read_png(screenshot_path)
         golden = read_png(golden_path)
-        match, similarity, diff_count = compare_images(current, golden, tolerance)
+        match, similarity, diff_count = compare_images(
+            current, golden, tolerance, max_diff_percent
+        )
 
         info = {"similarity": similarity, "diff_pixels": diff_count}
         if verbose and not match:
@@ -1160,7 +2003,7 @@ int main(void) {
         g_iui_port.begin_frame(port);
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
         iui_begin_window(ctx, "main", 10, 10, 380, 280, 0);
-        iui_button(ctx, "Test Button", 0);
+        iui_button(ctx, &(iui_button_options) {.label = "Test Button", .alignment = 0});
         iui_end_window(ctx);
         iui_end_frame(ctx);
         g_iui_port.end_frame(port);
@@ -1189,7 +2032,7 @@ int main(void) {
     tests_total++;
     int fb_w = 0, fb_h = 0;
     iui_headless_get_framebuffer_size(port, &fb_w, &fb_h);
-    const uint32_t *fb = iui_headless_get_framebuffer(port);
+    const void *fb = iui_headless_get_framebuffer(port);
     if (fb && fb_w == 400 && fb_h == 300) {
         printf("PASS: framebuffer_api (%dx%d)\\n", fb_w, fb_h);
         tests_passed++;
@@ -1224,9 +2067,9 @@ int main(void) {
 }
 """
 
-    src = BUILD_DIR / "test_shm_self.c"
+    src = workfile("test_shm_self.c")
     src.write_text(shm_self_test)
-    exe = BUILD_DIR / "test_shm_self"
+    exe = workfile("test_shm_self")
 
     if not LIB_PATH.exists():
         return False, {"error": f"Library not found: {LIB_PATH}"}
@@ -1241,6 +2084,7 @@ int main(void) {
                 str(src),
                 f"-I{PROJECT_ROOT}",
                 f"-I{PROJECT_ROOT}/include",
+                f"-I{LIB_PATH.parent}",  # iui_config.h of the library
                 f"-I{PROJECT_ROOT}/src",
                 *SANITIZER_FLAGS,
                 str(LIB_PATH),
@@ -1291,7 +2135,7 @@ int main(void) {
         return False, {"error": f"Test error: {e}"}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Headless UI test harness")
     parser.add_argument("-t", "--test", help="Run specific test")
     parser.add_argument("-s", "--screenshot", action="store_true", help="Save PNGs")
@@ -1306,21 +2150,83 @@ def main():
         "--lib", help=f"Prebuilt headless libiui.a (default: build {TEST_LIB_TARGET})"
     )
     parser.add_argument(
+        "--sanitize",
+        action="store_true",
+        help="The library is built with AddressSanitizer and UBSan",
+    )
+    parser.add_argument(
         "--golden", action="store_true", help="Generate golden images for visual tests"
     )
     parser.add_argument(
         "--visual", action="store_true", help="Run visual regression tests"
     )
     parser.add_argument(
+        "--exact",
+        action="store_true",
+        help="Visual comparison by exact byte equality (default, canonical gate)",
+    )
+    parser.add_argument(
+        "--tolerant",
+        action="store_true",
+        help="Visual comparison with tolerance, for non-canonical backends "
+        "(hardware acceleration, RGB565 vs converted ARGB8888)",
+    )
+    parser.add_argument(
         "--tolerance",
         type=int,
-        default=2,
-        help="Per-channel tolerance for visual comparison (default: 2)",
+        default=None,
+        help="Tolerant mode: max per-channel difference (default: 2; "
+        f"{RGB565_TOLERANCE} for rgb565)",
+    )
+    parser.add_argument(
+        "--max-diff-percent",
+        type=float,
+        default=None,
+        help="Tolerant mode: max percent of differing pixels (default: 0.1)",
+    )
+    parser.add_argument(
+        "--pixel-format",
+        choices=PIXEL_FORMATS,
+        default=None,
+        help="Framebuffer of the widget tests (default: argb8888; with "
+        "--tolerant, the IUI_PIXEL_FORMAT environment variable if set). "
+        "rgb565 renders into an RGB565 framebuffer, so goldens are compared "
+        "with --tolerant only",
     )
     parser.add_argument(
         "--shm", action="store_true", help="Run shared memory IPC tests"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    given = args.tolerance is not None or args.max_diff_percent is not None
+    if given and not args.tolerant:
+        parser.error("--tolerance and --max-diff-percent require --tolerant")
+    if args.pixel_format is None:
+        # Only the tolerant comparison reads the environment, so exporting it
+        # never breaks the exact gate or golden generation
+        args.pixel_format = (
+            os.environ.get("IUI_PIXEL_FORMAT", "argb8888")
+            if args.tolerant
+            else "argb8888"
+        )
+    if args.pixel_format not in PIXEL_FORMATS:
+        parser.error(f"IUI_PIXEL_FORMAT must be one of {', '.join(PIXEL_FORMATS)}")
+    rgb565 = args.pixel_format == "rgb565"
+    if rgb565 and (args.golden or (args.visual and not args.tolerant)):
+        parser.error(
+            "an rgb565 render differs from the ARGB goldens by design: compare "
+            "it with --visual --tolerant, and make goldens with argb8888"
+        )
+    if args.tolerance is None:
+        args.tolerance = RGB565_TOLERANCE if rgb565 else 2
+    if args.max_diff_percent is None:
+        args.max_diff_percent = 0.1
+    if not 0.0 <= args.max_diff_percent <= 100.0:  # also rejects nan
+        parser.error("--max-diff-percent must be between 0 and 100")
+    if args.tolerance < 0:
+        parser.error("--tolerance must be >= 0")
+    if args.exact and args.tolerant:
+        parser.error("--exact and --tolerant are mutually exclusive")
 
     if args.list:
         print("Unified Tests (render + interaction + validation):")
@@ -1339,9 +2245,13 @@ def main():
         print("Cleaned build directory.")
         return 0
 
-    global MD3_DSL_PATH
+    global MD3_DSL_PATH, PIXEL_FORMAT
+    PIXEL_FORMAT = args.pixel_format
     if args.dsl:
         MD3_DSL_PATH = Path(args.dsl)
+
+    if args.sanitize:
+        SANITIZER_FLAGS[:] = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 
     # Determine library path
     global LIB_PATH
@@ -1384,25 +2294,41 @@ def main():
     if args.golden:
         print("Generating Golden Images")
         print("=" * (WIDTH + 8))
+        failed = []
         for name in TESTS:
             passed, info = run_visual_test(name, generate=True, verbose=args.verbose)
             if passed:
                 print_result(f"Generated {name}.png", True)
             else:
+                failed.append(name)
                 print_result(f"Generate {name}", False, info.get("error"))
         print(f"\nGolden images saved to: {GOLDEN_DIR}")
+        if failed:
+            print(f"{len(failed)} golden image(s) failed: {', '.join(failed)}")
+            return 1
         return 0
 
     # Visual regression tests
     if args.visual:
-        print("Visual Regression Tests")
+        if not list(GOLDEN_DIR.glob("*.png")):
+            print(f"Error: no golden images in {GOLDEN_DIR}")
+            print("Generate them with 'make golden-update' and commit the result.")
+            return 1
+        if args.tolerant:
+            tolerance, max_diff = args.tolerance, args.max_diff_percent
+            mode = f"tolerant: channel <= {tolerance}, pixels <= {max_diff}%"
+        else:
+            tolerance, max_diff = 0, 0.0
+            mode = "exact"
+        print(f"Visual Regression Tests ({mode})")
         print("=" * (WIDTH + 8))
         results = []
         for name in TESTS:
             passed, info = run_visual_test(
                 name,
                 generate=False,
-                tolerance=args.tolerance,
+                tolerance=tolerance,
+                max_diff_percent=max_diff,
                 verbose=args.verbose,
             )
             results.append((name, passed, info))

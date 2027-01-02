@@ -70,6 +70,90 @@
 
 /* MD3 Component Dimensions (dp) */
 
+/* Toolbar - https://m3.material.io/components/toolbars/specs A 64dp bar of 48dp
+ * action containers holding 24dp icons: docked to an edge of the screen, or
+ * floating as a fully round pill.
+ */
+#ifndef IUI_TOOLBAR_HEIGHT
+#define IUI_TOOLBAR_HEIGHT 64.f
+#endif
+#ifndef IUI_TOOLBAR_ICON_SIZE
+#define IUI_TOOLBAR_ICON_SIZE 24.f
+#endif
+#ifndef IUI_TOOLBAR_ICON_CONTAINER_SIZE
+#define IUI_TOOLBAR_ICON_CONTAINER_SIZE 48.f
+#endif
+#ifndef IUI_TOOLBAR_LABEL_ICON_TOP
+#define IUI_TOOLBAR_LABEL_ICON_TOP 4.f /* labeled action: above the icon */
+#endif
+#ifndef IUI_TOOLBAR_PADDING
+#define IUI_TOOLBAR_PADDING 8.f /* before the first and after the last item */
+#endif
+#ifndef IUI_TOOLBAR_DOCKED_PADDING
+#define IUI_TOOLBAR_DOCKED_PADDING 16.f /* docked: before the first action */
+#endif
+#ifndef IUI_TOOLBAR_DOCKED_MAX_GAP
+#define IUI_TOOLBAR_DOCKED_MAX_GAP 32.f /* docked: between two actions */
+#endif
+#ifndef IUI_TOOLBAR_ITEM_GAP
+#define IUI_TOOLBAR_ITEM_GAP 4.f
+#endif
+
+/* Button group and split button -
+ * https://m3.material.io/components/button-groups/specs and
+ * https://m3.material.io/components/split-button/specs Buttons are 40dp tall.
+ * In a connected group the corners between buttons are small (8dp) and the
+ * outer corners full; in a split button the corners between the two buttons are
+ * extra small (4dp).
+ */
+#ifndef IUI_BUTTON_GROUP_HEIGHT
+#define IUI_BUTTON_GROUP_HEIGHT 40.f
+#endif
+#ifndef IUI_BUTTON_GROUP_MAX
+#define IUI_BUTTON_GROUP_MAX 5 /* buttons in one group */
+#endif
+#ifndef IUI_BUTTON_GROUP_ICON_WIDTH
+#define IUI_BUTTON_GROUP_ICON_WIDTH 52.f /* an icon-only button */
+#endif
+#ifndef IUI_BUTTON_GROUP_ICON_SIZE
+#define IUI_BUTTON_GROUP_ICON_SIZE 20.f /* glyph of an icon-only button */
+#endif
+#ifndef IUI_BUTTON_GROUP_PADDING
+#define IUI_BUTTON_GROUP_PADDING 16.f /* each side of a label */
+#endif
+#ifndef IUI_BUTTON_GROUP_GAP
+#define IUI_BUTTON_GROUP_GAP 2.f /* connected: between buttons */
+#endif
+#ifndef IUI_BUTTON_GROUP_STANDARD_GAP
+#define IUI_BUTTON_GROUP_STANDARD_GAP 8.f /* standard: between buttons */
+#endif
+#ifndef IUI_BUTTON_GROUP_INNER_CORNER
+#define IUI_BUTTON_GROUP_INNER_CORNER 8.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_INNER_CORNER
+#define IUI_SPLIT_BUTTON_INNER_CORNER 4.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_TRAILING_WIDTH
+#define IUI_SPLIT_BUTTON_TRAILING_WIDTH 48.f
+#endif
+#ifndef IUI_SPLIT_BUTTON_ICON_SIZE
+#define IUI_SPLIT_BUTTON_ICON_SIZE 22.f
+#endif
+
+/* Loading indicator - https://m3.material.io/components/loading-indicator/specs
+ * A 48dp container holds a 38dp shape that rotates and changes form; the shape
+ * cycle is the time of one form times the number of forms.
+ */
+#ifndef IUI_LOADING_CONTAINER_SIZE
+#define IUI_LOADING_CONTAINER_SIZE 48.f
+#endif
+#ifndef IUI_LOADING_INDICATOR_SIZE
+#define IUI_LOADING_INDICATOR_SIZE 38.f
+#endif
+#ifndef IUI_LOADING_SHAPE_PERIOD
+#define IUI_LOADING_SHAPE_PERIOD 0.65f /* seconds per form */
+#endif
+
 /* Slider - https://m3.material.io/components/sliders/specs */
 #ifndef IUI_SLIDER_TRACK_HEIGHT
 #define IUI_SLIDER_TRACK_HEIGHT 4.f
@@ -85,6 +169,19 @@
 #endif
 #ifndef IUI_SLIDER_VALUE_INDICATOR
 #define IUI_SLIDER_VALUE_INDICATOR 28.f /* minimum width */
+#endif
+
+/* Tick marks: a 4dp dot at each step on the track, left out when they would be
+ * closer than the minimum gap
+ */
+#ifndef IUI_SLIDER_TICK_SIZE
+#define IUI_SLIDER_TICK_SIZE 4.f
+#endif
+#ifndef IUI_SLIDER_TICK_MAX
+#define IUI_SLIDER_TICK_MAX 256 /* steps marked at most */
+#endif
+#ifndef IUI_SLIDER_TICK_MIN_GAP
+#define IUI_SLIDER_TICK_MIN_GAP 8.f
 #endif
 
 /* Segmented Button - https://m3.material.io/components/segmented-buttons/specs
@@ -143,6 +240,26 @@
 #endif
 #ifndef IUI_FAB_EXTENDED_GAP
 #define IUI_FAB_EXTENDED_GAP 8.f
+#endif
+
+/* FAB menu - https://m3.material.io/components/fab-menu/specs An open menu
+ * turns the FAB into a 56dp close button with a stack of 56dp pills above it,
+ * 4dp apart, right aligned with the button.
+ */
+#ifndef IUI_FAB_MENU_MAX
+#define IUI_FAB_MENU_MAX 6 /* items in one menu */
+#endif
+#ifndef IUI_FAB_MENU_ITEM_HEIGHT
+#define IUI_FAB_MENU_ITEM_HEIGHT 56.f
+#endif
+#ifndef IUI_FAB_MENU_ITEM_GAP
+#define IUI_FAB_MENU_ITEM_GAP 4.f
+#endif
+#ifndef IUI_FAB_MENU_BUTTON_GAP
+#define IUI_FAB_MENU_BUTTON_GAP 8.f /* close button to the nearest item */
+#endif
+#ifndef IUI_FAB_MENU_PADDING
+#define IUI_FAB_MENU_PADDING 16.f /* each side of an item's content */
 #endif
 
 /* Icon Button - https://m3.material.io/components/icon-buttons/specs */
@@ -276,6 +393,24 @@
 #define IUI_CHIP_TOUCH_TARGET 48.f
 #endif
 
+/* Checkbox and radio button - https://m3.material.io/components/checkbox/specs
+ */
+#ifndef IUI_CHECKBOX_SIZE
+#define IUI_CHECKBOX_SIZE 18.f
+#endif
+#ifndef IUI_CHECKBOX_CORNER_RADIUS
+#define IUI_CHECKBOX_CORNER_RADIUS 2.f
+#endif
+#ifndef IUI_RADIO_SIZE
+#define IUI_RADIO_SIZE 20.f
+#endif
+#ifndef IUI_SELECTION_TOUCH_TARGET
+#define IUI_SELECTION_TOUCH_TARGET 48.f /* checkbox and radio row height */
+#endif
+#ifndef IUI_SELECTION_OUTLINE_WIDTH
+#define IUI_SELECTION_OUTLINE_WIDTH 2.f /* unchecked box, unchosen circle */
+#endif
+
 /* Switch - https://m3.material.io/components/switch/specs */
 #ifndef IUI_SWITCH_TRACK_WIDTH
 #define IUI_SWITCH_TRACK_WIDTH 52.f
@@ -296,6 +431,12 @@
 /* TextField - https://m3.material.io/components/text-fields/specs */
 #ifndef IUI_TEXTFIELD_HEIGHT
 #define IUI_TEXTFIELD_HEIGHT 56.f
+#endif
+#ifndef IUI_TEXTFIELD_SUPPORTING_PADDING_H
+#define IUI_TEXTFIELD_SUPPORTING_PADDING_H 16.f /* supporting text inset */
+#endif
+#ifndef IUI_TEXTFIELD_SUPPORTING_GAP
+#define IUI_TEXTFIELD_SUPPORTING_GAP 4.f /* field to supporting text */
 #endif
 #ifndef IUI_TEXTFIELD_CORNER_RADIUS
 #define IUI_TEXTFIELD_CORNER_RADIUS 4.f

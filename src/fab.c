@@ -53,8 +53,8 @@ static bool fab_draw(iui_context *ctx,
             content_x += icon_size + IUI_FAB_EXTENDED_GAP;
         }
         iui_internal_draw_text_w(ctx, content_x,
-                                 center_y - ctx->font_height * 0.5f, label,
-                                 label_w, content_color);
+                                 center_y - iui_text_line_height(ctx) * 0.5f,
+                                 label, label_w, content_color);
     } else if (icon) {
         iui_draw_icon(ctx, x + fab_w * 0.5f, center_y, icon_size, icon,
                       content_color);
@@ -73,7 +73,7 @@ static bool fab_draw(iui_context *ctx,
     return state == IUI_STATE_PRESSED;
 }
 
-bool iui_fab(iui_context *ctx,
+bool btn_fab(iui_context *ctx,
              float x,
              float y,
              const char *icon,
@@ -83,7 +83,7 @@ bool iui_fab(iui_context *ctx,
 }
 
 /* Extended FAB with label */
-bool iui_fab_extended(iui_context *ctx,
+bool btn_fab_extended(iui_context *ctx,
                       float x,
                       float y,
                       const char *icon,
@@ -96,10 +96,10 @@ bool iui_fab_extended(iui_context *ctx,
 
 /* Icon buttons */
 
-bool iui_icon_button(iui_context *ctx,
-                     const char *icon,
-                     iui_icon_button_style_t style,
-                     bool *selected)
+bool btn_icon(iui_context *ctx,
+              const char *icon,
+              iui_icon_button_style_t style,
+              bool *selected)
 {
     if (!ctx || !icon)
         return false;

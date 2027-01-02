@@ -17,6 +17,74 @@ void iui_ink_bounds_reset(iui_context *ctx)
     ctx->ink_bounds.valid = false;
 }
 
+/* Report whether any of the box reaches the clip, and grow the bounds. Reset
+ * initializes them to FLT_MAX/-FLT_MAX so the first extend wins all comparisons
+ * without a 'valid' branch (cheaper on Arm Cortex-M).
+ */
+static bool ink_bounds_grow(iui_context *ctx,
+                            float x,
+                            float y,
+                            float w,
+                            float h)
+{
+    float x1 = x + w, y1 = y + h;
+    if (iui_clip_misses(ctx, x, y, x1, y1))
+        return false;
+    if (!ctx->ink_bounds.enabled)
+        return true;
+
+    /* Reject NaN/Inf early: NaN silently fails all comparisons (leaving bounds
+     * untouched) and Inf corrupts the bounding box geometry. isfinite() is C99
+     * <math.h>, typically a compiler builtin on ARM.
+     */
+    if (!isfinite(x) || !isfinite(y) || !isfinite(x1) || !isfinite(y1))
+        return true;
+
+    /* Normalize: handle negative width/height */
+    if (w < 0) {
+        float t = x;
+        x = x1;
+        x1 = t;
+    }
+    if (h < 0) {
+        float t = y;
+        y = y1;
+        y1 = t;
+    }
+
+    /* Only the part inside the active clip reaches the target */
+    const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+    if (x < ink->clip_x0)
+        x = ink->clip_x0;
+    if (y < ink->clip_y0)
+        y = ink->clip_y0;
+    if (x1 > ink->clip_x1)
+        x1 = ink->clip_x1;
+    if (y1 > ink->clip_y1)
+        y1 = ink->clip_y1;
+    if (x >= x1 || y >= y1)
+        return true;
+
+    if (x < ctx->ink_bounds.min_x)
+        ctx->ink_bounds.min_x = x;
+    if (y < ctx->ink_bounds.min_y)
+        ctx->ink_bounds.min_y = y;
+    if (x1 > ctx->ink_bounds.max_x)
+        ctx->ink_bounds.max_x = x1;
+    if (y1 > ctx->ink_bounds.max_y)
+        ctx->ink_bounds.max_y = y1;
+    ctx->ink_bounds.valid = true;
+    return true;
+}
+
+/* Count the primitive and grow the bounds for it */
+bool iui_ink_bounds_extend(iui_context *ctx, float x, float y, float w, float h)
+{
+    /* Every box, line, circle and arc the library draws passes here */
+    ctx->draw_count++;
+    return ink_bounds_grow(ctx, x, y, w, h);
+}
+
 void iui_ink_bounds_enable(iui_context *ctx, bool enable)
 {
     if (!ctx)
@@ -37,21 +105,7 @@ bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out)
     return true;
 }
 
-void iui_text_cache_enable(iui_context *ctx, bool enable)
-{
-    if (!ctx)
-        return;
-    ctx->text_cache.enabled = enable;
-}
-
-void iui_text_cache_clear(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    bool enabled = ctx->text_cache.enabled;
-    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
-    ctx->text_cache.enabled = enabled;
-}
+#if IUI_TEXT_CACHE_SIZE > 0
 
 /* Hash @text and measure its length in one pass.
  *
@@ -158,23 +212,7 @@ static int text_cache_victim(iui_text_cache_state *cache)
     return -1;
 }
 
-void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
-{
-    if (!ctx)
-        return;
-    if (hits)
-        *hits = ctx->text_cache.hits;
-    if (misses)
-        *misses = ctx->text_cache.misses;
-}
-
-void iui_text_cache_frame_end(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    ctx->text_cache.frame++;
-    ctx->text_cache.full = false;
-}
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Text Width and Drawing */
 float iui_get_text_width(iui_context *ctx, const char *text)
@@ -182,9 +220,14 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     if (!ctx || !text)
         return 0.f;
 
+#if IUI_TEXT_CACHE_SIZE == 0
+    return iui_text_is_raster(ctx)
+               ? ctx->renderer.text_width(text, ctx->renderer.user)
+               : iui_text_width_vec(text, ctx->font_height);
+#else
     iui_text_cache_state *cache = &ctx->text_cache;
     /* A renderer measures without a size, so its widths match at any height */
-    float key_height = ctx->renderer.text_width ? 0.f : ctx->font_height;
+    float key_height = iui_text_is_raster(ctx) ? 0.f : ctx->font_height;
     uint32_t hash = 0;
     size_t len = 0;
     unsigned slot = 0;
@@ -203,7 +246,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
         }
     }
 
-    float width = ctx->renderer.text_width
+    float width = iui_text_is_raster(ctx)
                       ? ctx->renderer.text_width(text, ctx->renderer.user)
                       : iui_text_width_vec(text, ctx->font_height);
     if (cache->enabled && cache->misses < INT_MAX)
@@ -214,6 +257,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     int e;
     if (cache->count < IUI_TEXT_CACHE_SIZE) {
         e = cache->count++;
+        iui_mark(&ctx->marks.text_cache_entries, cache->count);
     } else {
         /* Keep the texts this frame uses rather than cycling through them */
         e = text_cache_victim(cache);
@@ -232,6 +276,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     entry->frame = cache->frame;
     memcpy(entry->text, text, len + 1);
     return width;
+#endif /* IUI_TEXT_CACHE_SIZE == 0 */
 }
 
 /* Get width of a Unicode codepoint. Uses renderer callback if available,
@@ -243,12 +288,18 @@ float iui_get_text_width(iui_context *ctx, const char *text)
  */
 float iui_get_codepoint_width(iui_context *ctx, uint32_t cp)
 {
-    if (ctx->renderer.text_width) {
+    if (iui_text_is_raster(ctx)) {
         char text[5];
         text[iui_utf8_encode(cp, text)] = '\0';
         return ctx->renderer.text_width(text, ctx->renderer.user);
     }
     return iui_codepoint_width_vec(cp, ctx->font_height);
+}
+
+float iui_text_line_height(const iui_context *ctx)
+{
+    return iui_text_is_raster(ctx) ? ctx->font_height
+                                   : iui_text_height_vec(ctx->font_height);
 }
 
 void iui_internal_draw_text_w(iui_context *ctx,
@@ -260,36 +311,48 @@ void iui_internal_draw_text_w(iui_context *ctx,
 {
     if (!text)
         return;
-    ctx->draw_count++; /* see iui_ink_bounds_extend() */
+    ctx->draw_count++; /* once per text, whatever the bounds do */
 
-    /* Track the text box (x, y) to (x + width, y + font height). Vector font
+    /* The text box is (x, y) to (x + width, y + font height) for raster text,
+     * and as tall as the glyphs (iui_text_height_vec()) for vector text, whose
      * strokes reach past it by half the pen width, plus up to a pixel where the
      * baseline and the glyph points snap to whole pixels.
      */
-    if (ctx->ink_bounds.enabled && *text) {
-        float pad = ctx->renderer.draw_text
-                        ? 0.f
-                        : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
-        float top = y - pad, bottom = y + ctx->font_height + pad;
-        if (width < 0.f) {
-            /* Text runs right from x and is clipped at the clip's right edge.
-             * When the box from (x, y) to that edge is already inside the
-             * bounds, the width cannot grow them, so skip measuring it.
-             */
-            const iui_ink_bounds_t *ink = &ctx->ink_bounds;
-            float x0 = fmaxf(x - pad, ink->clip_x0);
-            float y0 = fmaxf(top, ink->clip_y0);
-            float y1 = fminf(bottom, ink->clip_y1);
-            if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
-                  ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
-                width = iui_get_text_width(ctx, text);
+    if (*text) {
+        float pad = 0.f, rows = ctx->font_height;
+        if (!iui_text_is_raster(ctx)) {
+            pad = iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
+            rows = iui_text_height_vec(ctx->font_height);
         }
-        if (width >= 0.f)
-            iui_ink_bounds_extend(ctx, x - pad, top, width + 2.f * pad,
-                                  bottom - top);
+        float top = y - pad, bottom = y + rows + pad;
+
+        /* Text runs right from x when the width is not known, so only its left
+         * edge counts then
+         */
+        if (iui_clip_misses(ctx, x - pad, top,
+                            width >= 0.f ? x + width + pad : INFINITY, bottom))
+            return;
+        if (ctx->ink_bounds.enabled) {
+            if (width < 0.f) {
+                /* Text is clipped at the clip's right edge. When the box from
+                 * (x, y) to that edge is already inside the bounds, the width
+                 * cannot grow them, so skip measuring it.
+                 */
+                const iui_ink_bounds_t *ink = &ctx->ink_bounds;
+                float x0 = fmaxf(x - pad, ink->clip_x0);
+                float y0 = fmaxf(top, ink->clip_y0);
+                float y1 = fminf(bottom, ink->clip_y1);
+                if (!(ink->valid && x0 >= ink->min_x && y0 >= ink->min_y &&
+                      ink->clip_x1 <= ink->max_x && y1 <= ink->max_y))
+                    width = iui_get_text_width(ctx, text);
+            }
+            if (width >= 0.f)
+                ink_bounds_grow(ctx, x - pad, top, width + 2.f * pad,
+                                bottom - top);
+        }
     }
 
-    if (ctx->renderer.draw_text)
+    if (iui_text_is_raster(ctx))
         ctx->renderer.draw_text(x, y, text, color, ctx->renderer.user);
     else
         iui_draw_text_vec(ctx, x, y, text, color);
@@ -321,7 +384,18 @@ static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
 {
     if (!strchr(fmt, '%'))
         return fmt;
-    vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+#ifdef CONFIG_FEATURE_PRINTF
+    int written =
+        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (written < 0)
+        ctx->string_buffer[0] = '\0';
+    if (written >= IUI_STRING_BUFFER_SIZE)
+#else
+    size_t written =
+        iui_vformat(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (written >= IUI_STRING_BUFFER_SIZE)
+#endif
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
     return ctx->string_buffer;
 }
 
@@ -387,8 +461,8 @@ void iui_text_styled(iui_context *ctx,
     float original_height = ctx->font_height;
     ctx->font_height = size;
     draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
+    ctx->layout.y += iui_text_line_height(ctx) * 1.2f;
     ctx->font_height = original_height;
-    ctx->layout.y += size * 1.2f;
 #else
     /* Without the type scale every style is body text, like iui_text() */
     draw_align_text(ctx, &ctx->layout, text, ctx->colors.on_surface, alignment);
@@ -454,10 +528,16 @@ void iui_draw_round_outline(iui_context *ctx,
     if (ctx->renderer.draw_arc) {
         /* Straight edges between the corners, then one arc per corner. The ink
          * bounds grow by the stroke width so the corner pixels the arcs stroke
-         * outside @rect are covered.
+         * outside @rect are covered, and by the arcs of a corner larger than
+         * half of a side, which reach past the opposite edge. A shape wholly
+         * outside the clip draws none of its parts.
          */
-        iui_ink_bounds_extend(ctx, rect.x - width, rect.y - width,
-                              rect.width + 2 * width, rect.height + 2 * width);
+        float padx = width + fmaxf(0.f, 2 * corner - rect.width);
+        float pady = width + fmaxf(0.f, 2 * corner - rect.height);
+        if (!iui_ink_bounds_extend(ctx, rect.x - padx, rect.y - pady,
+                                   rect.width + 2 * padx,
+                                   rect.height + 2 * pady))
+            return;
         float x0 = rect.x, y0 = rect.y;
         float x1 = rect.x + rect.width, y1 = rect.y + rect.height;
         float inner_w = rect.width - 2 * corner;
@@ -492,6 +572,37 @@ void iui_draw_round_outline(iui_context *ctx,
     }
 }
 
+/* Boxes standing in for an absent vector primitive: n + 1 squares along a line
+ * or an arc, each as wide as the stroke or as long as the step between two of
+ * them, so the run has no gaps. Capped so that a big shape stays cheap, at the
+ * price of bigger squares; the squares overlap, so a translucent color shows
+ * darker joins.
+ *
+ * Returns -1 for a length that is not sane.
+ */
+#define IUI_FALLBACK_STEPS 48
+
+static int run_steps(float length, float width, float *side)
+{
+    if (!(length <= 65536.f))
+        return -1;
+    float w = fmaxf(width, 1.f), steps = length / w;
+    int n = steps < IUI_FALLBACK_STEPS ? (int) steps + 1 : IUI_FALLBACK_STEPS;
+    *side = fmaxf(w, length / (float) n);
+    return n;
+}
+
+static void emit_square(iui_context *ctx,
+                        float x,
+                        float y,
+                        float side,
+                        uint32_t color)
+{
+    iui_emit_box(ctx,
+                 (iui_rect_t) {x - side * 0.5f, y - side * 0.5f, side, side},
+                 0.f, color);
+}
+
 /* Internal: Draw line with fallback to box */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -501,49 +612,29 @@ void iui_draw_line_soft(iui_context *ctx,
                         float width,
                         uint32_t color)
 {
-    if (!iui_draw_line(ctx, x0, y0, x1, y1, width, color)) {
-        /* Fallback: draw line as rotated-ish box (axis aligned approx) */
-        float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
-        if (len < 0.1f)
-            return;
+    if (iui_draw_line(ctx, x0, y0, x1, y1, width, color))
+        return;
+    float dx = x1 - x0, dy = y1 - y0;
+    if (dx * dx + dy * dy < 0.01f)
+        return;
 
-        /* For simple horizontal/vertical lines, draw_box is perfect */
-        if (fabsf(dy) < 0.1f) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {fminf(x0, x1), y0 - width * 0.5f,
-                                       fabsf(dx), width},
-                         0.f, color);
-        } else if (fabsf(dx) < 0.1f) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {x0 - width * 0.5f, fminf(y0, y1), width,
-                                       fabsf(dy)},
-                         0.f, color);
-        } else {
-            /* For diagonal lines without rotation support, approximate with
-             * bounding box or thin rects. Since rotation is not available in
-             * draw_box, best effort with either horizontal or vertical
-             * approximation or just skipping if strictly diagonal is required
-             * but unsupported. However, for icons like 'X' or checkmark,
-             * axis-aligned boxes are poor approximations. A better fallback for
-             * diagonals in immediate mode without rotation is often just a box
-             * that covers the extent, or multiple small boxes (Bresenham style)
-             * which is too expensive here. Let's stick to the behavior used in
-             * icons.c previously: use a box that approximates the major axis.
-             */
-            if (fabsf(dx) > fabsf(dy)) {
-                float my = (y0 + y1) * 0.5f;
-                iui_emit_box(ctx,
-                             (iui_rect_t) {fminf(x0, x1), my - width * 0.5f,
-                                           fabsf(dx), width},
-                             0.f, color);
-            } else {
-                float mx = (x0 + x1) * 0.5f;
-                iui_emit_box(ctx,
-                             (iui_rect_t) {mx - width * 0.5f, fminf(y0, y1),
-                                           width, fabsf(dy)},
-                             0.f, color);
-            }
-        }
+    /* Horizontal and vertical lines are one box */
+    if (fabsf(dy) < 0.1f) {
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {fminf(x0, x1), y0 - width * 0.5f, fabsf(dx), width},
+            0.f, color);
+    } else if (fabsf(dx) < 0.1f) {
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {x0 - width * 0.5f, fminf(y0, y1), width, fabsf(dy)},
+            0.f, color);
+    } else {
+        /* A diagonal is a run of squares: the box has no rotation */
+        float side;
+        int n = run_steps(fmaxf(fabsf(dx), fabsf(dy)), width, &side);
+        for (int i = 0; i <= n; i++)
+            emit_square(ctx, x0 + dx * i / n, y0 + dy * i / n, side, color);
     }
 }
 
@@ -556,31 +647,19 @@ void iui_draw_circle_soft(iui_context *ctx,
                           uint32_t stroke_color,
                           float stroke_width)
 {
-    if (!iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
-                         stroke_width)) {
-        /* Fallback: draw box (square) approximating circle */
-        if (fill_color) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {cx - radius, cy - radius, radius * 2.f,
-                                       radius * 2.f},
-                         radius, fill_color);
-        }
-
-        /* If stroked (border), simulate with two boxes or just one filled box
-         * with stroke color if no fill. 'draw_box' does not support borders
-         * natively. Assuming 'draw_box' is filled. To fake a stroke with
-         * 'draw_box', a larger box would need to be drawn behind a smaller box,
-         * but the background color cannot be guaranteed. So, just draw the
-         * filled shape for stroke color if fill is empty.
-         */
-        if (stroke_color && !fill_color) {
-            /* Crude approximation: just draw a filled square for the outline */
-            iui_emit_box(ctx,
-                         (iui_rect_t) {cx - radius, cy - radius, radius * 2.f,
-                                       radius * 2.f},
-                         radius, stroke_color);
-        }
-    }
+    if (iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
+                        stroke_width))
+        return;
+    /* A filled and stroked circle is the disc with the ring drawn over it */
+    if (fill_color)
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {cx - radius, cy - radius, radius * 2.f, radius * 2.f},
+            radius, fill_color);
+    if (stroke_color && (!fill_color || stroke_width > 0.f))
+        iui_draw_arc_soft(ctx, cx, cy,
+                          fmaxf(radius - stroke_width * 0.5f, 0.5f), 0.f,
+                          2.f * IUI_PI, stroke_width, stroke_color);
 }
 
 /* Internal: Draw arc with fallback to box */
@@ -593,19 +672,18 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color)
 {
-    if (!iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width,
-                      color)) {
-        /* Fallback: very rough approximation using a box. Since arcs are often
-         * used for parts of circles (like eyes), a box might be ugly but
-         * functional. Try to bound the arc.
-         *
-         * Simplified: just draw a small box at the center to indicate something
-         * is there
-         */
-        iui_emit_box(
-            ctx,
-            (iui_rect_t) {cx - radius, cy - radius, radius * 2.f, radius * 2.f},
-            radius, color);
+    if (iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width, color))
+        return;
+    if (!(radius > 0.f) || !(end_angle > start_angle))
+        return;
+
+    /* A run of squares along the arc */
+    float span = end_angle - start_angle, side;
+    int n = run_steps(span * radius, width, &side);
+    for (int i = 0; i <= n; i++) {
+        float a = start_angle + span * i / n;
+        emit_square(ctx, cx + cosf(a) * radius, cy + sinf(a) * radius, side,
+                    color);
     }
 }
 
@@ -630,9 +708,10 @@ bool iui_draw_line(iui_context *ctx,
     if (!ctx || !ctx->renderer.draw_line)
         return false;
     float hw = width * 0.5f;
-    iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
-                          fabsf(x1 - x0) + width, fabsf(y1 - y0) + width);
-    ctx->renderer.draw_line(x0, y0, x1, y1, width, color, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, fminf(x0, x1) - hw, fminf(y0, y1) - hw,
+                              fabsf(x1 - x0) + width, fabsf(y1 - y0) + width))
+        ctx->renderer.draw_line(x0, y0, x1, y1, width, color,
+                                ctx->renderer.user);
     return true;
 }
 
@@ -647,10 +726,10 @@ bool iui_draw_circle(iui_context *ctx,
     if (!ctx || !ctx->renderer.draw_circle)
         return false;
     float outer = radius + stroke_width;
-    iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                          outer * 2.f);
-    ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
-                              stroke_width, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
+                              outer * 2.f))
+        ctx->renderer.draw_circle(cx, cy, radius, fill_color, stroke_color,
+                                  stroke_width, ctx->renderer.user);
     return true;
 }
 
@@ -663,13 +742,21 @@ bool iui_draw_arc(iui_context *ctx,
                   float width,
                   uint32_t color)
 {
-    if (!ctx || !ctx->renderer.draw_arc)
+    if (!ctx)
+        return false;
+
+    /* An angle with no direction draws nothing, whatever the renderer does. The
+     * primitive counts as handled, so callers do not fall back to a box.
+     */
+    if (!isfinite(start_angle) || !isfinite(end_angle))
+        return true;
+    if (!ctx->renderer.draw_arc)
         return false;
     float outer = radius + width * 0.5f;
-    iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
-                          outer * 2.f);
-    ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width, color,
-                           ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,
+                              outer * 2.f))
+        ctx->renderer.draw_arc(cx, cy, radius, start_angle, end_angle, width,
+                               color, ctx->renderer.user);
     return true;
 }
 
@@ -693,6 +780,8 @@ iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
                                     bool disabled)
 {
+    if (!ctx)
+        return IUI_STATE_DEFAULT;
     if (disabled)
         return IUI_STATE_DISABLED;
 
@@ -774,6 +863,14 @@ static const float iui_shadow_params[][3] = {
 static const float iui_shadow_key_weights[] = {0.45f, 0.35f, 0.20f};
 static const float iui_shadow_ambient_weights[] = {0.6f, 0.4f};
 
+/* The layer loops read one weight per layer */
+IUI_CAPACITY_CHECK_(shadow_key_layers,
+                    (IUI_SHADOW_KEY_LAYERS) >= 0 &&
+                        (IUI_SHADOW_KEY_LAYERS) <= 3);
+IUI_CAPACITY_CHECK_(shadow_ambient_layers,
+                    (IUI_SHADOW_AMBIENT_LAYERS) >= 0 &&
+                        (IUI_SHADOW_AMBIENT_LAYERS) <= 2);
+
 void iui_draw_shadow(iui_context *ctx,
                      iui_rect_t bounds,
                      float corner_radius,
@@ -783,7 +880,8 @@ void iui_draw_shadow(iui_context *ctx,
         return;
 
     /* Clamp level to valid range */
-    if (level < IUI_ELEVATION_0)
+    int lv = (int) level; /* the enum may be unsigned: compare as int */
+    if (lv < (int) IUI_ELEVATION_0)
         level = IUI_ELEVATION_0;
     if (level > IUI_ELEVATION_5)
         level = IUI_ELEVATION_5;
@@ -908,9 +1006,14 @@ void iui_apply_clip(iui_context *ctx)
 
 bool iui_push_clip_unbounded(iui_context *ctx, iui_rect_t rect)
 {
-    if (!ctx || ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+    if (!ctx)
         return false;
+    if (ctx->clip.depth >= IUI_CLIP_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_CLIP_STACK);
+        return false;
+    }
 
+    iui_mark(&ctx->marks.clip_depth, ctx->clip.depth + 1);
     ctx->clip.stack[ctx->clip.depth++] = rect;
     iui_apply_clip(ctx);
     return true;

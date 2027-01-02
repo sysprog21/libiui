@@ -18,10 +18,12 @@ static void test_chip_assist_basic(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    bool clicked = iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked =
+        iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
-    clicked = iui_chip(ctx, "Settings", IUI_CHIP_ASSIST, "settings", NULL);
+    clicked =
+        iui_chip(ctx, "Settings", IUI_CHIP_ASSIST, "settings", NULL).activated;
     ASSERT_FALSE(clicked);
 
     iui_end_window(ctx);
@@ -50,7 +52,8 @@ static void test_chip_filter_states(void)
     iui_chip(ctx, "Selected", IUI_CHIP_FILTER, NULL, &selected_true);
     ASSERT_TRUE(selected_true);
 
-    bool clicked = iui_chip(ctx, "NoPtr", IUI_CHIP_FILTER, NULL, NULL);
+    bool clicked =
+        iui_chip(ctx, "NoPtr", IUI_CHIP_FILTER, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
     iui_end_window(ctx);
@@ -98,13 +101,13 @@ static void test_chip_input_without_flag(void)
             iui_begin_frame(ctx, 1.0f / 60.0f);
             iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
             iui_rect_t row = iui_get_layout_rect(ctx);
-            iui_update_mouse_pos(ctx, x, row.y + row.height * 0.5f);
-            iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+            test_mouse_pos(ctx, x, row.y + row.height * 0.5f);
+            test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
             iui_chip(ctx, "Input", IUI_CHIP_INPUT, NULL,
                      pass ? &removed : NULL);
             iui_end_window(ctx);
             iui_end_frame(ctx);
-            iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+            test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
             hit |= removed;
         }
     }
@@ -123,7 +126,8 @@ static void test_chip_suggestion_basic(void)
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    bool clicked = iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
+    bool clicked =
+        iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -171,17 +175,18 @@ static void test_chip_null_context(void)
 {
     TEST(chip_null_context);
 
-    bool clicked = iui_chip(NULL, "Test", IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked =
+        iui_chip(NULL, "Test", IUI_CHIP_ASSIST, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
-    clicked = iui_chip(NULL, "Test", IUI_CHIP_FILTER, NULL, NULL);
+    clicked = iui_chip(NULL, "Test", IUI_CHIP_FILTER, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
     bool removed = false;
-    clicked = iui_chip(NULL, "Test", IUI_CHIP_INPUT, NULL, &removed);
+    clicked = iui_chip(NULL, "Test", IUI_CHIP_INPUT, NULL, &removed).activated;
     ASSERT_FALSE(clicked);
 
-    clicked = iui_chip(NULL, "Test", IUI_CHIP_SUGGESTION, NULL, NULL);
+    clicked = iui_chip(NULL, "Test", IUI_CHIP_SUGGESTION, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
     PASS();
@@ -197,10 +202,10 @@ static void test_chip_null_label(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    bool clicked = iui_chip(ctx, NULL, IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked = iui_chip(ctx, NULL, IUI_CHIP_ASSIST, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
-    clicked = iui_chip(ctx, NULL, IUI_CHIP_SUGGESTION, NULL, NULL);
+    clicked = iui_chip(ctx, NULL, IUI_CHIP_SUGGESTION, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
 
     iui_end_window(ctx);
@@ -218,7 +223,7 @@ static void test_chip_outside_window(void)
     ASSERT_NOT_NULL(ctx);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
-    bool clicked = iui_chip(ctx, "Test", IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked = iui_chip(ctx, "Test", IUI_CHIP_ASSIST, NULL, NULL).activated;
     ASSERT_FALSE(clicked);
     iui_end_frame(ctx);
 
@@ -236,15 +241,15 @@ static void test_chip_in_box_layout(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_box_begin(
-        ctx, &(iui_box_config_t) {.child_count = 3, .cross = 40, .gap = 8});
-    iui_box_next(ctx);
+    iui_layout_begin(
+        ctx, &(iui_layout_opts_t) {.child_count = 3, .cross = 40, .gap = 8});
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "One", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "Two", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_next(ctx);
+    iui_layout_next(ctx, NULL);
     iui_chip(ctx, "Three", IUI_CHIP_ASSIST, NULL, NULL);
-    iui_box_end(ctx);
+    iui_layout_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -319,19 +324,20 @@ static void test_chip_assist_click(void)
     /* Frame 2: Click on the chip */
     float click_x = chip_bounds.x + chip_bounds.width / 2;
     float click_y = chip_bounds.y + chip_bounds.height / 2;
-    iui_update_mouse_pos(ctx, click_x, click_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, click_x, click_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    bool clicked = iui_chip(ctx, "Click me", IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked =
+        iui_chip(ctx, "Click me", IUI_CHIP_ASSIST, NULL, NULL).activated;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     /* Chip should report click */
     ASSERT_TRUE(clicked);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     free(buffer);
     PASS();
@@ -360,8 +366,8 @@ static void test_chip_filter_toggle(void)
     /* Frame 2: Click to toggle on */
     float click_x = chip_bounds.x + chip_bounds.width / 2;
     float click_y = chip_bounds.y + chip_bounds.height / 3;
-    iui_update_mouse_pos(ctx, click_x, click_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, click_x, click_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
@@ -372,7 +378,115 @@ static void test_chip_filter_toggle(void)
     /* Should now be selected */
     ASSERT_TRUE(selected);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of a chip of @type in a 400px window with the pointer at (@x, @y)
+ * and the left button held when @down
+ */
+static iui_value_result chip_result_frame(iui_context *ctx,
+                                          iui_chip_type_t type,
+                                          bool *value,
+                                          bool down,
+                                          float x,
+                                          float y,
+                                          iui_rect_t *bounds)
+{
+    test_mouse_pos(ctx, x, y);
+    test_mouse_buttons(ctx, down ? IUI_MOUSE_LEFT : 0,
+                       down ? 0 : IUI_MOUSE_LEFT);
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    reset_counters();
+    iui_value_result r = iui_chip(ctx, "Chip", type, NULL, value);
+    if (bounds)
+        *bounds = test_get_last_widget_bounds();
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* A click on a chip body activates every chip type; only a click that changes a
+ * value also changes and commits: a filter chip toggling. An assist chip and a
+ * filter chip without a flag have no value to change.
+ */
+static void test_chip_value_result(void)
+{
+    TEST(chip_value_result);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t b;
+    bool flag = false;
+    iui_value_result r =
+        chip_result_frame(ctx, IUI_CHIP_FILTER, &flag, false, 790.f, 590.f, &b);
+    ASSERT_FALSE(r.activated || r.changed || r.committed);
+
+    float cx = b.x + b.width * 0.5f, cy = b.y + b.height * 0.5f;
+    r = chip_result_frame(ctx, IUI_CHIP_FILTER, &flag, true, cx, cy, NULL);
+    ASSERT_TRUE(flag && r.activated && r.changed && r.committed);
+    chip_result_frame(ctx, IUI_CHIP_FILTER, &flag, false, 790.f, 590.f, NULL);
+
+    r = chip_result_frame(ctx, IUI_CHIP_FILTER, NULL, true, cx, cy, NULL);
+    ASSERT_TRUE(r.activated);
+    ASSERT_FALSE(r.changed || r.committed);
+    chip_result_frame(ctx, IUI_CHIP_FILTER, NULL, false, 790.f, 590.f, NULL);
+
+    chip_result_frame(ctx, IUI_CHIP_ASSIST, NULL, false, 790.f, 590.f, &b);
+    r = chip_result_frame(ctx, IUI_CHIP_ASSIST, NULL, true,
+                          b.x + b.width * 0.5f, b.y + b.height * 0.5f, NULL);
+    ASSERT_TRUE(r.activated);
+    ASSERT_FALSE(r.changed || r.committed);
+    chip_result_frame(ctx, IUI_CHIP_ASSIST, NULL, false, 790.f, 590.f, NULL);
+
+    free(buffer);
+    PASS();
+}
+
+/* A click on the body of an input chip activates it and removes nothing */
+static void test_chip_input_body_click(void)
+{
+    TEST(chip_input_body_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t b;
+    bool removed = true;
+    chip_result_frame(ctx, IUI_CHIP_INPUT, &removed, false, 790.f, 590.f, &b);
+    ASSERT_FALSE(removed);
+    iui_value_result r =
+        chip_result_frame(ctx, IUI_CHIP_INPUT, &removed, true, b.x + 8.f,
+                          b.y + b.height * 0.5f, NULL);
+    ASSERT_TRUE(r.activated);
+    ASSERT_FALSE(removed || r.changed || r.committed);
+
+    free(buffer);
+    PASS();
+}
+
+/* A click on the remove icon of an input chip removes it without activating the
+ * body
+ */
+static void test_chip_input_remove_click(void)
+{
+    TEST(chip_input_remove_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_rect_t b;
+    bool removed = false;
+    chip_result_frame(ctx, IUI_CHIP_INPUT, &removed, false, 790.f, 590.f, &b);
+    iui_value_result r =
+        chip_result_frame(ctx, IUI_CHIP_INPUT, &removed, true,
+                          b.x + b.width - 14.f, b.y + b.height * 0.5f, NULL);
+    ASSERT_TRUE(removed && r.changed && r.committed);
+    ASSERT_FALSE(r.activated);
 
     free(buffer);
     PASS();
@@ -397,19 +511,19 @@ static void test_chip_click_outside(void)
     /* Frame 2: Click outside the chip */
     float click_x = chip_bounds.x + chip_bounds.width + 100;
     float click_y = chip_bounds.y + chip_bounds.height + 100;
-    iui_update_mouse_pos(ctx, click_x, click_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, click_x, click_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
 
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
-    bool clicked = iui_chip(ctx, "Test", IUI_CHIP_ASSIST, NULL, NULL);
+    bool clicked = iui_chip(ctx, "Test", IUI_CHIP_ASSIST, NULL, NULL).activated;
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
     /* Should not be clicked */
     ASSERT_FALSE(clicked);
 
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
 
     free(buffer);
     PASS();
@@ -434,6 +548,9 @@ void run_chip_tests(void)
     /* Interaction tests */
     test_chip_assist_click();
     test_chip_filter_toggle();
+    test_chip_value_result();
+    test_chip_input_body_click();
+    test_chip_input_remove_click();
     test_chip_click_outside();
     SECTION_END();
 }

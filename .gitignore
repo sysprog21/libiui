@@ -60,12 +60,10 @@ libiui.a
 libiui_test
 libiui_example
 src/iui_config.h
-tests/nyancat-data.h
+examples/nyancat-data.h
 tools/kconfig
-
-# Generated MD3 validation files
-*-gen.inc
 
 # WebAssembly build artifacts
 assets/web/libiui_example.js
 assets/web/libiui_example.wasm
+__pycache__/

@@ -6,14 +6,15 @@ ret=0
 show=0
 
 # Check all tracked text files for trailing newlines. Excludes: externals/
-# (third-party code with own style), binary files.
+# (third-party code with own style), the fuzz corpus (inputs are byte-exact, an
+# added newline changes what the harness reads), binary files.
 #
 # Reference:
 # https://medium.com/@alexey.inkin/how-to-force-newline-at-end-of-files-and-why-you-should-do-it-fdf76d1d090e
 while IFS= read -rd '' f; do
 	# Skip externals directory (third-party code)
 	case "$f" in
-	externals/*) continue ;;
+	externals/* | tests/fuzz/corpus/*) continue ;;
 	esac
 
 	# Skip empty files (e.g., __init__.py markers)

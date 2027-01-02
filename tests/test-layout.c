@@ -9,6 +9,7 @@
 
 /* Grid Layout Tests */
 
+#if defined(CONFIG_MODULE_BASIC)
 static void test_grid_basic(void)
 {
     TEST(grid_basic);
@@ -20,20 +21,26 @@ static void test_grid_basic(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    iui_rect_t r = iui_grid_begin(ctx, 3, 50.0f, 30.0f, 5.0f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 50.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_rect_t r = iui_get_layout_rect(ctx);
     /* First cell should have positive dimensions matching cell size */
     ASSERT_NEAR(r.width, 50.0f, 0.001f);
     ASSERT_NEAR(r.height, 30.0f, 0.001f);
 
     for (int i = 0; i < 9; i++) {
-        iui_button(ctx, "X", IUI_ALIGN_CENTER);
-        r = iui_grid_next(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "X",
+                                               .alignment = IUI_ALIGN_CENTER});
+        r = iui_layout_next(ctx, NULL);
         /* Each advanced cell should also have cell dimensions */
         ASSERT_NEAR(r.width, 50.0f, 0.001f);
         ASSERT_NEAR(r.height, 30.0f, 0.001f);
     }
 
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
 
@@ -42,6 +49,7 @@ static void test_grid_basic(void)
     free(buffer);
     PASS();
 }
+#endif
 
 static void test_grid_zero_cols(void)
 {
@@ -53,12 +61,17 @@ static void test_grid_zero_cols(void)
     iui_begin_frame(ctx, 1.0f / 60.0f);
     iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
 
-    /* Zero cols: should return empty rect */
-    iui_rect_t r = iui_grid_begin(ctx, 0, 50.0f, 30.0f, 5.0f);
+    /* Zero cols: nothing opens, so there is nothing to end */
+    ASSERT_FALSE(
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                    .cols = 0,
+                                                    .cell_w = 50.0f,
+                                                    .cell_h = 30.0f,
+                                                    .pad = 5.0f}));
+    ASSERT_FALSE(ctx->in_grid);
+    iui_rect_t r = iui_layout_next(ctx, NULL);
     ASSERT_NEAR(r.width, 0.0f, 0.001f);
     ASSERT_NEAR(r.height, 0.0f, 0.001f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -184,8 +197,12 @@ static void test_grid_reports_width_requirement(void)
     iui_begin_window(ctx, "Grid", 0, 0, 200, 200, IUI_WINDOW_AUTO_SIZE);
 
     /* 4 cols x 60px + 3 gaps x 5px = 255px required */
-    iui_grid_begin(ctx, 4, 60.0f, 30.0f, 5.0f);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 4,
+                                                .cell_w = 60.0f,
+                                                .cell_h = 30.0f,
+                                                .pad = 5.0f});
+    iui_layout_end(ctx);
 
     /* Check that content width was reported */
     float expected = 4.0f * 60.0f + 3.0f * 5.0f; /* 255 */
@@ -240,9 +257,13 @@ static void test_grid_restores_layout(void)
     ASSERT_TRUE(row_h_before > 0);
 
     /* Grid with different cell dimensions should NOT clobber parent state */
-    iui_grid_begin(ctx, 2, 80.0f, 40.0f, 4.0f);
-    iui_grid_next(ctx);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 80.0f,
+                                                .cell_h = 40.0f,
+                                                .pad = 4.0f});
+    iui_layout_next(ctx, NULL);
+    iui_layout_end(ctx);
 
     /* After grid: x and width should be restored, y should advance past grid */
     iui_rect_t after = iui_get_layout_rect(ctx);
@@ -262,6 +283,7 @@ static void test_grid_restores_layout(void)
 
 /* Remaining Height Tests */
 
+#if defined(CONFIG_MODULE_CONTAINER)
 /* iui_get_remaining_height() measures from the layout cursor to the bottom of
  * the window's content clip (window bottom minus one padding), shrinks as rows
  * are added, ignores a nested scroll region's clip, and is 0 past the bottom or
@@ -290,7 +312,7 @@ static void test_remaining_height(void)
 
     /* A 40px scroll viewport does not limit it */
     iui_scroll_state scroll = {0};
-    iui_scroll_begin(ctx, &scroll, 100.f, 40.f);
+    iui_scroll_begin(ctx, &scroll, 100.f, 40.f, NULL);
     ASSERT_NEAR(iui_get_remaining_height(ctx), bottom - next.y, 0.001f);
     ASSERT_TRUE(iui_get_remaining_height(ctx) > 40.f);
     iui_scroll_end(ctx, &scroll);
@@ -307,6 +329,7 @@ static void test_remaining_height(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runner Draw windows A at (0, 0) and B at (300, 0) and return the
  * position of B, and of A in @a.
@@ -338,19 +361,19 @@ static void test_release_keeps_new_window_drag(void)
     float title_y = ctx->padding + ctx->row_height * 0.5f;
 
     /* Drag A by 20 */
-    iui_update_mouse_pos(ctx, 100.f, title_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, title_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     two_windows_frame(ctx, &a);
-    iui_update_mouse_pos(ctx, 120.f, title_y);
+    test_mouse_pos(ctx, 120.f, title_y);
     two_windows_frame(ctx, &a);
     float a_moved = a.x;
 
     /* Release A and press on B's title in one frame */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 400.f, title_y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 400.f, title_y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     two_windows_frame(ctx, &a);
-    iui_update_mouse_pos(ctx, 430.f, title_y + 10.f);
+    test_mouse_pos(ctx, 430.f, title_y + 10.f);
     b = two_windows_frame(ctx, &a);
     free(buffer);
 
@@ -364,7 +387,9 @@ static void test_release_keeps_new_window_drag(void)
 void run_layout_tests(void)
 {
     SECTION_BEGIN("Layout System");
+#if defined(CONFIG_MODULE_BASIC)
     test_grid_basic();
+#endif
     test_grid_zero_cols();
     test_spacing_snap();
     /* Window auto-sizing tests */
@@ -373,7 +398,9 @@ void run_layout_tests(void)
     test_window_no_autosize_ignores_content_width();
     test_grid_reports_width_requirement();
     test_grid_restores_layout();
+#if defined(CONFIG_MODULE_CONTAINER)
     test_remaining_height();
+#endif
     test_release_keeps_new_window_drag();
     SECTION_END();
 }

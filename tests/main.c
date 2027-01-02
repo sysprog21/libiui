@@ -4,6 +4,9 @@
 
 #include "common.h"
 
+#include "bench-scenes.h"
+#include "replay.h"
+
 static void print_usage(const char *prog)
 {
     printf("Usage: %s [OPTIONS]\n", prog);
@@ -43,39 +46,102 @@ int main(int argc, char **argv)
 
     /* Part 2: Unit tests */
     run_init_tests();
+    run_memory_tests();
+    run_format_tests();
     run_bounds_tests();
     run_layout_tests();
+#ifdef CONFIG_MODULE_BASIC
     run_widget_tests();
+#endif
+#ifdef CONFIG_MODULE_INPUT
     run_input_tests();
+#endif
     run_animation_tests();
     run_theme_tests();
+    run_style_tests();
+    run_text_tests();
     run_vector_tests();
+    run_blend_tests();
+    run_span_tests();
+#if defined(CONFIG_FEATURE_RENDER_BUFFERED) && defined(BENCH_SCENES_AVAILABLE)
+    run_mock_accel_tests();
+#endif
+    run_cull_tests();
+    run_flatten_tests();
     run_string_tests();
     run_state_machine_tests();
+#ifdef CONFIG_MODULE_CONTAINER
     run_new_component_tests();
+#endif
+#ifdef CONFIG_MODULE_OVERLAY
     run_modal_tests();
     run_input_layer_tests();
     run_snackbar_tests();
     run_elevation_tests();
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
     run_scroll_tests();
+#endif
+#ifdef CONFIG_MODULE_OVERLAY
     run_textfield_icon_tests();
     run_menu_tests();
     run_dialog_tests();
+#endif
+#ifdef CONFIG_MODULE_BASIC
     run_slider_tests();
+#endif
+#ifdef CONFIG_MODULE_SELECTION
     run_chip_tests();
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
+    run_loading_tests();
+#endif
+#ifdef CONFIG_MODULE_ACTION
+    run_fabmenu_tests();
+    run_button_group_tests();
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
+    run_toolbar_tests();
+#endif
     run_spec_tests();
+#ifdef CONFIG_FEATURE_FOCUS
     run_focus_tests();
+#endif
+    run_behavior_tests();
+#ifdef CONFIG_FEATURE_DYNAMIC_COLOR
+    run_dynamic_color_tests();
+#endif
+#ifdef CONFIG_FEATURE_DAMAGE
+    run_damage_tests();
+#endif
     run_clip_tests();
     run_render_cache_tests();
     run_field_tracking_tests();
     run_overflow_tests();
+#ifdef CONFIG_MODULE_NAVIGATION
     run_navigation_tests();
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
     run_bottom_sheet_tests();
+#endif
     run_box_tests();
+#ifdef CONFIG_MODULE_OVERLAY
     run_overlay_click_tests();
     run_overlay_nesting_tests();
+#endif
     run_core_input_tests();
+    run_api_example_tests();
     run_port_tests();
+#if defined(CONFIG_FEATURE_RENDER_BUFFERED) && defined(BENCH_SCENES_AVAILABLE)
+    run_cmdbuf_tests();
+#endif
+#ifdef REPLAY_SCENE_AVAILABLE
+    run_replay_tests();
+#endif
+#ifdef CONFIG_DEMO_EXAMPLE
+    run_example_tests();
+    run_panel_tests();
+#endif
 
     /* Summary */
     if (g_tests_failed == 0) {

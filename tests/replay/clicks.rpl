@@ -1,0 +1,63 @@
+# Clicks and drags on buttons, a checkbox, a switch and a slider.
+# Pointer coordinates are integers; the scene is in docs/replay.md.
+
+# A move to a widget aims at the layout of the last frame, so one runs first
+step
+
+# Hover Save for two frames
+move @save 25 13
+step
+step
+
+# A quick click: press and release reach the frame together
+press
+release
+step
+step
+
+# A click over three frames
+move @agree 10 13
+step
+press
+step
+release
+step
+
+# A switch, with a longer frame on the press
+move @wifi 252 13
+press
+step 33
+release
+step
+
+# Slider: click mid-track, drag, and release far outside the window
+move @slider 80 13
+press
+step
+move @slider 160 13
+step
+move @slider 380 17
+step
+release
+step
+
+# Press on Save, drag off it and release elsewhere: no activation
+move @save 25 13
+press
+step
+move @list 180 29
+step
+release
+step
+
+# A right click does nothing to a button; a press and release twice in a frame
+move @save 25 13
+press right
+release right
+step
+press
+release
+press
+release
+step
+step

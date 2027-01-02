@@ -8,6 +8,13 @@
  *   - Global g_iui_port symbol selected at compile-time
  *   - HiDPI scaling handled transparently by backends
  *   - No runtime dispatch overhead
+ *
+ * Color contract:
+ *   Colors are 0xAARRGGBB with straight (non-premultiplied) alpha, and the
+ *   framebuffer a port draws into may be translucent (a headless clear can use
+ *   any color and screenshots export RGBA). Ports that do not go through
+ *   port-sw.h must composite source-over with the destination alpha: see
+ *   iui_blend_pixel() in port-sw.h for the formula and rounding.
  */
 
 #ifndef IUI_PORT_H
@@ -18,8 +25,28 @@
 
 #include "iui.h"
 
+/* What a framebuffer pixel is */
+typedef enum {
+    IUI_PIXEL_ARGB8888 = 0, /* straight-alpha 0xAARRGGBB, uint32_t */
+    IUI_PIXEL_RGB565,       /* opaque uint16_t, host byte order */
+} iui_pixel_format_t;
+
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+/* Pixel format of the framebuffer the presenting ports (SDL2, WebAssembly) draw
+ * into and upload. RGB565 halves its memory; the upload follows it.
+ */
+#ifndef IUI_PORT_SURFACE_FORMAT
+#define IUI_PORT_SURFACE_FORMAT IUI_PIXEL_ARGB8888
+#endif
+
+/* Scroll units one wheel step is worth. Every port reports a wheel in these
+ * units, whatever its native ones (SDL steps, browser pixels, lines or pages).
+ */
+#ifndef IUI_PORT_WHEEL_STEP
+#define IUI_PORT_WHEEL_STEP 20.f
 #endif
 
 /* Shared constants for port implementations
@@ -33,17 +60,6 @@ extern "C" {
 #ifndef IUI_PORT_MAX_PATH_POINTS
 #define IUI_PORT_MAX_PATH_POINTS 256
 #endif
-
-/* Calculate arc segment count based on radius and arc angle (clamped to [8,
- * 128])
- */
-#define IUI_ARC_SEGMENTS(radius, arc_angle)                      \
-    ((int) fmaxf(8.f, fminf(128.f, (radius) * fabsf(arc_angle) / \
-                                       (float) IUI_PORT_PI * 16.f)))
-
-/* Circle segment count based on radius (clamped to [16, 128]) */
-#define IUI_CIRCLE_SEGMENTS(radius) \
-    ((int) fmaxf(16.f, fminf(128.f, (radius) * 2.f)))
 
 /* Default frame timing constant (~60fps)
  *
@@ -65,7 +81,7 @@ typedef struct {
     uint8_t mouse_released;   /* bitfield of iui_mouse_button_t */
     iui_key_code_t key;       /* Key code or IUI_KEY_NONE (0) */
     uint32_t text;            /* Unicode codepoint for text input or 0 */
-    float scroll_x, scroll_y; /* Horizontal/Vertical scroll delta */
+    float scroll_x, scroll_y; /* Scroll delta, signed as IUI_INPUT_SCROLL */
     uint8_t modifiers;        /* iui_modifier_t flags for the queued key */
     /* Set by iui_port_queue_button(): */
     uint8_t released_first; /* released before mouse_pressed (earlier click) */
@@ -344,6 +360,21 @@ typedef struct {
  */
 extern const iui_port_t g_iui_port;
 
+/* One-event shorthands over iui_input() for the calls below */
+static inline void iui_port_mouse_pos(iui_context *ui, float x, float y)
+{
+    iui_input(ui, &(iui_input_t) {.type = IUI_INPUT_MOUSE_POS, .x = x, .y = y});
+}
+
+static inline void iui_port_mouse_buttons(iui_context *ui,
+                                          uint8_t pressed,
+                                          uint8_t released)
+{
+    iui_input(ui, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                                  .pressed = pressed,
+                                  .released = released});
+}
+
 /* Helper: Apply queued input to an iui_context. This is a convenience function
  * that can be called by applications after poll_events() to update the UI
  * context.
@@ -359,35 +390,36 @@ static inline void iui_port_apply_input(iui_context *ui,
      */
     if (input->released_first) {
         if (input->has_first_release_pos)
-            iui_update_mouse_pos(ui, input->first_release_x,
-                                 input->first_release_y);
-        iui_update_mouse_buttons(ui, 0, input->released_first);
+            iui_port_mouse_pos(ui, input->first_release_x,
+                               input->first_release_y);
+        iui_port_mouse_buttons(ui, 0, input->released_first);
     }
     if (input->mouse_pressed) {
         /* A press filled in by hand, not queued, is at the pointer */
-        iui_update_mouse_pos(
+        iui_port_mouse_pos(
             ui, input->has_press_pos ? input->press_x : input->mouse_x,
             input->has_press_pos ? input->press_y : input->mouse_y);
     }
-    iui_update_mouse_buttons(ui, input->mouse_pressed, 0);
+    iui_port_mouse_buttons(ui, input->mouse_pressed, 0);
 
     /* The release lands where it happened (at the pointer if filled in by
      * hand), then the pointer moves on
      */
     if (input->mouse_released)
-        iui_update_mouse_pos(
+        iui_port_mouse_pos(
             ui, input->has_release_pos ? input->release_x : input->mouse_x,
             input->has_release_pos ? input->release_y : input->mouse_y);
-    iui_update_mouse_buttons(ui, 0, input->mouse_released);
-    iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
+    iui_port_mouse_buttons(ui, 0, input->mouse_released);
+    iui_port_mouse_pos(ui, input->mouse_x, input->mouse_y);
     /* A new press after that release keeps the button down */
     if (input->pressed_again) {
-        iui_update_mouse_pos(ui, input->again_x, input->again_y);
-        iui_update_mouse_buttons(ui, input->pressed_again, 0);
-        iui_update_mouse_pos(ui, input->mouse_x, input->mouse_y);
+        iui_port_mouse_pos(ui, input->again_x, input->again_y);
+        iui_port_mouse_buttons(ui, input->pressed_again, 0);
+        iui_port_mouse_pos(ui, input->mouse_x, input->mouse_y);
     }
 
-    iui_update_modifiers(ui, input->modifiers);
+    iui_input(ui, &(iui_input_t) {.type = IUI_INPUT_MODIFIERS,
+                                  .modifiers = input->modifiers});
     if (input->key == IUI_KEY_TAB) {
         if (input->modifiers & IUI_MOD_SHIFT)
             iui_focus_prev(ui);
@@ -396,14 +428,18 @@ static inline void iui_port_apply_input(iui_context *ui,
     } else if (input->key != IUI_KEY_NONE) {
         if (input->key == IUI_KEY_ESCAPE)
             iui_clear_focus(ui);
-        iui_update_key(ui, input->key);
+        iui_input(ui,
+                  &(iui_input_t) {.type = IUI_INPUT_KEY, .key = input->key});
     }
 
     if (input->text != 0)
-        iui_update_char(ui, (int) input->text);
+        iui_input(ui, &(iui_input_t) {.type = IUI_INPUT_CHAR,
+                                      .codepoint = (int) input->text});
 
     if (input->scroll_x != 0.0f || input->scroll_y != 0.0f)
-        iui_update_scroll(ui, input->scroll_x, input->scroll_y);
+        iui_input(ui, &(iui_input_t) {.type = IUI_INPUT_SCROLL,
+                                      .x = input->scroll_x,
+                                      .y = input->scroll_y});
 }
 
 #ifdef __cplusplus

@@ -21,6 +21,7 @@
 #include "common.h"
 #include "headless-shm.h"
 #include "headless.h"
+#include "port-font.h"
 #include "port-sw.h"
 #include "port.h"
 
@@ -450,6 +451,29 @@ static void test_shm_pointer_bounded(void)
 }
 #endif /* !_WIN32 */
 
+/* A short arc at a huge angle is not a ring: the full-turn tolerance stays
+ * small however large the angles are.
+ */
+static void test_raster_arc_huge_angle(void)
+{
+    TEST(raster_arc_huge_angle);
+    static uint32_t fb[32 * 32];
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 32, 32);
+    size_t ring = 0, part = 0;
+    memset(fb, 0, sizeof(fb));
+    iui_raster_arc(&r, 16.f, 16.f, 10.f, 0.f, 6.2831855f, 3.f, 0xFF0000FF);
+    for (size_t i = 0; i < 32 * 32; i++)
+        ring += fb[i] != 0;
+    memset(fb, 0, sizeof(fb));
+    iui_raster_arc(&r, 16.f, 16.f, 10.f, 3e7f, 3e7f + 2.f, 3.f, 0xFF0000FF);
+    for (size_t i = 0; i < 32 * 32; i++)
+        part += fb[i] != 0;
+    ASSERT_TRUE(ring > 100);
+    ASSERT_TRUE(part < ring / 2);
+    PASS();
+}
+
 /* The rasterizer clips far-off or NaN shapes before converting them to pixels:
  * a box spanning the framebuffer from far outside still fills it, and a NaN one
  * draws nothing.
@@ -474,6 +498,362 @@ static void test_raster_far_coords(void)
 
     ASSERT_EQ(after_nan, 0u);
     ASSERT_EQ(far_box, 0xFF0000FFu);
+    PASS();
+}
+
+/* A path fill covers the pixels inside the contour whichever way it turns, the
+ * edge is one pixel of ramp, a contour with less than three points or a NaN
+ * draws nothing, and a fill clears the path
+ */
+static void test_raster_path_fill(void)
+{
+    TEST(raster_path_fill);
+    static uint32_t fb[2][16 * 16];
+    for (int ccw = 0; ccw < 2; ccw++) {
+        memset(fb[ccw], 0, sizeof(fb[ccw]));
+        iui_raster_ctx_t r;
+        iui_raster_init(&r, fb[ccw], 16, 16);
+        iui_path_state_t p;
+        iui_path_init(&p);
+
+        /* The box x 4..10, y 4..8.5; the half row at the bottom is half covered
+         */
+        float xs[4] = {4.f, 10.f, 10.f, 4.f}, ys[4] = {4.f, 4.f, 8.5f, 8.5f};
+        for (int i = 0; i < 4; i++) {
+            int k = ccw ? 3 - i : i;
+            if (i == 0)
+                iui_path_move_to(&p, xs[k], ys[k]);
+            else
+                iui_path_line_to(&p, xs[k], ys[k]);
+        }
+        iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+        ASSERT_EQ(fb[ccw][5 * 16 + 6], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][4 * 16 + 4], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][7 * 16 + 9], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][3 * 16 + 6], 0u);
+        ASSERT_EQ(fb[ccw][5 * 16 + 10], 0u);
+        ASSERT_EQ(fb[ccw][9 * 16 + 6], 0u);
+        uint32_t half = fb[ccw][8 * 16 + 6] >> 24;
+        ASSERT_TRUE(half > 100 && half < 156);
+    }
+    ASSERT_TRUE(!memcmp(fb[0], fb[1], sizeof(fb[0])));
+
+    memset(fb[0], 0, sizeof(fb[0]));
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb[0], 16, 16);
+    iui_path_state_t p;
+    iui_path_init(&p);
+    iui_path_move_to(&p, 2.f, 2.f);
+    iui_path_line_to(&p, 12.f, 12.f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    iui_path_line_to(&p, NAN, 2.f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    iui_path_reset(&p);
+    iui_path_move_to(&p, 0.f, 0.f);
+    iui_path_line_to(&p, 1e30f, 0.f);
+    iui_path_line_to(&p, 0.f, 1e30f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    for (size_t i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[0][i], 0u);
+    PASS();
+}
+
+/* Framebuffer layouts: a row holds its pixels, stays 4-byte aligned, and the
+ * buffer size fits in size_t
+ */
+static void test_raster_layout_checked(void)
+{
+    TEST(raster_layout_checked);
+    uint32_t fb[64];
+    iui_raster_ctx_t r;
+    memset(&r, 0, sizeof(r));
+
+    ASSERT_TRUE(iui_raster_layout_valid(4, 4, 16));
+    ASSERT_TRUE(iui_raster_layout_valid(4, 4, 20));
+    ASSERT_TRUE(iui_raster_layout_valid(1, 1, 4));
+    ASSERT_FALSE(iui_raster_layout_valid(0, 4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 0, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(-4, 4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, -4, 16));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 12)); /* stride < width * 4 */
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 0));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 17)); /* not a multiple of 4 */
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 18));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, 19));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 4, SIZE_MAX & ~(size_t) 3));
+    ASSERT_FALSE(iui_raster_layout_valid(4, 2, SIZE_MAX / 2 + 1));
+    ASSERT_TRUE(iui_raster_layout_valid(4, 1, SIZE_MAX & ~(size_t) 3));
+
+    /* A rejected layout leaves the context as it was */
+    ASSERT_FALSE(iui_raster_setup(&r, fb, 4, 4, 12));
+    ASSERT_FALSE(iui_raster_setup(&r, fb, 0, 4, 0));
+    ASSERT_FALSE(iui_raster_setup(&r, NULL, 4, 4, 16));
+    ASSERT_NULL(r.framebuffer);
+    ASSERT_EQ(r.width, 0);
+
+    /* Stride 0 means packed rows */
+    ASSERT_TRUE(iui_raster_setup(&r, fb, 5, 3, 0));
+    ASSERT_EQ(r.stride_bytes, 20u);
+    ASSERT_TRUE(iui_raster_setup(&r, fb, 5, 3, 32));
+    ASSERT_EQ(r.stride_bytes, 32u);
+    ASSERT_TRUE(iui_raster_row(&r, 2) == fb + 16);
+
+    ASSERT_NULL(iui_headless_init_stride(8, 8, 28));
+    ASSERT_NULL(iui_headless_init_stride(8, 8, 30));
+    ASSERT_NULL(iui_headless_init_stride(8, 8, SIZE_MAX & ~(size_t) 3));
+    iui_port_ctx *port = iui_headless_init_stride(8, 8, 0);
+    ASSERT_NOT_NULL(port);
+    ASSERT_EQ(iui_headless_get_framebuffer_stride(port), 32u);
+    g_iui_port.shutdown(port);
+    PASS();
+}
+
+#define STRIDE_GUARD 64 /* bytes of canary before and after the buffer */
+#define STRIDE_CANARY 0xA5u
+
+/* Draw every primitive, some past the edges, into a framebuffer of @a w by @a h
+ * pixels with rows @a stride_bytes apart inside a canary-filled buffer. Copies
+ * the packed pixels to @a out and returns 0 if no byte outside the pixels of a
+ * row changed.
+ */
+static int stride_draw(int w, int h, size_t stride_bytes, uint32_t *out)
+{
+    size_t total = stride_bytes * (size_t) h;
+    uint8_t *mem = malloc(total + 2 * STRIDE_GUARD);
+    if (!mem)
+        return 1;
+    memset(mem, STRIDE_CANARY, total + 2 * STRIDE_GUARD);
+    uint32_t *fb = (uint32_t *) (void *) (mem + STRIDE_GUARD);
+
+    iui_raster_ctx_t r;
+    int bad = !iui_raster_setup(&r, fb, w, h, stride_bytes);
+    if (!bad) {
+        const float fw = (float) w, fh = (float) h;
+        iui_raster_clear(&r, 0xFF102030);
+        iui_raster_fill_rect(&r, -3, -3, w + 6, 2, 0xFFFF0000);
+        iui_raster_fill_rect(&r, 1, 1, w - 2, h - 2, 0x80FFFFFF);
+        iui_raster_hline(&r, -5, w + 5, h - 1, 0xFF00FF00);
+        iui_raster_hline(&r, w - 1, -5, 0, 0x8000FF00);
+        iui_raster_hline(&r, 0, w, h, 0xFFFFFFFF);
+        iui_raster_hline(&r, 0, w, -1, 0xFFFFFFFF);
+        iui_raster_pixel(&r, 0, 0, 0xFFFFFFFF);
+        iui_raster_pixel(&r, w - 1, h - 1, 0x80FF00FF);
+        iui_raster_pixel(&r, w, h - 1, 0xFFFFFFFF);
+        iui_raster_pixel(&r, w - 1, h, 0xFFFFFFFF);
+        iui_raster_pixel(&r, -1, 0, 0xFFFFFFFF);
+        iui_raster_pixel_aa(&r, w - 1, 0, 0xFF0000FF, 0.5f);
+        iui_raster_rounded_rect(&r, -4.f, -4.f, fw + 8.f, fh + 8.f, 6.f,
+                                0x400000FF);
+        iui_raster_capsule(&r, -5.f, -5.f, fw + 5.f, fh + 5.f, 2.f, 0xFFFFFF00);
+        iui_raster_line(&r, fw, 0.f, 0.f, fh, 1.5f, 0xC0FF00FF);
+        iui_raster_circle_fill(&r, fw - 1.f, fh - 1.f, 7.f, 0xC000FFFF);
+        iui_raster_circle_stroke(&r, 1.f, 1.f, 6.f, 2.f, 0xFFFFFFFF);
+        iui_raster_arc(&r, fw / 2.f, fh / 2.f, fw, 0.f, 4.f, 3.f, 0xFF808080);
+        iui_raster_set_clip(&r, 2, 2, w - 2, h - 2);
+        iui_raster_fill_rect(&r, 0, 0, w, h, 0x80FF8000);
+        iui_raster_reset_clip(&r);
+        iui_raster_clear(&r, 0xFF102030);
+        iui_raster_circle_fill(&r, fw / 2.f, fh / 2.f, fh, 0xFF204060);
+    }
+
+    for (size_t i = 0; i < STRIDE_GUARD; i++)
+        if (mem[i] != STRIDE_CANARY ||
+            mem[STRIDE_GUARD + total + i] != STRIDE_CANARY)
+            bad = 1;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *row = mem + STRIDE_GUARD + (size_t) y * stride_bytes;
+        for (size_t i = (size_t) w * 4; i < stride_bytes; i++)
+            if (row[i] != STRIDE_CANARY)
+                bad = 1;
+        memcpy(out + (size_t) y * (size_t) w, row, (size_t) w * 4);
+    }
+    free(mem);
+    return bad;
+}
+
+/* Odd widths and heights, strides past the width, single pixel rows and
+ * columns: the pixels equal the packed ones and nothing else is written
+ */
+static void test_raster_stride_guarded(void)
+{
+    TEST(raster_stride_guarded);
+    static const int dims[][2] = {{1, 1},   {1, 9},   {9, 1}, {7, 5},
+                                  {13, 11}, {32, 17}, {31, 3}};
+    static const size_t extra[] = {0, 4, 8, 12, 36, 132};
+    for (size_t d = 0; d < sizeof(dims) / sizeof(dims[0]); d++) {
+        int w = dims[d][0], h = dims[d][1];
+        uint32_t *ref = malloc((size_t) w * (size_t) h * 4);
+        uint32_t *got = malloc((size_t) w * (size_t) h * 4);
+        ASSERT_NOT_NULL(ref);
+        ASSERT_NOT_NULL(got);
+        ASSERT_EQ(stride_draw(w, h, (size_t) w * 4, ref), 0);
+        for (size_t e = 0; e < sizeof(extra) / sizeof(extra[0]); e++) {
+            ASSERT_EQ(stride_draw(w, h, (size_t) w * 4 + extra[e], got), 0);
+            ASSERT_EQ(memcmp(ref, got, (size_t) w * (size_t) h * 4), 0);
+        }
+        free(ref);
+        free(got);
+    }
+    PASS();
+}
+
+/* A strided surface of the headless port exports the pixels a packed one does
+ * and leaves the padding of its rows alone
+ */
+static void test_headless_stride_export(void)
+{
+    TEST(headless_stride_export);
+    enum { W = 21, H = 9, STRIDE = W * 4 + 20 };
+    iui_port_ctx *packed = iui_headless_init_stride(W, H, 0);
+    iui_port_ctx *strided = iui_headless_init_stride(W, H, STRIDE);
+    ASSERT_NOT_NULL(packed);
+    ASSERT_NOT_NULL(strided);
+    ASSERT_EQ(iui_headless_get_framebuffer_stride(strided), (size_t) STRIDE);
+
+    uint8_t *raw =
+        (uint8_t *) (uintptr_t) iui_headless_get_framebuffer(strided);
+    for (size_t i = 0; i < (size_t) STRIDE * H; i++)
+        raw[i] = STRIDE_CANARY;
+
+    iui_port_ctx *ports[2] = {packed, strided};
+    for (int i = 0; i < 2; i++) {
+        g_iui_port.configure(ports[i]);
+        g_iui_port.begin_frame(ports[i]);
+        iui_renderer_t ops = g_iui_port.get_renderer_callbacks(ports[i]);
+        ops.draw_box((iui_rect_t) {-2, -2, W + 4, 5}, 3.f, 0xFF3366CC,
+                     ops.user);
+        ops.draw_box((iui_rect_t) {4, 3, W, H}, 2.f, 0x80FFFFFF, ops.user);
+        g_iui_port.end_frame(ports[i]);
+    }
+
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++)
+            ASSERT_EQ(iui_headless_get_pixel(strided, x, y),
+                      iui_headless_get_pixel(packed, x, y));
+        for (size_t i = (size_t) W * 4; i < (size_t) STRIDE; i++)
+            ASSERT_EQ(raw[(size_t) y * STRIDE + i], STRIDE_CANARY);
+    }
+    ASSERT_EQ(iui_headless_get_pixel(strided, W, 0), 0u);
+    ASSERT_EQ(iui_headless_get_pixel(strided, 0, H), 0u);
+
+    /* The PNGs hold packed rows: the same bytes */
+    bool same = true;
+#ifndef _WIN32
+    char top[] = "/tmp/libiui_test_strideXXXXXX";
+    same = mkdtemp(top) != NULL;
+    char a[sizeof(top) + 16], b[sizeof(top) + 16];
+    snprintf(a, sizeof(a), "%s/a.png", top);
+    snprintf(b, sizeof(b), "%s/b.png", top);
+    if (same)
+        same = iui_headless_save_screenshot(packed, a) &&
+               iui_headless_save_screenshot(strided, b);
+    FILE *fa = same ? fopen(a, "rb") : NULL, *fb = same ? fopen(b, "rb") : NULL;
+    same = same && fa && fb;
+    while (same) {
+        int ca = fgetc(fa), cb = fgetc(fb);
+        if (ca != cb)
+            same = false;
+        if (ca == EOF || cb == EOF)
+            break;
+    }
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    remove(a);
+    remove(b);
+    rmdir(top);
+#endif
+    g_iui_port.shutdown(packed);
+    g_iui_port.shutdown(strided);
+    ASSERT_TRUE(same);
+    PASS();
+}
+
+/* Read @path whole into a malloc'd buffer; NULL on failure */
+static uint8_t *read_whole(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    uint8_t *buf = NULL;
+    long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (size > 0 && fseek(f, 0, SEEK_SET) == 0 &&
+        (buf = malloc((size_t) size)) != NULL) {
+        if (fread(buf, 1, (size_t) size, f) == (size_t) size) {
+            *len = (size_t) size;
+        } else {
+            free(buf);
+            buf = NULL;
+        }
+    }
+    fclose(f);
+    return buf;
+}
+
+/* A striped scene of colors RGB565 holds exactly, with long repeats and a
+ * pattern that recurs beyond the 32 KiB deflate window
+ */
+static void draw_png_scene(iui_port_ctx *port, int w, int h)
+{
+    static const uint32_t colors[] = {0xFFFFFFFF, 0xFFFF0000, 0xFF0000FF,
+                                      0xFF00FF00, 0xFF000000};
+    g_iui_port.configure(port);
+    g_iui_port.begin_frame(port);
+    iui_renderer_t ops = g_iui_port.get_renderer_callbacks(port);
+    ops.draw_box((iui_rect_t) {0.f, 0.f, (float) w, (float) h}, 0.f, 0xFF000000,
+                 ops.user);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x += 7)
+            ops.draw_box(
+                (iui_rect_t) {(float) x, (float) y, (float) (x % 3 + 2), 1.f},
+                0.f, colors[(x / 7 + y / 5 * y) % 5], ops.user);
+    g_iui_port.end_frame(port);
+}
+
+/* The PNG is the same bytes on every run and for either pixel format */
+static void test_headless_png_deterministic(void)
+{
+    TEST(headless_png_deterministic);
+    enum { W = 200, H = 160 }; /* rows pass the 32 KiB window */
+    bool same = true;
+#ifndef _WIN32
+    iui_port_ctx *argb = iui_headless_init_format(W, H, 0, IUI_PIXEL_ARGB8888);
+    iui_port_ctx *rgb = iui_headless_init_format(W, H, 0, IUI_PIXEL_RGB565);
+    ASSERT_NOT_NULL(argb);
+    ASSERT_NOT_NULL(rgb);
+    draw_png_scene(argb, W, H);
+    draw_png_scene(rgb, W, H);
+
+    char top[] = "/tmp/libiui_test_pngXXXXXX";
+    bool made = mkdtemp(top) != NULL;
+    same = made;
+    const char *names[3] = {"a1.png", "a2.png", "r.png"};
+    iui_port_ctx *src[3] = {argb, argb, rgb};
+    char path[3][sizeof(top) + 16] = {"", "", ""};
+    uint8_t *data[3] = {NULL, NULL, NULL};
+    size_t len[3] = {0, 0, 0};
+    for (int i = 0; i < 3 && same; i++) {
+        snprintf(path[i], sizeof(path[i]), "%s/%s", top, names[i]);
+        same = iui_headless_save_screenshot(src[i], path[i]);
+        data[i] = same ? read_whole(path[i], &len[i]) : NULL;
+        same = same && data[i];
+    }
+    for (int i = 1; i < 3 && same; i++)
+        same = len[i] == len[0] && memcmp(data[i], data[0], len[0]) == 0;
+    /* Compressed: smaller than one byte per pixel, a quarter of the raw size */
+    same = same && len[0] < (size_t) W * H;
+    for (int i = 0; i < 3; i++) {
+        free(data[i]);
+        if (path[i][0])
+            remove(path[i]);
+    }
+    if (made)
+        rmdir(top);
+    g_iui_port.shutdown(argb);
+    g_iui_port.shutdown(rgb);
+#endif
+    ASSERT_TRUE(same);
     PASS();
 }
 
@@ -599,9 +979,435 @@ static void test_port_press_after_text(void)
     PASS();
 }
 
+/* Path points dropped at IUI_PORT_MAX_PATH_POINTS set a flag that survives the
+ * reset after a stroke and is taken exactly once
+ */
+static void test_path_overflow_flag(void)
+{
+    TEST(path_overflow_flag);
+    iui_path_state_t path;
+    memset(&path, 0, sizeof(path));
+    iui_path_init(&path);
+
+    iui_path_move_to(&path, 0.f, 0.f);
+    for (int i = 1; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        iui_path_line_to(&path, (float) i, 0.f);
+    ASSERT_EQ(path.count, IUI_PORT_MAX_PATH_POINTS);
+    ASSERT_FALSE(iui_path_take_overflow(&path)); /* exactly full: no drop */
+
+    iui_path_line_to(&path, 1000.f, 0.f);
+    ASSERT_EQ(path.count, IUI_PORT_MAX_PATH_POINTS);
+    iui_path_reset(&path); /* what a stroke does before the core polls */
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    ASSERT_FALSE(iui_path_take_overflow(&path));
+
+    /* Curve tessellation and the scaled variants drop points the same way */
+    iui_path_move_to(&path, 0.f, 0.f);
+    for (int i = 1; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        iui_path_line_to(&path, (float) i, 0.f);
+    iui_path_curve_to(&path, 10.f, 0.f, 20.f, 10.f, 30.f, 0.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    iui_path_curve_to_scaled(&path, 10.f, 0.f, 20.f, 10.f, 30.f, 0.f, 2.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+    iui_path_line_to_scaled(&path, 1.f, 1.f, 2.f);
+    ASSERT_TRUE(iui_path_take_overflow(&path));
+
+    /* A new subpath has room again */
+    iui_path_move_to(&path, 0.f, 0.f);
+    ASSERT_FALSE(iui_path_take_overflow(&path));
+    PASS();
+}
+
+/* The port under test; flood_stroke() adds too many points to its path, as a
+ * glyph longer than the buffer would, before the real stroke
+ */
+static const iui_vector_t *g_flood_real;
+static bool g_flood_on;
+
+static void flood_stroke(float width, uint32_t color, void *user)
+{
+    if (g_flood_on) {
+        g_flood_real->path_move(0.f, 0.f, user);
+        for (int i = 0; i <= IUI_PORT_MAX_PATH_POINTS; i++)
+            g_flood_real->path_line((float) i, 1.f, user);
+    }
+    g_flood_real->path_stroke(width, color, user);
+}
+
+/* Through a port's own vector callbacks, the overflow reaches the core status
+ * and is gone the next frame.
+ */
+static void flood_and_check(iui_port_ctx *port, const char *name)
+{
+    TEST(path_overflow_reaches_status);
+    ASSERT_NOT_NULL(port);
+    g_iui_port.configure(port);
+    const iui_vector_t *real = g_iui_port.get_vector_callbacks(port);
+    ASSERT_NOT_NULL(real);
+    ASSERT_NOT_NULL(real->path_overflowed);
+
+    g_flood_real = real;
+    g_flood_on = true;
+    iui_vector_t flood = *real;
+    flood.path_stroke = flood_stroke;
+
+    void *buffer;
+    iui_context *ui = test_make_ctx(
+        &buffer,
+        &(iui_config_t) {.renderer = g_iui_port.get_renderer_callbacks(port),
+                         .vector = &flood});
+    if (!ui) {
+        FAIL("iui_init failed");
+        return;
+    }
+
+    iui_begin_frame(ui, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ui, name, 0, 0, 64, 48, 0));
+    iui_text(ui, IUI_ALIGN_LEFT, "A");
+    iui_end_window(ui);
+    iui_end_frame(ui);
+    ASSERT_EQ(iui_get_status(ui), IUI_ERR_CAPACITY);
+    ASSERT_EQ(iui_get_status_detail(ui), IUI_DETAIL_PATH_POINTS);
+
+    /* The flag was taken: normal text in the next frame reports nothing */
+    g_flood_on = false;
+    iui_begin_frame(ui, 1.f / 60.f);
+    ASSERT_TRUE(iui_begin_window(ui, name, 0, 0, 64, 48, 0));
+    iui_end_window(ui);
+    iui_end_frame(ui);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    free(buffer);
+    PASS();
+}
+
+static void test_path_overflow_reaches_status(void)
+{
+    iui_port_ctx *port = g_iui_port.init(64, 48, "path overflow");
+    flood_and_check(port, "Headless");
+    if (port)
+        g_iui_port.shutdown(port);
+}
+
+/* The surface that sdl2.c and wasm.c bind has its own path buffer */
+static void test_sw_surface_path_overflow(void)
+{
+    TEST(sw_surface_path_overflow);
+    iui_sw_surface_t surface;
+    memset(&surface, 0, sizeof(surface));
+    ASSERT_TRUE(iui_sw_surface_resize(&surface, 64, 48, 1.f));
+    iui_renderer_t render;
+    iui_vector_t vector;
+    memset(&vector, 0, sizeof(vector));
+    iui_sw_surface_bind(&surface, &render, &vector);
+    ASSERT_NOT_NULL(vector.path_overflowed);
+
+    vector.path_move(0.f, 0.f, render.user);
+    for (int i = 0; i < IUI_PORT_MAX_PATH_POINTS; i++)
+        vector.path_line((float) (i % 60), 1.f, render.user);
+    vector.path_stroke(1.f, 0xffffffffu, render.user);
+    ASSERT_TRUE(vector.path_overflowed(render.user));
+    ASSERT_FALSE(vector.path_overflowed(render.user));
+
+    vector.path_move(0.f, 0.f, render.user);
+#if IUI_PORT_MAX_PATH_POINTS >= 2
+    vector.path_line(5.f, 5.f, render.user);
+#endif
+    vector.path_stroke(1.f, 0xffffffffu, render.user);
+    ASSERT_FALSE(vector.path_overflowed(render.user));
+    iui_sw_surface_free(&surface);
+    PASS();
+}
+
+/* A presenting surface pads its rows and can hold RGB565: the pitch and the
+ * format tell an upload where each pixel is
+ */
+static void test_sw_surface_pitch_format(void)
+{
+    TEST(sw_surface_pitch_format);
+    iui_sw_surface_t surface;
+    memset(&surface, 0, sizeof(surface));
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 0);
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_ARGB8888);
+
+    /* 3 pixels of 2 bytes are 6; rows start 8 bytes apart */
+    ASSERT_TRUE(
+        iui_sw_surface_resize_format(&surface, 3, 2, 1.f, IUI_PIXEL_RGB565));
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 8);
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_RGB565);
+    iui_sw_surface_begin(&surface, 0xFF0000FF);
+    const uint8_t *bytes = (const uint8_t *) surface.pixels;
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 3; x++) {
+            uint16_t p;
+            memcpy(&p, bytes + (size_t) y * 8 + (size_t) x * 2, sizeof(p));
+            ASSERT_EQ(p, iui_rgb565_encode(0xFF0000FF));
+        }
+        /* The padding is not drawn on */
+        ASSERT_EQ(bytes[(size_t) y * 8 + 6], 0);
+        ASSERT_EQ(bytes[(size_t) y * 8 + 7], 0);
+    }
+
+    /* Another format replaces the pixels; a bad size changes nothing */
+    ASSERT_TRUE(iui_sw_surface_resize(&surface, 3, 2, 1.f));
+    ASSERT_TRUE(iui_sw_surface_format(&surface) == IUI_PIXEL_ARGB8888);
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 12);
+    ASSERT_FALSE(iui_sw_surface_resize(&surface, 0, 2, 1.f));
+    ASSERT_EQ(surface.width, 3);
+    ASSERT_EQ(iui_sw_surface_pitch(&surface), 12);
+    iui_sw_surface_free(&surface);
+    PASS();
+}
+
+/* Band rendering (iui_raster_ctx_set_band) */
+
+/* Band storage rows are addressed by screen row minus the band's first row,
+ * drawing and clips stop at the band, a short last band is cut, and a bad band
+ * is refused.
+ */
+static void test_raster_band_api(void)
+{
+    TEST(raster_band_api);
+    uint32_t store[8 * 4]; /* 4 rows of 8 */
+    iui_raster_ctx_t r;
+    ASSERT_FALSE(iui_raster_setup_band_format(&r, store, 8, 0, 4, 0,
+                                              IUI_PIXEL_ARGB8888));
+    ASSERT_FALSE(iui_raster_setup_band_format(&r, store, 8, 10, 0, 0,
+                                              IUI_PIXEL_ARGB8888));
+    ASSERT_TRUE(iui_raster_setup_band_format(&r, store, 8, 10, 4, 0,
+                                             IUI_PIXEL_ARGB8888));
+    ASSERT_EQ(r.height, 10);
+    ASSERT_EQ(r.band_y0, 0);
+    ASSERT_EQ(r.band_y1, 4);
+
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, -1, 4));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 10, 4));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 0, 0));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 0, 5)); /* more than the storage */
+    ASSERT_EQ(r.band_y1, 4);
+
+    /* The last band is short: rows 8 and 9 */
+    ASSERT_TRUE(iui_raster_ctx_set_band(&r, 8, 4));
+    ASSERT_EQ(r.band_y1, 10);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    memset(store, 0, sizeof(store));
+    iui_raster_clear(&r, 0xFF112233);
+    ASSERT_EQ(store[0], 0xFF112233u);
+    ASSERT_EQ(store[1 * 8 + 7], 0xFF112233u); /* screen row 9 */
+    ASSERT_EQ(store[2 * 8], 0u);              /* storage row 2 is untouched */
+    ASSERT_EQ(iui_raster_get(&r, 3, 9), 0xFF112233u);
+
+    /* A clip from outside the band is cut to it; drawing outside is ignored */
+    iui_raster_set_clip(&r, 0, 0, 8, 100);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    iui_raster_pixel(&r, 1, 7, 0xFFFFFFFF);
+    iui_raster_pixel(&r, 1, 10, 0xFFFFFFFF);
+    iui_raster_pixel(&r, 1, 8, 0xFF000001);
+    ASSERT_EQ(store[1], 0xFF000001u);
+    iui_raster_set_clip(&r, 0, 9, 8, 100);
+    ASSERT_EQ(r.clip_min_y, 9);
+    iui_raster_reset_clip(&r);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    PASS();
+}
+
+/* A surface resized to the size it has goes back to its first band */
+static void test_band_surface_resize_resets(void)
+{
+    TEST(band_surface_resize_resets);
+    iui_sw_surface_t s = {0};
+    ASSERT_FALSE(iui_sw_surface_resize_band_format(&s, 16, 10, 11, 1.f,
+                                                   IUI_PIXEL_RGB565));
+    ASSERT_TRUE(iui_sw_surface_resize_band_format(&s, 16, 10, 4, 1.f,
+                                                  IUI_PIXEL_RGB565));
+    ASSERT_EQ(s.raster.rows, 4);
+    ASSERT_TRUE(iui_sw_surface_set_band(&s, 8, 4));
+    ASSERT_EQ(s.raster.band_y1, 10);
+    ASSERT_FALSE(iui_sw_surface_set_band(&s, 10, 4));
+    ASSERT_TRUE(iui_sw_surface_resize_band_format(&s, 16, 10, 4, 1.f,
+                                                  IUI_PIXEL_RGB565));
+    ASSERT_EQ(s.raster.band_y0, 0);
+    ASSERT_EQ(s.raster.band_y1, 4);
+    iui_sw_surface_free(&s);
+    PASS();
+}
+
+/* Bitmap font (ports/port-font.h) */
+
+/* A glyph is 5x7 dots of IUI_FONT5X7_DOT pixels in a 6-dot cell; a byte that is
+ * not printable ASCII draws '?'; the text is cut by the clip
+ */
+static void test_font5x7_draws_and_measures(void)
+{
+    TEST(font5x7_draws_and_measures);
+    const int d = IUI_FONT5X7_DOT;
+    ASSERT_EQ(iui_font5x7_text_width("", NULL), 0.f);
+    ASSERT_EQ(iui_font5x7_text_width("abc", NULL),
+              3.f * IUI_FONT5X7_ADVANCE * d);
+
+    iui_sw_surface_t s = {0};
+    ASSERT_TRUE(iui_sw_surface_resize(&s, 40, 24, 1.f));
+    iui_sw_surface_begin(&s, 0xFF000000);
+    /* '!' is column 2 only: rows 0-4 and row 6 */
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &s);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 0), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d + d - 1, 5 * d - 1), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 5 * d), 0xFF000000u);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 6 * d), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 1 * d, 0), 0xFF000000u);
+    ASSERT_EQ(iui_raster_get(&s.raster, 3 * d, 0), 0xFF000000u);
+
+    /* Second glyph one advance to the right; an unknown byte is '?' */
+    iui_sw_surface_t q = {0};
+    ASSERT_TRUE(iui_sw_surface_resize(&q, 40, 24, 1.f));
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_sw_surface_begin(&s, 0xFF000000);
+    iui_font5x7_draw_text(0.f, 0.f, "?", 0xFFFFFFFF, &s);
+    iui_font5x7_draw_text(0.f, 0.f, "\x80", 0xFFFFFFFF, &q);
+    ASSERT_TRUE(memcmp(s.pixels, q.pixels, (size_t) 40 * 24 * 4) == 0);
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_font5x7_draw_text(0.f, 0.f, " !", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, IUI_FONT5X7_ADVANCE * d + 2 * d, 0),
+              0xFFFFFFFFu);
+
+    /* The clip cuts the text */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_raster_set_clip(&q.raster, 0, 0, 3 * d, 24);
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFFFFFFFFu);
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_raster_set_clip(&q.raster, 0, 0, 2 * d, 24);
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFF000000u);
+
+    /* NaN and huge origins draw nothing */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_font5x7_draw_text(NAN, 0.f, "!", 0xFFFFFFFF, &q);
+    iui_font5x7_draw_text(0.f, 1e30f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFF000000u);
+
+    /* A scale so large that every dot edge is out of range draws without an
+     * out-of-range conversion (which the sanitizer build would trap)
+     */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    q.scale = 1e30f;
+    iui_font5x7_draw_text(0.f, 0.f, "Hi!", 0xFFFFFFFF, &q);
+    q.scale = 1.f;
+    iui_sw_surface_free(&s);
+    iui_sw_surface_free(&q);
+    PASS();
+}
+
+/* Found by fuzz-raster: a rectangle sized to overflow int. The far edges were
+ * summed in int, so an edge past INT_MAX wrapped (undefined behavior): a span
+ * that should have been clipped away filled the whole row.
+ */
+static void test_fuzz_raster_fill_rect_extreme_sizes(void)
+{
+    TEST(fuzz_raster_fill_rect_extreme_sizes);
+    uint32_t fb[16 * 16] = {0};
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+
+    /* Past the right edge, its far edge beyond INT_MAX: nothing is visible */
+    iui_raster_fill_rect(&r, INT_MAX - 3, 0, 8, 4, 0xFFFFFFFFu);
+    /* Below the bottom, ending past INT_MAX */
+    iui_raster_fill_rect(&r, 0, INT_MAX - 3, 16, 8, 0xFFFFFFFFu);
+    /* No width or height is empty, whatever the other edge is */
+    iui_raster_fill_rect(&r, 0, INT_MIN, 16, -1, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, INT_MIN, 0, -1, 16, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, 0, 0, INT_MIN, 1, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, 4, 4, 0, 4, 0xFFFFFFFFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0u);
+
+    /* A height past INT_MAX from a visible row fills the rows below it */
+    iui_raster_fill_rect(&r, 0, 4, 16, INT_MAX, 0xFF0000FFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], i < 4 * 16 ? 0u : 0xFF0000FFu);
+    memset(fb, 0, sizeof(fb));
+
+    /* A size that reaches far past both edges covers the framebuffer */
+    iui_raster_fill_rect(&r, -5, -5, INT_MAX, INT_MAX, 0xFF00FF00u);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0xFF00FF00u);
+    PASS();
+}
+
+/* Found by fuzz-raster: a clip with a maximum below its minimum, or outside the
+ * band, was stored as given; a drawing distance to it then overflowed
+ */
+static void test_fuzz_raster_inverted_clip(void)
+{
+    TEST(fuzz_raster_inverted_clip);
+    uint32_t fb[16 * 16] = {0};
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+
+    iui_raster_set_clip(&r, 10, 10, 2, 2);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+    iui_raster_set_clip(&r, -5, -5, INT_MIN, INT_MIN);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+    ASSERT_TRUE(r.clip_max_x >= 0 && r.clip_max_y >= 0);
+    iui_raster_set_clip(&r, INT_MAX, INT_MAX, INT_MAX, INT_MAX);
+    ASSERT_TRUE(r.clip_min_x <= 16 && r.clip_min_y <= 16);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+
+    /* Each of them is an empty clip: nothing is drawn, and the rounded corners
+     * take their row distances without overflow
+     */
+    iui_raster_set_clip(&r, 0, 0, INT_MIN, INT_MIN);
+    iui_raster_rounded_rect(&r, 0.f, 0.f, 16.f, 16.f, 4.f, 0xFFFFFFFFu);
+    iui_raster_circle_fill(&r, 8.f, 8.f, 6.f, 0xFFFFFFFFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0u);
+
+    /* A band far down a very tall screen: nothing is drawn, and the distances
+     * from a shape above it to the band are taken without overflow (which UBSan
+     * reports; the result itself is the same either way)
+     */
+    uint32_t row[16] = {0};
+    iui_raster_ctx_t tall;
+    ASSERT_TRUE(iui_raster_setup_band_format(&tall, row, 16, INT_MAX, 1, 0,
+                                             IUI_PIXEL_ARGB8888));
+    ASSERT_TRUE(iui_raster_ctx_set_band(&tall, INT_MAX - 2, 1));
+    iui_raster_rounded_rect(&tall, 0.f, -4.f, 16.f, 16.f, 4.f, 0xFFFFFFFFu);
+    iui_raster_circle_fill(&tall, 8.f, -4.f, 6.f, 0xFFFFFFFFu);
+    for (int i = 0; i < 16; i++)
+        ASSERT_EQ(row[i], 0u);
+
+    /* An ordinary clip is kept as it was */
+    iui_raster_set_clip(&r, 2, 3, 9, 11);
+    ASSERT_EQ(r.clip_min_x, 2);
+    ASSERT_EQ(r.clip_min_y, 3);
+    ASSERT_EQ(r.clip_max_x, 9);
+    ASSERT_EQ(r.clip_max_y, 11);
+    PASS();
+}
+
+/* The headless port's default framebuffer follows the build: RGB565 in the
+ * rgb565 profile (make check-unit-rgb565), ARGB8888 otherwise
+ */
+static void test_port_default_format_follows_build(void)
+{
+    TEST(port_default_format_follows_build);
+    iui_port_ctx *port = g_iui_port.init(64, 48, "format");
+    ASSERT_NOT_NULL(port);
+#if defined(CONFIG_PORT_SW_RGB565) || defined(PORT_SW_RGB565)
+    ASSERT_TRUE(iui_headless_get_pixel_format(port) == IUI_PIXEL_RGB565);
+#else
+    ASSERT_TRUE(iui_headless_get_pixel_format(port) == IUI_PIXEL_ARGB8888);
+#endif
+    g_iui_port.shutdown(port);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
+    test_port_default_format_follows_build();
 #ifndef _WIN32
     test_shm_private_object();
     test_shm_second_host_keeps_name();
@@ -613,8 +1419,23 @@ void run_port_tests(void)
     test_shm_click_after_text();
 #endif
     test_raster_far_coords();
+    test_raster_arc_huge_angle();
+    test_raster_path_fill();
+    test_raster_layout_checked();
+    test_raster_stride_guarded();
+    test_fuzz_raster_fill_rect_extreme_sizes();
+    test_fuzz_raster_inverted_clip();
+    test_headless_stride_export();
+    test_headless_png_deterministic();
+    test_path_overflow_flag();
+    test_path_overflow_reaches_status();
+    test_sw_surface_path_overflow();
+    test_sw_surface_pitch_format();
     test_port_key_queue();
     test_port_left_edge_positions();
     test_port_press_after_text();
+    test_raster_band_api();
+    test_band_surface_resize_resets();
+    test_font5x7_draws_and_measures();
     SECTION_END();
 }

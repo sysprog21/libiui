@@ -1,4 +1,3 @@
-#include <assert.h>
 #include "internal.h"
 
 /* Box Container Layout */
@@ -20,11 +19,11 @@ static void box_resolve_sizes(float container_main,
             sizes ? sizes[i] : (iui_sizing_t) {IUI_SIZE_GROW, 1, 0, 0};
         switch (s.type) {
         case IUI_SIZE_FIXED:
-            out[i] = s.value;
+            out[i] = fmaxf(0.f, s.value); /* also NaN */
             used += out[i];
             break;
         case IUI_SIZE_PERCENT:
-            out[i] = available * s.value;
+            out[i] = fmaxf(0.f, available * s.value);
             used += out[i];
             break;
         case IUI_SIZE_GROW:
@@ -51,7 +50,7 @@ static void box_resolve_sizes(float container_main,
      * stays frozen across iterations (like CSS flexbox freeze semantics).
      * Iterate until no new clamping occurs.
      */
-    bool frozen[IUI_MAX_BOX_CHILDREN] = {false};
+    bool frozen[IUI_MAX_LAYOUT_CHILDREN] = {false};
     for (int iter = 0; iter < count; iter++) {
         float surplus = 0.f; /* space freed by max-clamped children */
         float deficit = 0.f; /* extra space consumed by min-clamped children */
@@ -128,15 +127,30 @@ float iui_spacing_snap(float value)
     return roundf(value / 4.f) * 4.f;
 }
 
-bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
+static bool box_begin(iui_context *ctx, const iui_layout_opts_t *config)
 {
-    if (!ctx || !ctx->current_window || !config || config->child_count <= 0 ||
-        config->child_count > IUI_MAX_BOX_CHILDREN ||
-        ctx->box_depth >= IUI_MAX_BOX_DEPTH)
+    if (config->child_count <= 0)
         return false;
+    if (config->child_count > IUI_MAX_LAYOUT_CHILDREN) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_LAYOUT_CHILDREN);
+        return false;
+    }
+    if (ctx->box_depth >= IUI_MAX_LAYOUT_DEPTH) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_LAYOUT_DEPTH);
+        return false;
+    }
 
+    iui_mark(&ctx->marks.box_depth, ctx->box_depth + 1);
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth++];
-    e->config = *config;
+    e->config = (iui_box_config_t) {
+        .direction = config->direction,
+        .child_count = config->child_count,
+        .sizes = config->sizes,
+        .cross = config->cross,
+        .gap = config->gap,
+        .padding = config->padding,
+        .align = config->align,
+    };
     e->child_index = 0;
     e->saved_layout = ctx->layout;
 
@@ -219,10 +233,10 @@ bool iui_box_begin(iui_context *ctx, const iui_box_config_t *config)
     return true;
 }
 
-iui_rect_t iui_box_next(iui_context *ctx)
+static iui_rect_t box_next(iui_context *ctx)
 {
     iui_rect_t rect = {0};
-    if (!ctx || ctx->box_depth <= 0)
+    if (ctx->box_depth <= 0)
         return rect;
 
     iui_box_entry_t *e = &ctx->box_stack[ctx->box_depth - 1];
@@ -281,7 +295,7 @@ iui_rect_t iui_box_next(iui_context *ctx)
     return rect;
 }
 
-void iui_box_end(iui_context *ctx)
+static void box_end(iui_context *ctx)
 {
     if (ctx->box_depth <= 0 || !ctx->current_window)
         return;
@@ -357,6 +371,8 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     if (!ctx)
         return;
     ctx->current_window = NULL;
+    ctx->status = IUI_OK;
+    ctx->status_detail = IUI_DETAIL_NONE;
     /* Store for widget use (e.g., snackbar timer) */
     delta_time = isfinite(delta_time) ? fmaxf(0.f, delta_time) : 0.f;
     ctx->delta_time = delta_time;
@@ -365,7 +381,13 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
     ctx->cursor_blink += fmodf(delta_time, 1.f);
     if (ctx->cursor_blink >= 1.f)
         ctx->cursor_blink -= 1.f;
-    ctx->progress_clock += delta_time;
+
+    /* A negative or NaN step is no time passing: the cast would be undefined
+     * and fminf() turns a NaN into the cap
+     */
+    if (delta_time > 0.f)
+        ctx->progress_clock +=
+            (uint64_t) (fminf(delta_time, 86400.f) * 4294967296.f);
 
     /* Age open modal owners and reset their per-click tracking */
     iui_modal_frame_begin(ctx);
@@ -408,6 +430,7 @@ void iui_begin_frame(iui_context *ctx, float delta_time)
 
     /* Reset box layout state for new frame */
     ctx->box_depth = 0;
+    ctx->table = NULL;
 
     /* Reset ink-bounds for new frame */
     iui_ink_bounds_reset(ctx);
@@ -421,9 +444,12 @@ bool iui_begin_window(iui_context *ctx,
                       float height,
                       uint32_t options)
 {
-    if (!ctx || !name || ctx->current_window ||
-        ctx->clip.depth >= IUI_CLIP_STACK_SIZE)
+    if (!ctx || !name || ctx->current_window)
         return false;
+    if (ctx->clip.depth >= IUI_CLIP_STACK_SIZE) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_CLIP_STACK);
+        return false;
+    }
 
     uint32_t id = iui_hash_str(name);
     float title_w = iui_get_text_width(ctx, name);
@@ -440,8 +466,10 @@ bool iui_begin_window(iui_context *ctx,
     /* not found, create one */
     if (!ctx->current_window) {
         /* Guard: window limit reached */
-        if (ctx->num_windows >= IUI_MAX_WINDOWS)
+        if (ctx->num_windows >= IUI_MAX_WINDOWS) {
+            iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_WINDOWS);
             return false;
+        }
 
         ctx->current_window = &ctx->windows[ctx->num_windows++];
         *ctx->current_window = (iui_window) {
@@ -609,28 +637,25 @@ void iui_newline(iui_context *ctx)
 
 /* Grid Layout */
 
-iui_rect_t iui_grid_begin(iui_context *ctx,
-                          int cols,
-                          float cell_w,
-                          float cell_h,
-                          float pad)
+static bool grid_begin(iui_context *ctx, const iui_layout_opts_t *opts)
 {
-    if (!ctx || !ctx->current_window || ctx->in_grid || cols <= 0)
-        return (iui_rect_t) {0};
+    int cols = opts->cols;
+    float cell_w = opts->cell_w, cell_h = opts->cell_h, pad = opts->pad;
+    if (cols <= 0)
+        return false;
 
     /* Report required width for auto-sizing windows */
     float required_width = (float) cols * cell_w + (float) (cols - 1) * pad;
     iui_require_content_width(ctx, required_width);
 
-#ifndef NDEBUG
     /* Skip check for AUTO_SIZE windows: they legitimately start undersized and
      * grow to fit after the first frame via iui_require_content_width.
      */
-    if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE)) {
-        assert(required_width <= ctx->layout.width + 0.5f &&
-               "grid exceeds layout width; reduce cols/cell_w or widen window");
+    if (!(ctx->current_window->options & IUI_WINDOW_AUTO_SIZE) &&
+        !(required_width <= ctx->layout.width + 0.5f)) { /* also NaN */
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_GRID_WIDTH);
+        return false;
     }
-#endif
 
     ctx->in_grid = true;
     ctx->grid = (iui_grid_state) {
@@ -644,18 +669,16 @@ iui_rect_t iui_grid_begin(iui_context *ctx,
         .saved_layout = ctx->layout,
         .saved_row_height = ctx->row_height,
         .cell_draws = ctx->draw_count,
+        .box_level = ctx->box_depth,
     };
     ctx->layout.width = cell_w;
     ctx->layout.height = cell_h;
     ctx->row_height = cell_h;
-    return ctx->layout;
+    return true;
 }
 
-iui_rect_t iui_grid_next(iui_context *ctx)
+static iui_rect_t grid_next(iui_context *ctx)
 {
-    if (!ctx || !ctx->in_grid)
-        return (iui_rect_t) {0};
-
     ctx->grid.current_col++;
     if (ctx->grid.current_col >= ctx->grid.cols) {
         ctx->grid.current_col = 0;
@@ -670,15 +693,15 @@ iui_rect_t iui_grid_next(iui_context *ctx)
     return ctx->layout;
 }
 
-void iui_grid_end(iui_context *ctx)
+static void grid_end(iui_context *ctx)
 {
-    if (!ctx || !ctx->in_grid || !ctx->current_window)
+    if (!ctx->current_window)
         return;
 
     ctx->in_grid = false;
 
     /* Restore saved layout and advance past the grid. A row that the last
-     * iui_grid_next() started, after the cell that filled the row before it,
+     * iui_layout_next() started, after the cell that filled the row before it,
      * takes no space while nothing was drawn in its first cell: the grid is
      * back in column 0 below its first row. (With rows of no height, skipping
      * that row or not ends at the same y.)
@@ -693,6 +716,248 @@ void iui_grid_end(iui_context *ctx)
     ctx->row_height = ctx->grid.saved_row_height;
 }
 
+
+/* Data Table
+ *
+ * Reference: https://m3.material.io/components/data-tables
+ *
+ * The caller's iui_table_state enables:
+ * - Multiple tables rendered simultaneously
+ * - Thread-safe rendering (each thread uses its own state)
+ */
+
+static bool table_open(iui_context *ctx, const iui_layout_opts_t *opts)
+{
+    iui_table_state *state = opts->table;
+    int cols = opts->cols;
+    const float *widths = opts->widths;
+    if (!state || cols <= 0 || !widths)
+        return false;
+    if (cols > IUI_MAX_TABLE_COLS) {
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_TABLE_COLS);
+        return false;
+    }
+
+    state->cols = cols;
+    state->start_x = ctx->layout.x;
+    state->row_y = ctx->layout.y;
+    state->current_col = 0;
+    state->row_index = -1;
+    state->in_header = opts->header;
+
+    /* Compute column widths (similar to flex layout) */
+    float total_fixed = 0.f, total_flex = 0.f;
+    int zero_count = 0;
+    for (int i = 0; i < cols; i++) {
+        if (widths[i] > 0)
+            total_fixed += widths[i];
+        else if (widths[i] < 0)
+            total_flex += -widths[i];
+        else
+            zero_count++;
+    }
+
+    float available = ctx->layout.width - total_fixed;
+    if (available < 0)
+        available = 0;
+
+    float flex_unit = (total_flex > 0) ? available / total_flex : 0.f;
+    /* Zero-width columns share remaining space equally if no flex cols */
+    float zero_width = 0.f;
+    if (zero_count > 0 && total_flex == 0.f && available > 0)
+        zero_width = available / zero_count;
+
+    for (int i = 0; i < cols; i++) {
+        if (widths[i] > 0)
+            state->widths[i] = widths[i];
+        else if (widths[i] < 0)
+            state->widths[i] = -widths[i] * flex_unit;
+        else
+            state->widths[i] = zero_width; /* share remaining space */
+    }
+
+    state->current_x = state->start_x;
+    return true;
+}
+
+/* Divider across the table whose bottom edge is the current row_y */
+static void table_draw_divider(iui_context *ctx, const iui_table_state *state)
+{
+    iui_emit_box(
+        ctx,
+        (iui_rect_t) {state->start_x, state->row_y - IUI_TABLE_DIVIDER_HEIGHT,
+                      ctx->layout.width, IUI_TABLE_DIVIDER_HEIGHT},
+        0.f, ctx->colors.outline_variant);
+}
+
+/* Move below a finished row and start the next one at the first column */
+static void table_end_row(iui_context *ctx,
+                          iui_table_state *state,
+                          float height)
+{
+    state->row_y += height;
+    table_draw_divider(ctx, state);
+    state->current_col = 0;
+    state->current_x = state->start_x;
+}
+
+static iui_rect_t table_cell(iui_context *ctx, const char *text, va_list args)
+{
+    iui_table_state *state = ctx->table;
+    if (!text)
+        return (iui_rect_t) {0};
+
+    /* Format text with error handling */
+    ctx->string_buffer[0] = '\0'; /* Initialize buffer before formatting */
+#ifdef CONFIG_FEATURE_PRINTF
+    int written =
+        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, text, args);
+    if (written < 0) {
+        ctx->string_buffer[0] = '\0'; /* vsnprintf error, use empty string */
+        return (iui_rect_t) {0};
+    }
+#else
+    size_t written =
+        iui_vformat(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, text, args);
+#endif
+    if (written >= IUI_STRING_BUFFER_SIZE) {
+        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_STRING_BUFFER);
+    }
+
+    bool header = state->in_header;
+    float width = state->widths[state->current_col];
+    float height = header ? IUI_TABLE_HEADER_HEIGHT : IUI_TABLE_ROW_HEIGHT;
+    if (!header && state->current_col == 0)
+        state->row_index++;
+
+    iui_rect_t cell_rect = {state->current_x, state->row_y, width, height};
+    if (header) {
+        /* Header cell background */
+        iui_emit_box(ctx, cell_rect, 0.f, ctx->colors.surface_container);
+    } else if (state->row_index % 2 == 1) {
+        /* Alternate row background for zebra striping */
+        iui_emit_box(ctx, cell_rect, 0.f, ctx->colors.surface_container_low);
+    }
+
+    float text_x = state->current_x + IUI_TABLE_CELL_PADDING;
+    float text_y = state->row_y + (height - iui_text_line_height(ctx)) * 0.5f;
+    iui_internal_draw_text(
+        ctx, text_x, text_y, ctx->string_buffer,
+        header ? ctx->colors.on_surface_variant : ctx->colors.on_surface);
+
+    state->current_x += width;
+    state->current_col++;
+    if (state->current_col >= state->cols) {
+        table_end_row(ctx, state, height);
+        state->in_header = false;
+    }
+    return cell_rect;
+}
+
+static void table_close(iui_context *ctx)
+{
+    iui_table_state *state = ctx->table;
+
+    /* A row left partly filled still takes its height */
+    if (state->current_col > 0)
+        table_end_row(
+            ctx, state,
+            state->in_header ? IUI_TABLE_HEADER_HEIGHT : IUI_TABLE_ROW_HEIGHT);
+
+    /* Update layout position to after table */
+    ctx->layout.y = state->row_y + ctx->padding;
+}
+
+/* Kind of the innermost open layout: a grid or a table opened at the current
+ * box depth is inside every open box, and a box opened after either is inside
+ * it. A grid and a table are never open together.
+ */
+typedef enum { LAYOUT_NONE, LAYOUT_BOX, LAYOUT_GRID, LAYOUT_TABLE } layout_open;
+
+static layout_open layout_innermost(const iui_context *ctx)
+{
+    if (ctx->in_grid && ctx->grid.box_level == ctx->box_depth)
+        return LAYOUT_GRID;
+    if (ctx->table && ctx->table_level == ctx->box_depth)
+        return LAYOUT_TABLE;
+    return ctx->box_depth > 0 ? LAYOUT_BOX : LAYOUT_NONE;
+}
+
+/* A grid and a table are never open together, nor two of a kind: a begin of
+ * either while one is open is misuse, reported
+ */
+static bool layout_nested(iui_context *ctx)
+{
+    if (!ctx->in_grid && !ctx->table)
+        return false;
+    iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_LAYOUT);
+    return true;
+}
+
+bool iui_layout_begin(iui_context *ctx, const iui_layout_opts_t *opts)
+{
+    if (!ctx || !ctx->current_window || !opts)
+        return false;
+    switch (opts->kind) {
+    case IUI_LAYOUT_BOX:
+        return box_begin(ctx, opts);
+    case IUI_LAYOUT_GRID:
+        return !layout_nested(ctx) && grid_begin(ctx, opts);
+    case IUI_LAYOUT_TABLE:
+        if (layout_nested(ctx))
+            return false;
+        if (!table_open(ctx, opts))
+            return false;
+        ctx->table = opts->table;
+        ctx->table_level = ctx->box_depth;
+        return true;
+    }
+    return false;
+}
+
+iui_rect_t iui_layout_next(iui_context *ctx, const char *text, ...)
+{
+    iui_rect_t rect = {0};
+    if (!ctx)
+        return rect;
+    switch (layout_innermost(ctx)) {
+    case LAYOUT_BOX:
+        return box_next(ctx);
+    case LAYOUT_GRID:
+        return grid_next(ctx);
+    case LAYOUT_TABLE: {
+        va_list args;
+        va_start(args, text);
+        rect = table_cell(ctx, text, args);
+        va_end(args);
+        break;
+    }
+    case LAYOUT_NONE:
+        break;
+    }
+    return rect;
+}
+
+void iui_layout_end(iui_context *ctx)
+{
+    if (!ctx)
+        return;
+    switch (layout_innermost(ctx)) {
+    case LAYOUT_BOX:
+        box_end(ctx);
+        break;
+    case LAYOUT_GRID:
+        grid_end(ctx);
+        break;
+    case LAYOUT_TABLE:
+        table_close(ctx);
+        ctx->table = NULL;
+        break;
+    case LAYOUT_NONE:
+        break;
+    }
+}
 
 iui_rect_t iui_get_layout_rect(const iui_context *ctx)
 {
@@ -720,7 +985,7 @@ float iui_get_remaining_height(const iui_context *ctx)
 
 void iui_require_content_width(iui_context *ctx, float width)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
     if (width > ctx->window_content_min_width)
         ctx->window_content_min_width = width;
@@ -747,11 +1012,23 @@ void iui_end_window(iui_context *ctx)
     ctx->window_content_min_width = 0.f;
 
     /* Preserve any enclosing clip while discarding unbalanced child clips. */
-    IUI_ASSERT(
-        !ctx->active_scroll &&
-        "abandoned scroll region: iui_scroll_end not called inside window");
-    IUI_ASSERT(ctx->clip.depth == ctx->window_clip_depth &&
-               "unbalanced iui_push_clip/iui_pop_clip inside window");
+    if (ctx->active_scroll)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_SCROLL);
+    if (ctx->clip.depth != ctx->window_clip_depth)
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+    iui_layer_state_t *in = &ctx->input_layer;
+    int layer = ctx->current_window->layer_id;
+    if (layer > 0 && (in->layer_depth == 0 ||
+                      in->layer_stack[in->layer_depth - 1].id != layer)) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+        /* Drop the layers leaked above the window's own */
+        for (int i = in->layer_depth - 1; i >= 0; i--) {
+            if (in->layer_stack[i].id == layer) {
+                in->layer_depth = i + 1;
+                break;
+            }
+        }
+    }
     ctx->active_scroll = NULL;
     ctx->clip.depth = ctx->window_clip_depth;
     ctx->window_clip_depth = 0;
@@ -765,6 +1042,7 @@ void iui_end_window(iui_context *ctx)
         ctx->in_grid = false;
     }
     ctx->box_depth = 0;
+    ctx->table = NULL;
 }
 
 void iui_end_frame(iui_context *ctx)
@@ -807,9 +1085,9 @@ void iui_end_frame(iui_context *ctx)
     ctx->active_scroll = NULL;
 
     /* Each begin_window/end_window pair must balance its clip push/pop. */
-    IUI_ASSERT(ctx->clip.depth == 0 &&
-               "leaked clip region across frame boundary");
     if (ctx->clip.depth != 0) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_CLIP);
+
         /* Release recovery: reset both logical and renderer clip state so the
          * next frame starts clean rather than with stale clipping applied.
          */
@@ -817,14 +1095,24 @@ void iui_end_frame(iui_context *ctx)
         iui_apply_clip(ctx);
     }
 
+    /* A surface left open would refuse every later one */
+    ctx->surface.active = false;
+
     /* Every surface must remove the input layer it pushed. A leaked layer would
      * make its stale ID current for all later content.
      */
-    IUI_ASSERT(ctx->input_layer.layer_depth == 0 &&
-               "leaked input layer across frame boundary");
-    if (ctx->input_layer.layer_depth != 0)
-        ctx->input_layer.layer_depth = 0; /* Release recovery */
+    if (ctx->input_layer.layer_depth != 0) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_UNBALANCED_LAYER);
+        ctx->input_layer.layer_depth = 0;
+    }
 
     /* Decay text cache hit counts (amortized) */
     iui_text_cache_frame_end(ctx);
+
+    /* Last, after the final clip call: a buffering renderer reports here what
+     * it had to drop this frame
+     */
+    if (ctx->renderer_overflowed &&
+        ctx->renderer_overflowed(ctx->renderer.user))
+        iui_status_report(ctx, IUI_ERR_CAPACITY, IUI_DETAIL_COMMAND_BUFFER);
 }

@@ -1,4 +1,3 @@
-#include <assert.h>
 #include "internal.h"
 
 /* Card container */
@@ -43,14 +42,16 @@ void iui_card_begin(iui_context *ctx,
     }
 
     /* Draw card with elevation (shadow + box) */
-    iui_draw_elevated_box(ctx, card_rect, ctx->corner, elevation, bg_color);
+    float corner =
+        iui_shape_fit(IUI_SHAPE_CORNER(ctx, ctx->corner, large), card_rect);
+    iui_draw_elevated_box(ctx, card_rect, corner, elevation, bg_color);
 
     /* Track component for MD3 validation */
-    iui_md3_track(ctx, IUI_MD3_COMP_CARD, card_rect, ctx->corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_CARD, card_rect, corner);
 
     /* Draw border if specified */
     if (border_width > 0.f)
-        iui_draw_round_outline(ctx, card_rect, ctx->corner, border_width,
+        iui_draw_round_outline(ctx, card_rect, corner, border_width,
                                border_color, bg_color);
 
     /* Lay out the card content inside its padding. Cards are placed absolutely,
@@ -66,12 +67,30 @@ void iui_card_begin(iui_context *ctx,
 
 /* Progress indicators */
 
-/* Position in [0, 1) within the current cycle of @period seconds */
-static float progress_phase(const iui_context *ctx, float period)
+/* Position in [0, 1) within the current cycle of @period seconds, to 24 bits */
+float iui_progress_phase(const iui_context *ctx, float period)
 {
-    if (!(period > 0.f))
+    /* The clock counts 2^-32 s ticks; a period past 2^31 s is not a cycle */
+    if (!(period > 0.f) || period > 2147483648.f)
         return 0.f;
-    return (float) (fmod(ctx->progress_clock, period) / period);
+    uint64_t ticks = (uint64_t) (period * 4294967296.f);
+    if (!ticks)
+        return 0.f;
+
+    /* The 24 leading bits of (clock mod ticks) / ticks, by long division: the
+     * remainder stays below ticks <= 2^63, so doubling it cannot overflow
+     */
+    uint64_t rem = ctx->progress_clock % ticks;
+    uint32_t bits = 0;
+    for (int i = 0; i < 24; i++) {
+        rem <<= 1;
+        bits <<= 1;
+        if (rem >= ticks) {
+            rem -= ticks;
+            bits |= 1u;
+        }
+    }
+    return (float) bits * (1.f / 16777216.f);
 }
 
 void iui_progress_linear(iui_context *ctx,
@@ -105,7 +124,7 @@ void iui_progress_linear(iui_context *ctx,
          * the track to fully right of it once per period, on its own clock
          */
         float bar_width = bar_rect.width * 0.3f;
-        float phase = progress_phase(ctx, IUI_PROGRESS_LINEAR_PERIOD);
+        float phase = iui_progress_phase(ctx, IUI_PROGRESS_LINEAR_PERIOD);
         float anim_x =
             bar_rect.x - bar_width + phase * (bar_rect.width + bar_width);
 
@@ -141,8 +160,7 @@ void iui_progress_circular(iui_context *ctx,
                            float size,
                            bool indeterminate)
 {
-    if (!ctx || !ctx->current_window || max <= 0 ||
-        !iui_has_vector_primitives(ctx))
+    if (!ctx || !ctx->current_window || max <= 0)
         return;
 
     /* Calculate center position */
@@ -157,8 +175,9 @@ void iui_progress_circular(iui_context *ctx,
     }
 
     /* Draw background circle (track) */
-    iui_draw_circle(ctx, center_x, center_y, radius, 0, /* No fill */
-                    iui_state_layer(ctx->colors.surface_container, 0xFF), 1.f);
+    iui_draw_circle_soft(ctx, center_x, center_y, radius, 0, /* No fill */
+                         iui_state_layer(ctx->colors.surface_container, 0xFF),
+                         1.f);
 
     /* Draw progress arc */
     float progress_ratio = clamp_float(0.f, 1.f, value / max);
@@ -166,8 +185,8 @@ void iui_progress_circular(iui_context *ctx,
 
     if (indeterminate) {
         /* A fixed-length arc rotating once per period, on its own clock */
-        start_angle =
-            progress_phase(ctx, IUI_PROGRESS_CIRCULAR_PERIOD) * 2.f * IUI_PI;
+        start_angle = iui_progress_phase(ctx, IUI_PROGRESS_CIRCULAR_PERIOD) *
+                      2.f * IUI_PI;
         end_angle = start_angle + 1.5f;
     } else {
         /* For determinate state, go from 0 to calculated angle */
@@ -175,8 +194,8 @@ void iui_progress_circular(iui_context *ctx,
     }
 
     if (end_angle > start_angle) {
-        iui_draw_arc(ctx, center_x, center_y, radius, start_angle, end_angle,
-                     2.f, ctx->colors.primary);
+        iui_draw_arc_soft(ctx, center_x, center_y, radius, start_angle,
+                          end_angle, 2.f, ctx->colors.primary);
     }
 
     /* Advance layout by the size of the circular indicator */
@@ -188,10 +207,10 @@ void iui_progress_circular(iui_context *ctx,
 
 /* Snackbar */
 
-void iui_snackbar_show(iui_snackbar_state *snackbar,
-                       const char *message,
-                       float duration,
-                       const char *action_label)
+void ov_snackbar_open(iui_snackbar_state *snackbar,
+                      const char *message,
+                      float duration,
+                      const char *action_label)
 {
     if (!snackbar)
         return;
@@ -202,7 +221,7 @@ void iui_snackbar_show(iui_snackbar_state *snackbar,
     snackbar->open = true;
 }
 
-void iui_snackbar_close(iui_snackbar_state *snackbar)
+void ov_snackbar_close(iui_snackbar_state *snackbar)
 {
     if (!snackbar)
         return;
@@ -210,10 +229,10 @@ void iui_snackbar_close(iui_snackbar_state *snackbar)
     snackbar->timer = 0.f;
 }
 
-bool iui_snackbar(iui_context *ctx,
-                  iui_snackbar_state *snackbar,
-                  float screen_width,
-                  float screen_height)
+bool ov_snackbar_begin(iui_context *ctx,
+                       iui_snackbar_state *snackbar,
+                       float screen_width,
+                       float screen_height)
 {
     if (!ctx || !snackbar || !snackbar->open || !snackbar->message)
         return false;
@@ -222,7 +241,7 @@ bool iui_snackbar(iui_context *ctx,
     if (snackbar->duration > 0.f) {
         snackbar->timer -= ctx->delta_time;
         if (snackbar->timer <= 0.f) {
-            iui_snackbar_close(snackbar);
+            ov_snackbar_close(snackbar);
             return false;
         }
     }
@@ -249,7 +268,7 @@ bool iui_snackbar(iui_context *ctx,
     float content_width = message_width + padding_h * 2.f;
     if (snackbar->action_label)
         content_width += action_width + padding_h;
-    float snackbar_width = fminf(max_width, fmaxf(min_width, content_width));
+    float snackbar_width = clamp_float(min_width, max_width, content_width);
 
     /* Position at bottom center of screen */
     float snackbar_x = (screen_width - snackbar_width) * 0.5f,
@@ -264,7 +283,8 @@ bool iui_snackbar(iui_context *ctx,
     iui_md3_track(ctx, IUI_MD3_COMP_SNACKBAR, bar_rect, corner_radius);
 
     /* Draw message text */
-    float text_y = snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
+    const float lh = iui_text_line_height(ctx);
+    float text_y = snackbar_y + (snackbar_height - lh) * 0.5f;
     iui_internal_draw_text_w(ctx, snackbar_x + padding_h, text_y,
                              snackbar->message, message_width,
                              ctx->colors.inverse_on_surface);
@@ -275,10 +295,9 @@ bool iui_snackbar(iui_context *ctx,
         iui_rect_t action_rect = {
             .x = action_x,
             .y = snackbar_y +
-                 (snackbar_height - ctx->font_height - action_padding * 2.f) *
-                     0.5f,
+                 (snackbar_height - lh - action_padding * 2.f) * 0.5f,
             .width = action_width,
-            .height = ctx->font_height + action_padding * 2.f,
+            .height = lh + action_padding * 2.f,
         };
 
         /* Check for hover/press on action button */
@@ -291,8 +310,7 @@ bool iui_snackbar(iui_context *ctx,
 
         /* Draw action text */
         float action_text_x = action_x + action_padding;
-        float action_text_y =
-            snackbar_y + (snackbar_height - ctx->font_height) * 0.5f;
+        float action_text_y = snackbar_y + (snackbar_height - lh) * 0.5f;
         iui_internal_draw_text(ctx, action_text_x, action_text_y,
                                snackbar->action_label,
                                ctx->colors.inverse_primary);
@@ -300,7 +318,7 @@ bool iui_snackbar(iui_context *ctx,
         /* Handle action click */
         if (released) {
             action_clicked = true;
-            iui_snackbar_close(snackbar);
+            ov_snackbar_close(snackbar);
         }
     }
 
@@ -311,14 +329,16 @@ bool iui_snackbar(iui_context *ctx,
  * scrolling
  */
 
-iui_rect_t iui_scroll_begin(iui_context *ctx,
-                            iui_scroll_state *state,
-                            float view_w,
-                            float view_h)
+bool iui_scroll_begin(iui_context *ctx,
+                      iui_scroll_state *state,
+                      float view_w,
+                      float view_h,
+                      iui_rect_t *viewport_out)
 {
-    iui_rect_t viewport = {0, 0, 0, 0};
+    if (viewport_out)
+        *viewport_out = (iui_rect_t) {0, 0, 0, 0};
     if (!ctx || !state)
-        return viewport;
+        return false;
 
     /* Resolve auto-sizing: 0 or negative means "layout width/height + offset".
      * 0.0f = fill available, -N.0f = fill minus N pixels (e.g. sibling gap).
@@ -328,16 +348,24 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
     if (view_h <= 0.0f)
         view_h = fmaxf(0.0f, ctx->layout.height + view_h);
 
-    assert(
-        !ctx->active_scroll &&
-        "nested scroll regions are not supported; call iui_scroll_end first");
-    assert(view_w <= ctx->layout.width + 0.5f &&
-           "scroll view_w exceeds layout width; use 0.f for auto");
+    /* Caller errors: report and leave the state as it is */
+    if (ctx->active_scroll) {
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
+        return false;
+    }
+    if (!(view_w <= ctx->layout.width + 0.5f) ||
+        !isfinite(view_h)) { /* also rejects NaN */
+        iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
+        return false;
+    }
 
-    viewport.x = ctx->layout.x;
-    viewport.y = ctx->layout.y;
-    viewport.width = view_w;
-    viewport.height = view_h;
+    iui_rect_t viewport = {ctx->layout.x, ctx->layout.y, view_w, view_h};
+
+    /* Push the clip first: a full stack rejects the begin before the caller's
+     * scroll state, the wheel input or the layout are touched
+     */
+    if (!iui_push_clip(ctx, viewport))
+        return false;
 
     ctx->scroll_viewport = viewport;
     ctx->active_scroll = state;
@@ -369,18 +397,13 @@ iui_rect_t iui_scroll_begin(iui_context *ctx,
         ctx->scroll_wheel_dy = 0;
     }
 
-    /* Push clip rect for viewport; rollback on overflow */
-    if (!iui_push_clip(ctx, viewport)) {
-        ctx->layout.width = ctx->scroll_content_start_width;
-        ctx->active_scroll = NULL;
-        return (iui_rect_t) {0, 0, 0, 0};
-    }
-
     /* Offset layout by scroll position (content moves opposite to scroll) */
     ctx->layout.x -= state->scroll_x;
     ctx->layout.y -= state->scroll_y;
 
-    return viewport;
+    if (viewport_out)
+        *viewport_out = viewport;
+    return true;
 }
 
 /* Scroll Container */
@@ -390,8 +413,8 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
     if (!ctx || !state)
         return false;
 
-    /* Guard against calls when iui_scroll_begin failed (returned empty rect).
-     * On failure, active_scroll is NULL; proceeding would pop an unrelated clip
+    /* Guard against calls when iui_scroll_begin failed (returned false). On
+     * failure, active_scroll is NULL; proceeding would pop an unrelated clip
      * and corrupt the stack.
      */
     if (ctx->active_scroll != state)
@@ -490,6 +513,19 @@ bool iui_scroll_end(iui_context *ctx, iui_scroll_state *state)
         iui_emit_box(ctx, thumb_rect, scrollbar_width * 0.5f, thumb_color);
     }
 
+    /* Scroll to the focused widget from the next frame on, with the content and
+     * the scrollbar of this frame drawn alike (see focus_reveal())
+     */
+    if (ctx->reveal_scroll == state) {
+        ctx->reveal_scroll = NULL;
+        state->scroll_x = clamp_float(
+            0.f, fmaxf(0.f, state->content_w - ctx->scroll_viewport.width),
+            state->scroll_x + ctx->reveal_dx);
+        state->scroll_y = clamp_float(
+            0.f, fmaxf(0.f, state->content_h - ctx->scroll_viewport.height),
+            state->scroll_y + ctx->reveal_dy);
+    }
+
     /* Pop after scrollbar draw so the thumb stays bounded by the viewport */
     iui_pop_clip(ctx);
 
@@ -519,7 +555,7 @@ void iui_scroll_to(iui_scroll_state *state, float x, float y)
  * Reference: https://m3.material.io/components/bottom-sheets
  */
 
-void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
+void ov_bottom_sheet_open(iui_bottom_sheet_state *state)
 {
     if (state) {
         state->open = true;
@@ -529,16 +565,16 @@ void iui_bottom_sheet_open(iui_bottom_sheet_state *state)
     }
 }
 
-void iui_bottom_sheet_close(iui_bottom_sheet_state *state)
+void ov_bottom_sheet_close(iui_bottom_sheet_state *state)
 {
     if (state)
         state->open = false;
 }
 
-bool iui_bottom_sheet_begin(iui_context *ctx,
-                            iui_bottom_sheet_state *state,
-                            float screen_width,
-                            float screen_height)
+bool ov_bottom_sheet_begin(iui_context *ctx,
+                           iui_bottom_sheet_state *state,
+                           float screen_width,
+                           float screen_height)
 {
     if (!ctx || !state)
         return false;
@@ -560,6 +596,10 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     bool drawing = iui_overlay_modal_enter(ctx, state, shown && state->modal);
     if (!shown || (state->modal && !drawing))
         return false;
+
+    /* Escape closes the sheet (it animates out) */
+    if (state->open && iui_surface_escape(ctx, state, state->modal))
+        ov_bottom_sheet_close(state);
 
     /* Interpolate height during animation */
     float current_height = state->height * state->anim_progress;
@@ -666,7 +706,7 @@ bool iui_bottom_sheet_begin(iui_context *ctx,
     return true;
 }
 
-void iui_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
+void ov_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state)
 {
     if (!ctx || !state)
         return;
@@ -735,7 +775,7 @@ void iui_tooltip(iui_context *ctx, const char *text)
     float width = clamp_float(IUI_TOOLTIP_MIN_WIDTH, IUI_TOOLTIP_MAX_WIDTH,
                               text_width + IUI_TOOLTIP_PADDING * 2);
     float height = fmaxf(IUI_TOOLTIP_MIN_HEIGHT,
-                         ctx->font_height + IUI_TOOLTIP_PADDING * 2);
+                         iui_text_line_height(ctx) + IUI_TOOLTIP_PADDING * 2);
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
 
     /* Draw tooltip background using inverse colors for contrast */
@@ -788,11 +828,12 @@ bool iui_tooltip_rich(iui_context *ctx,
                               max_text_width + IUI_TOOLTIP_PADDING * 2);
 
     /* Calculate height based on content */
-    float content_height = ctx->font_height; /* body text */
+    const float lh = iui_text_line_height(ctx);
+    float content_height = lh; /* body text */
     if (title)
-        content_height += ctx->font_height + 4.f; /* title + gap */
+        content_height += lh + 4.f; /* title + gap */
     if (action)
-        content_height += ctx->font_height + 8.f; /* action + gap */
+        content_height += lh + 8.f; /* action + gap */
     float height = content_height + IUI_TOOLTIP_PADDING * 2;
 
     iui_rect_t tooltip_rect = tooltip_place(ctx, width, height);
@@ -817,16 +858,16 @@ bool iui_tooltip_rich(iui_context *ctx,
     if (title) {
         iui_internal_draw_text(ctx, x + IUI_TOOLTIP_PADDING, text_y, title,
                                ctx->colors.inverse_on_surface);
-        text_y += ctx->font_height + 4.f;
+        text_y += lh + 4.f;
     }
 
     iui_internal_draw_text(ctx, x + IUI_TOOLTIP_PADDING, text_y, text,
                            ctx->colors.inverse_on_surface);
-    text_y += ctx->font_height + 8.f;
+    text_y += lh + 8.f;
 
     if (action) {
         iui_rect_t action_rect = {x + IUI_TOOLTIP_PADDING, text_y,
-                                  action_width + 8.f, ctx->font_height + 4.f};
+                                  action_width + 8.f, lh + 4.f};
 
         /* Check for action click */
         iui_state_t action_state;
@@ -883,11 +924,11 @@ void iui_badge_number(iui_context *ctx,
      */
     int effective_max = (max_count > 0 && max_count < 1000) ? max_count : 999;
 
-    char badge_text[16]; /* sized for any int so snprintf never truncates */
+    char badge_text[16]; /* sized for any int so it never truncates */
     if (count > effective_max)
-        snprintf(badge_text, sizeof(badge_text), "%d+", effective_max);
+        iui_format(badge_text, sizeof(badge_text), "%d+", effective_max);
     else
-        snprintf(badge_text, sizeof(badge_text), "%d", count);
+        iui_format(badge_text, sizeof(badge_text), "%d", count);
 
     /* Calculate badge dimensions */
     float text_width = iui_get_text_width(ctx, badge_text);
@@ -924,11 +965,11 @@ static bool draw_banner_action(iui_context *ctx,
                                const char *label)
 {
     float label_w = iui_get_text_width(ctx, label), btn_width = label_w + 16.f;
+    const float lh = iui_text_line_height(ctx);
     *x -= btn_width;
 
-    iui_rect_t btn_rect = {
-        *x, banner_y + (banner_height - ctx->font_height - 8.f) * 0.5f,
-        btn_width, ctx->font_height + 8.f};
+    iui_rect_t btn_rect = {*x, banner_y + (banner_height - lh - 8.f) * 0.5f,
+                           btn_width, lh + 8.f};
 
     iui_state_t state;
     bool clicked = iui_release_action(ctx, btn_rect, &state);
@@ -938,9 +979,10 @@ static bool draw_banner_action(iui_context *ctx,
         iui_emit_box(ctx, btn_rect, 4.f, hover);
     }
 
-    iui_draw_text_centered_w(
-        ctx, (iui_rect_t) {*x, btn_rect.y + 4.f, btn_width, ctx->font_height},
-        label, label_w, ctx->colors.primary);
+    iui_draw_text_centered_w(ctx,
+                             (iui_rect_t) {*x, btn_rect.y + 4.f, btn_width,
+                                           iui_text_line_height(ctx)},
+                             label, label_w, ctx->colors.primary);
     return clicked;
 }
 
@@ -952,8 +994,8 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     int result = 0;
 
     /* Calculate banner height based on content */
-    float height = fmaxf(IUI_BANNER_MIN_HEIGHT,
-                         ctx->font_height * 2 + IUI_BANNER_PADDING * 2);
+    float height = fmaxf(IUI_BANNER_MIN_HEIGHT, iui_text_line_height(ctx) * 2 +
+                                                    IUI_BANNER_PADDING * 2);
 
     /* Banner rect at current layout position */
     iui_rect_t banner_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
@@ -1000,7 +1042,7 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
      * space for actions plus padding between message and buttons. Always show
      * message (clipped if necessary) rather than dropping it.
      */
-    float text_y = banner_rect.y + (height - ctx->font_height) * 0.5f;
+    float text_y = banner_rect.y + (height - iui_text_line_height(ctx)) * 0.5f;
     float msg_max_width = banner_rect.width - (content_x - banner_rect.x) -
                           actions_width - IUI_BANNER_PADDING;
 
@@ -1033,185 +1075,6 @@ int iui_banner(iui_context *ctx, const iui_banner_options *options)
     return result;
 }
 
-/* Data Table
- *
- * Reference: https://m3.material.io/components/data-tables
- *
- * User-provided iui_table_state enables:
- * - Multiple tables rendered simultaneously
- * - Nested tables
- * - Thread-safe rendering (each thread uses its own state)
- */
-
-void iui_table_begin(iui_context *ctx,
-                     iui_table_state *state,
-                     int cols,
-                     const float *widths)
-{
-    if (!state)
-        return;
-
-    /* Invalid arguments leave an empty table so later header/cell calls become
-     * no-ops instead of reusing stale column widths.
-     */
-    state->cols = 0;
-    if (!ctx || !ctx->current_window || cols <= 0 ||
-        cols > IUI_MAX_TABLE_COLS || !widths)
-        return;
-
-    state->cols = cols;
-    state->start_x = ctx->layout.x;
-    state->row_y = ctx->layout.y;
-    state->current_col = 0;
-    state->row_index = -1;
-
-    /* Compute column widths (similar to flex layout) */
-    float total_fixed = 0.f, total_flex = 0.f;
-    int zero_count = 0;
-    for (int i = 0; i < cols; i++) {
-        if (widths[i] > 0)
-            total_fixed += widths[i];
-        else if (widths[i] < 0)
-            total_flex += -widths[i];
-        else
-            zero_count++;
-    }
-
-    float available = ctx->layout.width - total_fixed;
-    if (available < 0)
-        available = 0;
-
-    float flex_unit = (total_flex > 0) ? available / total_flex : 0.f;
-    /* Zero-width columns share remaining space equally if no flex cols */
-    float zero_width = 0.f;
-    if (zero_count > 0 && total_flex == 0.f && available > 0)
-        zero_width = available / zero_count;
-
-    for (int i = 0; i < cols; i++) {
-        if (widths[i] > 0)
-            state->widths[i] = widths[i];
-        else if (widths[i] < 0)
-            state->widths[i] = -widths[i] * flex_unit;
-        else
-            state->widths[i] = zero_width; /* share remaining space */
-    }
-
-    state->current_x = state->start_x;
-}
-
-void iui_table_header(iui_context *ctx,
-                      iui_table_state *state,
-                      const char *text)
-{
-    if (!ctx || !ctx->current_window || !state || !text ||
-        state->current_col >= state->cols)
-        return;
-
-    float width = state->widths[state->current_col];
-    float height = IUI_TABLE_HEADER_HEIGHT;
-
-    /* Draw header cell background */
-    iui_rect_t cell_rect = {state->current_x, state->row_y, width, height};
-    iui_emit_box(ctx, cell_rect, 0.f, ctx->colors.surface_container);
-
-    /* Draw header text with label_large style (bold) */
-    float text_x = state->current_x + IUI_TABLE_CELL_PADDING;
-    float text_y = state->row_y + (height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, text_x, text_y, text,
-                           ctx->colors.on_surface_variant);
-
-    state->current_x += width;
-    state->current_col++;
-
-    /* If all headers done, draw header divider and move to data rows */
-    if (state->current_col >= state->cols) {
-        state->row_y += height;
-        /* Draw divider below header */
-        iui_emit_box(ctx,
-                     (iui_rect_t) {state->start_x,
-                                   state->row_y - IUI_TABLE_DIVIDER_HEIGHT,
-                                   ctx->layout.width, IUI_TABLE_DIVIDER_HEIGHT},
-                     0.f, ctx->colors.outline_variant);
-    }
-}
-
-void iui_table_row_begin(iui_context *ctx, iui_table_state *state)
-{
-    if (!ctx || !ctx->current_window || !state)
-        return;
-
-    state->current_col = 0;
-    state->current_x = state->start_x;
-    state->row_index++;
-}
-
-void iui_table_cell(iui_context *ctx,
-                    iui_table_state *state,
-                    const char *text,
-                    ...)
-{
-    if (!ctx || !ctx->current_window || !state || !text ||
-        state->current_col >= state->cols)
-        return;
-
-    /* Format text with error handling */
-    ctx->string_buffer[0] = '\0'; /* Initialize buffer before formatting */
-    va_list args;
-    va_start(args, text);
-    int written =
-        vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, text, args);
-    va_end(args);
-    if (written < 0) {
-        ctx->string_buffer[0] = '\0'; /* vsnprintf error, use empty string */
-        return;
-    }
-    if (written >= IUI_STRING_BUFFER_SIZE)
-        ctx->string_buffer[IUI_STRING_BUFFER_SIZE - 1] = '\0';
-
-    float width = state->widths[state->current_col];
-    float height = IUI_TABLE_ROW_HEIGHT;
-
-    /* Alternate row background for zebra striping */
-    if (state->row_index % 2 == 1) {
-        iui_rect_t cell_rect = {state->current_x, state->row_y, width, height};
-        iui_emit_box(ctx, cell_rect, 0.f, ctx->colors.surface_container_low);
-    }
-
-    /* Draw cell text */
-    float text_x = state->current_x + IUI_TABLE_CELL_PADDING;
-    float text_y = state->row_y + (height - ctx->font_height) * 0.5f;
-    iui_internal_draw_text(ctx, text_x, text_y, ctx->string_buffer,
-                           ctx->colors.on_surface);
-
-    state->current_x += width;
-    state->current_col++;
-}
-
-void iui_table_row_end(iui_context *ctx, iui_table_state *state)
-{
-    if (!ctx || !ctx->current_window || !state)
-        return;
-
-    state->row_y += IUI_TABLE_ROW_HEIGHT;
-
-    /* Draw row divider */
-    iui_emit_box(
-        ctx,
-        (iui_rect_t) {state->start_x, state->row_y - IUI_TABLE_DIVIDER_HEIGHT,
-                      ctx->layout.width, IUI_TABLE_DIVIDER_HEIGHT},
-        0.f, ctx->colors.outline_variant);
-}
-
-void iui_table_end(iui_context *ctx, const iui_table_state *state)
-{
-    /* An empty table (invalid begin) has no rows to move the layout past */
-    if (!ctx || !ctx->current_window || !state || state->cols == 0)
-        return;
-
-    /* Update layout position to after table */
-    ctx->layout.y = state->row_y + ctx->padding;
-}
-
 /* MD3 Carousel */
 
 void iui_carousel_begin(iui_context *ctx,
@@ -1225,10 +1088,12 @@ void iui_carousel_begin(iui_context *ctx,
     state->item_count = 0;
     state->item_width = IUI_CAROUSEL_ITEM_WIDTH;
 
-    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative). On
-     * failure the viewport is empty and items are skipped.
+    /* Resolve scroll viewport first (handles auto-sizing: 0.f or negative). A
+     * rejected begin writes an empty viewport, so the item height is 0 and
+     * iui_carousel_item() skips the items: no region is active.
      */
-    iui_rect_t viewport = iui_scroll_begin(ctx, &state->scroll, width, height);
+    iui_rect_t viewport;
+    iui_scroll_begin(ctx, &state->scroll, width, height, &viewport);
 
     /* Derive item height from resolved viewport height */
     state->item_height = viewport.height;
@@ -1268,7 +1133,7 @@ bool iui_carousel_item(iui_context *ctx,
 
     /* Image placeholder and title lines, centered horizontally */
     iui_rect_t line = {item_x, item_y + state->item_height * 0.4f,
-                       state->item_width, ctx->font_height};
+                       state->item_width, iui_text_line_height(ctx)};
     if (image_label)
         iui_draw_text_centered(ctx, line, image_label,
                                ctx->colors.on_surface_variant);

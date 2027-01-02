@@ -191,6 +191,14 @@ iui_rect_t test_last_box_of(uint32_t color)
     return (iui_rect_t) {0};
 }
 
+int test_count_boxes_of(uint32_t color)
+{
+    int n = 0;
+    for (int i = 0; i < g_box_log_count; i++)
+        n += g_box_log[i].color == color;
+    return n;
+}
+
 char g_text_clip_first;
 uint16_t g_text_clip[4];
 
@@ -231,10 +239,49 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims)
     return iui_init(&config);
 }
 
+iui_context *test_make_ctx(void **buffer, const iui_config_t *base)
+{
+    *buffer = malloc(iui_min_memory_size());
+    if (!*buffer)
+        return NULL;
+    iui_config_t cfg = *base;
+    cfg.buffer = *buffer;
+    cfg.buffer_size = iui_min_memory_size();
+    cfg.font_height = 16.f;
+    iui_context *ui = iui_init(&cfg);
+    if (!ui) {
+        free(*buffer);
+        *buffer = NULL;
+    }
+    return ui;
+}
+
 /* Deliver a full left click (press and release) at (x, y) for the next frame */
 void test_simulate_click(iui_context *ctx, float x, float y)
 {
-    iui_update_mouse_pos(ctx, x, y);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, x, y);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+}
+
+bool test_frame_status_ok(const iui_context *ctx, const char *what)
+{
+    if (iui_get_status(ctx) != IUI_ERR_MISUSE)
+        return true;
+    printf("  [FAIL] %s: IUI_ERR_MISUSE (detail %d)\n", what,
+           (int) iui_get_status_detail(ctx));
+    g_tests_failed++;
+    return false;
+}
+
+bool test_scrim_logged(float w, float h)
+{
+    for (int i = 0; i < g_box_log_count; i++) {
+        iui_rect_t r = g_box_log[i].rect;
+        uint32_t a = g_box_log[i].color >> 24;
+        if (r.x == 0.f && r.y == 0.f && r.width >= w && r.height >= h &&
+            a > 0 && a < 0xFF && (g_box_log[i].color & 0x00FFFFFFu) == 0)
+            return true;
+    }
+    return false;
 }

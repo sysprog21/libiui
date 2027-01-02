@@ -1,0 +1,15 @@
+# Cases the unit tests run in each module combination fewer than with every
+# module on. Written by scripts/check-module-matrix.sh --update; the script
+# fails when a combination differs, which is how a guard that hides too much
+# is noticed.
+without BASIC: 215
+without INPUT: 214
+without CONTAINER: 242
+without LIST: 26
+without NAVIGATION: 106
+without OVERLAY: 100
+without SELECTION: 44
+without PICKER: 14
+without SEARCH: 78
+without ACTION: 79
+no modules: 566

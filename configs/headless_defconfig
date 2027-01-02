@@ -1,0 +1,5 @@
+# libiui headless preset
+# Memory-only rendering: no display library, for servers, CI and tests.
+# Only the port is set; every other option keeps its Kconfig default.
+
+CONFIG_PORT_HEADLESS=y

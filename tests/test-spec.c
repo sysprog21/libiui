@@ -443,6 +443,10 @@ static void test_easing_emphasized_midpoint(void)
     PASS();
 }
 
+/* The contrast and screen-reader tests need the accessibility feature; the
+ * dimension, state, motion and MD3 validation tests build without it
+ */
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
 /* WCAG Accessibility Contrast Tests
  *
  * Reference: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
@@ -802,10 +806,18 @@ static void test_accessibility_functions(void)
     memset(&g_a11y_log, 0, sizeof(g_a11y_log));
 
     /* Without callbacks every notification is a silent no-op */
-    iui_a11y_notify_focus(ctx, &hint, bounds);
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = &hint,
+                                              .bounds = bounds});
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 50.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.focus_count + g_a11y_log.state_count +
                   g_a11y_log.value_count,
               0);
@@ -820,7 +832,9 @@ static void test_accessibility_functions(void)
     iui_set_a11y_callbacks(ctx, &cbs);
 
     /* Each notification reaches its callback with the original arguments */
-    iui_a11y_notify_focus(ctx, &hint, bounds);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = &hint,
+                                              .bounds = bounds});
     ASSERT_EQ(g_a11y_log.focus_count, 1);
     ASSERT_TRUE(g_a11y_log.widget == &hint);
     ASSERT_NEAR(g_a11y_log.bounds.x, 10.f, 0.001f);
@@ -829,31 +843,51 @@ static void test_accessibility_functions(void)
     ASSERT_NEAR(g_a11y_log.bounds.height, 30.f, 0.001f);
     ASSERT_TRUE(g_a11y_log.user == &user_token);
 
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.old_state, IUI_A11Y_STATE_NONE);
     ASSERT_EQ(g_a11y_log.new_state, IUI_A11Y_STATE_CHECKED);
     ASSERT_TRUE(g_a11y_log.user == &user_token);
 
-    iui_a11y_notify_value(ctx, &slider_hint, 50.0f, 60.0f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 50.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.value_count, 1);
     ASSERT_TRUE(g_a11y_log.widget == &slider_hint);
     ASSERT_NEAR(g_a11y_log.old_value, 50.0f, 0.001f);
     ASSERT_NEAR(g_a11y_log.new_value, 60.0f, 0.001f);
 
     /* Unchanged state or value is not reported */
-    iui_a11y_notify_state(ctx, &hint, IUI_A11Y_STATE_CHECKED,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, &slider_hint, 60.0f, 60.0f);
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = &hint,
+                                         .old_state = IUI_A11Y_STATE_CHECKED,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = &slider_hint,
+                                              .old_value = 60.0f,
+                                              .new_value = 60.0f});
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.value_count, 1);
 
     /* A NULL widget is rejected before reaching the platform */
-    iui_a11y_notify_focus(ctx, NULL, bounds);
-    iui_a11y_notify_state(ctx, NULL, IUI_A11Y_STATE_NONE,
-                          IUI_A11Y_STATE_CHECKED);
-    iui_a11y_notify_value(ctx, NULL, 0.f, 1.f);
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_FOCUS,
+                                              .widget = NULL,
+                                              .bounds = bounds});
+    iui_a11y_notify(ctx,
+                    &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_STATE,
+                                         .widget = NULL,
+                                         .old_state = IUI_A11Y_STATE_NONE,
+                                         .new_state = IUI_A11Y_STATE_CHECKED});
+    iui_a11y_notify(ctx, &(iui_a11y_event_t) {.type = IUI_A11Y_EVENT_VALUE,
+                                              .widget = NULL,
+                                              .old_value = 0.f,
+                                              .new_value = 1.f});
     ASSERT_EQ(g_a11y_log.focus_count, 1);
     ASSERT_EQ(g_a11y_log.state_count, 1);
     ASSERT_EQ(g_a11y_log.value_count, 1);
@@ -960,6 +994,8 @@ static void test_a11y_callbacks_enable_disable(void)
     ASSERT_EQ(g_test_announce_count, 0);
     PASS();
 }
+
+#endif /* CONFIG_FEATURE_ACCESSIBILITY */
 
 /* MD3 Validation API Tests
  *
@@ -1245,6 +1281,7 @@ static void test_md3_validate_state_alpha(void)
 
 /* Runtime Validation Frames */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* iui_begin_frame() starts MD3 runtime validation afresh without the caller
  * asking: tracking and the violation count restart, sizes are checked at scale
  * 1, and a frame with more components than IUI_MD3_MAX_TRACKED still checks and
@@ -1285,7 +1322,9 @@ static void test_md3_runtime_frame(void)
         iui_begin_frame(ctx, 1.f / 60.f);
         iui_begin_window(ctx, "MD3", 0, 0, 400, 600, 0);
         for (int i = 0; i < 4; i++)
-            iui_button(ctx, i ? "More" : "First", IUI_ALIGN_CENTER);
+            iui_button(ctx,
+                       &(iui_button_options) {.label = i ? "More" : "First",
+                                              .alignment = IUI_ALIGN_CENTER});
         iui_end_window(ctx);
         iui_end_frame(ctx);
         ASSERT_EQ(iui_md3_get_tracked_count(ctx), 4);
@@ -1295,6 +1334,7 @@ static void test_md3_runtime_frame(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Each context keeps its own validation results: beginning a frame of another
  * context neither erases them nor adds to them.
@@ -1442,6 +1482,7 @@ void run_spec_tests(void)
     test_easing_emphasized_midpoint();
     SECTION_END();
 
+#ifdef CONFIG_FEATURE_ACCESSIBILITY
     SECTION_BEGIN("Spec: WCAG Luminance");
     test_relative_luminance_black();
     test_relative_luminance_white();
@@ -1485,6 +1526,7 @@ void run_spec_tests(void)
     test_accessibility_functions();
     test_wcag_contrast_functions();
     SECTION_END();
+#endif
 
     /* MD3 Validation Tests - always run (header provides stubs when disabled)
      */
@@ -1502,7 +1544,9 @@ void run_spec_tests(void)
     test_md3_validate_nan_and_overflow();
     test_md3_validate_bitmask();
     test_md3_validate_state_alpha();
+#if defined(CONFIG_MODULE_BASIC)
     test_md3_runtime_frame();
+#endif
     test_md3_validation_per_context();
     test_md3_max_bounds();
     test_md3_exact_negative();

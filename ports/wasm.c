@@ -1,16 +1,21 @@
 /*
  * WebAssembly Backend Implementation for libiui
  *
- * This backend provides direct Canvas 2D API integration without SDL2
- * dependency, reducing binary size. Key features:
- * - Direct Canvas 2D command-based rendering
+ * This backend runs in the browser without SDL2, reducing binary size. Key
+ * features:
+ * - All drawing is done by the software rasterizer of port-sw.h into a plain
+ *   framebuffer in physical pixels (ARGB32, or RGB565 when built with
+ *   IUI_PORT_SURFACE_FORMAT set to IUI_PIXEL_RGB565); the browser only presents
+ *   it with putImageData, so the pixels match those of every other port
  * - Browser-native event handling via exported C functions
  * - Single-threaded design (WebAssembly execution model)
- * - Vector font path rendering to Canvas 2D context
  *
  * JavaScript Integration:
  * - IuiCanvas.init(width, height) - Initialize canvas
- * - IuiCanvas.getContext() - Canvas 2D context targeted by each draw call
+ * - IuiCanvas.present(memory, pixels, width, height, pitch, format) - Upload
+ *   the framebuffer
+ * - IuiCanvas.pixelSize(), IuiCanvas.resizeBacking() - Follow a change of the
+ *   device pixel ratio
  * - iui_wasm_mouse_*() - Inject mouse events from JS
  * - iui_wasm_key() - Inject keyboard events from JS
  */
@@ -22,11 +27,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <iui_config.h>
+#include "port-sw.h"
 #include "port.h"
+#include "wasm-exports.h"
 
 /* WebAssembly port context */
 struct iui_port_ctx {
     int width, height; /* Logical width/height */
+
+    /* Framebuffer in physical pixels (the canvas size), with the HiDPI scale */
+    iui_sw_surface_t surface;
 
     /* State */
     bool running;
@@ -54,153 +65,31 @@ struct iui_port_ctx {
  */
 static iui_port_ctx *g_wasm_ctx = NULL;
 
-/* Renderer Callbacks (iui_renderer_t implementation) */
-
-/* clang-format off */
-
-static void wasm_draw_box(iui_rect_t rect,
-                          float radius,
-                          uint32_t srgb_color,
-                          void *user)
+/* Size the framebuffer to @a pixel_w x @a pixel_h physical pixels for the
+ * logical width of the port; false if that cannot be done
+ *
+ * A new size frees the old framebuffer before it allocates the new one, so the
+ * heap never holds both (docs/capacity.md). If the new one cannot be had, the
+ * old size is made again, which the block just freed has room for, and false
+ * tells the caller to try the new size next frame.
+ */
+static bool wasm_fit_surface(iui_port_ctx *ctx, int pixel_w, int pixel_h)
 {
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.fillStyle = IuiCanvas.parseColor($4);
-            ctx.beginPath();
-            if ($5 > 0)
-                ctx.roundRect($0, $1, $2, $3, $5);
-            else
-                ctx.rect($0, $1, $2, $3);
-            ctx.fill();
-    }, rect.x, rect.y, rect.width, rect.height, srgb_color, radius);
+    if (ctx->width <= 0)
+        return false;
+    int old_w = ctx->surface.width, old_h = ctx->surface.height;
+    if (ctx->surface.pixels && (old_w != pixel_w || old_h != pixel_h))
+        iui_sw_surface_free(&ctx->surface);
+    if (iui_sw_surface_resize_format(&ctx->surface, pixel_w, pixel_h,
+                                     (float) pixel_w / (float) ctx->width,
+                                     IUI_PORT_SURFACE_FORMAT))
+        return true;
+    if (old_w > 0 && old_h > 0)
+        (void) iui_sw_surface_resize_format(&ctx->surface, old_w, old_h,
+                                            (float) old_w / (float) ctx->width,
+                                            IUI_PORT_SURFACE_FORMAT);
+    return false;
 }
-
-static void wasm_set_clip_rect(uint16_t min_x,
-                               uint16_t min_y,
-                               uint16_t max_x,
-                               uint16_t max_y,
-                               void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.restore();
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect($0, $1, $2 - $0, $3 - $1);
-            ctx.clip();
-    }, min_x, min_y, max_x, max_y);
-}
-
-static void wasm_draw_line(float x0,
-                           float y0,
-                           float x1,
-                           float y1,
-                           float width,
-                           uint32_t srgb_color,
-                           void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($5);
-            ctx.lineWidth = $4;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo($0, $1);
-            ctx.lineTo($2, $3);
-            ctx.stroke();
-    }, x0, y0, x1, y1, width, srgb_color);
-}
-
-static void wasm_draw_circle(float cx,
-                             float cy,
-                             float radius,
-                             uint32_t fill_color,
-                             uint32_t stroke_color,
-                             float stroke_width,
-                             void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.beginPath();
-            ctx.arc($0, $1, $2, 0, Math.PI * 2);
-            if ($3 !== 0) {
-                ctx.fillStyle = IuiCanvas.parseColor($3);
-                ctx.fill();
-            }
-            if ($4 !== 0 && $5 > 0) {
-                ctx.strokeStyle = IuiCanvas.parseColor($4);
-                ctx.lineWidth = $5;
-                ctx.stroke();
-            }
-    }, cx, cy, radius, fill_color, stroke_color, stroke_width);
-}
-
-static void wasm_draw_arc(float cx,
-                          float cy,
-                          float radius,
-                          float start_angle,
-                          float end_angle,
-                          float width,
-                          uint32_t srgb_color,
-                          void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($6);
-            ctx.lineWidth = $5;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.arc($0, $1, $2, $3, $4);
-            ctx.stroke();
-    }, cx, cy, radius, start_angle, end_angle, width, srgb_color);
-}
-
-/* Vector Font Callbacks (iui_vector_t implementation) */
-
-static void wasm_path_move(float x, float y, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.beginPath();
-            ctx.moveTo($0, $1);
-    }, x, y);
-}
-
-static void wasm_path_line(float x, float y, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.lineTo($0, $1);
-    }, x, y);
-}
-
-static void wasm_path_curve(float x1,
-                            float y1,
-                            float x2,
-                            float y2,
-                            float x3,
-                            float y3,
-                            void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.bezierCurveTo($0, $1, $2, $3, $4, $5);
-    }, x1, y1, x2, y2, x3, y3);
-}
-
-static void wasm_path_stroke(float width, uint32_t color, void *user)
-{
-    EM_ASM({
-            const ctx = IuiCanvas.getContext();
-            ctx.strokeStyle = IuiCanvas.parseColor($1);
-            ctx.lineWidth = $0;
-            ctx.lineJoin = "round";
-            ctx.lineCap = "round";
-            ctx.stroke();
-    }, width, color);
-}
-
-/* clang-format on */
 
 /* Port Interface Implementation (iui_port_t) */
 
@@ -215,7 +104,6 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
     ctx->width = width;
     ctx->height = height;
     ctx->running = true;
-    ctx->exit_requested = false;
 
     /* Store global context for JavaScript callbacks */
     g_wasm_ctx = ctx;
@@ -225,7 +113,27 @@ static iui_port_ctx *wasm_init(int width, int height, const char *title)
      * IuiCanvas is defined in assets/web/iui-wasm.js which must be loaded
      * before the WASM module. This avoids complex EM_ASM with object literals.
      */
-    EM_ASM({ IuiCanvas.init($0, $1); }, width, height);
+    EM_ASM(
+        {
+            IuiCanvas.init($0, $1);
+            IuiCanvas.wheelStep = $2;
+        },
+        width, height, (double) IUI_PORT_WHEEL_STEP);
+
+    /* The canvas is as many physical pixels as the device pixel ratio makes of
+     * the logical size: the framebuffer has the same size, so it is not scaled
+     * when presented
+     */
+    int pixel_w =
+        EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.width : 0; });
+    int pixel_h =
+        EM_ASM_INT({ return IuiCanvas.ctx ? IuiCanvas.canvas.height : 0; });
+    if (!wasm_fit_surface(ctx, pixel_w, pixel_h)) {
+        EM_ASM({ IuiCanvas.destroy(); });
+        free(ctx);
+        g_wasm_ctx = NULL;
+        return NULL;
+    }
 
     /* Initialize timing */
     ctx->last_frame_time = emscripten_get_now();
@@ -241,8 +149,7 @@ static void wasm_shutdown(iui_port_ctx *ctx)
     /* Cleanup Canvas via JavaScript */
     EM_ASM({ IuiCanvas.destroy(); });
 
-
-
+    iui_sw_surface_free(&ctx->surface);
     free(ctx);
     g_wasm_ctx = NULL;
 }
@@ -252,21 +159,10 @@ static void wasm_configure(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-    /* Initialize renderer callbacks */
-    ctx->render_ops.draw_box = wasm_draw_box;
-    ctx->render_ops.draw_text = NULL; /* Use vector font */
-    ctx->render_ops.text_width = NULL;
-    ctx->render_ops.set_clip_rect = wasm_set_clip_rect;
-    ctx->render_ops.draw_line = wasm_draw_line;
-    ctx->render_ops.draw_circle = wasm_draw_circle;
-    ctx->render_ops.draw_arc = wasm_draw_arc;
-    ctx->render_ops.user = ctx;
-
-    /* Initialize vector callbacks */
-    ctx->vector_ops.path_move = wasm_path_move;
-    ctx->vector_ops.path_line = wasm_path_line;
-    ctx->vector_ops.path_curve = wasm_path_curve;
-    ctx->vector_ops.path_stroke = wasm_path_stroke;
+    /* Renderer and vector callbacks draw on the surface, which is the user data
+     * of both
+     */
+    iui_sw_surface_bind(&ctx->surface, &ctx->render_ops, &ctx->vector_ops);
 }
 
 static bool wasm_poll_events(iui_port_ctx *ctx)
@@ -282,6 +178,18 @@ static bool wasm_poll_events(iui_port_ctx *ctx)
      * global here before JS event callbacks reference it.
      */
     g_wasm_ctx = ctx;
+
+    /* A zoom or a move to another display changes the device pixel ratio and
+     * with it the size in physical pixels: follow it. The canvas is resized
+     * only once the framebuffer has the new size, so a failed allocation leaves
+     * both as they were and is tried again next frame.
+     */
+    int pixel_w = EM_ASM_INT({ return IuiCanvas.pixelSize().width; });
+    int pixel_h = EM_ASM_INT({ return IuiCanvas.pixelSize().height; });
+    if (pixel_w > 0 && pixel_h > 0 &&
+        (pixel_w != ctx->surface.width || pixel_h != ctx->surface.height) &&
+        wasm_fit_surface(ctx, pixel_w, pixel_h))
+        EM_ASM({ IuiCanvas.resizeBacking(); });
 
     /* Update delta time */
     double now = emscripten_get_now();
@@ -323,39 +231,21 @@ static void wasm_begin_frame(iui_port_ctx *ctx)
     if (!ctx)
         return;
 
-
-    /* clang-format off */
-    /* Reset canvas transform, clear with background color, and prepare clip
-     * stack
-     */
-    EM_ASM({
-            const context = IuiCanvas.getContext();
-            if (context) {
-                const dpr = window.devicePixelRatio || 1;
-                context.setTransform(dpr, 0, 0, dpr, 0, 0);
-                context.fillStyle = "#282c34";
-                context.fillRect(0, 0, $0, $1);
-                context.save();
-            }
-    }, ctx->width, ctx->height);
-    /* clang-format on */
+    /* Clear with dark background */
+    iui_sw_surface_begin(&ctx->surface, 0xFF282C34);
 }
 
 static void wasm_end_frame(iui_port_ctx *ctx)
 {
-    if (!ctx)
+    if (!ctx || !ctx->surface.pixels)
         return;
 
-    /* clang-format off */
-    /* Pop the state begin_frame saved (set_clip_rect swaps it in place), so the
-     * canvas state stack does not grow by one entry per frame
-     */
-    EM_ASM({
-            const context = IuiCanvas.getContext();
-            if (context)
-                context.restore();
-    });
-    /* clang-format on */
+    /* Upload the frame with the pitch and the pixel format of the surface */
+    EM_ASM(
+        { IuiCanvas.present(HEAPU8.buffer, $0, $1, $2, $3, $4); },
+        ctx->surface.pixels, ctx->surface.width, ctx->surface.height,
+        iui_sw_surface_pitch(&ctx->surface),
+        (int) iui_sw_surface_format(&ctx->surface));
 }
 
 static iui_renderer_t wasm_get_renderer_callbacks(iui_port_ctx *ctx)
@@ -376,7 +266,7 @@ static const iui_vector_t *wasm_get_vector_callbacks(iui_port_ctx *ctx)
 
 static float wasm_get_delta_time(iui_port_ctx *ctx)
 {
-    return ctx ? ctx->delta_time : 0.016f;
+    return ctx ? ctx->delta_time : IUI_PORT_FRAME_DT;
 }
 
 static void wasm_get_window_size(iui_port_ctx *ctx, int *width, int *height)
@@ -454,10 +344,11 @@ void iui_wasm_mouse_button(int x, int y, int button, int down)
                                 iui_button, down != 0, (float) x, (float) y);
 }
 
+/* Scroll deltas carry the sign of IUI_INPUT_SCROLL (include/iui.h) */
 EMSCRIPTEN_KEEPALIVE
 void iui_wasm_scroll(float dx, float dy)
 {
-    if (!g_wasm_ctx)
+    if (!g_wasm_ctx || !isfinite(dx) || !isfinite(dy))
         return;
 
     g_wasm_ctx->queued_input.scroll_x += dx;
@@ -465,24 +356,22 @@ void iui_wasm_scroll(float dx, float dy)
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_key(int keycode, int modifiers)
+int iui_wasm_key(int keycode, int modifiers)
 {
     if (!g_wasm_ctx)
-        return;
-    iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
-                            (uint8_t) modifiers, 0);
+        return 0;
+    return iui_port_key_queue_push(&g_wasm_ctx->keys, (iui_key_code_t) keycode,
+                                   (uint8_t) modifiers, 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
-void iui_wasm_char(int codepoint)
+int iui_wasm_char(int codepoint)
 {
     if (!g_wasm_ctx || codepoint <= 0)
-        return;
-    iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
-                            (uint32_t) codepoint);
+        return 0;
+    return iui_port_key_queue_push(&g_wasm_ctx->keys, IUI_KEY_NONE, 0,
+                                   (uint32_t) codepoint);
 }
-
-
 
 EMSCRIPTEN_KEEPALIVE
 int iui_wasm_get_width(void)

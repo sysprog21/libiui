@@ -2,21 +2,24 @@
 
 #include "internal.h"
 
-int iui_tabs(iui_context *ctx,
-             int selected,
-             int count,
-             const char *const *labels,
-             const char *const *icons,
-             iui_tab_style_t style)
+iui_value_result iui_tabs(iui_context *ctx,
+                          int *selected_ptr,
+                          int count,
+                          const char *const *labels,
+                          const char *const *icons,
+                          iui_tab_style_t style)
 {
-    if (!ctx || !ctx->current_window || !labels || count <= 0)
-        return selected;
+    iui_value_result result = {0};
+    if (!ctx || !ctx->current_window || !selected_ptr || !labels || count <= 0)
+        return result;
 
-    /* Clamp selected to valid range */
+    /* A selection outside the tabs is brought onto them, and reported */
+    int selected = *selected_ptr;
     if (selected < 0)
         selected = 0;
     if (selected >= count)
         selected = count - 1;
+    result.changed = selected != *selected_ptr;
 
     /* Calculate tab dimensions */
     float tab_height = IUI_TAB_HEIGHT;
@@ -59,8 +62,9 @@ int iui_tabs(iui_context *ctx,
         indicator_x = tabs_x + tab_width * selected;
     }
 
-    /* Draw each tab */
-    int new_selected = selected;
+    /* Draw each tab; the indicator of this frame still follows the old choice
+     */
+    int chosen = selected;
     float tab_x = tabs_x;
     float selected_label_w = 0.f; /* for the primary indicator */
 
@@ -101,7 +105,7 @@ int iui_tabs(iui_context *ctx,
             /* Tab with icon + label (stacked vertically) */
             float icon_size = IUI_TAB_ICON_SIZE;
             float total_height =
-                icon_size + IUI_TAB_ICON_LABEL_GAP + ctx->font_height;
+                icon_size + IUI_TAB_ICON_LABEL_GAP + iui_text_line_height(ctx);
             float content_start_y = tabs_y + (tab_height - total_height) * 0.5f;
 
             /* Draw icon */
@@ -113,7 +117,7 @@ int iui_tabs(iui_context *ctx,
             /* Draw label below icon */
             iui_rect_t label_rect = {
                 tab_x, content_start_y + icon_size + IUI_TAB_ICON_LABEL_GAP,
-                tab_width, ctx->font_height};
+                tab_width, iui_text_line_height(ctx)};
             iui_draw_text_centered_w(ctx, label_rect, labels[i], label_w,
                                      content_color);
         } else {
@@ -124,7 +128,8 @@ int iui_tabs(iui_context *ctx,
         if (clipped)
             iui_pop_clip(ctx);
 
-        /* Handle click to change selection */
+        /* A press on a tab activates it; on another one it also chooses it */
+        result.activated |= state == IUI_STATE_PRESSED;
         if (state == IUI_STATE_PRESSED && !is_selected) {
             /* Start animation for indicator sliding */
             ctx->animation = (iui_animation) {
@@ -133,7 +138,8 @@ int iui_tabs(iui_context *ctx,
                 .widget = anim_id,
                 .t = 0.f,
             };
-            new_selected = i;
+            chosen = i;
+            result.changed = result.committed = true;
         }
 
         tab_x += tab_width;
@@ -156,7 +162,7 @@ int iui_tabs(iui_context *ctx,
         if (icons && icons[selected])
             content_w = fmaxf(content_w, IUI_TAB_ICON_SIZE);
         indicator_width =
-            fminf(tab_width, fmaxf(content_w, IUI_TAB_INDICATOR_MIN_WIDTH));
+            clamp_float(IUI_TAB_INDICATOR_MIN_WIDTH, tab_width, content_w);
         indicator_x += (tab_width - indicator_width) * 0.5f;
         indicator_height = IUI_TAB_INDICATOR_HEIGHT;
     }
@@ -176,5 +182,6 @@ int iui_tabs(iui_context *ctx,
     /* Advance layout cursor */
     ctx->layout.y += tab_height + ctx->padding;
 
-    return new_selected;
+    *selected_ptr = chosen;
+    return result;
 }

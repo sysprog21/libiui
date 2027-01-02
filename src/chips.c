@@ -73,12 +73,14 @@ static iui_rect_t chip_place(iui_context *ctx, float width)
     return rect;
 }
 
-bool iui_chip(iui_context *ctx,
-              const char *label,
-              iui_chip_type_t type,
-              const char *icon,
-              bool *value)
+iui_value_result iui_chip(iui_context *ctx,
+                          const char *label,
+                          iui_chip_type_t type,
+                          const char *icon,
+                          bool *value)
 {
+    iui_value_result result = {0};
+
     /* @value is the filter chip's selection or the input chip's removed flag;
      * the latter reports only this frame's remove click.
      */
@@ -88,9 +90,9 @@ bool iui_chip(iui_context *ctx,
         *removed = false;
 
     if (!ctx || !label || !ctx->current_window)
-        return false;
+        return result;
 
-    float corner = IUI_CHIP_CORNER_RADIUS;
+    float corner = IUI_SHAPE_CORNER(ctx, IUI_CHIP_CORNER_RADIUS, medium);
     float icon_size = IUI_CHIP_ICON_SIZE, gap = IUI_CHIP_ICON_LABEL_GAP;
     bool is_selected = selected && *selected;
 
@@ -112,6 +114,7 @@ bool iui_chip(iui_context *ctx,
         content_width += icon_size + gap;
     iui_rect_t chip_rect =
         chip_place(ctx, padding_start + content_width + padding_end);
+    corner = iui_shape_fit(corner, chip_rect);
     float center_y = chip_rect.y + chip_rect.height * 0.5f;
 
     /* Expand touch target for accessibility (48dp minimum) */
@@ -128,8 +131,11 @@ bool iui_chip(iui_context *ctx,
     bool trailing_clicked =
         has_trailing_icon &&
         iui_get_component_state(ctx, trailing_rect, false) == IUI_STATE_PRESSED;
-    if (trailing_clicked && removed)
-        *removed = true;
+    if (trailing_clicked) {
+        result.changed = result.committed = true;
+        if (removed)
+            *removed = true;
+    }
 
     iui_state_t state = iui_get_component_state(ctx, touch_rect, false);
 
@@ -165,18 +171,23 @@ bool iui_chip(iui_context *ctx,
             iui_draw_icon(ctx, icon_cx, center_y, icon_size, icon, style.icon);
         content_x += icon_size + gap;
     }
-    iui_internal_draw_text_w(ctx, content_x, center_y - ctx->font_height * 0.5f,
-                             label, text_width, style.text);
+    iui_internal_draw_text_w(ctx, content_x,
+                             center_y - iui_text_line_height(ctx) * 0.5f, label,
+                             text_width, style.text);
     if (has_trailing_icon)
         iui_draw_icon(ctx, trailing_rect.x + icon_size * 0.5f, center_y,
                       icon_size, "close", style.icon);
 
     /* A click outside the remove icon toggles a filter chip */
-    bool clicked = state == IUI_STATE_PRESSED && !trailing_clicked;
-    if (clicked && selected)
-        *selected = !*selected;
+    if (state == IUI_STATE_PRESSED && !trailing_clicked) {
+        result.activated = true;
+        if (selected) {
+            *selected = !*selected;
+            result.changed = result.committed = true;
+        }
+    }
 
     /* MD3 runtime validation: track touch target (not visual bounds) */
     iui_md3_track(ctx, IUI_MD3_COMP_CHIP, touch_rect, corner);
-    return clicked;
+    return result;
 }

@@ -8,6 +8,7 @@
 #include "common.h"
 #include "port.h"
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Scene of one window holding buttons "A" and "B" on separate rows; @clip, if
  * not NULL, is pushed around "A".
  *
@@ -20,12 +21,14 @@ static int core_two_buttons(iui_context *ctx, const iui_rect_t *clip)
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
     if (clip)
         iui_push_clip(ctx, *clip);
-    if (iui_button(ctx, "A", IUI_ALIGN_LEFT))
+    if (iui_button(ctx, &(iui_button_options) {.label = "A",
+                                               .alignment = IUI_ALIGN_LEFT}))
         clicked |= 1;
     if (clip)
         iui_pop_clip(ctx);
     iui_newline(ctx);
-    if (iui_button(ctx, "B", IUI_ALIGN_LEFT))
+    if (iui_button(ctx, &(iui_button_options) {.label = "B",
+                                               .alignment = IUI_ALIGN_LEFT}))
         clicked |= 2;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -44,9 +47,11 @@ static float core_find_hit(iui_context *ctx, float x, int mask)
     }
     return -1.f;
 }
+#endif
 
 /* Hit Testing */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A widget cut off by the clip takes no click on its hidden part */
 static void test_clipped_widget_ignores_click(void)
 {
@@ -69,7 +74,7 @@ static void test_clipped_widget_ignores_click(void)
     /* Pointer over the hidden part is neither hovered nor inside */
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
-    iui_update_mouse_pos(ctx, 30.f, 110.f);
+    test_mouse_pos(ctx, 30.f, 110.f);
     iui_rect_t r1 = {0, 100, 100, 20};
     ASSERT_EQ(iui_get_component_state(ctx, r1, false), IUI_STATE_HOVERED);
     ASSERT_TRUE(iui_pointer_in(ctx, r1));
@@ -83,7 +88,9 @@ static void test_clipped_widget_ignores_click(void)
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC) || defined(CONFIG_MODULE_OVERLAY)
 /* Press at (@px, @py), then motion to (@x, @y), in one batch for the next
  * frame, the way a port delivers a click made while moving.
  */
@@ -99,7 +106,9 @@ static void core_press_then_move(iui_context *ctx,
     in.mouse_y = y;
     iui_port_apply_input(ctx, &in);
 }
+#endif
 
+#if defined(CONFIG_MODULE_BASIC)
 /* A press acts where it was pressed, even if the pointer moved on before the
  * frame ran.
  */
@@ -116,24 +125,30 @@ static void test_press_hits_press_position(void)
 
     core_press_then_move(ctx, 30.f, ya, 30.f, yb);
     int r = core_two_buttons(ctx, NULL);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     core_two_buttons(ctx, NULL);
     ASSERT_EQ(r, 1);
 
     free(buffer);
     PASS();
 }
+#endif
 
+#if defined(CONFIG_MODULE_OVERLAY)
 /* One frame with an open menu holding "One"; returns true if it was clicked */
 static bool core_menu_frame(iui_context *ctx, iui_menu_state *menu)
 {
     bool clicked = false;
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
-    if (iui_menu_begin(ctx, menu, NULL)) {
-        clicked =
-            iui_menu_add_item(ctx, menu, &(iui_menu_item) {.text = "One"});
-        iui_menu_end(ctx, menu);
+    if (iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU,
+                                                      .state = menu})) {
+        clicked = iui_overlay_item(
+            ctx,
+            &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU, .state = menu},
+            &(iui_overlay_item_t) {.text = "One"});
+        iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU,
+                                                    .state = menu});
     }
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -150,7 +165,10 @@ static void test_menu_press_then_move_off(void)
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
     iui_menu_state menu = {0};
-    iui_menu_open(&menu, 100.f, 100.f);
+    iui_overlay_open(
+        ctx,
+        &(iui_overlay_opts_t) {
+            .kind = IUI_OVERLAY_MENU, .state = &menu, .x = 100.f, .y = 100.f});
     for (int i = 0; i < 3; i++)
         core_menu_frame(ctx, &menu);
     ASSERT_TRUE(menu.open);
@@ -163,19 +181,21 @@ static void test_menu_press_then_move_off(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Modal "M" holding a window at (100, 100) sized 200x200; returns
- * iui_modal_should_close() for the frame.
+ * iui_overlay_dismissed() for the frame.
  */
 static bool core_modal_frame(iui_context *ctx)
 {
     bool close = false;
     iui_begin_frame(ctx, 1.f / 60.f);
-    if (iui_begin_modal(ctx, "M")) {
+    if (iui_overlay_begin(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL,
+                                                      .id = "M"})) {
         iui_begin_window(ctx, "Dlg", 100, 100, 200, 200, IUI_WINDOW_PINNED);
         iui_end_window(ctx);
-        iui_end_modal(ctx);
-        close = iui_modal_should_close(ctx);
+        iui_overlay_end(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL});
+        close = iui_overlay_dismissed(ctx);
     }
     iui_end_frame(ctx);
     return close;
@@ -194,15 +214,15 @@ static void test_modal_close_judges_its_own_click(void)
     core_modal_frame(ctx);
 
     /* Click 1 inside; its release frame also holds click 2's press outside */
-    iui_update_mouse_pos(ctx, 150.f, 150.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 150.f, 150.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     ASSERT_FALSE(core_modal_frame(ctx));
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 10.f, 10.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 10.f, 10.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     ASSERT_FALSE(core_modal_frame(ctx));
     /* Click 2 ends outside too: that one closes */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     ASSERT_TRUE(core_modal_frame(ctx));
 
     /* Pressed outside, released inside, pointer moved out before the frame */
@@ -218,12 +238,14 @@ static void test_modal_close_judges_its_own_click(void)
     in.mouse_y = 20.f;
     iui_port_apply_input(ctx, &in);
     ASSERT_FALSE(core_modal_frame(ctx));
-    ASSERT_TRUE(iui_is_modal_active(ctx));
+    ASSERT_TRUE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
 
     free(buffer);
     PASS();
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Windows "Back" and "Front" overlap, each with a button at the same spot.
  * Returns the clicked mask (1 = back, 2 = front).
  */
@@ -232,11 +254,13 @@ static int core_overlapping_windows(iui_context *ctx)
     int clicked = 0;
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "Back", 0, 0, 300, 300, 0);
-    if (iui_button(ctx, "Back btn", IUI_ALIGN_LEFT))
+    if (iui_button(ctx, &(iui_button_options) {.label = "Back btn",
+                                               .alignment = IUI_ALIGN_LEFT}))
         clicked |= 1;
     iui_end_window(ctx);
     iui_begin_window(ctx, "Front", 0, 0, 300, 300, 0);
-    if (iui_button(ctx, "Front btn", IUI_ALIGN_LEFT))
+    if (iui_button(ctx, &(iui_button_options) {.label = "Front btn",
+                                               .alignment = IUI_ALIGN_LEFT}))
         clicked |= 2;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -264,20 +288,22 @@ static void test_top_window_blocks_lower(void)
     ASSERT_EQ(mask, 2);
 
     /* Title bar press */
-    iui_update_mouse_pos(ctx, 100.f, 12.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 100.f, 12.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     core_overlapping_windows(ctx);
     ASSERT_TRUE(ctx->dragging_window == &ctx->windows[1]);
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     core_overlapping_windows(ctx);
     ASSERT_EQ(ctx->input_layer.layer_depth, 0);
 
     free(buffer);
     PASS();
 }
+#endif
 
 /* Focus */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Draw buttons "B0".."B{@count - 1}", then register "Same" twice at one rect;
  * stores the two IDs in @same.
  */
@@ -288,7 +314,8 @@ static void core_many_buttons(iui_context *ctx, int count, uint32_t same[2])
     for (int i = 0; i < count; i++) {
         char label[16];
         snprintf(label, sizeof(label), "B%d", i);
-        iui_button(ctx, label, IUI_ALIGN_LEFT);
+        iui_button(ctx, &(iui_button_options) {.label = label,
+                                               .alignment = IUI_ALIGN_LEFT});
     }
     iui_rect_t r = {0, 0, 10, 10};
     same[0] = iui_widget_register(ctx, "Same", r);
@@ -297,7 +324,8 @@ static void core_many_buttons(iui_context *ctx, int count, uint32_t same[2])
     iui_end_frame(ctx);
 }
 
-/* A frame with 100 labeled widgets: Tab reaches the last one, and a label
+/* A frame with 100 labeled widgets (fewer where the focus table is smaller, but
+ * two slots are left for "Same"): Tab reaches the last one, and a label
  * repeated after them is still a distinct widget.
  */
 static void test_focus_past_64_widgets(void)
@@ -306,19 +334,25 @@ static void test_focus_past_64_widgets(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
+    const int count = IUI_MAX_FOCUSABLE_WIDGETS - 2 < 100
+                          ? IUI_MAX_FOCUSABLE_WIDGETS - 2
+                          : 100;
     uint32_t same[2];
-    core_many_buttons(ctx, 100, same);
+    core_many_buttons(ctx, count, same);
     ASSERT_TRUE(same[0] != same[1]);
 
-    for (int i = 0; i < 100; i++) {
+    for (int i = 0; i < count; i++) {
         iui_focus_next(ctx);
-        core_many_buttons(ctx, 100, same);
+        core_many_buttons(ctx, count, same);
     }
-    ASSERT_TRUE(iui_has_focus(ctx, "B99"));
+    char last[16];
+    snprintf(last, sizeof(last), "B%d", count - 1);
+    ASSERT_TRUE(iui_has_focus(ctx, last));
 
     free(buffer);
     PASS();
 }
+#endif
 
 /* Window with "OK", below a status row if @extra; returns true if clicked */
 static bool core_ok_frame(iui_context *ctx, bool extra)
@@ -329,12 +363,15 @@ static bool core_ok_frame(iui_context *ctx, bool extra)
         iui_text(ctx, IUI_ALIGN_LEFT, "status");
         iui_newline(ctx);
     }
-    bool clicked = iui_button(ctx, "OK", IUI_ALIGN_LEFT);
+    bool clicked = iui_button(
+        ctx,
+        &(iui_button_options) {.label = "OK", .alignment = IUI_ALIGN_LEFT});
     iui_end_window(ctx);
     iui_end_frame(ctx);
     return clicked;
 }
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Focus outside an ID scope follows its widget when a row added above moves it
  * and so changes its ID.
  */
@@ -347,17 +384,18 @@ static void test_focus_follows_reflow(void)
     core_ok_frame(ctx, false);
     iui_set_focus(ctx, "OK");
     core_ok_frame(ctx, false);
-    iui_update_key(ctx, IUI_KEY_ENTER);
+    test_key(ctx, IUI_KEY_ENTER);
     ASSERT_TRUE(core_ok_frame(ctx, false));
 
     core_ok_frame(ctx, true);
-    iui_update_key(ctx, IUI_KEY_ENTER);
+    test_key(ctx, IUI_KEY_ENTER);
     ASSERT_TRUE(core_ok_frame(ctx, true));
     ASSERT_TRUE(iui_has_focus(ctx, "OK"));
 
     free(buffer);
     PASS();
 }
+#endif
 
 /* UTF-8 */
 
@@ -400,20 +438,26 @@ static void test_utf8_stray_continuation(void)
 
 /* Layout */
 
+#if defined(CONFIG_MODULE_BASIC)
 /* Layout y after a 3-column grid of 40px cells (pad 5) holding @cells cells,
- * each followed by iui_grid_next(), relative to where the grid began.
+ * each followed by iui_layout_next(), relative to where the grid began.
  */
 static float core_grid_height(iui_context *ctx, int cells)
 {
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
     float top = iui_get_layout_rect(ctx).y;
-    iui_grid_begin(ctx, 3, 80.f, 40.f, 5.f);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 3,
+                                                .cell_w = 80.f,
+                                                .cell_h = 40.f,
+                                                .pad = 5.f});
     for (int i = 0; i < cells; i++) {
-        iui_button(ctx, "X", IUI_ALIGN_CENTER);
-        iui_grid_next(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "X",
+                                               .alignment = IUI_ALIGN_CENTER});
+        iui_layout_next(ctx, NULL);
     }
-    iui_grid_end(ctx);
+    iui_layout_end(ctx);
     float h = iui_get_layout_rect(ctx).y - top;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -428,13 +472,20 @@ static float core_grid_last_cell_height(iui_context *ctx)
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
     float top = iui_get_layout_rect(ctx).y;
-    iui_grid_begin(ctx, 2, 80.f, 40.f, 5.f);
-    iui_button(ctx, "A", IUI_ALIGN_CENTER);
-    iui_grid_next(ctx);
-    iui_button(ctx, "B", IUI_ALIGN_CENTER);
-    iui_grid_next(ctx);
-    iui_button(ctx, "C", IUI_ALIGN_CENTER);
-    iui_grid_end(ctx);
+    iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID,
+                                                .cols = 2,
+                                                .cell_w = 80.f,
+                                                .cell_h = 40.f,
+                                                .pad = 5.f});
+    iui_button(ctx, &(iui_button_options) {.label = "A",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_layout_next(ctx, NULL);
+    iui_button(ctx, &(iui_button_options) {.label = "B",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_layout_next(ctx, NULL);
+    iui_button(ctx, &(iui_button_options) {.label = "C",
+                                           .alignment = IUI_ALIGN_CENTER});
+    iui_layout_end(ctx);
     float h = iui_get_layout_rect(ctx).y - top;
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -442,7 +493,7 @@ static float core_grid_last_cell_height(iui_context *ctx)
 }
 
 /* A grid ends below its last row of cells, not below an empty row the trailing
- * iui_grid_next() began; a row whose first cell was drawn into counts.
+ * iui_layout_next() began; a row whose first cell was drawn into counts.
  */
 static void test_grid_end_skips_empty_row(void)
 {
@@ -458,6 +509,7 @@ static void test_grid_end_skips_empty_row(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Focus ring */
 
@@ -509,15 +561,15 @@ static void test_consume_keeps_earlier_release(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-    iui_update_mouse_pos(ctx, 10.f, 10.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_pos(ctx, 10.f, 10.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_end_frame(ctx);
 
     /* Click 1 releases, click 2 presses */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
-    iui_update_mouse_pos(ctx, 50.f, 50.f);
-    iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_pos(ctx, 50.f, 50.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_consume_left_click(ctx);
     ASSERT_FALSE(ctx->mouse_pressed & IUI_MOUSE_LEFT);
@@ -525,7 +577,7 @@ static void test_consume_keeps_earlier_release(void)
     iui_end_frame(ctx);
 
     /* A click pressed and released in one frame is consumed whole */
-    iui_update_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
     test_simulate_click(ctx, 50.f, 50.f);
     iui_begin_frame(ctx, 1.f / 60.f);
     iui_consume_left_click(ctx);
@@ -552,24 +604,333 @@ static void test_null_context_entry_points(void)
     ASSERT_EQ(iui_get_focused_id(NULL), 0u);
     ASSERT_NEAR(iui_get_layout_rect(NULL).width, 0.f, 0.001f);
     ASSERT_NEAR(iui_get_window_rect(NULL).width, 0.f, 0.001f);
-    ASSERT_NEAR(iui_box_next(NULL).width, 0.f, 0.001f);
+    ASSERT_NEAR(iui_layout_next(NULL, NULL).width, 0.f, 0.001f);
+    PASS();
+}
+
+/* iui_input() applies each event type to the context; bad arguments and unknown
+ * types change nothing
+ */
+static void test_input_event_types(void)
+{
+    TEST(input_event_types);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_input(ctx, &(iui_input_t) {
+                       .type = IUI_INPUT_MOUSE_POS, .x = 12.f, .y = 34.f});
+    ASSERT_NEAR(ctx->mouse_pos.x, 12.f, 0.001f);
+    ASSERT_NEAR(ctx->mouse_pos.y, 34.f, 0.001f);
+
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                                   .pressed = IUI_MOUSE_LEFT});
+    ASSERT_TRUE(ctx->mouse_pressed & IUI_MOUSE_LEFT);
+    ASSERT_TRUE(ctx->mouse_held & IUI_MOUSE_LEFT);
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MOUSE_BUTTONS,
+                                   .released = IUI_MOUSE_LEFT});
+    ASSERT_TRUE(ctx->mouse_released & IUI_MOUSE_LEFT);
+    ASSERT_FALSE(ctx->mouse_held & IUI_MOUSE_LEFT);
+
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_KEY, .key = IUI_KEY_ENTER});
+    ASSERT_EQ(ctx->key_pressed, IUI_KEY_ENTER);
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = IUI_KEY_TAB});
+    ASSERT_EQ(ctx->key_pressed, IUI_KEY_TAB);
+
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = 'q'});
+    ASSERT_EQ(ctx->char_input, 'q');
+
+    iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_MODIFIERS,
+                                   .modifiers = IUI_MOD_CTRL | IUI_MOD_ALT});
+    ASSERT_EQ(ctx->modifiers, IUI_MOD_CTRL | IUI_MOD_ALT);
+
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = 1.f, .y = 2.f});
+    iui_input(ctx,
+              &(iui_input_t) {.type = IUI_INPUT_SCROLL, .x = 3.f, .y = 4.f});
+    ASSERT_NEAR(ctx->scroll_wheel_dx, 4.f, 0.001f);
+    ASSERT_NEAR(ctx->scroll_wheel_dy, 6.f, 0.001f);
+
+    /* NULL arguments and an unknown type are ignored */
+    iui_input(NULL, &(iui_input_t) {.type = IUI_INPUT_KEY, .key = 1});
+    iui_input(ctx, NULL);
+    iui_input(ctx, &(iui_input_t) {.type = (iui_input_type_t) 99, .key = 7});
+    ASSERT_EQ(ctx->key_pressed, IUI_KEY_TAB);
+    ASSERT_NEAR(ctx->mouse_pos.x, 12.f, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
+#if !defined(CONFIG_MODULE_CONTAINER) || !defined(CONFIG_MODULE_NAVIGATION) || \
+    !defined(CONFIG_MODULE_OVERLAY) || !defined(CONFIG_MODULE_PICKER) ||       \
+    !defined(CONFIG_MODULE_SEARCH)
+/* A kind whose module is disabled is never open, even with its flag set by
+ * hand: open and close do nothing for it, so the flag would stay.
+ */
+static void test_overlay_disabled_module_not_open(void)
+{
+    TEST(overlay_disabled_module_not_open);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+#ifndef CONFIG_MODULE_OVERLAY
+    iui_menu_state menu = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU, .state = &menu}));
+#endif
+#ifndef CONFIG_MODULE_CONTAINER
+    iui_snackbar_state snackbar = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SNACKBAR,
+                                    .state = &snackbar}));
+#endif
+#ifndef CONFIG_MODULE_NAVIGATION
+    iui_nav_drawer_state drawer = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_NAV_DRAWER,
+                                    .state = &drawer}));
+#endif
+#ifndef CONFIG_MODULE_SEARCH
+    iui_search_view_state search = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                    .state = &search}));
+#endif
+#ifndef CONFIG_MODULE_PICKER
+    iui_date_picker_state date = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DATE_PICKER,
+                                    .state = &date}));
+#endif
+    free(buffer);
+    PASS();
+}
+#endif
+
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
+/* The overlay calls open and close each kind's state, report it through
+ * iui_overlay_is_open(), and ignore a missing state or options
+ */
+static void test_overlay_lifecycle_dispatch(void)
+{
+    TEST(overlay_lifecycle_dispatch);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_menu_state menu = {0};
+    iui_dialog_state dialog = {0};
+    iui_snackbar_state snackbar = {0};
+    iui_date_picker_state date = {0};
+    iui_time_picker_state time = {0};
+    iui_bottom_sheet_state bottom = {0};
+    iui_side_sheet_state side = {0};
+    iui_nav_drawer_state drawer = {0};
+    iui_fullscreen_dialog_state full = {0};
+    iui_search_view_state search = {0};
+    const iui_overlay_opts_t kinds[] = {
+        {.kind = IUI_OVERLAY_MENU, .state = &menu, .x = 5.f, .y = 6.f},
+        {.kind = IUI_OVERLAY_DIALOG,
+         .state = &dialog,
+         .title = "T",
+         .message = "M",
+         .buttons = "A;B"},
+        {.kind = IUI_OVERLAY_SNACKBAR,
+         .state = &snackbar,
+         .message = "S",
+         .buttons = "Undo",
+         .duration = 3.f},
+        {.kind = IUI_OVERLAY_DATE_PICKER,
+         .state = &date,
+         .year = 2025,
+         .month = 1,
+         .day = 15},
+        {.kind = IUI_OVERLAY_TIME_PICKER,
+         .state = &time,
+         .hour = 14,
+         .minute = 30,
+         .use_24h = true},
+        {.kind = IUI_OVERLAY_BOTTOM_SHEET, .state = &bottom},
+        {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &side},
+        {.kind = IUI_OVERLAY_NAV_DRAWER, .state = &drawer},
+        {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG, .state = &full, .title = "F"},
+        {.kind = IUI_OVERLAY_SEARCH_VIEW, .state = &search},
+    };
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        ASSERT_FALSE(iui_overlay_is_open(ctx, &kinds[i]));
+        iui_overlay_open(ctx, &kinds[i]);
+        ASSERT_TRUE(iui_overlay_is_open(ctx, &kinds[i]));
+        iui_overlay_close(ctx, &kinds[i]);
+        ASSERT_FALSE(iui_overlay_is_open(ctx, &kinds[i]));
+    }
+
+    /* Open applies the kind's options */
+    iui_overlay_open(ctx, &kinds[0]);
+    ASSERT_NEAR(menu.x, 5.f, 0.001f);
+    ASSERT_NEAR(menu.y, 6.f, 0.001f);
+    iui_overlay_open(ctx, &kinds[1]);
+    ASSERT_STR_EQ(dialog.title, "T");
+    ASSERT_STR_EQ(dialog.buttons, "A;B");
+    ASSERT_EQ(dialog.selected_button, -1);
+    iui_overlay_open(ctx, &kinds[2]);
+    ASSERT_STR_EQ(snackbar.message, "S");
+    ASSERT_STR_EQ(snackbar.action_label, "Undo");
+    iui_overlay_open(ctx, &kinds[3]);
+    ASSERT_EQ(date.year, 2025);
+    ASSERT_EQ(date.day, 15);
+    iui_overlay_open(ctx, &kinds[4]);
+    ASSERT_EQ(time.hour, 14);
+    ASSERT_TRUE(time.use_24h);
+
+    /* A missing state or options is ignored, and a closed overlay draws
+     * nothing: a dialog reports no click with -1, the others with 0
+     */
+    iui_overlay_open(ctx, NULL);
+    iui_overlay_close(ctx, NULL);
+    iui_overlay_end(ctx, NULL);
+    iui_overlay_open(NULL, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU});
+    ASSERT_FALSE(iui_overlay_is_open(ctx, NULL));
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG}));
+    ASSERT_EQ(iui_overlay_begin(ctx, NULL), 0);
+    ASSERT_EQ(iui_overlay_begin(
+                  ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG}),
+              -1);
+    ASSERT_EQ(iui_overlay_begin(
+                  ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU}),
+              0);
+    ASSERT_EQ(iui_overlay_begin(
+                  ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}),
+              0);
+    ASSERT_EQ(iui_overlay_begin(NULL, &kinds[0]), 0);
+
+    /* Items go to menus, full-screen dialogs and search views only */
+    ASSERT_FALSE(
+        iui_overlay_item(ctx, &kinds[1], &(iui_overlay_item_t) {.text = "x"}));
+    ASSERT_FALSE(iui_overlay_item(ctx, &kinds[0], NULL));
+    ASSERT_FALSE(iui_overlay_dismissed(NULL));
+    ASSERT_FALSE(iui_overlay_dismissed(ctx));
+
+    /* A modal is any owner while the state is NULL */
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MODAL}));
+    free(buffer);
+    PASS();
+}
+#endif
+
+#if defined(CONFIG_MODULE_NAVIGATION)
+/* The navigation calls draw only the item types their kind has */
+static void test_nav_dispatch_contracts(void)
+{
+    TEST(nav_dispatch_contracts);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_nav_bar_state bar = {0};
+    iui_nav_drawer_state drawer = {0};
+    iui_nav_opts_t bar_opts = {
+        .kind = IUI_NAV_BAR, .state = &bar, .size = 300.f, .total_items = 2};
+    iui_nav_opts_t drawer_opts = {
+        .kind = IUI_NAV_DRAWER, .state = &drawer, .size = 300.f};
+
+    ASSERT_FALSE(iui_nav_begin(NULL, &bar_opts));
+    ASSERT_FALSE(iui_nav_begin(ctx, NULL));
+    ASSERT_FALSE(iui_nav_begin(
+        ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_BAR, .state = NULL}));
+    iui_nav_end(ctx, NULL);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
+    ASSERT_TRUE(iui_nav_begin(ctx, &bar_opts));
+    /* A bar has no FAB or divider */
+    ASSERT_FALSE(iui_nav_item(
+        ctx, &bar_opts,
+        &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = "add"}));
+    ASSERT_FALSE(iui_nav_item(
+        ctx, &bar_opts, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER}));
+    ASSERT_FALSE(iui_nav_item(ctx, &bar_opts, NULL));
+    iui_nav_end(ctx, &bar_opts);
+
+    /* A closed drawer is not drawn, so its items are skipped */
+    ASSERT_FALSE(iui_nav_begin(ctx, &drawer_opts));
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+    free(buffer);
+    PASS();
+}
+#endif
+
+/* iui_button() rejects missing options and members a kind requires */
+static void test_button_kind_contracts(void)
+{
+    TEST(button_kind_contracts);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 400, IUI_WINDOW_PINNED);
+    ASSERT_FALSE(iui_button(NULL, &(iui_button_options) {.label = "x"}));
+    ASSERT_FALSE(iui_button(ctx, NULL));
+    ASSERT_FALSE(iui_button(ctx, &(iui_button_options) {.label = NULL}));
+    ASSERT_FALSE(
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON}));
+    ASSERT_FALSE(iui_button(
+        ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB,
+                                    .icon = "add"}));
+    ASSERT_FALSE(iui_button(
+        ctx,
+        &(iui_button_options) {.kind = (iui_button_kind_t) 99, .label = "x"}));
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    free(buffer);
     PASS();
 }
 
 void run_core_input_tests(void)
 {
     SECTION_BEGIN("Core Input");
+#if defined(CONFIG_MODULE_BASIC)
     test_clipped_widget_ignores_click();
     test_press_hits_press_position();
+#endif
+#if defined(CONFIG_MODULE_OVERLAY)
     test_menu_press_then_move_off();
+#endif
     test_modal_close_judges_its_own_click();
+#if defined(CONFIG_MODULE_BASIC)
     test_top_window_blocks_lower();
     test_focus_past_64_widgets();
     test_focus_follows_reflow();
+#endif
     test_utf8_stray_continuation();
+#if defined(CONFIG_MODULE_BASIC)
     test_grid_end_skips_empty_row();
+#endif
     test_focus_ring_matches_window();
     test_consume_keeps_earlier_release();
     test_null_context_entry_points();
+    test_input_event_types();
+#if !defined(CONFIG_MODULE_CONTAINER) || !defined(CONFIG_MODULE_NAVIGATION) || \
+    !defined(CONFIG_MODULE_OVERLAY) || !defined(CONFIG_MODULE_PICKER) ||       \
+    !defined(CONFIG_MODULE_SEARCH)
+    test_overlay_disabled_module_not_open();
+#endif
+#if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
+    defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
+    defined(CONFIG_MODULE_SEARCH)
+    test_overlay_lifecycle_dispatch();
+#endif
+#if defined(CONFIG_MODULE_NAVIGATION)
+    test_nav_dispatch_contracts();
+#endif
+    test_button_kind_contracts();
     SECTION_END();
 }

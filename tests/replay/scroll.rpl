@@ -1,0 +1,41 @@
+# The wheel over the scroll area, a list item picked, and the wheel off the
+# area. A negative wheel step scrolls toward the end of the list.
+
+# A move to a widget aims at the layout of the last frame, so one runs first
+step
+
+move @list 80 27
+step
+step
+wheel 0 -1
+step
+wheel 0 -2
+wheel 0 -1
+step
+step
+step
+wheel 0 1
+step
+step
+
+# Pick the item under the pointer: a click on a scrolled list
+press
+step 20
+release
+step
+step
+
+# Far past the end, then back to the top
+wheel 0 -50
+step
+step
+wheel 0 100
+step
+step
+
+# The wheel off the scroll area, and a sideways wheel
+move @wifi 140 14
+wheel 0 -3
+wheel 1 0
+step
+step

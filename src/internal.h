@@ -11,25 +11,15 @@
 #ifndef IUI_INTERNAL_H
 #define IUI_INTERNAL_H
 
-#include <assert.h>
 #include <math.h>
 #include <stdarg.h>
-#include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 
-/* Assert macro that is invisible to the Clang Static Analyzer. Preserves
- * debug-mode abort and release-mode recovery (defense-in-depth) without
- * triggering alpha.deadcode.UnreachableCode false positives.
- */
-#ifdef __clang_analyzer__
-#define IUI_ASSERT(cond) \
-    do {                 \
-    } while (0)
-#else
-#define IUI_ASSERT(cond) assert(cond)
-#endif
-
 #include <iui_config.h>
+#ifdef CONFIG_FEATURE_PRINTF
+#include <stdio.h>
+#endif
 #include "font.h"
 #include "iui.h"
 
@@ -45,20 +35,6 @@
 #ifndef IUI_SCROLLBAR_W
 #define IUI_SCROLLBAR_W 8.f /* vertical scrollbar width in pixels */
 #endif
-
-/* Performance optimization constants */
-#ifndef IUI_TEXT_CACHE_SIZE
-#define IUI_TEXT_CACHE_SIZE 64 /* text width cache entries */
-#endif
-/* Hash index slots: four per entry keeps the probe sequences short */
-#define IUI_TEXT_CACHE_INDEX_SIZE (4 * IUI_TEXT_CACHE_SIZE)
-
-#define IUI_TEXT_CACHE_KEY_SIZE 64
-
-/* The index masks with (slots - 1) and stores entry + 1 in a uint8_t */
-_Static_assert(IUI_TEXT_CACHE_SIZE > 0 && IUI_TEXT_CACHE_SIZE <= 128 &&
-                   (IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
-               "IUI_TEXT_CACHE_SIZE must be a power of two up to 128");
 
 /* Slider state encoding constants (shared by basic.c and core.c). Bit 31
  * distinguishes drag (0) from animation (1) states. Bits 0-30 store the masked
@@ -89,6 +65,12 @@ static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
 #ifndef IUI_FONT_UNITS_PER_EM
 #define IUI_FONT_UNITS_PER_EM 64.f
 #endif
+
+/* Rows the glyph bodies span in glyph units: the tallest ascent (50) and the
+ * deepest descent (14) of the built-in font. tests/vtext-bound.h checks that no
+ * glyph point lies outside, so a change of the glyph data cannot pass unseen.
+ */
+#define IUI_FONT_EXTENT_UNITS 64.f
 #ifndef IUI_FONT_PEN_WIDTH_DIVISOR
 /* pen = font_height / 32 (finer strokes) */
 #define IUI_FONT_PEN_WIDTH_DIVISOR 32.f
@@ -222,7 +204,7 @@ typedef struct {
 #define IUI_MODAL_STACK_DEPTH 4
 
 /* One open modal overlay. Built-in overlays are identified by their state
- * pointer; user modals (iui_begin_modal) have a NULL owner and are identified
+ * pointer; user modals (IUI_OVERLAY_MODAL) have a NULL owner and are identified
  * by the hash of their name.
  *
  * A left click acts on the owner only if it was pressed in a later frame than
@@ -266,17 +248,28 @@ typedef struct {
     iui_rect_t saved_layout; /* parent layout to restore */
     float saved_row_height;  /* row_height before grid overwrite */
     unsigned cell_draws;     /* draw_count when the current cell began */
+    int box_level;           /* box_depth when the grid began */
 } iui_grid_state;
+
+/* The box members of iui_layout_opts_t that a box entry keeps */
+typedef struct {
+    iui_direction_t direction;
+    int child_count;
+    const iui_sizing_t *sizes;
+    float cross, gap;
+    iui_padding_t padding;
+    iui_cross_align_t align;
+} iui_box_config_t;
 
 typedef struct {
     iui_box_config_t config;
-    float origin_x, origin_y;             /* content area origin */
-    float content_w, content_h;           /* available content area */
-    float computed[IUI_MAX_BOX_CHILDREN]; /* resolved main-axis sizes */
-    int child_index;                      /* current child */
-    float next_pos;                       /* cursor along main axis */
-    float resolved_cross;                 /* cross-axis size used at begin */
-    iui_rect_t saved_layout;              /* parent layout to restore */
+    float origin_x, origin_y;                /* content area origin */
+    float content_w, content_h;              /* available content area */
+    float computed[IUI_MAX_LAYOUT_CHILDREN]; /* resolved main-axis sizes */
+    int child_index;                         /* current child */
+    float next_pos;                          /* cursor along main axis */
+    float resolved_cross;                    /* cross-axis size used at begin */
+    iui_rect_t saved_layout;                 /* parent layout to restore */
 } iui_box_entry_t;
 
 /* Performance optimization structures */
@@ -293,6 +286,7 @@ typedef struct {
     bool enabled;
 } iui_ink_bounds_t;
 
+#if IUI_TEXT_CACHE_SIZE > 0
 /* Text width cache entry */
 typedef struct {
     uint32_t hash; /* never 0 */
@@ -314,6 +308,7 @@ typedef struct {
     bool full; /* every entry is in use by this frame */
     bool enabled;
 } iui_text_cache_state;
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Per-frame tracking of the focused text field and the active slider - prevents
  * stale state for conditionally hidden widgets (see core.c).
@@ -365,6 +360,13 @@ typedef enum {
     IUI_MD3_COMP_BOTTOM_SHEET,
     IUI_MD3_COMP_TOOLTIP,
     IUI_MD3_COMP_BANNER,
+    IUI_MD3_COMP_LOADING_INDICATOR,
+    IUI_MD3_COMP_BUTTON_GROUP,
+    IUI_MD3_COMP_TOOLBAR_DOCKED,
+    IUI_MD3_COMP_TOOLBAR_FLOATING,
+    IUI_MD3_COMP_SPLIT_BUTTON,
+    IUI_MD3_COMP_FAB_MENU_ITEM,
+    IUI_MD3_COMP_SLIDER_TICK,
     IUI_MD3_COMP_COUNT
 } iui_md3_comp_type_t;
 
@@ -384,6 +386,61 @@ typedef struct {
 } iui_md3_validation_state_t;
 #endif /* IUI_MD3_RUNTIME_VALIDATION */
 
+/* High-water marks of the fixed tables (iui_get_memory_stats). The window table
+ * only grows, so its mark is read from num_windows.
+ */
+typedef struct {
+    uint32_t box_depth, focus_widgets, frame_ids, clip_depth, id_depth,
+        input_layers, blocking_regions, modal_depth, text_cache_entries;
+} iui_memory_marks;
+
+/* Raise @peak to @value */
+static inline void iui_mark(uint32_t *peak, int value)
+{
+    if (value > 0 && (uint32_t) value > *peak)
+        *peak = (uint32_t) value;
+}
+
+/* Memory accounting: the context members that count toward a named category.
+ * Every member not listed belongs to the core category, so each byte of the
+ * context is in exactly one category. X(category, member) names a field of
+ * iui_memory_stats_t and a member of the context.
+ */
+#if IUI_TEXT_CACHE_SIZE > 0
+#define IUI_ACCOUNT_TEXT_CACHE(X) X(text_cache, text_cache)
+#else
+#define IUI_ACCOUNT_TEXT_CACHE(X)
+#endif
+#ifdef IUI_MD3_RUNTIME_VALIDATION
+#define IUI_ACCOUNT_VALIDATION(X) X(other, md3)
+#else
+#define IUI_ACCOUNT_VALIDATION(X)
+#endif
+#ifdef CONFIG_FEATURE_DAMAGE
+#define IUI_ACCOUNT_DAMAGE(X) X(other, damage)
+#else
+#define IUI_ACCOUNT_DAMAGE(X)
+#endif
+#define IUI_CONTEXT_ACCOUNTED(X)   \
+    IUI_ACCOUNT_TEXT_CACHE(X)      \
+    X(focus_tables, focus_order)   \
+    X(focus_tables, focus_keys)    \
+    X(focus_tables, focus_windows) \
+    X(focus_tables, focus_centers) \
+    X(focus_tables, frame_ids)     \
+    X(layer_stacks, clip)          \
+    X(layer_stacks, id_stack)      \
+    X(layer_stacks, box_stack)     \
+    X(layer_stacks, input_layer)   \
+    X(layer_stacks, modal)         \
+    X(windows, windows)            \
+    X(windows, surface)            \
+    X(other, string_buffer)        \
+    X(other, field_tracking)       \
+    X(other, marks)                \
+    IUI_ACCOUNT_DAMAGE(X)          \
+    IUI_ACCOUNT_VALIDATION(X)
+
 /* Full iui_context definition
  *
  * Layout optimized for cache locality based on access frequency analysis.
@@ -391,14 +448,16 @@ typedef struct {
  * Padding minimized by ordering: pointers -> size_t -> int -> float -> bool.
  */
 
-/* Slots of the per-frame widget ID set, kept at most three quarters full */
-#define IUI_FRAME_ID_SLOTS (2 * IUI_MAX_FOCUSABLE_WIDGETS)
-
 struct iui_context {
     /* HOT PATH - Rendering (accessed every widget) */
     iui_renderer_t renderer;
     iui_theme_t colors;
     iui_rect_t layout;
+
+    /* IUI_RENDERER_CAP_* bits (low 32) set by iui_set_renderer_ext; it sits
+     * here to fill the padding before the pointer, so the context does not grow
+     */
+    uint32_t renderer_caps;
     iui_window *current_window;
     float font_height, padding, row_height, corner, delta_time;
 
@@ -440,11 +499,12 @@ struct iui_context {
     const void *focused_edit; /* buffer of the focused text field */
     size_t selection_start;
 
-    /* Seconds since init, advanced by iui_begin_frame(): the time base of the
-     * indeterminate progress indicators, which no input resets. A double keeps
-     * sub-millisecond steps for years of uptime.
+    /* Time since init in units of 2^-32 s, advanced by iui_begin_frame(): the
+     * time base of the indeterminate progress indicators, which no input
+     * resets. Integer ticks keep sub-microsecond steps for over a century
+     * without floating-point arithmetic wider than float.
      */
-    double progress_clock;
+    uint64_t progress_clock;
     float cursor_blink;
 
     /* WARM PATH - Clipping */
@@ -458,17 +518,23 @@ struct iui_context {
      * the layout moved it
      */
     uint32_t focus_key_match;
-    uint32_t focus_window; /* window ID of the focused widget, if known */
+    uint16_t focus_window; /* window tag of the focused widget, if known */
     int focus_count, focus_index, focus_navigation_direction;
+    int focus_move; /* iui_focus_direction asked for this frame, 0 for none */
     int frame_id_count; /* IDs stored in frame_ids */
     /* Primitives drawn so far (wrapping), so a grid tells whether its current
      * cell holds anything
      */
     unsigned draw_count;
+#ifdef IUI_TEST_HOOKS
+    bool no_clip_cull; /* draw what the clip hides too (differential tests) */
+#endif
 
     /* COOL PATH - Layout Systems */
     iui_grid_state grid;
-    iui_box_entry_t box_stack[IUI_MAX_BOX_DEPTH];
+    iui_table_state *table; /* the open table, or NULL */
+    int table_level;        /* box_depth when the table began */
+    iui_box_entry_t box_stack[IUI_MAX_LAYOUT_DEPTH];
     int box_depth; /* 0 = no active box */
     float
         window_content_min_width; /* Max content width requirement this frame */
@@ -477,6 +543,16 @@ struct iui_context {
     bool in_grid, focus_navigation_pending, focus_by_name_pending,
         appbar_active;
     bool focus_seen; /* the focused widget's ID was registered this frame */
+    /* Focus moved at the end of the last frame: the widget that took it is
+     * brought into view by the scroll region it is drawn in
+     */
+    bool focus_reveal;
+
+    /* The scroll region that iui_scroll_end() moves by the offset to show the
+     * focused widget
+     */
+    iui_scroll_state *reveal_scroll;
+    float reveal_dx, reveal_dy;
     bool focus_window_known;  /* focus_window is set */
     bool focus_key_ambiguous; /* more than one widget matched focus_key_match */
 
@@ -513,6 +589,14 @@ struct iui_context {
 
     /* COLD PATH - Typography and Token Systems */
     const iui_vector_t *vector;
+    bool (*renderer_overflowed)(void *user); /* ext drop report, or NULL */
+    void (*renderer_text_vec)(float x,
+                              float y,
+                              const char *text,
+                              float font_height,
+                              int ascent,
+                              uint32_t color,
+                              void *user); /* ext vector text, or NULL */
     iui_typography_scale typography;
     iui_shape_tokens shapes;
     iui_spacing_tokens spacing;
@@ -530,6 +614,7 @@ struct iui_context {
         int saved_clip_depth; /* window_clip_depth before begin */
         /* Scroll region the surface was begun in, suspended while it draws */
         iui_scroll_state *saved_scroll;
+        iui_table_state *saved_table; /* the caller's open table */
         iui_rect_t saved_scroll_viewport;
         float saved_scroll_start[3]; /* scroll_content_start_x/y/width */
         bool active;
@@ -541,13 +626,21 @@ struct iui_context {
 
     /* COLD PATH - Large Arrays (focus navigation and widget IDs) */
     uint32_t focus_order[IUI_MAX_FOCUSABLE_WIDGETS];
-    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS];    /* name key per entry */
-    uint32_t focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window ID per entry */
+    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS]; /* name key per entry */
+    uint16_t
+        focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window tag per entry */
+    /* Center (x, y) per entry in whole pixels, for moving focus by direction */
+    int16_t focus_centers[IUI_MAX_FOCUSABLE_WIDGETS][2];
+
     /* Widget IDs drawn this frame: an open-addressed set (0 = empty slot), so
      * telling a repeated ID apart costs the same however many widgets came
      * before it
      */
     uint32_t frame_ids[IUI_FRAME_ID_SLOTS];
+
+    /* COLD PATH - Error reporting: first error of the frame */
+    iui_status status;
+    iui_status_detail_t status_detail;
 
     /* COLD PATH - ID Stack and String Buffer */
     uint32_t id_stack[IUI_ID_STACK_SIZE];
@@ -556,8 +649,20 @@ struct iui_context {
 
     /* PERFORMANCE SYSTEMS - Optimization Caches */
     iui_ink_bounds_t ink_bounds;
+#if IUI_TEXT_CACHE_SIZE > 0
     iui_text_cache_state text_cache;
+#endif
     iui_field_tracking field_tracking;
+    iui_memory_marks marks;
+
+#ifdef CONFIG_FEATURE_DAMAGE
+    /* Damage rectangles: whole pixels on the screen, none covering another */
+    struct {
+        iui_rect_t rect[IUI_MAX_DAMAGE_RECTS];
+        size_t count;
+        float screen_w, screen_h; /* 0: damage is not tracked */
+    } damage;
+#endif
 
 #ifdef IUI_MD3_RUNTIME_VALIDATION
     /* MD3 runtime validation of this context's frame */
@@ -613,11 +718,6 @@ static inline float ease_in_cubic(float x)
 static inline float ease_impulse(float x)
 {
     return ease_in_cubic(sinf(x * IUI_PI));
-}
-
-static inline float ease_in_expo(float x)
-{
-    return (x == 0.f) ? 0.f : powf(2.f, 10.f * x - 10.f);
 }
 
 static inline float ease_out_back(float x)
@@ -766,6 +866,20 @@ static inline uint32_t iui_widget_id_from_key(const iui_context *ctx,
     return id ? id : 1;
 }
 
+/* Base identity of a widget the caller named with an explicit ID (@key is its
+ * iui_label_id()): the position is left out everywhere, so it survives layout
+ * changes outside an iui_push_id() scope as it does inside one.
+ */
+static inline uint32_t iui_widget_id_named(const iui_context *ctx, uint32_t key)
+{
+    if (ctx->id_stack_index > 0)
+        return key;
+
+    uint32_t id =
+        iui_hash_u32(key, ctx->current_window ? ctx->current_window->id : 0);
+    return id ? id : 1;
+}
+
 static inline uint32_t iui_widget_id(const iui_context *ctx,
                                      const char *label,
                                      iui_rect_t rect)
@@ -777,7 +891,7 @@ static inline uint32_t iui_widget_id(const iui_context *ctx,
 static inline uint32_t lerp_color(uint32_t a, uint32_t b, float t)
 {
     /* Clamp t to valid range to prevent overflow in integer math */
-    if (t <= 0.f)
+    if (!(t > 0.f)) /* also NaN */
         return a;
     if (t >= 1.f)
         return b;
@@ -1164,6 +1278,24 @@ void iui_draw_text_vec(iui_context *ctx,
                        uint32_t color);
 float iui_codepoint_width_vec(uint32_t cp, float font_height);
 
+/* Draw @text in the built-in vector font through the path callbacks of @vector,
+ * with no context: the glyph paths iui_draw_text_vec() emits, the same ones for
+ * the same arguments. (@x, @y) is the top left of the text box, @font_height
+ * the size and @ascent the built-in font's ascent (ctx->font_ascent). A
+ * renderer extension that records text replays it through this.
+ *
+ * Returns false if @vector->path_overflowed reported dropped points after a
+ * stroke. @vector needs all four path callbacks.
+ */
+bool iui_vector_text_emit(const iui_vector_t *vector,
+                          void *user,
+                          float x,
+                          float y,
+                          const char *text,
+                          float font_height,
+                          int ascent,
+                          uint32_t color);
+
 /* Width of @text in the built-in vector font at @font_height. Widgets measure
  * through iui_get_text_width(), which uses the renderer and the text cache.
  */
@@ -1172,11 +1304,47 @@ float iui_text_width_vec(const char *text, float font_height);
 /* Stroke width of the built-in vector font at @font_height */
 float iui_text_pen_width_vec(float font_height);
 
+/* Rows the glyph bodies of the built-in vector font span, from the top of the
+ * text box to the lowest point of any glyph, at @font_height
+ */
+float iui_text_height_vec(float font_height);
+
 /* Typography, shape, and spacing token presets (defined in core.c) */
 extern const iui_typography_scale iui_typography_scale_default;
 extern const iui_typography_scale iui_typography_scale_dense;
 extern const iui_shape_tokens iui_shape_tokens_default;
 extern const iui_shape_tokens iui_shape_tokens_compact;
+
+/* Corner radius of a widget: its built-in @radius moved by how far the
+ * context's @token is from the default table, so the default tokens draw the
+ * built-in shape and an override moves it. Never negative.
+ */
+static inline float iui_shape_corner(float radius, float token, float dflt)
+{
+    float r = radius + (token - dflt);
+    return r > 0.f ? r : 0.f;
+}
+#define IUI_SHAPE_CORNER(ctx, radius, token)        \
+    iui_shape_corner((radius), (ctx)->shapes.token, \
+                     iui_shape_tokens_default.token)
+
+/* @radius limited to half the shorter side of @rect, so a large token cannot
+ * overshoot the widget
+ */
+static inline float iui_shape_fit(float radius, iui_rect_t rect)
+{
+    float half = (rect.width < rect.height ? rect.width : rect.height) * 0.5f;
+    return radius < half ? radius : half;
+}
+
+/* Pill radius for a @height tall widget: half of it, or the context's full
+ * token when that is set and smaller
+ */
+static inline float iui_shape_pill(const iui_context *ctx, float height)
+{
+    float half = height * 0.5f, full = ctx->shapes.full;
+    return full > 0.f && full < half ? full : half;
+}
 
 /* Draw internal functions (draw.c) */
 
@@ -1231,6 +1399,13 @@ void iui_draw_focus_ring(iui_context *ctx,
                          iui_rect_t bounds,
                          float corner_radius);
 
+/* Draw the high-contrast inner outline of the focus ring, if the theme sets
+ * focus_ring. Call it after the widget's own fill, which it lies over.
+ */
+void iui_draw_focus_inner(iui_context *ctx,
+                          iui_rect_t bounds,
+                          float corner_radius);
+
 /* Internal drawing helpers with software fallback */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -1255,6 +1430,24 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color);
 
+/* Position in [0, 1) within the current cycle of @period seconds of the
+ * indeterminate progress clock
+ */
+float iui_progress_phase(const iui_context *ctx, float period);
+
+/* Toolbar, driven by the navigation dispatch (toolbar.c) */
+void iui_toolbar_begin(iui_context *ctx,
+                       iui_toolbar_state *state,
+                       float x,
+                       float y,
+                       float width,
+                       int total_items);
+bool iui_toolbar_action(iui_context *ctx,
+                        iui_toolbar_state *state,
+                        const char *icon,
+                        const char *label);
+bool iui_toolbar_overflow(iui_context *ctx, iui_toolbar_state *state);
+
 /* Event system functions (event.c) */
 
 /* Frame end: clear the input edges the frame consumed */
@@ -1264,6 +1457,13 @@ void iui_input_frame_end(iui_context *ctx);
 
 /* Frame start: swap double buffers and reset registration counter */
 void iui_input_layer_frame_begin(iui_context *ctx);
+
+/* The one place every limit and rule violation is reported. The first report of
+ * a frame is kept; iui_begin_frame() clears it.
+ */
+void iui_status_report(iui_context *ctx,
+                       iui_status status,
+                       iui_status_detail_t detail);
 
 /* Push the surface layer whose stable ID lives in @layer_id. A zero ID is
  * replaced by a fresh one, which the caller keeps for later frames.
@@ -1366,7 +1566,7 @@ static inline bool iui_wheel_in(const iui_context *ctx, iui_rect_t rect)
 
 /* Content of the owner drawing now (the top one) lies under the press
  * (@press_in) or the release (@release_in) of the left click released this
- * frame: note it as inside that owner, for iui_modal_should_close().
+ * frame: note it as inside that owner, for ov_modal_dismissed().
  */
 static inline void iui_modal_note_inside(iui_context *ctx,
                                          bool press_in,
@@ -1378,6 +1578,132 @@ static inline void iui_modal_note_inside(iui_context *ctx,
     e->pressed_inside |= press_in;
     e->released_inside |= release_in;
 }
+
+/* Overlay kinds behind iui_overlay_*() (modal.c dispatches to them). Each lives
+ * in the module that owns the widget; a kind whose module is disabled has no
+ * definition, and the dispatcher leaves it out by the CONFIG_MODULE_* symbol.
+ */
+void ov_modal_close(iui_context *ctx);
+bool ov_modal_begin(iui_context *ctx, const char *id);
+void ov_modal_end(iui_context *ctx);
+bool ov_modal_active(const iui_context *ctx);
+bool ov_modal_dismissed(const iui_context *ctx);
+
+void ov_menu_open(iui_menu_state *menu, float x, float y);
+void ov_menu_close(iui_menu_state *menu);
+bool ov_menu_begin(iui_context *ctx,
+                   iui_menu_state *menu,
+                   const iui_menu_options *options);
+bool ov_menu_item(iui_context *ctx,
+                  iui_menu_state *menu,
+                  const iui_overlay_item_t *item);
+void ov_menu_end(iui_context *ctx, iui_menu_state *menu);
+
+void ov_dialog_open(iui_dialog_state *dialog,
+                    const char *title,
+                    const char *message,
+                    const char *buttons);
+void ov_dialog_close(iui_dialog_state *dialog);
+int ov_dialog_begin(iui_context *ctx,
+                    iui_dialog_state *dialog,
+                    float screen_width,
+                    float screen_height);
+
+void ov_fullscreen_open(iui_fullscreen_dialog_state *dialog, const char *title);
+void ov_fullscreen_close(iui_fullscreen_dialog_state *dialog);
+bool ov_fullscreen_begin(iui_context *ctx,
+                         iui_fullscreen_dialog_state *dialog,
+                         float screen_width,
+                         float screen_height);
+bool ov_fullscreen_item(iui_context *ctx,
+                        iui_fullscreen_dialog_state *dialog,
+                        const char *label);
+void ov_fullscreen_end(iui_context *ctx, iui_fullscreen_dialog_state *dialog);
+
+void ov_search_open(iui_search_view_state *search);
+void ov_search_close(iui_search_view_state *search);
+bool ov_search_begin(iui_context *ctx,
+                     iui_search_view_state *search,
+                     float screen_width,
+                     float screen_height,
+                     const char *placeholder);
+bool ov_search_item(iui_context *ctx,
+                    iui_search_view_state *search,
+                    const char *icon,
+                    const char *text);
+void ov_search_end(iui_context *ctx, iui_search_view_state *search);
+
+void ov_snackbar_open(iui_snackbar_state *snackbar,
+                      const char *message,
+                      float duration,
+                      const char *action_label);
+void ov_snackbar_close(iui_snackbar_state *snackbar);
+bool ov_snackbar_begin(iui_context *ctx,
+                       iui_snackbar_state *snackbar,
+                       float screen_width,
+                       float screen_height);
+
+void ov_bottom_sheet_open(iui_bottom_sheet_state *state);
+void ov_bottom_sheet_close(iui_bottom_sheet_state *state);
+bool ov_bottom_sheet_begin(iui_context *ctx,
+                           iui_bottom_sheet_state *state,
+                           float screen_width,
+                           float screen_height);
+void ov_bottom_sheet_end(iui_context *ctx, iui_bottom_sheet_state *state);
+
+void ov_side_sheet_open(iui_side_sheet_state *state);
+void ov_side_sheet_close(iui_side_sheet_state *state);
+bool ov_side_sheet_begin(iui_context *ctx,
+                         iui_side_sheet_state *state,
+                         float screen_width,
+                         float screen_height);
+void ov_side_sheet_end(iui_context *ctx, iui_side_sheet_state *state);
+
+void ov_nav_drawer_open(iui_nav_drawer_state *state);
+void ov_nav_drawer_close(iui_nav_drawer_state *state);
+
+void ov_date_picker_open(iui_date_picker_state *picker,
+                         int year,
+                         int month,
+                         int day);
+void ov_date_picker_close(iui_date_picker_state *picker);
+bool ov_date_picker_begin(iui_context *ctx,
+                          iui_date_picker_state *picker,
+                          float screen_width,
+                          float screen_height);
+
+void ov_time_picker_open(iui_time_picker_state *picker,
+                         int hour,
+                         int minute,
+                         bool use_24h);
+void ov_time_picker_close(iui_time_picker_state *picker);
+bool ov_time_picker_begin(iui_context *ctx,
+                          iui_time_picker_state *picker,
+                          float screen_width,
+                          float screen_height);
+
+/* Button forms behind iui_button() (core.c dispatches to them): text in
+ * basic.c, the others in fab.c
+ */
+bool btn_text(iui_context *ctx,
+              const char *label,
+              iui_text_alignment_t alignment,
+              iui_button_style_t style);
+bool btn_fab(iui_context *ctx,
+             float x,
+             float y,
+             const char *icon,
+             iui_fab_size_t size);
+bool btn_fab_extended(iui_context *ctx,
+                      float x,
+                      float y,
+                      const char *icon,
+                      const char *label);
+bool btn_icon(iui_context *ctx,
+              const char *icon,
+              iui_icon_button_style_t style,
+              bool *selected);
+bool btn_fab_menu(iui_context *ctx, const iui_button_options *options);
 
 /* Frame hooks: age owners at frame start; at frame end release every owner that
  * did not begin this frame (its widget stopped being drawn).
@@ -1396,8 +1722,64 @@ void iui_modal_frame_end(iui_context *ctx);
 uint32_t iui_widget_register(iui_context *ctx,
                              const char *label,
                              iui_rect_t rect);
+
+/* The same for a widget whose name key (iui_label_id()) is @key already. With
+ * @by_name its base ID leaves the position out (iui_widget_id_named()), for a
+ * widget the caller named; the same key twice in a frame still gets distinct
+ * IDs in draw order.
+ */
+uint32_t iui_widget_register_key(iui_context *ctx,
+                                 uint32_t key,
+                                 iui_rect_t rect,
+                                 bool by_name);
+
+/* The ID iui_widget_register() would give, without registering the widget for
+ * focus: a widget that is not shown still takes its place among equal labels,
+ * so the others keep their IDs. The label's key goes to @key_out if not NULL.
+ */
+uint32_t iui_widget_claim(iui_context *ctx,
+                          const char *label,
+                          iui_rect_t rect,
+                          uint32_t *key_out);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
+
+/* Give keyboard focus to the widget of ID @id drawn this frame, as a click on
+ * it does for a text field (nothing if it was not drawn)
+ */
+void iui_widget_focus(iui_context *ctx, uint32_t id);
+
+/* True, and the key is consumed, if this frame's key activates the focused
+ * widget: Enter, or Space (which a port delivers as the character U+0020)
+ */
+static inline bool iui_activation_key(iui_context *ctx)
+{
+    if (ctx->key_pressed == IUI_KEY_ENTER) {
+        ctx->key_pressed = IUI_KEY_NONE;
+        return true;
+    }
+    if (ctx->char_input == ' ') {
+        ctx->char_input = 0;
+        return true;
+    }
+    return false;
+}
+
+#ifdef CONFIG_FEATURE_DAMAGE
+/* Damage table (damage.c): a table of @cap rectangles, @*count in use, takes
+ * @r, which must be a non-empty rectangle of whole pixels. A rectangle already
+ * covered is dropped, one that adds no more area than @r is merged, and when
+ * the table is full @r joins the rectangle it grows least. The stored
+ * rectangles always cover every rectangle added.
+ */
+void iui_damage_insert(iui_rect_t *tab,
+                       size_t *count,
+                       size_t cap,
+                       iui_rect_t r);
+
+/* Start a context's table with the whole screen damaged */
+void iui_damage_init(iui_context *ctx, float screen_w, float screen_h);
+#endif
 
 /* Ink-bounds tracking - internal functions (draw.c)
  *
@@ -1416,75 +1798,156 @@ static inline void iui_ink_bounds_clip(iui_context *ctx, iui_clip_rect clip)
     ctx->ink_bounds.clip_y1 = clip.maxy;
 }
 
-/* Branchless accumulation: reset initializes bounds to FLT_MAX/-FLT_MAX so the
- * first extend unconditionally wins all comparisons. Eliminates the per-call
- * 'valid' branch on Arm Cortex-M pipeline.
+/* Logical pixels a primitive may write beyond the rectangle the library gives
+ * for it: the rounding of the renderer, a stroke raised to one pixel, edge
+ * coverage and a HiDPI scale of up to 3. A primitive is culled only when even
+ * this much more of it lies outside the clip.
  */
-static inline void iui_ink_bounds_extend(iui_context *ctx,
-                                         float x,
-                                         float y,
-                                         float w,
-                                         float h)
+#define IUI_CULL_MARGIN 4.f
+
+/* True when a primitive covering [x0, x1) by [y0, y1) writes nothing because it
+ * lies wholly outside the pixel clip the renderer has (ink_bounds.clip_*), so
+ * its callback is skipped, or the clip has no area. A rectangle with a NaN, or
+ * with x1 < x0 or y1 < y0, is not judged (unless the clip is empty): the
+ * renderer decides.
+ */
+static inline bool iui_clip_misses(const iui_context *ctx,
+                                   float x0,
+                                   float y0,
+                                   float x1,
+                                   float y1)
 {
-    /* Every box, line, circle and arc the library draws passes here */
-    ctx->draw_count++;
-    if (!ctx->ink_bounds.enabled)
-        return;
-
-    /* Reject NaN/Inf early: NaN silently fails all comparisons (leaving bounds
-     * untouched) and Inf corrupts the bounding box geometry. isfinite() is C99
-     * <math.h>, typically a compiler builtin on ARM.
-     */
-    float x1 = x + w, y1 = y + h;
-    if (!isfinite(x) || !isfinite(y) || !isfinite(x1) || !isfinite(y1))
-        return;
-
-    /* Normalize: handle negative width/height */
-    if (w < 0) {
-        float t = x;
-        x = x1;
-        x1 = t;
-    }
-    if (h < 0) {
-        float t = y;
-        y = y1;
-        y1 = t;
-    }
-
-    /* Only the part inside the active clip reaches the target */
-    const iui_ink_bounds_t *ink = &ctx->ink_bounds;
-    if (x < ink->clip_x0)
-        x = ink->clip_x0;
-    if (y < ink->clip_y0)
-        y = ink->clip_y0;
-    if (x1 > ink->clip_x1)
-        x1 = ink->clip_x1;
-    if (y1 > ink->clip_y1)
-        y1 = ink->clip_y1;
-    if (x >= x1 || y >= y1)
-        return;
-
-    if (x < ctx->ink_bounds.min_x)
-        ctx->ink_bounds.min_x = x;
-    if (y < ctx->ink_bounds.min_y)
-        ctx->ink_bounds.min_y = y;
-    if (x1 > ctx->ink_bounds.max_x)
-        ctx->ink_bounds.max_x = x1;
-    if (y1 > ctx->ink_bounds.max_y)
-        ctx->ink_bounds.max_y = y1;
-    ctx->ink_bounds.valid = true;
+#ifdef IUI_TEST_HOOKS
+    if (ctx->no_clip_cull)
+        return false;
+#endif
+    const iui_ink_bounds_t *c = &ctx->ink_bounds;
+    if (c->clip_x1 <= c->clip_x0 || c->clip_y1 <= c->clip_y0)
+        return true;
+    return x0 <= x1 && y0 <= y1 &&
+           (x0 - IUI_CULL_MARGIN >= c->clip_x1 ||
+            x1 + IUI_CULL_MARGIN <= c->clip_x0 ||
+            y0 - IUI_CULL_MARGIN >= c->clip_y1 ||
+            y1 + IUI_CULL_MARGIN <= c->clip_y0);
 }
+
+/* Count a primitive and grow the ink bounds by the part of it inside the clip
+ * (draw.c).
+ *
+ * Returns false when it is wholly outside the clip, so the caller skips the
+ * renderer callback: a box or stroke past the clip writes no pixel.
+ */
+bool iui_ink_bounds_extend(iui_context *ctx,
+                           float x,
+                           float y,
+                           float w,
+                           float h);
 
 static inline void iui_emit_box(iui_context *ctx,
                                 iui_rect_t rect,
                                 float radius,
                                 uint32_t color)
 {
-    iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height);
-    ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
+    if (iui_ink_bounds_extend(ctx, rect.x, rect.y, rect.width, rect.height))
+        ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
 
-void iui_text_cache_frame_end(iui_context *ctx);
+/* Text formatter (format.inc, built into core.c): snprintf semantics (returns
+ * the length the whole output has, always terminates when size > 0) over
+ * integers, strings, characters and fixed-point decimals, with no printf and no
+ * double arithmetic. iui_format_float() formats one float for a "%.Nf" style
+ * format without promoting it to double.
+ */
+size_t iui_vformat(char *buf, size_t size, const char *fmt, va_list ap);
+size_t iui_format(char *buf, size_t size, const char *fmt, ...);
+size_t iui_format_float(char *buf, size_t size, const char *fmt, float value);
+
+/* Whether text is measured and drawn by the renderer's raster callbacks (true)
+ * or by the built-in vector font. Raster callbacks win when present unless
+ * IUI_RENDERER_CAP_VECTOR_TEXT selects the vector font.
+ */
+static inline bool iui_text_is_raster(const iui_context *ctx)
+{
+    return ctx->renderer.text_width &&
+           !((ctx->renderer_caps & IUI_RENDERER_CAP_VECTOR_TEXT) &&
+             ctx->vector);
+}
+
+/* Height of one line of text: the rows from the top of the text box to the
+ * lowest point of a glyph. That is font_height for raster text and for the
+ * vector font at its default scale; the vector font at another scale is
+ * iui_text_height_vec() tall, as the recorder of ports/port-cmd.h and the clip
+ * test of the text primitives take it.
+ */
+float iui_text_line_height(const iui_context *ctx);
+
+/* Text width cache (draw.c). Off by default; not part of the public API, and
+ * not linkable: the hooks are inline, so libiui.a exports no cache symbol. Call
+ * iui_text_cache_clear() after changing the renderer font; it also resets the
+ * hit and miss counts. With IUI_TEXT_CACHE_SIZE of 0 they do nothing.
+ */
+#if IUI_TEXT_CACHE_SIZE > 0
+static inline void iui_text_cache_enable(iui_context *ctx, bool enable)
+{
+    if (ctx)
+        ctx->text_cache.enabled = enable;
+}
+
+static inline void iui_text_cache_clear(iui_context *ctx)
+{
+    if (!ctx)
+        return;
+    bool enabled = ctx->text_cache.enabled;
+    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
+    ctx->text_cache.enabled = enabled;
+}
+
+static inline void iui_text_cache_stats(const iui_context *ctx,
+                                        int *hits,
+                                        int *misses)
+{
+    if (!ctx)
+        return;
+    if (hits)
+        *hits = ctx->text_cache.hits;
+    if (misses)
+        *misses = ctx->text_cache.misses;
+}
+
+static inline void iui_text_cache_frame_end(iui_context *ctx)
+{
+    if (!ctx)
+        return;
+    ctx->text_cache.frame++;
+    ctx->text_cache.full = false;
+}
+#else
+static inline void iui_text_cache_enable(iui_context *ctx, bool enable)
+{
+    (void) ctx, (void) enable;
+}
+
+static inline void iui_text_cache_clear(iui_context *ctx)
+{
+    (void) ctx;
+}
+
+static inline void iui_text_cache_stats(const iui_context *ctx,
+                                        int *hits,
+                                        int *misses)
+{
+    (void) ctx;
+    if (hits)
+        *hits = 0;
+    if (misses)
+        *misses = 0;
+}
+
+static inline void iui_text_cache_frame_end(iui_context *ctx)
+{
+    (void) ctx;
+}
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Per-frame field tracking functions (core.c) */
 
@@ -1556,10 +2019,14 @@ static inline void iui_md3_track(iui_context *ctx,
     case IUI_MD3_COMP_SWITCH:
     case IUI_MD3_COMP_SLIDER:
     case IUI_MD3_COMP_TAB:
-    case IUI_MD3_COMP_CHECKBOX:
-    case IUI_MD3_COMP_RADIO:
     case IUI_MD3_COMP_SEGMENTED:
         v |= md3_check_touch_target(w, h, scale);
+        break;
+    case IUI_MD3_COMP_CHECKBOX:
+        v |= md3_check_checkbox_touch(w, h, scale);
+        break;
+    case IUI_MD3_COMP_RADIO:
+        v |= md3_check_radio_touch(w, h, scale);
         break;
     case IUI_MD3_COMP_SEARCH_BAR:
         v |= md3_check_search_bar(h, scale);
@@ -1630,6 +2097,30 @@ static inline void iui_md3_track(iui_context *ctx,
         break;
     case IUI_MD3_COMP_BANNER:
         v |= md3_check_banner(h, scale);
+        break;
+    case IUI_MD3_COMP_TOOLBAR_DOCKED:
+        v |= md3_check_toolbar_docked(h, scale);
+        break;
+    case IUI_MD3_COMP_TOOLBAR_FLOATING:
+        v |= md3_check_toolbar_floating(h, scale);
+        v |= md3_check_toolbar_floating_corner(md3_round_px(corner), scale);
+        break;
+    case IUI_MD3_COMP_BUTTON_GROUP:
+        v |= md3_check_button_group(h, scale);
+        break;
+    case IUI_MD3_COMP_SPLIT_BUTTON:
+        v |= md3_check_split_button(h, scale);
+        break;
+    case IUI_MD3_COMP_FAB_MENU_ITEM:
+        v |= md3_check_fab_menu_item(h, scale);
+        break;
+    case IUI_MD3_COMP_SLIDER_TICK:
+        v |= md3_check_slider_tick(h, scale);
+        v |= md3_check_slider_tick(w, scale);
+        break;
+    case IUI_MD3_COMP_LOADING_INDICATOR:
+        v |= md3_check_loading_indicator(h, scale);
+        v |= md3_check_loading_indicator(w, scale);
         break;
     default:
         break;
@@ -1718,9 +2209,10 @@ static inline void iui_draw_text_centered_w(iui_context *ctx,
                                             float text_w,
                                             uint32_t color)
 {
-    iui_internal_draw_text_w(ctx, rect.x + (rect.width - text_w) * 0.5f,
-                             rect.y + (rect.height - ctx->font_height) * 0.5f,
-                             text, text_w, color);
+    iui_internal_draw_text_w(
+        ctx, rect.x + (rect.width - text_w) * 0.5f,
+        rect.y + (rect.height - iui_text_line_height(ctx)) * 0.5f, text, text_w,
+        color);
 }
 
 /* iui_draw_text_centered_w() measuring @text itself */
@@ -1804,6 +2296,49 @@ static inline bool iui_overlay_modal_owns(const iui_context *ctx,
     return iui_overlay_modal_find(ctx, owner) >= 0;
 }
 
+/* True, and the key is consumed, if @owner is the topmost modal and the key
+ * pressed this frame is Escape: the owner should close
+ */
+static inline bool iui_overlay_escape(iui_context *ctx, const void *owner)
+{
+    if (ctx->key_pressed != IUI_KEY_ESCAPE ||
+        iui_overlay_modal_find(ctx, owner) != ctx->modal.depth - 1)
+        return false;
+    ctx->key_pressed = IUI_KEY_NONE;
+    /* A press of this frame was meant for the overlay that is closing */
+    if (ctx->mouse_pressed & IUI_MOUSE_LEFT)
+        iui_consume_left_click(ctx);
+    return true;
+}
+
+/* iui_overlay_escape() for an overlay whose begin returns at once when it
+ * closes: also releases @owner's modal, as its caller would after the close.
+ */
+static inline bool iui_overlay_escape_end(iui_context *ctx, const void *owner)
+{
+    if (!iui_overlay_escape(ctx, owner))
+        return false;
+    iui_overlay_modal_end(ctx, owner, false);
+    return true;
+}
+
+/* Like iui_overlay_escape() for a surface that is a modal when @modal and a
+ * standard one otherwise. A standard surface owns no modal, so it takes the key
+ * only while no modal is open: what is open above it closes first. It has no
+ * press of this frame to hand over, as a surface with a scrim does.
+ */
+static inline bool iui_surface_escape(iui_context *ctx,
+                                      const void *owner,
+                                      bool modal)
+{
+    if (modal)
+        return iui_overlay_escape(ctx, owner);
+    if (ctx->key_pressed != IUI_KEY_ESCAPE || ctx->modal.depth != 0)
+        return false;
+    ctx->key_pressed = IUI_KEY_NONE;
+    return true;
+}
+
 /* @state, of a widget in the content of the overlay drawing now, is a press
  * that may act on it (see iui_modal_press_armed()).
  */
@@ -1854,19 +2389,42 @@ static inline bool iui_release_action(iui_context *ctx,
     return iui_released_on(ctx, rect);
 }
 
-/* Scrim behind a modal sheet or drawer, faded in with its @progress (0-1) */
+/* Scrim behind a modal sheet, drawer, dialog or picker, faded in with its
+ * @progress (0-1): the theme's scrim color at IUI_SCRIM_ALPHA, scaled by the
+ * alpha of that color
+ */
 static inline void iui_draw_scrim(iui_context *ctx,
                                   iui_rect_t rect,
                                   float progress)
 {
-    iui_emit_box(ctx, rect, 0.f,
-                 iui_state_layer(ctx->colors.scrim,
-                                 (uint8_t) (IUI_SCRIM_ALPHA * progress)));
+    float theme_alpha = (float) (ctx->colors.scrim >> 24) * (1.f / 255.f);
+    iui_emit_box(
+        ctx, rect, 0.f,
+        iui_state_layer(ctx->colors.scrim,
+                        (uint8_t) (IUI_SCRIM_ALPHA * theme_alpha * progress)));
+}
+
+/* The scrim of a dialog or picker that has closed, faded out by the owner's
+ * @scrim progress over the frames after it closed. Draws nothing once the
+ * progress is 0, and blocks no input: its modal is already released.
+ */
+static inline void iui_modal_scrim_fade_out(iui_context *ctx,
+                                            float *scrim,
+                                            float screen_width,
+                                            float screen_height)
+{
+    if (*scrim <= 0.f)
+        return;
+    iui_anim_step(scrim, false, ctx->delta_time);
+    if (*scrim > 0.f)
+        iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                       *scrim);
 }
 
 /* Draw a @width x @height modal surface (dialogs, pickers) centered on the
  * screen for the modal owner drawing now: block input behind it, then draw the
- * scrim, elevation shadow and container.
+ * scrim, faded in by the owner's @scrim progress (stepped here, 0 when opened),
+ * elevation shadow and container.
  *
  * Returns the surface rectangle.
  */
@@ -1875,13 +2433,15 @@ static inline iui_rect_t iui_modal_surface(iui_context *ctx,
                                            float height,
                                            float corner,
                                            float screen_width,
-                                           float screen_height)
+                                           float screen_height,
+                                           float *scrim)
 {
+    iui_anim_step(scrim, true, ctx->delta_time);
     iui_rect_t rect = {(screen_width - width) * 0.5f,
                        (screen_height - height) * 0.5f, width, height};
     iui_register_blocking_region(ctx, rect);
-    iui_emit_box(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 0.f,
-                 ctx->colors.scrim);
+    iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height},
+                   *scrim);
     iui_draw_shadow(ctx, rect, corner, IUI_ELEVATION_3);
     iui_emit_box(ctx, rect, corner, ctx->colors.surface_container_high);
     return rect;

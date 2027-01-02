@@ -1,0 +1,62 @@
+# Typing into the text field: ASCII, UTF-8 as one string and as code points,
+# editing keys, several keys in one frame, Enter
+
+# A move to a widget aims at the layout of the last frame, so one runs first
+step
+
+move @field 140 28
+press
+release
+step
+step
+
+text abc
+step
+step
+step
+step
+
+# UTF-8: two-, three- and four-byte sequences
+text é世😀
+step
+step
+step
+step
+step
+
+char U+00E9
+char 0x4E16
+step
+step
+step
+
+# Several keys in one frame are spread over the next frames in order
+key left
+key left
+key backspace
+step
+step
+step
+step
+
+key home
+key delete
+key end
+step
+step
+step
+step
+key enter
+step
+step
+
+# Select the word with shift+left, then replace it
+key left shift
+key left shift
+step
+step
+step
+text Z
+step
+step
+step

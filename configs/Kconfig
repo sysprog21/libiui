@@ -13,22 +13,6 @@ menu "Toolchain Configuration"
 config CC_IS_EMCC
     def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'Emscripten'))
 
-config CC_IS_CLANG
-    def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'Clang'))
-
-config CC_IS_GCC
-    def_bool $(python,assert run(sys.executable, 'scripts/detect-compiler.py', '--is', 'GCC'))
-
-# Derive compiler type string from the boolean checks above.
-# $(python,...) only returns y/n, so string-valued configs use conditionals.
-# Precedence: Emscripten > Clang > GCC (emcc is Clang-based, so check it first).
-config COMPILER_TYPE
-    string
-    default "Emscripten" if CC_IS_EMCC
-    default "Clang" if CC_IS_CLANG
-    default "GCC" if CC_IS_GCC
-    default "Unknown"
-
 # Check if emcc is available in PATH (for defconfig generation).
 # In-process via shutil.which() -- no subprocess needed.
 config HAVE_EMCC
@@ -74,10 +58,10 @@ config PORT_WASM
     bool "WebAssembly Backend"
     depends on CC_IS_EMCC || HAVE_EMCC
     help
-      Direct Canvas 2D API for browser deployment.
-      No SDL dependency - uses framebuffer with JavaScript glue.
+      Software-rendered framebuffer presented on a canvas in the browser.
+      No SDL dependency - JavaScript glue only uploads the pixels.
       Automatically selects emcc compiler when enabled.
-      Smaller binary than SDL2+Emscripten (~40% reduction).
+      Smaller binary than SDL2+Emscripten.
 
 config PORT_HEADLESS
     bool "Headless Backend (Testing)"
@@ -89,8 +73,104 @@ config PORT_HEADLESS
 
 endchoice
 
+config PORT_SW_RGB565
+    bool "RGB565 framebuffer (headless)"
+    depends on PORT_HEADLESS
+    default n
+    help
+      The headless port renders into an opaque RGB565 framebuffer (2 bytes
+      per pixel) instead of ARGB32 (4 bytes): 750 KiB instead of 1500 KiB at
+      480x800. Each channel is rounded to 5/6/5 bits, so pixels differ from
+      the ARGB32 render by quantization error. Screenshots and shared memory
+      still carry ARGB32. Leave off unless targeting RGB565 output; the
+      rasterizer in ports/port-sw.h supports both formats either way.
+
 comment "WebAssembly builds use the native WASM backend (no SDL dependency)"
     depends on CC_IS_EMCC
+
+# Capacities
+#
+# Each one sizes a fixed table inside iui_context or a caller-owned state
+# struct, so it changes the library's memory footprint and its ABI. A client
+# must build with the same values as the library; iui_init() rejects a client
+# whose IUI_CONFIG_SIGNATURE differs (see docs/capacity.md).
+
+menu "Capacity"
+
+config IUI_MAX_WINDOWS
+    int "Windows per context"
+    range 1 64
+    default 16
+    help
+      Windows one context can hold; each costs sizeof(iui_window) bytes.
+
+config IUI_MAX_FOCUSABLE_WIDGETS
+    int "Focusable widgets per frame"
+    range 1 1024
+    default 256
+    help
+      Labeled widgets per frame that Tab can reach. Each costs 10 bytes
+      (ID, name key and 16-bit window tag).
+
+config IUI_FRAME_ID_SLOTS
+    int "Widget ID slots per frame"
+    range 2 2048
+    default 512
+    help
+      Slots of the per-frame widget ID set, 4 bytes each, kept at most three
+      quarters full; at least twice IUI_MAX_FOCUSABLE_WIDGETS, which the
+      header checks at compile time (Kconfig cannot multiply).
+
+config IUI_STRING_BUFFER_SIZE
+    int "Formatted text buffer (bytes)"
+    range 16 8192
+    default 2048
+    help
+      Buffer that printf-style text functions format into. Longer text is
+      truncated and reported as a capacity error.
+
+config IUI_SEARCH_QUERY_SIZE
+    int "Search query buffer (bytes)"
+    range 8 1024
+    default 256
+    help
+      Query text of iui_search_view_state, including the terminator.
+
+config IUI_MAX_BLOCKING_REGIONS
+    int "Input blocking regions per frame"
+    range IUI_MAX_WINDOWS 128
+    default 32
+    help
+      Surfaces that shield what is drawn under them: every window, and every
+      standard sheet or drawer, so at least IUI_MAX_WINDOWS. Two buffers are
+      kept, so the cost doubles.
+
+config IUI_MAX_INPUT_LAYERS
+    int "Input layers"
+    range 1 32
+    default 8
+    help
+      Nesting depth of input layers (windows, menus, dialogs).
+
+config IUI_TEXT_CACHE_SIZE
+    int "Text width cache entries (0, or a power of two)"
+    range 0 128
+    default 64
+    help
+      Entries of the text width cache, 0 or a power of two. Each costs
+      the key size plus 16 bytes, and a 4-byte-per-entry hash index is added.
+      0 removes the cache and its code.
+
+config IUI_TEXT_CACHE_KEY_SIZE
+    int "Text width cache key size (bytes)"
+    range 8 128
+    default 32
+    depends on IUI_TEXT_CACHE_SIZE != 0
+    help
+      Longest text, terminator included, whose width is cached. Longer text
+      is measured every time.
+
+endmenu
 
 # Core Module Selection
 
@@ -102,7 +182,7 @@ config MODULE_BASIC
     help
       Interactive controls: Button, Slider, Segmented Button.
       Note: Text and Divider are always available in core.
-      Disable to save ~600 lines for display-only applications.
+      Disable for display-only applications.
 
 config MODULE_INPUT
     bool "Input Widgets"
@@ -118,6 +198,7 @@ config MODULE_CONTAINER
     help
       Layout containers and feedback components.
       Card (elevated/filled/outlined), Progress (linear/circular),
+      Loading indicator,
       Snackbar, Scrollable, Bottom Sheet, Tooltip, Badge, Banner, Table.
 
 config MODULE_LIST
@@ -137,6 +218,7 @@ config MODULE_NAVIGATION
       App navigation components per Material 3 spec.
       Top App Bar: small, center-aligned, medium, large (collapsing).
       Navigation Rail/Bar/Drawer for primary app navigation.
+      Toolbar: docked and floating action bars.
       Tabs: primary and secondary variants with indicator animation.
 
 config MODULE_OVERLAY
@@ -178,6 +260,8 @@ config MODULE_ACTION
       Floating Action Button and Icon Button variants.
       FAB: standard (56dp), small (40dp), large (96dp), extended.
       Icon Button: standard, filled, tonal, outlined styles.
+      Button group: connected, standard; split button.
+      FAB menu: a FAB that opens a stack of actions.
 
 endmenu
 
@@ -192,7 +276,6 @@ config FEATURE_ACCESSIBILITY
       WCAG 2.1 compliance utilities.
       Contrast ratio calculation, color luminance functions.
       Screen reader hints with semantic roles and states.
-      Adds ~2KB to binary size.
 
 config FEATURE_ANIMATION
     bool "Animation System"
@@ -223,6 +306,60 @@ config FEATURE_TYPOGRAPHY
       Maps to consistent font sizes across the application.
       Draws every role at the default text size when disabled.
 
+config FEATURE_LOADING_CONTOURS
+    bool "Loading indicator contour morph"
+    default y
+    help
+      The loading indicator morphs through the seven contours of the
+      Material 3 catalog, filled as cubic paths, when the renderer's
+      iui_vector_t has path_fill. Disable to draw its lobed-disc forms
+      only, and to drop the table of cubic outlines from flash.
+      The cost is measured in docs/config.md.
+
+config FEATURE_PRINTF
+    bool "printf-style text formatting from the C library"
+    default y
+    help
+      Format iui_text(), table cells and slider values with the C
+      library's vsnprintf(): every conversion, exact for any double.
+      Disable to use the built-in formatter instead, which handles integers,
+      strings, characters and fixed-point %f with integer arithmetic only, so
+      the core links without snprintf, fmod or any soft-float double routine.
+      The C library's formatter costs flash that the size-cost table does not
+      count (see docs/capacity.md).
+
+config FEATURE_DYNAMIC_COLOR
+    bool "Dynamic color"
+    default n
+    help
+      iui_theme_from_seed(): a complete theme from one seed color, by the
+      Material color algorithm (HCT, TonalSpot scheme, contrast level 0),
+      computed with single-precision float and libm (powf, atan2f).
+      The solver is a few KiB of code and a few dozen solves per theme:
+      call it when the seed or the mode changes, never per frame.
+      See docs/dynamic-color.md.
+
+config FEATURE_DAMAGE
+    bool "Damage rectangles"
+    default n
+    help
+      iui_damage_add() and iui_damage_get(): the screen regions the
+      application marks as changed, in a table of IUI_MAX_DAMAGE_RECTS
+      (default 8) rectangles that merge when it fills. Explicit only: the
+      library finds no damage by itself. It adds about 140 bytes to the
+      context and needs iui_config_t.screen_w and screen_h.
+
+config FEATURE_RENDER_BUFFERED
+    bool "Buffered rendering (command buffer)"
+    default n
+    help
+      Builds and tests the buffered rendering path: a frame recorded once
+      and replayed into any renderer, whole or band by band
+      (ports/port-cmd.h, docs/accel-porting.md). The header is port code
+      and header-only, so it adds nothing to the library, the context or
+      the image of a program that does not include it; the symbol only
+      adds the command buffer and mock accelerator tests.
+
 config FEATURE_FOCUS
     bool "Keyboard Focus System"
     default y
@@ -238,30 +375,23 @@ endmenu
 
 menu "Examples"
 
-comment "Example binary requires Basic, Input, Container, Navigation, Search, and Action modules"
-    depends on !(MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER && MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION)
+comment "Example binary requires Basic, Input, Container, Navigation, Search, and Action modules and Typography"
+    depends on !(MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER && MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION && FEATURE_TYPOGRAPHY)
 
 config DEMO_EXAMPLE
     bool "Build Example Binary"
     default y
     depends on MODULE_BASIC && MODULE_INPUT && MODULE_CONTAINER
     depends on MODULE_NAVIGATION && MODULE_SEARCH && MODULE_ACTION
+    depends on FEATURE_TYPOGRAPHY
     help
       Comprehensive demo showcasing all enabled components, with a
-      control panel to toggle the individual demo windows.
+      control panel to toggle the individual demo windows and a
+      "Dark mode" switch. The dark theme is the default.
       The demo calls into the basic, input, container, navigation,
       search, and action modules unconditionally, so it requires them.
-
-config FEATURE_THEME
-    bool "Dark Mode Toggle in Example"
-    default y
-    depends on DEMO_EXAMPLE
-    help
-      Adds a "Dark mode" switch to the example control panel and starts
-      the demo in the dark theme.
-      Only affects the example binary; the theme API (iui_set_theme,
-      iui_theme_light, iui_theme_dark) is always part of the library.
-      The symbol keeps its historical FEATURE_ name for compatibility.
+      It lays its text out with iui_text_styled(), which moves the
+      layout down only with the type scale, so it requires that too.
 
 config DEMO_CALCULATOR
     bool "Calculator Demo"
@@ -360,7 +490,7 @@ config OPTIMIZE_SIZE
     bool "Optimize for Size (-Os)"
     default n
     help
-      Trade speed for smaller binary (~15% reduction).
+      Trade speed for smaller binary.
       Recommended for embedded or WASM deployments.
 
 config DEBUG_SYMBOLS
