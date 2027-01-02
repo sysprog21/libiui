@@ -65,6 +65,7 @@ or by editing `.config`; a build reads `.config` and writes `iui_config.h`.
 | `CONFIG_FEATURE_PRINTF` | bool | `y` |  |  | Format iui_text(), table cells and slider values with the C library's vsnprintf(): every conversion, exact for any double. |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | bool | `n` |  |  | iui_theme_from_seed(): a complete theme from one seed color, by the Material color algorithm (HCT, TonalSpot scheme, contrast level 0), computed with single-precision float and libm (powf, atan2f). |
 | `CONFIG_FEATURE_DAMAGE` | bool | `n` |  |  | iui_damage_add() and iui_damage_get(): the screen regions the application marks as changed, in a table of IUI_MAX_DAMAGE_RECTS (default 8) rectangles that merge when it fills. |
+| `CONFIG_FEATURE_RENDER_BUFFERED` | bool | `n` |  |  | Builds and tests the buffered rendering path: a frame recorded once and replayed into any renderer, whole or band by band (ports/port-cmd.h, docs/accel-porting.md). |
 | `CONFIG_FEATURE_FOCUS` | bool | `y` |  |  | Keyboard navigation for accessibility. |
 
 ### Examples
@@ -129,6 +130,7 @@ a preset and prints `sizeof(iui_context)` of that test build (see
 | `CONFIG_FEATURE_SHADOWS` | `y` | `y` | `y` | `y` | - | - | - | `n` | `y` | - |
 | `CONFIG_FEATURE_TYPOGRAPHY` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
 | `CONFIG_FEATURE_PRINTF` | `y` | `y` | `n` | `y` | - | - | - | - | `n` | - |
+| `CONFIG_FEATURE_RENDER_BUFFERED` | `n` | - | - | `n` | - | - | - | - | `y` | - |
 | `CONFIG_FEATURE_FOCUS` | `y` | `y` | `y` | `y` | - | - | - | - | `y` | - |
 | `CONFIG_DEMO_EXAMPLE` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
 | `CONFIG_DEMO_CALCULATOR` | `y` | `y` | `n` | `y` | - | - | - | - | `y` | - |
@@ -472,4 +474,5 @@ The whole library: text 78441, data 0, bss 1, context 4920 bytes.
 | `CONFIG_FEATURE_PRINTF` | n | 12 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DYNAMIC_COLOR` | n | 3246 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_DAMAGE` | n | 1142 | 0 | 0 | 136 |
+| `CONFIG_FEATURE_RENDER_BUFFERED` | y | 0 | 0 | 0 | 0 |
 | `CONFIG_FEATURE_FOCUS` | y | 80 | 0 | 0 | 0 |

@@ -49,6 +49,7 @@
 #ifndef IUI_PORT_CMD_H
 #define IUI_PORT_CMD_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -70,6 +71,14 @@ extern "C" {
 
 #ifndef IUI_CMD_BUF_TEXT_BYTES
 #define IUI_CMD_BUF_TEXT_BYTES 4096
+#endif
+
+/* 0 leaves out the row extents (iui_cmdbuf_set_extents()): the recorder then
+ * computes none and a band replay walks every command. A port that never sets
+ * them saves their code, about 0.8 KiB on a Cortex-M4.
+ */
+#ifndef IUI_CMD_BUF_EXTENTS
+#define IUI_CMD_BUF_EXTENTS 1
 #endif
 
 typedef enum {
@@ -132,7 +141,10 @@ typedef struct {
     char *text;
     uint32_t cmd_cap, clip_cap, text_cap;
     uint32_t cmd_count, clip_count, text_len;
-    /* High-water marks since iui_cmdbuf_init(), next to the capacities */
+
+    /* High-water marks since iui_cmdbuf_init() or the last reset of the marks
+     * (iui_cmdbuf_get_memory_stats()), next to the capacities
+     */
     uint32_t cmd_peak, clip_peak, text_peak;
     uint32_t dropped; /* commands dropped since the flag was last taken */
     uint32_t dropped_total;
@@ -142,6 +154,16 @@ typedef struct {
      */
     uint32_t path_start;
     bool path_open, path_dropped;
+    float path_top, path_bottom;         /* rows the open path reaches */
+    uint16_t path_clip_y0, path_clip_y1; /* the clip rows it started under */
+
+    /* Optional row extents (iui_cmdbuf_set_extents()): per command the first
+     * and one past the last row it can draw on, in the units of the commands,
+     * cut to the clip in force when it was recorded
+     */
+    uint16_t (*rows)[2];
+    float scale;               /* pixels per unit the extents are read at */
+    uint16_t clip_y0, clip_y1; /* rows of the clip in force */
 
     iui_renderer_t inner;     /* measures text and says what is supported */
     iui_renderer_t renderer;  /* give this to iui_config_t.renderer */
@@ -149,7 +171,9 @@ typedef struct {
     const iui_vector_t *vector_ops; /* give this to iui_config_t.vector */
 } iui_cmdbuf_t;
 
-/* Storage the buffer needs for the three tables, in bytes */
+/* Storage the buffer needs for the three tables, in bytes (the extent table of
+ * iui_cmdbuf_set_extents() is iui_cmdbuf_extent_bytes() more)
+ */
 static inline size_t iui_cmdbuf_bytes(uint32_t commands,
                                       uint32_t clips,
                                       uint32_t text_bytes)
@@ -164,11 +188,41 @@ static inline size_t iui_cmdbuf_bytes(uint32_t commands,
            text_bytes;
 }
 
-/* Bytes of storage the buffer is using at most since iui_cmdbuf_init() */
+/* Bytes of the extent table for @commands commands */
+static inline size_t iui_cmdbuf_extent_bytes(uint32_t commands)
+{
+    size_t bytes = (size_t) commands * sizeof(uint16_t[2]);
+    return bytes / sizeof(uint16_t[2]) == commands ? bytes : SIZE_MAX;
+}
+
+/* A sum of sizes that saturates, as iui_cmdbuf_bytes() does, rather than wraps
+ */
+static inline size_t iui_cmdbuf_add_bytes(size_t a, size_t b)
+{
+    return b > SIZE_MAX - a ? SIZE_MAX : a + b;
+}
+
+/* Bytes of storage the buffer is using at most since iui_cmdbuf_init() or the
+ * last iui_cmdbuf_get_memory_stats() with reset
+ */
 static inline size_t iui_cmdbuf_peak_bytes(const iui_cmdbuf_t *cb)
 {
-    return iui_cmdbuf_bytes(cb->cmd_peak, cb->clip_peak, cb->text_peak);
+    return iui_cmdbuf_add_bytes(
+        iui_cmdbuf_bytes(cb->cmd_peak, cb->clip_peak, cb->text_peak),
+        cb->rows ? iui_cmdbuf_extent_bytes(cb->cmd_peak) : 0);
 }
+
+/* The buffer counted with the context: what iui_get_memory_stats() reports for
+ * the context, the buffer's tables as marks in entries (the same peak and
+ * capacity as the context's fixed tables), and the bytes of both together.
+ */
+typedef struct {
+    iui_memory_stats_t context; /* all zero without a context */
+    iui_memory_mark_t commands, clips, text_bytes;
+    size_t buffer_bytes;      /* storage of the three tables, at capacity */
+    size_t buffer_peak_bytes; /* the part of it used at most */
+    size_t total_bytes;       /* iui_min_memory_size() + buffer_bytes */
+} iui_cmdbuf_memory_t;
 
 /* Attach caller-owned storage. A capacity of 0 (or NULL storage) makes the
  * table drop everything. The clip table holds at most 65535 rectangles.
@@ -188,6 +242,44 @@ static inline void iui_cmdbuf_init(iui_cmdbuf_t *cb,
     cb->clip_cap = clips ? (clip_cap > UINT16_MAX ? UINT16_MAX : clip_cap) : 0;
     cb->text = text;
     cb->text_cap = text ? text_cap : 0;
+    cb->clip_y1 = UINT16_MAX;
+}
+
+/* Fill @out with the memory of the context @ctx (NULL for none: the context
+ * part is then zero) and of the buffer @cb. With @reset set, the marks of both
+ * restart from the current fill, as iui_get_memory_stats() does for the
+ * context, so call it between frames.
+ *
+ * Returns false and writes nothing for a NULL @cb or @out.
+ */
+static inline bool iui_cmdbuf_get_memory_stats(iui_context *ctx,
+                                               iui_cmdbuf_t *cb,
+                                               iui_cmdbuf_memory_t *out,
+                                               bool reset)
+{
+    if (!cb || !out)
+        return false;
+    *out = (iui_cmdbuf_memory_t) {0};
+    if (ctx) {
+        if (!iui_get_memory_stats(ctx, &out->context, reset))
+            return false;
+        out->total_bytes = iui_min_memory_size();
+    }
+    out->commands = (iui_memory_mark_t) {cb->cmd_peak, cb->cmd_cap};
+    out->clips = (iui_memory_mark_t) {cb->clip_peak, cb->clip_cap};
+    out->text_bytes = (iui_memory_mark_t) {cb->text_peak, cb->text_cap};
+    out->buffer_bytes = iui_cmdbuf_add_bytes(
+        iui_cmdbuf_bytes(cb->cmd_cap, cb->clip_cap, cb->text_cap),
+        cb->rows ? iui_cmdbuf_extent_bytes(cb->cmd_cap) : 0);
+    out->buffer_peak_bytes = iui_cmdbuf_peak_bytes(cb);
+    out->total_bytes =
+        iui_cmdbuf_add_bytes(out->total_bytes, out->buffer_bytes);
+    if (reset) {
+        cb->cmd_peak = cb->cmd_count;
+        cb->clip_peak = cb->clip_count;
+        cb->text_peak = cb->text_len;
+    }
+    return true;
 }
 
 /* Start a new frame: forget the recorded commands. The marks and the drop flag
@@ -199,6 +291,8 @@ static inline void iui_cmdbuf_reset(iui_cmdbuf_t *cb)
     cb->clip_count = 0;
     cb->text_len = 0;
     cb->path_open = cb->path_dropped = false;
+    cb->clip_y0 = 0;
+    cb->clip_y1 = UINT16_MAX;
 }
 
 /* Return true, and clear the flag, if a command was dropped since the last call
@@ -217,6 +311,74 @@ static inline iui_renderer_ext_t iui_cmdbuf_renderer_ext(void)
     return (iui_renderer_ext_t) {.size = sizeof(iui_renderer_ext_t),
                                  .version = IUI_RENDERER_EXT_VERSION,
                                  .overflowed = iui_cmdbuf_take_overflow};
+}
+
+/* Write the extent of command @index: the rows from @top to @bottom (units of
+ * the commands), widened by a row each way for the edge pixels, cut to the clip
+ * in force. NaN or infinity widens to the clip. A row of UINT16_MAX as the end
+ * means "no end".
+ */
+static inline void iui_cmdbuf_store_rows(iui_cmdbuf_t *cb,
+                                         uint32_t index,
+                                         float top,
+                                         float bottom)
+{
+    uint32_t r0 = 0, r1 = UINT16_MAX;
+
+    /* Beyond a million rows single precision is too coarse to say where the
+     * renderer's own rounding puts an edge: the command reaches the clip
+     */
+    if (top <= bottom && fabsf(top) <= 1e6f && fabsf(bottom) <= 1e6f) {
+        float t = floorf(top) - 1.f, b = ceilf(bottom) + 1.f;
+        r0 = t <= 0.f ? 0u : t >= 65535.f ? 65535u : (uint32_t) t;
+        r1 = b <= 0.f ? 0u : b >= 65535.f ? 65535u : (uint32_t) b;
+    }
+    if (r0 < cb->clip_y0)
+        r0 = cb->clip_y0;
+    if (r1 > cb->clip_y1)
+        r1 = cb->clip_y1;
+    if (r1 < r0)
+        r1 = r0;
+    cb->rows[index][0] = (uint16_t) r0;
+    cb->rows[index][1] = (uint16_t) r1;
+}
+
+/* Record that the command just pushed reaches rows @top to @bottom */
+static inline void iui_cmdbuf_extent(iui_cmdbuf_t *cb,
+                                     const iui_cmd_t *cmd,
+                                     float top,
+                                     float bottom)
+{
+#if IUI_CMD_BUF_EXTENTS
+    if (cb->rows)
+        iui_cmdbuf_store_rows(cb, (uint32_t) (cmd - cb->cmds), top, bottom);
+#else
+    (void) cb, (void) cmd, (void) top, (void) bottom;
+#endif
+}
+
+/* Give the buffer a table of row extents, @rows with one entry per command of
+ * the command table, read at @scale pixels per unit. With it,
+ * iui_cmdbuf_replay_bands() leaves out the commands that cannot reach the band:
+ * a command reaches the rows of its own geometry, cut to the clip in force
+ * (text, whose size the buffer does not know, reaches the whole clip), and the
+ * pass leaves two pixels of margin at @scale. It assumes a target that honors
+ * the recorded clips, as every renderer does, and a skipped path reports no
+ * overflow. Call it right after iui_cmdbuf_init(), or between frames: commands
+ * recorded before it reach every row. A NULL table or a @scale outside (0,
+ * 1024] turns it off.
+ */
+static inline void iui_cmdbuf_set_extents(iui_cmdbuf_t *cb,
+                                          uint16_t (*rows)[2],
+                                          float scale)
+{
+    bool usable = IUI_CMD_BUF_EXTENTS && rows && scale > 0.f && scale <= 1024.f;
+    cb->rows = usable ? rows : NULL;
+    cb->scale = usable ? scale : 0.f;
+    for (uint32_t i = 0; usable && i < cb->cmd_count; i++) {
+        rows[i][0] = 0;
+        rows[i][1] = UINT16_MAX;
+    }
 }
 
 static inline void iui_cmdbuf_drop(iui_cmdbuf_t *cb)
@@ -238,6 +400,13 @@ static inline iui_cmd_t *iui_cmdbuf_push(iui_cmdbuf_t *cb, iui_cmd_kind_t kind)
     iui_cmd_t *cmd = &cb->cmds[cb->cmd_count++];
     memset(cmd, 0, sizeof(*cmd));
     cmd->kind = kind;
+#if IUI_CMD_BUF_EXTENTS
+    /* Until the recorder says more, a command reaches every row */
+    if (cb->rows) {
+        cb->rows[cb->cmd_count - 1][0] = 0;
+        cb->rows[cb->cmd_count - 1][1] = UINT16_MAX;
+    }
+#endif
     if (cb->cmd_count > cb->cmd_peak)
         cb->cmd_peak = cb->cmd_count;
     return cmd;
@@ -254,6 +423,7 @@ static inline void iui_cmdbuf_rec_box(iui_rect_t rect,
     cmd->color = color;
     cmd->u.box.rect = rect;
     cmd->u.box.radius = radius;
+    iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, rect.y, rect.y + rect.height);
 }
 
 static inline void iui_cmdbuf_rec_text(float x,
@@ -279,6 +449,8 @@ static inline void iui_cmdbuf_rec_text(float x,
     cb->text_len += (uint32_t) size;
     if (cb->text_len > cb->text_peak)
         cb->text_peak = cb->text_len;
+    /* The size of the text is the renderer's: it reaches the whole clip */
+    iui_cmdbuf_extent(cb, cmd, -INFINITY, INFINITY);
 }
 
 static inline void iui_cmdbuf_rec_clip(uint16_t min_x,
@@ -311,6 +483,9 @@ static inline void iui_cmdbuf_rec_clip(uint16_t min_x,
             cb->clip_peak = cb->clip_count;
     }
     cmd->aux = index;
+    cb->clip_y0 = min_y;
+    cb->clip_y1 = max_y;
+    iui_cmdbuf_extent(cb, cmd, -INFINITY, INFINITY);
 }
 
 static inline void iui_cmdbuf_rec_line(float x0,
@@ -330,6 +505,13 @@ static inline void iui_cmdbuf_rec_line(float x0,
     cmd->u.line.x1 = x1;
     cmd->u.line.y1 = y1;
     cmd->u.line.width = width;
+    float pad = fabsf(width) * .5f + 1.f;
+    /* fminf() and fmaxf() ignore a NaN: widen to the clip instead */
+    if (y0 != y0 || y1 != y1)
+        iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, -INFINITY, INFINITY);
+    else
+        iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, fminf(y0, y1) - pad,
+                          fmaxf(y0, y1) + pad);
 }
 
 static inline void iui_cmdbuf_rec_circle(float cx,
@@ -349,6 +531,8 @@ static inline void iui_cmdbuf_rec_circle(float cx,
     cmd->u.circle.cy = cy;
     cmd->u.circle.radius = radius;
     cmd->u.circle.stroke_width = stroke_width;
+    float pad = fabsf(radius) + fabsf(stroke_width) + 1.f;
+    iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, cy - pad, cy + pad);
 }
 
 static inline void iui_cmdbuf_rec_arc(float cx,
@@ -370,6 +554,18 @@ static inline void iui_cmdbuf_rec_arc(float cx,
     cmd->u.arc.start = start;
     cmd->u.arc.end = end;
     cmd->u.arc.width = width;
+    float pad = fabsf(radius) + fabsf(width) + 1.f;
+    iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, cy - pad, cy + pad);
+}
+
+/* Take back the commands from the start of the open path, and the clip they
+ * set, so the rows of the clip in force stay those of the commands that remain
+ */
+static inline void iui_cmdbuf_rollback_path(iui_cmdbuf_t *cb)
+{
+    cb->cmd_count = cb->path_start;
+    cb->clip_y0 = cb->path_clip_y0;
+    cb->clip_y1 = cb->path_clip_y1;
 }
 
 /* One command of a path. When it does not fit, the commands of the path so far
@@ -383,32 +579,50 @@ static inline iui_cmd_t *iui_cmdbuf_push_path(iui_cmdbuf_t *cb,
     if (!cb->path_open) {
         cb->path_open = true;
         cb->path_start = cb->cmd_count;
+        cb->path_top = INFINITY;
+        cb->path_bottom = -INFINITY;
+        cb->path_clip_y0 = cb->clip_y0;
+        cb->path_clip_y1 = cb->clip_y1;
     }
     iui_cmd_t *cmd = iui_cmdbuf_push(cb, kind);
     if (!cmd) {
-        cb->cmd_count = cb->path_start;
+        iui_cmdbuf_rollback_path(cb);
         cb->path_dropped = true;
     }
     return cmd;
 }
 
+/* A point of the open path: the rows it reaches grow (a NaN widens them) */
+static inline void iui_cmdbuf_path_reach(iui_cmdbuf_t *cb, float y)
+{
+    if (y != y) {
+        cb->path_top = -INFINITY;
+        cb->path_bottom = INFINITY;
+        return;
+    }
+    cb->path_top = fminf(cb->path_top, y);
+    cb->path_bottom = fmaxf(cb->path_bottom, y);
+}
+
 static inline void iui_cmdbuf_rec_move(float x, float y, void *user)
 {
-    iui_cmd_t *cmd =
-        iui_cmdbuf_push_path((iui_cmdbuf_t *) user, IUI_CMD_PATH_MOVE);
+    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
+    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, IUI_CMD_PATH_MOVE);
     if (cmd) {
         cmd->u.path.x1 = x;
         cmd->u.path.y1 = y;
+        iui_cmdbuf_path_reach(cb, y);
     }
 }
 
 static inline void iui_cmdbuf_rec_path_line(float x, float y, void *user)
 {
-    iui_cmd_t *cmd =
-        iui_cmdbuf_push_path((iui_cmdbuf_t *) user, IUI_CMD_PATH_LINE);
+    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
+    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, IUI_CMD_PATH_LINE);
     if (cmd) {
         cmd->u.path.x1 = x;
         cmd->u.path.y1 = y;
+        iui_cmdbuf_path_reach(cb, y);
     }
 }
 
@@ -420,10 +634,14 @@ static inline void iui_cmdbuf_rec_curve(float x1,
                                         float y3,
                                         void *user)
 {
-    iui_cmd_t *cmd =
-        iui_cmdbuf_push_path((iui_cmdbuf_t *) user, IUI_CMD_PATH_CURVE);
+    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
+    iui_cmd_t *cmd = iui_cmdbuf_push_path(cb, IUI_CMD_PATH_CURVE);
     if (!cmd)
         return;
+    /* The curve stays within the hull of its control points */
+    iui_cmdbuf_path_reach(cb, y1);
+    iui_cmdbuf_path_reach(cb, y2);
+    iui_cmdbuf_path_reach(cb, y3);
     cmd->u.path.x1 = x1;
     cmd->u.path.y1 = y1;
     cmd->u.path.x2 = x2;
@@ -443,12 +661,28 @@ static inline void iui_cmdbuf_rec_stroke(float width,
     }
     iui_cmd_t *cmd = iui_cmdbuf_push(cb, IUI_CMD_PATH_STROKE);
     if (!cmd && cb->path_open)
-        cb->cmd_count = cb->path_start;
+        iui_cmdbuf_rollback_path(cb);
+#if IUI_CMD_BUF_EXTENTS
+    bool had_path = cb->path_open;
+#endif
     cb->path_open = false;
     if (!cmd)
         return;
     cmd->color = color;
     cmd->u.stroke.width = width;
+#if IUI_CMD_BUF_EXTENTS
+    if (cb->rows) {
+        /* The whole path gets one extent, so a replay keeps or skips all of it
+         */
+        float pad = fabsf(width) + 1.f;
+        float top = had_path ? cb->path_top - pad : -INFINITY;
+        float bottom = had_path ? cb->path_bottom + pad : INFINITY;
+        uint32_t last = (uint32_t) (cmd - cb->cmds);
+        for (uint32_t i = had_path ? cb->path_start : last; i <= last; i++)
+            if (cb->cmds[i].kind >= IUI_CMD_PATH_MOVE)
+                iui_cmdbuf_store_rows(cb, i, top, bottom);
+    }
+#endif
 }
 
 static inline float iui_cmdbuf_text_width(const char *text, void *user)
@@ -493,26 +727,173 @@ static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
     }
 }
 
-/* Draw the recorded frame into @renderer (and @vector for vector text), calling
- * its callbacks in recorded order with @renderer->user. May be called any
- * number of times, for example once per band; it does not change the buffer.
- * The recorded clip calls are replayed as they are, so a target that draws in
- * bands must intersect them with its band itself (a clip set on the target
- * before the replay is replaced by the first recorded one;
- * iui_cmdbuf_replay_bands() replays once per band). A callback the target lacks
- * is skipped.
- *
- * Returns false if @vector->path_overflowed reported dropped points (the
- * target's path buffer was full); the drawing is the same as a direct draw
- * would have done.
+/* The edges in pixels of a box at @scale, rounded outward as the software
+ * rasterizer does (iui_raster_rounded_rect()). False when they could be
+ * clamped, or when the far edges depend on whether the compiler fuses the
+ * multiply and the add of x * scale + width * scale (each sum is taken the
+ * three ways it can be computed, and they must round to the same pixel).
  */
-static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
-                                     const iui_renderer_t *renderer,
-                                     const iui_vector_t *vector)
+static inline bool iui_cmdbuf_box_edges(const iui_cmd_t *cmd,
+                                        float scale,
+                                        float *left,
+                                        float *top,
+                                        float *right,
+                                        float *bottom)
+{
+    float x = cmd->u.box.rect.x, y = cmd->u.box.rect.y;
+    float w = cmd->u.box.rect.width, h = cmd->u.box.rect.height;
+    *left = floorf(x * scale);
+    *top = floorf(y * scale);
+    *right = ceilf(x * scale + w * scale);
+    *bottom = ceilf(y * scale + h * scale);
+    if (*right != ceilf(fmaf(x, scale, w * scale)) ||
+        *right != ceilf(fmaf(w, scale, x * scale)) ||
+        *bottom != ceilf(fmaf(y, scale, h * scale)) ||
+        *bottom != ceilf(fmaf(h, scale, y * scale)))
+        return false;
+    const float limit = 1000000.f; /* below IUI_RASTER_COORD_LIMIT */
+    return fabsf(*left) < limit && fabsf(*top) < limit &&
+           fabsf(*right) < limit && fabsf(*bottom) < limit && *left < *right &&
+           *top < *bottom;
+}
+
+/* A coordinate that is a whole number small enough for sums to be exact */
+static inline bool iui_cmdbuf_whole(float v)
+{
+    return fabsf(v) <= 1048576.f && v == floorf(v);
+}
+
+/* Try to make @a and @b, two consecutive boxes drawn at @scale, one box in @a.
+ * They merge when drawing the one box sets exactly the pixels the two set: both
+ * are opaque, square and of one color (so pixels they share do not matter),
+ * they meet edge to edge with the same extent on the other axis, their
+ * coordinates are whole numbers (the sums are exact, the edges that touch are
+ * the same number), and the pixel edges of the result are the outer edges of
+ * the two with no row or column between them.
+ */
+static inline bool iui_cmdbuf_merge_pair(iui_cmd_t *a,
+                                         const iui_cmd_t *b,
+                                         float scale)
+{
+    if (a->kind != IUI_CMD_BOX || b->kind != IUI_CMD_BOX ||
+        a->color != b->color || (a->color >> 24) != 0xFFu ||
+        !(a->u.box.radius <= 0.f) || !(b->u.box.radius <= 0.f))
+        return false;
+    const iui_rect_t ra = a->u.box.rect, rb = b->u.box.rect;
+    if (!iui_cmdbuf_whole(ra.x) || !iui_cmdbuf_whole(ra.y) ||
+        !iui_cmdbuf_whole(ra.width) || !iui_cmdbuf_whole(ra.height) ||
+        !iui_cmdbuf_whole(rb.x) || !iui_cmdbuf_whole(rb.y) ||
+        !iui_cmdbuf_whole(rb.width) || !iui_cmdbuf_whole(rb.height) ||
+        !(ra.width > 0.f) || !(ra.height > 0.f) || !(rb.width > 0.f) ||
+        !(rb.height > 0.f) || !(scale > 0.f) || !(scale <= 1024.f))
+        return false;
+
+    iui_rect_t m = ra;
+    bool horizontal;
+    if (ra.y == rb.y && ra.height == rb.height &&
+        (ra.x + ra.width == rb.x || rb.x + rb.width == ra.x)) {
+        horizontal = true;
+        m.x = ra.x < rb.x ? ra.x : rb.x;
+        m.width = ra.width + rb.width;
+    } else if (ra.x == rb.x && ra.width == rb.width &&
+               (ra.y + ra.height == rb.y || rb.y + rb.height == ra.y)) {
+        horizontal = false;
+        m.y = ra.y < rb.y ? ra.y : rb.y;
+        m.height = ra.height + rb.height;
+    } else {
+        return false;
+    }
+
+    iui_cmd_t merged = *a;
+    merged.u.box.rect = m;
+    float al, at, ar, ab, bl, bt, br, bb, ml, mt, mr, mb;
+    if (!iui_cmdbuf_box_edges(a, scale, &al, &at, &ar, &ab) ||
+        !iui_cmdbuf_box_edges(b, scale, &bl, &bt, &br, &bb) ||
+        !iui_cmdbuf_box_edges(&merged, scale, &ml, &mt, &mr, &mb))
+        return false;
+    bool same;
+    if (horizontal)
+        same = ml == (al < bl ? al : bl) && mr == (ar > br ? ar : br) &&
+               mt == at && mb == ab && at == bt && ab == bb &&
+               (al < bl ? bl <= ar : al <= br);
+    else
+        same = mt == (at < bt ? at : bt) && mb == (ab > bb ? ab : bb) &&
+               ml == al && mr == ar && al == bl && ar == br &&
+               (at < bt ? bt <= ab : at <= bb);
+    if (!same)
+        return false;
+    a->u.box.rect = m;
+    return true;
+}
+
+/* Merge the boxes of the recorded frame that can be merged, in place, for a
+ * target that draws at @scale (1 for none). A run of consecutive boxes is
+ * folded as far as iui_cmdbuf_merge_pair() allows. A clip call that sets the
+ * clip already in force is dropped, so it does not part two boxes; the first
+ * clip call of a frame is always kept. Nothing else moves: commands keep their
+ * order, so a replay of the merged frame sets the same pixels as one of the
+ * frame as recorded, which is checked for every benchmark scene.
+ *
+ * Returns the number of commands removed. The marks of the buffer are not
+ * lowered.
+ */
+static inline uint32_t iui_cmdbuf_merge_boxes(iui_cmdbuf_t *cb, float scale)
+{
+    uint32_t out = 0, clip = UINT32_MAX;
+    if (cb->path_open) /* path_start indexes the commands as recorded */
+        return 0;
+    for (uint32_t i = 0; i < cb->cmd_count; i++) {
+        iui_cmd_t cmd = cb->cmds[i];
+        uint16_t r0 = cb->rows ? cb->rows[i][0] : 0;
+        uint16_t r1 = cb->rows ? cb->rows[i][1] : 0;
+        if (cmd.kind == IUI_CMD_CLIP) {
+            if (cmd.aux == clip)
+                continue;
+            clip = cmd.aux;
+        } else if (out > 0 &&
+                   iui_cmdbuf_merge_pair(&cb->cmds[out - 1], &cmd, scale)) {
+            /* The box reaches the rows of both */
+            if (cb->rows) {
+                uint16_t(*kept) = cb->rows[out - 1];
+                kept[0] = r0 < kept[0] ? r0 : kept[0];
+                kept[1] = r1 > kept[1] ? r1 : kept[1];
+            }
+            continue;
+        }
+        if (cb->rows) {
+            cb->rows[out][0] = r0;
+            cb->rows[out][1] = r1;
+        }
+        cb->cmds[out++] = cmd;
+    }
+    uint32_t removed = cb->cmd_count - out;
+    cb->cmd_count = out;
+    return removed;
+}
+
+/* Replay commands [@first, @last) of the frame, as iui_cmdbuf_replay() replays
+ * all of them: in order, with the recorded arguments, into @renderer and
+ * @vector. @last past the end is the end, and an empty range (@first at or past
+ * @last, or past the end of the frame) draws nothing. A port that hands the
+ * stream to its target in pieces (a batch of boxes, one path) calls this once
+ * per piece; consecutive ranges in order draw what one replay draws, the clip
+ * being the target's state between them. A path (its points and its stroke)
+ * must stay in one range.
+ *
+ * Returns false if the target reported dropped path points after a stroke of
+ * this range.
+ */
+static inline bool iui_cmdbuf_replay_range(const iui_cmdbuf_t *cb,
+                                           uint32_t first,
+                                           uint32_t last,
+                                           const iui_renderer_t *renderer,
+                                           const iui_vector_t *vector)
 {
     void *user = renderer->user;
     bool path_ok = true;
-    for (uint32_t i = 0; i < cb->cmd_count; i++) {
+    if (last > cb->cmd_count)
+        last = cb->cmd_count;
+    for (uint32_t i = first; i < last; i++) {
         const iui_cmd_t *cmd = &cb->cmds[i];
         switch ((iui_cmd_kind_t) cmd->kind) {
         case IUI_CMD_BOX:
@@ -578,6 +959,26 @@ static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
     return path_ok;
 }
 
+/* Draw the recorded frame into @renderer (and @vector for vector text), calling
+ * its callbacks in recorded order with @renderer->user. May be called any
+ * number of times, for example once per band; it does not change the buffer.
+ * The recorded clip calls are replayed as they are, so a target that draws in
+ * bands must intersect them with its band itself (a clip set on the target
+ * before the replay is replaced by the first recorded one;
+ * iui_cmdbuf_replay_bands() replays once per band). A callback the target lacks
+ * is skipped.
+ *
+ * Returns false if @vector->path_overflowed reported dropped points (the
+ * target's path buffer was full); the drawing is the same as a direct draw
+ * would have done.
+ */
+static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
+                                     const iui_renderer_t *renderer,
+                                     const iui_vector_t *vector)
+{
+    return iui_cmdbuf_replay_range(cb, 0, cb->cmd_count, renderer, vector);
+}
+
 /* Called around the replay of each band of iui_cmdbuf_replay_bands(): @y0 is
  * the first screen row of the band and @rows its height (less than the
  * requested one for the last band).
@@ -585,6 +986,53 @@ static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
  * Return false to stop.
  */
 typedef bool (*iui_cmdbuf_band_fn)(int y0, int rows, void *user);
+
+/* Whether command @i can reach the rows [@y0, @y0 + @rows) of the target: it
+ * does unless its extent ends above the band or starts below it, with two
+ * pixels of margin. A clip call always counts, it is state.
+ */
+static inline bool iui_cmdbuf_reaches(const iui_cmdbuf_t *cb,
+                                      uint32_t i,
+                                      int y0,
+                                      int rows)
+{
+    if (cb->cmds[i].kind == IUI_CMD_CLIP)
+        return true;
+    uint16_t top = cb->rows[i][0], end = cb->rows[i][1];
+    if (end != UINT16_MAX && (float) end * cb->scale + 2.f <= (float) y0)
+        return false;
+    return !((float) top * cb->scale - 2.f >= (float) (y0 + rows));
+}
+
+/* Replay the commands that reach the band, in runs, for a buffer with extents
+ */
+static inline bool iui_cmdbuf_replay_band(const iui_cmdbuf_t *cb,
+                                          const iui_renderer_t *renderer,
+                                          const iui_vector_t *vector,
+                                          int y0,
+                                          int rows)
+{
+#if IUI_CMD_BUF_EXTENTS
+    if (!cb->rows)
+        return iui_cmdbuf_replay(cb, renderer, vector);
+    bool ok = true;
+    for (uint32_t i = 0; i < cb->cmd_count;) {
+        if (!iui_cmdbuf_reaches(cb, i, y0, rows)) {
+            i++;
+            continue;
+        }
+        uint32_t j = i + 1;
+        while (j < cb->cmd_count && iui_cmdbuf_reaches(cb, j, y0, rows))
+            j++;
+        ok &= iui_cmdbuf_replay_range(cb, i, j, renderer, vector);
+        i = j;
+    }
+    return ok;
+#else
+    (void) y0, (void) rows;
+    return iui_cmdbuf_replay(cb, renderer, vector);
+#endif
+}
 
 /* Replay the frame once per band of @band_rows rows over a screen @height rows
  * high, top to bottom. @begin prepares the target for the band (select it, for
@@ -598,6 +1046,10 @@ typedef bool (*iui_cmdbuf_band_fn)(int y0, int rows, void *user);
  * outside its band. @begin should also reset the clip, as
  * iui_raster_ctx_set_band() does, so a band starts without the last band's
  * clip.
+ *
+ * With row extents (iui_cmdbuf_set_extents()) a band replays only the commands
+ * that can reach its rows, as runs through iui_cmdbuf_replay_range(); the
+ * pixels are those of a replay of every command.
  *
  * Returns false when a band was refused by @begin or @done, or when a replay
  * reported a path overflow (see iui_cmdbuf_replay()); bands after a refused one
@@ -619,7 +1071,7 @@ static inline bool iui_cmdbuf_replay_bands(const iui_cmdbuf_t *cb,
         rows = band_rows < height - y0 ? band_rows : height - y0;
         if (begin && !begin(y0, rows, user))
             return false;
-        if (!iui_cmdbuf_replay(cb, renderer, vector))
+        if (!iui_cmdbuf_replay_band(cb, renderer, vector, y0, rows))
             ok = false;
         if (done && !done(y0, rows, user))
             return false;

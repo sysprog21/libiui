@@ -60,7 +60,6 @@ CORE_TESTS := \
     tests/test-vector.c \
     tests/test-blend.c \
     tests/test-span.c \
-    tests/test-mock-accel.c \
     tests/test-cull.c \
     tests/test-flatten.c \
     tests/test-core.c \
@@ -97,10 +96,11 @@ MODULE_SRCS.SEARCH := src/searchbar.c
 MODULE_SRCS.ACTION := src/fab.c src/buttongroup.c src/fabmenu.c
 MODULE_TESTS.ACTION := tests/test-buttongroup.c tests/test-fabmenu.c
 
-FEATURES := FOCUS DYNAMIC_COLOR DAMAGE
+FEATURES := FOCUS DYNAMIC_COLOR DAMAGE RENDER_BUFFERED
 FEATURE_TESTS.FOCUS := tests/test-focus.c
 FEATURE_TESTS.DYNAMIC_COLOR := tests/test-dynamic-color.c
 FEATURE_TESTS.DAMAGE := tests/test-damage.c
+FEATURE_TESTS.RENDER_BUFFERED := tests/test-cmdbuf.c tests/test-mock-accel.c
 
 # The entries of the enabled modules (kind: SRCS or TESTS) and features
 module-files = $(foreach m,$(MODULES),$(if $(filter y,$(CONFIG_MODULE_$(m))),$(MODULE_$(1).$(m))))

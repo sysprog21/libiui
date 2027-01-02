@@ -9,7 +9,7 @@ accelerator with no GPU code.
 | Seam                    | Header                          | What it replaces                              | Test                        |
 |-------------------------|---------------------------------|-----------------------------------------------|-----------------------------|
 | Span operations         | `ports/port-sw.h`               | the loops that write runs of pixels           | `tests/test-span.c`         |
-| Command buffer          | `ports/port-cmd.h`              | immediate drawing, by a recorded frame        | `tests/test-port.c`         |
+| Command buffer          | `ports/port-cmd.h`              | immediate drawing, by a recorded frame        | `tests/test-cmdbuf.c`       |
 | Renderer capabilities   | `include/iui.h`                 | what the core infers from the callbacks       | `tests/test-port.c`         |
 
 ## Span operations
@@ -22,6 +22,10 @@ geometry, coverage and clipping stay in the rasterizer. It suits SIMD or a
 blitter that fills memory.
 
 ## Command buffer
+
+`CONFIG_FEATURE_RENDER_BUFFERED` (default `n`) builds and runs the tests of this
+seam; `ports/port-cmd.h` is header-only port code, so a program that does not
+include it pays nothing whatever the symbol says.
 
 `iui_cmdbuf_t` records the callbacks of one frame (boxes, text, clips, lines,
 circles, arcs and the operations of vector paths) and replays them into any
@@ -40,8 +44,31 @@ renderer. The guarantees:
   recorded clips with its band. A port may also hand a consecutive range of
   commands to its target separately, as the mock does, provided the ranges
   are in order and a path (its points and its stroke) stays in one range.
-  The header has no range entry point; the mock replays a view of the
-  buffer.
+  `iui_cmdbuf_replay_range(buf, first, last, renderer, vector)` is the entry
+  point for that: commands `[first, last)`, in order, with the recorded
+  arguments.
+- `iui_cmdbuf_merge_boxes(buf, scale)` folds boxes in place, and only where
+  the merged box sets the pixels the two set: both opaque, square and of one
+  color, meeting edge to edge with the same extent across, whole-number
+  coordinates, the same clip (a repeated clip call is dropped, any other one
+  keeps the boxes apart), and pixel edges at @scale, rounded outward as the
+  software rasterizer rounds them, that join without a gap and do not depend
+  on whether the compiler fuses a multiply and an add. Translucent boxes
+  (overlapping ones blend twice), rounded ones and anything with another
+  command between them stay as recorded. The benchmark scenes hold no such
+  pairs, so the pass removes nothing from them; it is checked on them for
+  byte equality all the same.
+- Row extents (`iui_cmdbuf_set_extents(buf, rows, scale)`, one `uint16_t[2]`
+  per command of storage) record the rows each command can draw on, cut to the
+  clip in force; a path has one extent for all its commands, and text, whose
+  size the buffer does not know, reaches its whole clip. With them
+  `iui_cmdbuf_replay_bands()` replays only the commands that reach the band
+  (two pixels of margin at `scale`), as runs of `iui_cmdbuf_replay_range()`,
+  and clip calls always replay. The bytes are those of a replay of every
+  command, for every scene and at scales other than 1
+  (`test_band_extents_equality`, `test_band_extents_random`). A port that never
+  sets them can define `IUI_CMD_BUF_EXTENTS` as 0 before including the header
+  to leave their code out; the Cortex-M4 image does (0.8 KiB of flash).
 - Text is either a recorded string (raster text) or the path operations of
   the glyphs (vector text), so a replay target needs no font for the latter.
 

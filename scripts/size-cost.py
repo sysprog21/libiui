@@ -228,7 +228,7 @@ class Measurer:
 
 
 def row(name, state, values, also):
-    return "{:<30}{:<3}{:>8}{:>6}{:>6}{:>8}  {}".format(name, state, *values, also)
+    return "{:<32}{:<3}{:>8}{:>6}{:>6}{:>8}  {}".format(name, state, *values, also)
 
 
 def main():

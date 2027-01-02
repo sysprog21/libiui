@@ -34,6 +34,11 @@
  * shrinking list; a damage-limited flush must equal a full redraw byte for
  * byte. Bytes are modeled; no transport is timed.
  *
+ * Last, each scene is recorded into the command buffer of ports/port-cmd.h and
+ * replayed: the RAM the commands take, the time to record and to replay against
+ * drawing directly, and a replay in 20-row RGB565 bands with and without the
+ * row extents that let a band skip commands.
+ *
  * Usage: bench-raster [--csv] [--scene NAME] [--frames N] [--list] Build and
  * run with 'make bench'. tests/bench-README.md covers pinning a run and
  * comparing two CSV files.
@@ -53,6 +58,7 @@
 
 #include "bench-scenes.h"
 #include "iui.h"
+#include "port-cmd.h"
 #include "port-sw.h"
 
 #define WARMUP 200
@@ -1100,6 +1106,288 @@ static void print_flush_csv(const flush_row_t *rows, size_t n)
         }
 }
 
+/* Buffered rendering (ports/port-cmd.h)
+ *
+ * What recording a frame costs in RAM and time, against drawing it directly,
+ * and what replaying it in 20-row RGB565 bands costs, with and without the row
+ * extents that let a band skip commands that cannot reach it. Every replay is
+ * checked against the direct frame; bands are timed with their clear.
+ */
+
+#define BUF_WARMUP 4
+#define BUF_FRAMES 40
+#define BUF_BAND_ROWS 20
+#define BUF_COMMANDS (1u << 17)
+#define BUF_CLIPS 512u
+#define BUF_TEXT (1u << 16)
+
+typedef struct {
+    const char *scene;
+    uint32_t commands, clips, text_bytes; /* peak of a frame */
+    size_t cmd_bytes;                     /* storage those use */
+    size_t extent_bytes;   /* the row extents of those commands, more */
+    size_t band_bytes;     /* one RGB565 band */
+    double direct_ns;      /* the UI drawing into the framebuffer */
+    double record_ns;      /* the UI recording */
+    double replay_ns;      /* one replay into the framebuffer */
+    double band_ns;        /* a replay in bands, every command walked */
+    double band_ext_ns;    /* the same with the extents */
+    double walk, walk_ext; /* commands called per frame, over all the bands */
+    bool ok;
+} buffered_row_t;
+
+static int cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *) a, y = *(const double *) b;
+    return (x > y) - (x < y);
+}
+
+static double median_of(double *v, size_t n)
+{
+    qsort(v, n, sizeof(*v), cmp_double);
+    return v[n / 2];
+}
+
+/* The band surface, and the frame its bands are copied into when replays are
+ * compared (NULL when they are timed)
+ */
+typedef struct {
+    iui_sw_surface_t *band;
+    uint8_t *frame;
+} buffered_sink_t;
+
+static bool buffered_band_begin(int y0, int rows, void *user)
+{
+    iui_sw_surface_t *band = ((buffered_sink_t *) user)->band;
+    if (!iui_sw_surface_set_band(band, y0, rows))
+        return false;
+    iui_sw_surface_begin(band, SETUP_BG);
+    return true;
+}
+
+static bool buffered_band_copy(int y0, int rows, void *user)
+{
+    buffered_sink_t *k = (buffered_sink_t *) user;
+    memcpy(k->frame + (size_t) y0 * (size_t) k->band->raster.stride_bytes,
+           k->band->pixels,
+           (size_t) rows * (size_t) k->band->raster.stride_bytes);
+    return true;
+}
+
+static bool buffered_scene(const bench_scene_t *sc, buffered_row_t *row)
+{
+    memset(row, 0, sizeof(*row));
+    row->scene = sc->name;
+    iui_sw_surface_t full = {0}, band = {0};
+    iui_cmd_t *cmds = calloc(BUF_COMMANDS, sizeof(*cmds));
+    iui_cmd_clip_t *clips = calloc(BUF_CLIPS, sizeof(*clips));
+    char *text = calloc(BUF_TEXT, 1);
+    uint16_t (*extents)[2] = calloc(BUF_COMMANDS, sizeof(*extents));
+    void *mem_d = malloc(g_mem_size), *mem_r = malloc(g_mem_size);
+    uint8_t *ref = NULL, *frame_a = NULL, *frame_b = NULL;
+    double samples[5][BUF_FRAMES];
+    double walk = 0, walk_ext = 0;
+    bool ok = false;
+    if (!cmds || !clips || !text || !extents || !mem_d || !mem_r ||
+        !iui_sw_surface_resize_format(&full, BENCH_SCREEN_W, BENCH_SCREEN_H,
+                                      1.f, IUI_PIXEL_ARGB8888) ||
+        !iui_sw_surface_resize_band_format(&band, BENCH_SCREEN_W,
+                                           BENCH_SCREEN_H, BUF_BAND_ROWS, 1.f,
+                                           IUI_PIXEL_RGB565))
+        goto out;
+    size_t bytes =
+        iui_raster_buffer_bytes(BENCH_SCREEN_H, full.raster.stride_bytes);
+    size_t band_frame =
+        iui_raster_buffer_bytes(BENCH_SCREEN_H, band.raster.stride_bytes);
+    ref = malloc(bytes);
+    frame_a = malloc(band_frame);
+    frame_b = malloc(band_frame);
+    if (!ref || !frame_a || !frame_b)
+        goto out;
+
+    iui_renderer_t fr, br;
+    iui_vector_t fv, bv;
+    iui_sw_surface_bind(&full, &fr, &fv);
+    iui_sw_surface_bind(&band, &br, &bv);
+    iui_cmdbuf_t buf;
+    iui_cmdbuf_init(&buf, cmds, BUF_COMMANDS, clips, BUF_CLIPS, text, BUF_TEXT);
+    iui_cmdbuf_wrap(&buf, &fr, &fv);
+    iui_cmdbuf_set_extents(&buf, extents, 1.f);
+    iui_config_t cfg = {.font_height = 14.f,
+                        .screen_w = BENCH_SCREEN_W,
+                        .screen_h = BENCH_SCREEN_H,
+                        .buffer_size = g_mem_size};
+    iui_config_t cd = cfg, cr = cfg;
+    cd.buffer = mem_d;
+    cd.renderer = fr;
+    cd.vector = &fv;
+    cr.buffer = mem_r;
+    cr.renderer = buf.renderer;
+    cr.vector = buf.vector_ops;
+    iui_context *ud = iui_init(&cd), *ur = iui_init(&cr);
+    iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+    if (!ud || !ur || !iui_set_renderer_ext(ur, &ext))
+        goto out;
+
+    buffered_sink_t timed_sink = {&band, NULL};
+    iui_cmdbuf_t plain; /* the same commands, read without the extents */
+    for (unsigned i = 0; i < BUF_WARMUP + BUF_FRAMES; i++) {
+        unsigned k = i - BUF_WARMUP;
+        bool timed = i >= BUF_WARMUP;
+        uint64_t t0, t1;
+
+        iui_sw_surface_begin(&full, SETUP_BG);
+        t0 = now_ns();
+        sc->fn(ud, i);
+        t1 = now_ns();
+        if (timed)
+            samples[0][k] = (double) (t1 - t0);
+        memcpy(ref, full.pixels, bytes);
+
+        iui_cmdbuf_reset(&buf);
+        t0 = now_ns();
+        sc->fn(ur, i);
+        t1 = now_ns();
+        if (timed)
+            samples[1][k] = (double) (t1 - t0);
+        if (buf.dropped_total != 0 || iui_get_status(ur) != IUI_OK)
+            goto out;
+
+        iui_sw_surface_begin(&full, SETUP_BG);
+        t0 = now_ns();
+        bool drew = iui_cmdbuf_replay(&buf, &fr, &fv);
+        t1 = now_ns();
+        if (timed)
+            samples[2][k] = (double) (t1 - t0);
+        if (!drew || memcmp(ref, full.pixels, bytes) != 0)
+            goto out;
+
+        plain = buf;
+        plain.rows = NULL;
+        t0 = now_ns();
+        bool a = iui_cmdbuf_replay_bands(&plain, &br, &bv, BENCH_SCREEN_H,
+                                         BUF_BAND_ROWS, buffered_band_begin,
+                                         NULL, &timed_sink);
+        t1 = now_ns();
+        if (timed)
+            samples[3][k] = (double) (t1 - t0);
+        t0 = now_ns();
+        bool b = iui_cmdbuf_replay_bands(&buf, &br, &bv, BENCH_SCREEN_H,
+                                         BUF_BAND_ROWS, buffered_band_begin,
+                                         NULL, &timed_sink);
+        t1 = now_ns();
+        if (timed)
+            samples[4][k] = (double) (t1 - t0);
+        if (!a || !b)
+            goto out;
+
+        /* The bands, with and without the extents, make the same frame */
+        if (i == BUF_WARMUP) {
+            buffered_sink_t ka = {&band, frame_a}, kb = {&band, frame_b};
+            if (!iui_cmdbuf_replay_bands(&plain, &br, &bv, BENCH_SCREEN_H,
+                                         BUF_BAND_ROWS, buffered_band_begin,
+                                         buffered_band_copy, &ka) ||
+                !iui_cmdbuf_replay_bands(&buf, &br, &bv, BENCH_SCREEN_H,
+                                         BUF_BAND_ROWS, buffered_band_begin,
+                                         buffered_band_copy, &kb) ||
+                memcmp(frame_a, frame_b, band_frame) != 0)
+                goto out;
+        }
+
+        if (timed) {
+            uint64_t reached = 0;
+            for (int y0 = 0; y0 < BENCH_SCREEN_H; y0 += BUF_BAND_ROWS)
+                for (uint32_t c = 0; c < buf.cmd_count; c++)
+                    reached += iui_cmdbuf_reaches(&buf, c, y0, BUF_BAND_ROWS);
+            int bands = (BENCH_SCREEN_H + BUF_BAND_ROWS - 1) / BUF_BAND_ROWS;
+            walk += (double) buf.cmd_count * bands;
+            walk_ext += (double) reached;
+        }
+    }
+    row->commands = buf.cmd_peak;
+    row->clips = buf.clip_peak;
+    row->text_bytes = buf.text_peak;
+    row->cmd_bytes =
+        iui_cmdbuf_bytes(buf.cmd_peak, buf.clip_peak, buf.text_peak);
+    row->extent_bytes = iui_cmdbuf_extent_bytes(buf.cmd_peak);
+    row->band_bytes =
+        iui_raster_buffer_bytes(BUF_BAND_ROWS, band.raster.stride_bytes);
+    row->direct_ns = median_of(samples[0], BUF_FRAMES);
+    row->record_ns = median_of(samples[1], BUF_FRAMES);
+    row->replay_ns = median_of(samples[2], BUF_FRAMES);
+    row->band_ns = median_of(samples[3], BUF_FRAMES);
+    row->band_ext_ns = median_of(samples[4], BUF_FRAMES);
+    row->walk = walk / BUF_FRAMES;
+    row->walk_ext = walk_ext / BUF_FRAMES;
+    ok = true;
+out:
+    row->ok = ok;
+    free(cmds);
+    free(clips);
+    free(text);
+    free(extents);
+    free(mem_d);
+    free(mem_r);
+    free(ref);
+    free(frame_a);
+    free(frame_b);
+    iui_sw_surface_free(&full);
+    iui_sw_surface_free(&band);
+    return ok;
+}
+
+static void print_buffered(const buffered_row_t *rows, size_t n)
+{
+    double band_kib = n ? (double) rows[0].band_bytes / 1024. : 0.;
+    printf(
+        "\n  Buffered rendering: command RAM and time per frame, drawn "
+        "directly or\n  recorded and replayed (%d frames, median). Bands are "
+        "%d-row RGB565 (%.2f KiB) and\n  timed with their clear; 'ext' skips "
+        "commands by row extents (+%zu bytes a\n  command). Replays are "
+        "checked against the direct frame, the bands with and\n  without "
+        "extents against each other; record is the UI alone.\n",
+        BUF_FRAMES, BUF_BAND_ROWS, band_kib, iui_cmdbuf_extent_bytes(1));
+    printf("\n  %-10s %7s %6s %6s %9s %9s | %9s %9s %9s\n", "scene", "cmds",
+           "clips", "text B", "cmd KiB", "+ext KiB", "direct us", "record us",
+           "replay us");
+    for (size_t i = 0; i < n; i++)
+        printf("  %-10s %7u %6u %6u %9.1f %9.1f | %9.0f %9.0f %9.0f\n",
+               rows[i].scene, rows[i].commands, rows[i].clips,
+               rows[i].text_bytes, (double) rows[i].cmd_bytes / 1024.,
+               (double) rows[i].extent_bytes / 1024., rows[i].direct_ns / 1e3,
+               rows[i].record_ns / 1e3, rows[i].replay_ns / 1e3);
+    printf("\n  %-10s %10s %10s %9s | %9s %9s %7s\n", "scene", "walked",
+           "walked ext", "skipped", "band us", "ext us", "speedup");
+    for (size_t i = 0; i < n; i++)
+        printf("  %-10s %10.0f %10.0f %8.1f%% | %9.0f %9.0f %6.2fx\n",
+               rows[i].scene, rows[i].walk, rows[i].walk_ext,
+               rows[i].walk > 0 ? 100. * (1. - rows[i].walk_ext / rows[i].walk)
+                                : 0.,
+               rows[i].band_ns / 1e3, rows[i].band_ext_ns / 1e3,
+               rows[i].band_ext_ns > 0 ? rows[i].band_ns / rows[i].band_ext_ns
+                                       : 0.);
+}
+
+static void print_buffered_csv(const buffered_row_t *rows, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        const buffered_row_t *r = &rows[i];
+        printf("%s,buffered,commands,%u\n", r->scene, r->commands);
+        printf("%s,buffered,clips,%u\n", r->scene, r->clips);
+        printf("%s,buffered,text_bytes,%u\n", r->scene, r->text_bytes);
+        printf("%s,buffered,cmd_bytes,%zu\n", r->scene, r->cmd_bytes);
+        printf("%s,buffered,extent_bytes,%zu\n", r->scene, r->extent_bytes);
+        printf("%s,buffered,band_bytes,%zu\n", r->scene, r->band_bytes);
+        printf("%s,buffered,direct_ns,%.0f\n", r->scene, r->direct_ns);
+        printf("%s,buffered,record_ns,%.0f\n", r->scene, r->record_ns);
+        printf("%s,buffered,replay_ns,%.0f\n", r->scene, r->replay_ns);
+        printf("%s,buffered,band_ns,%.0f\n", r->scene, r->band_ns);
+        printf("%s,buffered,band_ext_ns,%.0f\n", r->scene, r->band_ext_ns);
+        printf("%s,buffered,walked,%.0f\n", r->scene, r->walk);
+        printf("%s,buffered,walked_ext,%.0f\n", r->scene, r->walk_ext);
+    }
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr,
@@ -1209,6 +1497,26 @@ int main(int argc, char **argv)
             return 1;
     }
 
+    /* Buffered rendering: the scenes of the timed tables */
+    size_t n_buf = 0;
+    buffered_row_t *buffered = calloc(bench_scene_count(), sizeof(*buffered));
+    if (!buffered) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = bench_scene_at(i);
+        if (only && strcmp(only, sc->name))
+            continue;
+        if (sc->windows > IUI_MAX_WINDOWS)
+            continue;
+        if (!buffered_scene(sc, &buffered[n_buf++])) {
+            fprintf(stderr, "buffered rendering failed on scene %s\n",
+                    sc->name);
+            return 1;
+        }
+    }
+
     double timer_ns = timer_overhead_ns();
     long rss = peak_rss_kib();
 
@@ -1219,6 +1527,7 @@ int main(int argc, char **argv)
             printf("# peak_rss_kib: %ld\n", rss);
         print_csv(rows, n);
         print_flush_csv(flush, n_flush);
+        print_buffered_csv(buffered, n_buf);
     } else {
         printf(
             "==============================================================="
@@ -1234,6 +1543,7 @@ int main(int argc, char **argv)
         if (n)
             print_tables(rows, n, n_scenes);
         print_flush(flush, n_flush);
+        print_buffered(buffered, n_buf);
         printf("\n  Peak RSS of this process (ru_maxrss): %ld KiB%s\n", rss,
                only ? "" : " (all scenes; use --scene NAME for one)");
     }
@@ -1250,5 +1560,6 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < n_flush; i++)
         for (size_t k = 0; k < N_POLICIES; k++)
             bad += g_policies[k].gated && flush[i].stale_frames[k] != 0;
+    free(buffered);
     return bad ? 1 : 0;
 }

@@ -311,8 +311,12 @@ scene and `test_cmdbuf_call_stream_equality` the calls of a renderer with raster
 text.
 
 The caller provides the storage and it is not part of the context, so it is
-not in `iui_get_memory_stats()`; `iui_cmdbuf_bytes()` and
-`iui_cmdbuf_peak_bytes()` report it. There are three capacities, each with its
+not in `iui_get_memory_stats()`. `iui_cmdbuf_get_memory_stats()` reports both
+in one call: the context's categories as that function gives them, the marks of
+the three tables and the bytes at capacity and at peak (`iui_cmdbuf_bytes()` and
+`iui_cmdbuf_peak_bytes()` give the same figures alone), and `total_bytes`, the
+context plus the storage, which includes the row extent table (4 bytes a
+command) when the buffer has one. There are three capacities, each with its
 own behavior when full (the call is dropped, recording goes on, and nothing is
 flushed early, so every replay sees every kept command):
 

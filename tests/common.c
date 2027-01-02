@@ -231,6 +231,23 @@ iui_context *create_test_context(void *buffer, bool with_vector_prims)
     return iui_init(&config);
 }
 
+iui_context *test_make_ctx(void **buffer, const iui_config_t *base)
+{
+    *buffer = malloc(iui_min_memory_size());
+    if (!*buffer)
+        return NULL;
+    iui_config_t cfg = *base;
+    cfg.buffer = *buffer;
+    cfg.buffer_size = iui_min_memory_size();
+    cfg.font_height = 16.f;
+    iui_context *ui = iui_init(&cfg);
+    if (!ui) {
+        free(*buffer);
+        *buffer = NULL;
+    }
+    return ui;
+}
+
 /* Deliver a full left click (press and release) at (x, y) for the next frame */
 void test_simulate_click(iui_context *ctx, float x, float y)
 {

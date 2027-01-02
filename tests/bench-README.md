@@ -101,6 +101,34 @@ derived from the byte counts would be modeled, not measured. In the CSV the
 rows have mode `flush` and metrics `bytes POLICY`, `stale_px POLICY` (per
 frame) and `stale_frames POLICY`.
 
+## Buffered rendering
+
+After the flush simulation, `bench-raster` records each scene into the command
+buffer of `ports/port-cmd.h` and replays it, 40 frames after 4 warmup frames
+(median per frame, one scene per row; `--frames` does not change it). The
+variants run in a fixed order on each frame, so a warm cache may favor the later
+ones a little. Scenes that open more windows than the library holds are left
+out.
+
+- **RAM**: the peak commands, clips and text bytes of a frame, the storage they
+  take (`cmd KiB`, 36 bytes a command, plus the clip and text tables) and the
+  row extents (`+ext KiB`, 4 bytes a command); a 20-row RGB565 band at 480 wide
+  is 18.75 KiB (`band_bytes`). Direct rendering needs none of the command
+  storage. Vector text is command-hungry: every glyph point is a command.
+- **Time**: `direct` is the UI drawing into the framebuffer, `record` the UI
+  recording (no drawing), `replay` one replay into the framebuffer. The replay
+  is compared with the direct frame and the run fails on a difference.
+- **Bands**: the frame replayed in 20-row RGB565 bands with the band clear
+  inside the timing, without the row extents (`band us`, every band walks the
+  whole list) and with them (`ext us`), with the commands called per frame over
+  all the bands (`walked`, `walked ext`). The two band replays of the first
+  frame are compared with each other and the run fails on a difference;
+  `tests/test-cmdbuf.c` compares the bands with the full frame byte for byte.
+
+In the CSV the rows have mode `buffered` and the metrics `commands`, `clips`,
+`text_bytes`, `cmd_bytes`, `extent_bytes`, `band_bytes`, `direct_ns`,
+`record_ns`, `replay_ns`, `band_ns`, `band_ext_ns`, `walked` and `walked_ext`.
+
 ## Comparing two runs
 
 ```shell

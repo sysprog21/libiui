@@ -338,6 +338,17 @@ config FEATURE_DAMAGE
       library finds no damage by itself. It adds about 140 bytes to the
       context and needs iui_config_t.screen_w and screen_h.
 
+config FEATURE_RENDER_BUFFERED
+    bool "Buffered rendering (command buffer)"
+    default n
+    help
+      Builds and tests the buffered rendering path: a frame recorded once
+      and replayed into any renderer, whole or band by band
+      (ports/port-cmd.h, docs/accel-porting.md). The header is port code
+      and header-only, so it adds nothing to the library, the context or
+      the image of a program that does not include it; the symbol only
+      adds the command buffer and mock accelerator tests.
+
 config FEATURE_FOCUS
     bool "Keyboard Focus System"
     default y

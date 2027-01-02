@@ -55,7 +55,9 @@ int main(int argc, char **argv)
     run_vector_tests();
     run_blend_tests();
     run_span_tests();
+#ifdef CONFIG_FEATURE_RENDER_BUFFERED
     run_mock_accel_tests();
+#endif
     run_cull_tests();
     run_flatten_tests();
     run_string_tests();
@@ -96,6 +98,9 @@ int main(int argc, char **argv)
     run_core_input_tests();
     run_api_example_tests();
     run_port_tests();
+#ifdef CONFIG_FEATURE_RENDER_BUFFERED
+    run_cmdbuf_tests();
+#endif
     run_replay_tests();
     run_example_tests();
 

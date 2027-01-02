@@ -330,6 +330,14 @@ void test_capture_text_clip(float x,
 /* Test Context Factory (declaration) */
 
 iui_context *create_test_context(void *buffer, bool with_vector_prims);
+
+/* A context over @base (renderer, vector) with a malloc'd buffer of
+ * iui_min_memory_size() bytes, stored in @buffer for the caller to free, and a
+ * 16-pixel font.
+ *
+ * Returns NULL, with *buffer NULL, on failure.
+ */
+iui_context *test_make_ctx(void **buffer, const iui_config_t *base);
 void test_simulate_click(iui_context *ctx, float x, float y);
 
 /* Checks, after iui_end_frame(), that the frame broke no call-sequence rule
@@ -375,6 +383,7 @@ void run_vector_tests(void);
 void run_blend_tests(void);
 void run_span_tests(void);
 void run_mock_accel_tests(void);
+void run_cmdbuf_tests(void);
 void run_cull_tests(void);
 void run_flatten_tests(void);
 void run_string_tests(void);

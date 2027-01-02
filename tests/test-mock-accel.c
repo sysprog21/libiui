@@ -77,22 +77,6 @@ static bool box_is_opaque(const iui_cmd_t *cmd)
     return (cmd->color >> 24) == 0xFFu && cmd->u.box.radius <= 0.f;
 }
 
-/* Draw commands [@first, @last) of @cb into @renderer, as one call of the
- * accelerator. The range is replayed through a view of the buffer, so the order
- * and the arguments are those of the recording.
- */
-static bool accel_submit(const iui_cmdbuf_t *cb,
-                         uint32_t first,
-                         uint32_t last,
-                         const iui_renderer_t *renderer,
-                         const iui_vector_t *vector)
-{
-    iui_cmdbuf_t view = *cb;
-    view.cmds = cb->cmds + first;
-    view.cmd_count = last - first;
-    return iui_cmdbuf_replay(&view, renderer, vector);
-}
-
 /* Consume one recorded frame in order. A run of boxes with the same clip and
  * the same blend state is one call; a clip that repeats the current one is not
  * a state change and stays inside the run. Everything else goes through one
@@ -125,7 +109,7 @@ static bool accel_consume(const iui_cmdbuf_t *cb,
                 }
                 j++;
             }
-            ok &= accel_submit(cb, i, j, renderer, vector);
+            ok &= iui_cmdbuf_replay_range(cb, i, j, renderer, vector);
             stats->box_batches++;
             stats->commands += j - i;
             i = j;
@@ -148,7 +132,7 @@ static bool accel_consume(const iui_cmdbuf_t *cb,
         }
         if (cmd->kind != IUI_CMD_CLIP)
             stats->other_draws++;
-        ok &= accel_submit(cb, i, end, renderer, vector);
+        ok &= iui_cmdbuf_replay_range(cb, i, end, renderer, vector);
         stats->commands += end - i;
         i = end;
     }
@@ -170,23 +154,6 @@ static bool rows_equal(const iui_sw_surface_t *a, const iui_sw_surface_t *b)
             return false;
     }
     return true;
-}
-
-static iui_context *accel_make_ctx(void **buffer, const iui_config_t *base)
-{
-    *buffer = malloc(iui_min_memory_size());
-    if (!*buffer)
-        return NULL;
-    iui_config_t cfg = *base;
-    cfg.buffer = *buffer;
-    cfg.buffer_size = iui_min_memory_size();
-    cfg.font_height = 16.f;
-    iui_context *ui = iui_init(&cfg);
-    if (!ui) {
-        free(*buffer);
-        *buffer = NULL;
-    }
-    return ui;
 }
 
 /* One scene in one format.
@@ -228,9 +195,9 @@ static bool accel_run_scene(const bench_scene_t *sc,
     iui_cmdbuf_init(&buf, cmds, ACCEL_COMMANDS, clips, ACCEL_CLIPS, text,
                     ACCEL_TEXT);
     iui_cmdbuf_wrap(&buf, &ar, &av);
-    u1 = accel_make_ctx(&b1, &(iui_config_t) {.renderer = dr, .vector = &dv});
-    u2 = accel_make_ctx(&b2, &(iui_config_t) {.renderer = buf.renderer,
-                                              .vector = buf.vector_ops});
+    u1 = test_make_ctx(&b1, &(iui_config_t) {.renderer = dr, .vector = &dv});
+    u2 = test_make_ctx(&b2, &(iui_config_t) {.renderer = buf.renderer,
+                                             .vector = buf.vector_ops});
     if (!u1 || !u2)
         goto out;
     iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
