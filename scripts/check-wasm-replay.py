@@ -69,6 +69,16 @@ def run(module, adapter, script, out):
     return done.returncode, (done.stderr or done.stdout).strip()
 
 
+def first_blank(data, size, count):
+    """Index of the first of the count frames of size bytes that holds fewer
+    than two distinct pixels, or None"""
+    for n in range(count):
+        frame = data[n * size : (n + 1) * size]
+        if len({frame[i : i + 4] for i in range(0, size, 4)}) < 2:
+            return n
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--argb", required=True)
@@ -111,8 +121,8 @@ def main(argv=None):
                         f"{name}: {len(data)} frame bytes and {len(log)} log lines "
                         f"for {count} steps"
                     )
-                elif len(set(data[i : i + 4] for i in range(0, size, 4))) < 2:
-                    failures.append(f"{name}: the first frame is blank")
+                elif (blank := first_blank(data, size, count)) is not None:
+                    failures.append(f"{name}: frame {blank} is blank")
                 elif count > 1 and data[:size] * count == data:
                     failures.append(f"{name}: no frame differs from the first")
                 else:
