@@ -139,9 +139,12 @@ static void calc_operation(calculator_state_t *calc, char op)
     /* An operator pressed after an operand completes the pending operation, so
      * 2 + 3 + 4 shows 5 before the second plus and ends at 9
      */
-    if (calc->operation && !calc->new_input)
-        calc_show(calc, calc_apply(calc, atof(calc->display)));
-    calc->accumulator = atof(calc->display);
+    double value = atof(calc->display);
+    if (calc->operation && !calc->new_input) {
+        value = calc_apply(calc, value);
+        calc_show(calc, value); /* the next step uses value, not its rounding */
+    }
+    calc->accumulator = value;
     calc->operation = op;
     calc->new_input = true;
     calc->neg_pending = false;

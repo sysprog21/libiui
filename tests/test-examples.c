@@ -480,6 +480,9 @@ static void run_calculator_keys(void)
     ASSERT_TRUE(!strcmp(calc_keys(ui, "2*3=+1="), "7")); /* 6 + 1 */
     ASSERT_TRUE(!strcmp(calc_keys(ui, "C"), "0"));
     ASSERT_TRUE(!strcmp(calc_keys(ui, "n5"), "-5"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "C"), "0"));
+    ASSERT_TRUE(
+        !strcmp(calc_keys(ui, "1/3*3="), "1")); /* no rounding between */
     free(buffer);
     PASS();
 }
