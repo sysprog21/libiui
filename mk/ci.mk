@@ -75,10 +75,13 @@ ci-scan-build-alpha:
 ci-wasm:
 	sh scripts/ci-run.sh emcc wasm ./.ci/build-wasm.sh build
 
-# The core needs no printf, fmod or double helpers: checked with the Cortex-M4
-# compiler, which CI requires
+# The core needs no printf, fmod or double helpers (checked with the Cortex-M4
+# compiler, which CI requires), then the settings fixture runs on a Cortex-M4
+# in QEMU against its budgets (needs qemu-system-arm as well)
 ci-mcu: | $(KCONFIG_DIR)/defconfig.py
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/check-syms.sh
+	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
+	    $(MAKE) -j$(CI_JOBS) check-mcu size
 
 CI_GOALS := ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
             ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu

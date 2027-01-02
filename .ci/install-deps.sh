@@ -77,7 +77,7 @@ mcu)
 		exit 1
 	fi
 	sudo apt-get update -q=2
-	sudo apt-get install -y -q=2 --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi python3
+	sudo apt-get install -y -q=2 --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm python3
 	;;
 *)
 	print_error "Unknown mode: $MODE"

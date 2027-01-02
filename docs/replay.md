@@ -18,7 +18,7 @@ python3 scripts/check-parity.py --keep /tmp/parity    # keep frames and logs
 |------|------------|------------------------|--------|
 | `headless` (ARGB8888) | `iui_headless_inject_input()`, the frame's input queued with the helpers of `ports/port.h` | reference | runs |
 | `sdl2` | SDL events pushed to the queue `ports/sdl2.c` polls (dummy video driver unless `SDL_VIDEODRIVER` is set); the bytes read are the port's own framebuffer, the ones it uploads | bytes equal | runs when SDL2 is installed |
-| `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs; stands in for the Cortex-M4 port until it exists |
+| `headless-rgb565` | as headless, into an RGB565 framebuffer | within the RGB565 tolerance of the visual suite (`RGB565_TOLERANCE` in `scripts/headless-test.py`) with at most 0.1% of the pixels outside it | runs; the Cortex-M4 firmware (`docs/mcu.md`) is not replayed, it draws one fixture frame |
 | `wasm` | the JavaScript glue under Node | bytes equal | not run: there is no WebAssembly replay adapter yet |
 
 The action logs must be identical for every port. Browser presentation is not

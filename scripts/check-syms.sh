@@ -38,6 +38,8 @@ if grep -q "CONFIG_FEATURE_PRINTF" "$dir/iui_config.h"; then
 fi
 
 cross=${CROSS-arm-none-eabi-}
+# MCU_TOOLCHAIN_BIN, when set, is a bin directory to search before the PATH
+[ -z "${MCU_TOOLCHAIN_BIN:-}" ] || PATH=$MCU_TOOLCHAIN_BIN:$PATH
 strip=
 if command -v "${cross}gcc" >/dev/null 2>&1; then
 	cc=${cross}gcc

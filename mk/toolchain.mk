@@ -31,6 +31,18 @@ ifeq ($(CONFIG_PORT_WASM),y)
     endif
 endif
 
+# The Cortex-M4 profile builds with the Arm bare-metal toolchain
+include mk/mcu-toolchain.mk
+MCU_CROSS ?= arm-none-eabi-
+ifeq ($(KIND),mcu)
+    ifeq ($(origin CC),default)
+        CC := $(MCU_CROSS)gcc
+    endif
+    ifeq ($(origin AR),default)
+        AR := $(MCU_CROSS)ar
+    endif
+endif
+
 # Set defaults and apply CROSS_COMPILE prefix if not user-specified.
 # Use ifeq/endif instead of ?= because --no-builtin-variables (set in common.mk)
 # affects recipe execution but not parsing. With ?=, the builtin CC=cc is seen

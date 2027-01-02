@@ -12,7 +12,8 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-modules check-module-matrix \
-              check-parity check-wasm-glue check-claim check-syms check-gen check-help \
+              check-parity check-wasm-glue check-claim check-syms check-mcu size check-gen \
+              check-help \
               config defconfig oldconfig savedefconfig gen-md3 indent \
               libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
@@ -40,6 +41,8 @@ HELP.check-parity := Replay scripted input on each port and compare frames and l
 HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped without node)
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
+HELP.check-mcu := Run the settings fixture on a Cortex-M4 in QEMU and check its budgets
+HELP.size := Report flash and RAM of the Cortex-M4 images against tests/size-budget.txt
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
 HELP.config := Edit .config in menuconfig
@@ -63,12 +66,13 @@ HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
 HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
 HELP.ci-wasm := CI job: WebAssembly build (needs emcc)
-HELP.ci-mcu := CI job: core symbol check with arm-none-eabi-gcc
+HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU and size gate
 
 PROFILE_HELP.default := Library and example, from .config
 PROFILE_HELP.test := Unit tests, with every module on
 PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
+PROFILE_HELP.mcu := Cortex-M4 firmware with the tiny preset (arm-none-eabi-gcc)
 
 PRESETS := tiny desktop wasm headless
 PRESET_HELP.tiny := Microcontroller capacities, no printf

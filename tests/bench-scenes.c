@@ -17,13 +17,13 @@
 #include <string.h>
 
 #include "bench-scenes.h"
+#include "fixture-settings.h"
 
 #define TABLE_ROWS 80
 
 /* Labels that do not change between frames are formatted once, so the timings
  * measure the library rather than snprintf().
  */
-static char g_feature_labels[8][48], g_display_labels[8][48];
 static char g_metric_titles[6][32], g_metric_details[6][64];
 static char g_table_values[TABLE_ROWS][16];
 static char g_live_labels[8][24];
@@ -31,10 +31,6 @@ static char g_live_labels[8][24];
 void bench_scenes_init(void)
 {
     for (int i = 0; i < 8; i++) {
-        snprintf(g_feature_labels[i], sizeof(g_feature_labels[i]),
-                 "Enable feature %d (recommended)", i + 1);
-        snprintf(g_display_labels[i], sizeof(g_display_labels[i]),
-                 "Display option %d", i + 1);
         snprintf(g_live_labels[i], sizeof(g_live_labels[i]), "Channel %d",
                  i + 1);
     }
@@ -51,52 +47,11 @@ void bench_scenes_init(void)
                  (i * 37) % 900 + 10, (i * 53) % 100);
 }
 
-/* Settings - heavy on text labels and toggles */
+/* Settings - heavy on text labels and toggles (tests/fixture-settings.h) */
 static void scene_settings(iui_context *ctx, unsigned frame)
 {
-    static bool toggles[16];
-    static int radio_val = 1;
     (void) frame;
-
-    iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "settings", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "General Settings");
-    iui_newline(ctx);
-    iui_divider(ctx);
-    for (int i = 0; i < 8; i++)
-        iui_checkbox(ctx, g_feature_labels[i], &toggles[i]);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Display");
-    iui_newline(ctx);
-    iui_divider(ctx);
-    for (int i = 8; i < 16; i++)
-        iui_checkbox(ctx, g_display_labels[i - 8], &toggles[i]);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Theme");
-    iui_newline(ctx);
-    iui_divider(ctx);
-    static const char *themes[] = {"Light", "Dark", "System default",
-                                   "High contrast"};
-    for (int i = 0; i < 4; i++)
-        iui_radio(ctx, themes[i], &radio_val, i);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "About this application");
-    iui_newline(ctx);
-    iui_divider(ctx);
-    iui_text(ctx, IUI_ALIGN_LEFT, "Version 1.4.2 (build 2891)");
-    iui_newline(ctx);
-    iui_text(ctx, IUI_ALIGN_LEFT,
-             "Copyright 2024-2026 Example Corporation. All rights reserved.");
-    iui_newline(ctx);
-
-    iui_button(ctx, &(iui_button_options) {.label = "Check for updates",
-                                           .alignment = IUI_ALIGN_CENTER});
-    iui_button(ctx, &(iui_button_options) {.label = "Reset all settings",
-                                           .alignment = IUI_ALIGN_CENTER});
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
+    fixture_settings_frame(ctx, BENCH_SCREEN_W, BENCH_SCREEN_H);
 }
 
 /* Dashboard - cards, chips, progress, mixed widgets */

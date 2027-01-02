@@ -16,12 +16,13 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default test bench asan
+PROFILES := default test bench asan mcu
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.test := test
 PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
+PROFILE_KIND.mcu := mcu
 
 # TEST_DEFCONFIG=configs/<preset>_defconfig runs the tests on another
 # configuration (see scripts/check-preset.sh).
@@ -29,6 +30,8 @@ TEST_DEFCONFIG ?= configs/test_defconfig
 PROFILE_DEFCONFIG.test := $(TEST_DEFCONFIG)
 PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
+# The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk)
+PROFILE_DEFCONFIG.mcu := configs/tiny_defconfig
 
 # The tests track rendered dimensions; the benchmark would time that tracking.
 PROFILE_CFLAGS.default :=
@@ -36,6 +39,9 @@ PROFILE_CFLAGS.test := -DIUI_MD3_RUNTIME_VALIDATION
 PROFILE_CFLAGS.bench :=
 PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION \
                        -fsanitize=address,undefined -fno-omit-frame-pointer
+# Cortex-M4 with the single-precision FPU; the mcu toolchain is arm-none-eabi-
+PROFILE_CFLAGS.mcu := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
+                      -ffunction-sections -fdata-sections
 
 PROFILE_GOALS.default :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
@@ -45,3 +51,4 @@ PROFILE_GOALS.test := check check-unit check-headless check-visual \
                       check-parity check-wasm-glue libiui_test
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
+PROFILE_GOALS.mcu := check-mcu size

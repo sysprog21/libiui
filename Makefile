@@ -23,6 +23,7 @@ ifneq ($(V),1)
     MAKEFLAGS += --no-print-directory
 endif
 
+include mk/mcu-toolchain.mk
 include mk/profiles.mk
 include mk/help.mk
 include mk/kconfig.mk

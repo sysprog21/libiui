@@ -10,7 +10,7 @@ Microcontrollers, real-time systems, and resource-constrained environments had n
 libiui opens that path.
 The library has no platform dependencies beyond libc, so it targets small microcontrollers,
 builds to WebAssembly for browser deployment, and can sit behind a game engine's renderer.
-No Cortex-M4 build, RAM figure or code size has been measured yet; see [docs/claim-status.md](docs/claim-status.md).
+A Cortex-M4 reference firmware, run in QEMU, draws a 320x240 settings screen in 34.5 KB of RAM and 44.8 KB of flash; see [docs/mcu.md](docs/mcu.md) and [docs/claim-status.md](docs/claim-status.md).
 The bundled ports (SDL2, WebAssembly, headless) share one software rasterizer; the same logical layout gives the same pixels only at the same physical size and display scale.
 
 What makes this possible: zero heap allocations (the application provides a fixed buffer),

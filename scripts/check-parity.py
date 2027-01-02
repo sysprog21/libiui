@@ -8,7 +8,8 @@ log line per frame. The headless ARGB8888 port is the reference:
   sdl2             frames byte-equal, logs identical
   headless-rgb565  logs identical, frames within the RGB565 rule (the
                    tolerance of the visual suite, in at most 0.1% of pixels);
-                   it stands in for the Cortex-M4 port until that exists
+                   the same rule compares the Cortex-M4 firmware's frame
+                   (scripts/check-mcu.py)
   wasm             not run: there is no WebAssembly replay adapter yet
 
 A port that cannot run here (no SDL2 development files) is reported as skipped;

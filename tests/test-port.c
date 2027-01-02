@@ -22,6 +22,7 @@
 #include "headless-shm.h"
 #include "headless.h"
 #include "port-cmd.h"
+#include "port-font.h"
 #include "port-sw.h"
 #include "port.h"
 
@@ -1806,6 +1807,109 @@ static void test_band_replay_stops(void)
     PASS();
 }
 
+/* Bitmap font (ports/port-font.h) */
+
+/* A glyph is 5x7 dots of IUI_FONT5X7_DOT pixels in a 6-dot cell; a byte that
+ * is not printable ASCII draws '?'; the text is cut by the clip
+ */
+static void test_font5x7_draws_and_measures(void)
+{
+    TEST(font5x7_draws_and_measures);
+    const int d = IUI_FONT5X7_DOT;
+    ASSERT_EQ(iui_font5x7_text_width("", NULL), 0.f);
+    ASSERT_EQ(iui_font5x7_text_width("abc", NULL),
+              3.f * IUI_FONT5X7_ADVANCE * d);
+
+    iui_sw_surface_t s = {0};
+    ASSERT_TRUE(iui_sw_surface_resize(&s, 40, 24, 1.f));
+    iui_sw_surface_begin(&s, 0xFF000000);
+    /* '!' is column 2 only: rows 0-4 and row 6 */
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &s);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 0), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d + d - 1, 5 * d - 1), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 5 * d), 0xFF000000u);
+    ASSERT_EQ(iui_raster_get(&s.raster, 2 * d, 6 * d), 0xFFFFFFFFu);
+    ASSERT_EQ(iui_raster_get(&s.raster, 1 * d, 0), 0xFF000000u);
+    ASSERT_EQ(iui_raster_get(&s.raster, 3 * d, 0), 0xFF000000u);
+
+    /* Second glyph one advance to the right; an unknown byte is '?' */
+    iui_sw_surface_t q = {0};
+    ASSERT_TRUE(iui_sw_surface_resize(&q, 40, 24, 1.f));
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_sw_surface_begin(&s, 0xFF000000);
+    iui_font5x7_draw_text(0.f, 0.f, "?", 0xFFFFFFFF, &s);
+    iui_font5x7_draw_text(0.f, 0.f, "\x80", 0xFFFFFFFF, &q);
+    ASSERT_TRUE(memcmp(s.pixels, q.pixels, (size_t) 40 * 24 * 4) == 0);
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_font5x7_draw_text(0.f, 0.f, " !", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, IUI_FONT5X7_ADVANCE * d + 2 * d, 0),
+              0xFFFFFFFFu);
+
+    /* The clip cuts the text */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_raster_set_clip(&q.raster, 0, 0, 3 * d, 24);
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFFFFFFFFu);
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_raster_set_clip(&q.raster, 0, 0, 2 * d, 24);
+    iui_font5x7_draw_text(0.f, 0.f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFF000000u);
+
+    /* NaN and huge origins draw nothing */
+    iui_sw_surface_begin(&q, 0xFF000000);
+    iui_font5x7_draw_text(NAN, 0.f, "!", 0xFFFFFFFF, &q);
+    iui_font5x7_draw_text(0.f, 1e30f, "!", 0xFFFFFFFF, &q);
+    ASSERT_EQ(iui_raster_get(&q.raster, 2 * d, 0), 0xFF000000u);
+    iui_sw_surface_free(&s);
+    iui_sw_surface_free(&q);
+    PASS();
+}
+
+/* The settings fixture at 320x240 with the bitmap font is a few dozen commands
+ * (one per string); with the vector font it is thousands and does not fit the
+ * 12 KiB of command storage of the Cortex-M4 port. The context is sized for
+ * the test configuration, so only the command counts are checked.
+ */
+static void test_fixture_settings_command_storage(void)
+{
+    TEST(fixture_settings_command_storage);
+    iui_sw_surface_t s = {0}; /* no pixels: recording only */
+    iui_renderer_t real;
+    iui_vector_t vec;
+    iui_sw_surface_bind(&s, &real, &vec);
+
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, 8192, 64, 8192));
+    void *buffer;
+    iui_context *ui;
+
+    /* Vector text: one command per glyph stroke */
+    iui_cmdbuf_wrap(&st.buf, &real, &vec);
+    ui = cb_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer,
+                                               .vector = st.buf.vector_ops});
+    ASSERT_NOT_NULL(ui);
+    fixture_settings_frame(ui, 320.f, 240.f);
+    ASSERT_TRUE(st.buf.cmd_count * sizeof(iui_cmd_t) > 12288);
+    free(buffer);
+
+    /* Bitmap text: one command per string */
+    iui_sw_bind_font5x7(&real);
+    iui_cmdbuf_init(&st.buf, st.cmds, 8192, st.clips, 64, st.text, 8192);
+    iui_cmdbuf_wrap(&st.buf, &real, NULL);
+    ui = cb_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer});
+    ASSERT_NOT_NULL(ui);
+    iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+    ASSERT_TRUE(iui_set_renderer_ext(ui, &ext));
+    fixture_settings_frame(ui, 320.f, 240.f);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    ASSERT_TRUE(st.buf.cmd_count > 0);
+    ASSERT_TRUE(iui_cmdbuf_bytes(st.buf.cmd_count, st.buf.clip_count,
+                                 st.buf.text_len) < 12288);
+    free(buffer);
+    cb_storage_close(&st);
+    PASS();
+}
+
 static void run_cmdbuf_tests(void)
 {
     test_cmdbuf_default_capacities();
@@ -1819,6 +1923,8 @@ static void run_cmdbuf_tests(void)
     test_band_surface_resize_resets();
     test_band_raster_equality();
     test_band_replay_stops();
+    test_font5x7_draws_and_measures();
+    test_fixture_settings_command_storage();
 }
 
 void run_port_tests(void)
