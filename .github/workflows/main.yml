@@ -58,22 +58,16 @@ jobs:
           persist-credentials: false
       - name: Install formatting tools
         run: .ci/install-deps.sh format
-      # commentflow ships no apt package; fetch the latest release and verify
-      # it against the sha256 that release publishes before extracting.
+      # commentflow ships no apt package. The rolling release asset predates
+      # fixes to the comment engine, so build the commit the style was
+      # written against.
       - name: Install commentflow
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          sudo apt-get install -y jq
-          asset=$(.github/scripts/release-asset.sh \
-            sysprog21/commentflow \
-            commentflow-x86_64-unknown-linux-gnu.tar.gz)
-          read -r _ url sha256 <<< "$asset"
-          archive="$RUNNER_TEMP/commentflow.tar.gz"
-          curl --fail --silent --show-error --location -o "$archive" "$url"
-          echo "$sha256  $archive" | sha256sum -c -
-          sudo tar -xzf "$archive" -C /usr/local/bin commentflow
+          cargo install --locked \
+            --git https://github.com/sysprog21/commentflow \
+            --rev 92b154e8fd155ff400498217f503b41db4fe6e95 \
+            --root "$RUNNER_TEMP/commentflow" commentflow
+          echo "$RUNNER_TEMP/commentflow/bin" >> "$GITHUB_PATH"
       - name: Check newlines, formatting, comment reflow and generated files
         run: make ci-format
 
