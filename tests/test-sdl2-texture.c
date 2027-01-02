@@ -1,5 +1,5 @@
 /*
- * SDL2 port: a texture that could not be made
+ * SDL2 port: a texture that could not be made, and typed text
  *
  * The port is included to count and to fail the calls it makes into SDL, under
  * SDL's dummy video driver, so no display is needed. Built and run by
@@ -7,10 +7,13 @@
  * SDL headers.
  *
  * Fails the first SDL_CreateTexture and asserts that the frame after it makes a
- * texture, uploads the frame to it, and presents.
+ * texture, uploads the frame to it, and presents. Then it pushes SDL_TEXTINPUT
+ * events, well formed or not, and asserts the code points that reach the
+ * frames.
  */
 
 #include <SDL.h>
+#include <stdint.h>
 #include <stdio.h>
 
 static int create_calls, create_fail_left, upload_calls, copy_calls,
@@ -71,6 +74,24 @@ static int failures;
         }                                                           \
     } while (0)
 
+/* Push @utf8 as one SDL_TEXTINPUT event and check the code points the next
+ * frames hand out, ended by 0
+ */
+static void text_input(iui_port_ctx *port,
+                       const char *utf8,
+                       const uint32_t *want)
+{
+    SDL_Event e = {.type = SDL_TEXTINPUT};
+    SDL_strlcpy(e.text.text, utf8, sizeof(e.text.text));
+    CHECK(SDL_PushEvent(&e) > 0);
+    iui_port_input in;
+    do {
+        CHECK(g_iui_port.poll_events(port));
+        g_iui_port.get_input(port, &in);
+        CHECK(in.text == *want);
+    } while (*want++);
+}
+
 int main(void)
 {
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -105,9 +126,18 @@ int main(void)
     CHECK(create_calls == 2);
     CHECK(upload_calls == 2 && copy_calls == 2 && present_calls == 2);
 
+    /* Typed text: one code point a frame, what is not UTF-8 dropped */
+    text_input(port, "a\xC3\xA9\xE4\xB8\x96\xF0\x9F\x98\x80",
+               (uint32_t[]) {'a', 0xE9, 0x4E16, 0x1F600, 0}); /* whole */
+    text_input(port, "a\xE4\xB8", (uint32_t[]) {'a', 0});     /* cut short */
+    text_input(port, "\xFF\xC0\x80z", (uint32_t[]) {'z', 0}); /* overlong */
+    text_input(port, "\xED\xA0\x80q", (uint32_t[]) {'q', 0}); /* surrogate */
+    text_input(port, "\xF4\x90\x80\x80r", (uint32_t[]) {'r', 0}); /* > 10FFFF */
+
     g_iui_port.shutdown(port);
     if (failures)
         return 1;
     puts("sdl2 texture failure: OK");
+    puts("sdl2 text input: OK");
     return 0;
 }

@@ -13,9 +13,48 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(__EMSCRIPTEN__) && \
+    (!defined(__linux__) || defined(__GLIBC__))
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
+#define REPLAY_BACKTRACE 1
+#endif
 
 #include "common.h"
 #include "replay.h"
+
+#ifdef REPLAY_BACKTRACE
+/* A crash in a run that sets IUI_REPLAY_BACKTRACE (scripts/check-parity.py
+ * does) prints the frames of the stack to stderr, so that a failure on a
+ * machine that cannot be reached shows where it happened
+ */
+static void on_crash(int sig)
+{
+    void *frames[32];
+    /* Not async-signal-safe: should it block, the alarm ends the run */
+    alarm(5);
+    backtrace_symbols_fd(frames, backtrace(frames, 32), STDERR_FILENO);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void install_crash_handler(void)
+{
+    if (!getenv("IUI_REPLAY_BACKTRACE"))
+        return;
+    /* The first call may allocate: do it before a signal arrives */
+    void *warm[1];
+    backtrace(warm, 1);
+    signal(SIGSEGV, on_crash);
+    signal(SIGBUS, on_crash);
+    signal(SIGABRT, on_crash);
+    signal(SIGILL, on_crash);
+    signal(SIGFPE, on_crash);
+}
+#else
+static void install_crash_handler(void) {}
+#endif
 
 static const replay_adapter *find_adapter(const char *name)
 {
@@ -56,6 +95,7 @@ static int pack(const char *script_path, const char *out_dir)
 
 int main(int argc, char **argv)
 {
+    install_crash_handler();
     if (argc == 4 && !strcmp(argv[1], "pack"))
         return pack(argv[2], argv[3]);
     if (argc != 4) {

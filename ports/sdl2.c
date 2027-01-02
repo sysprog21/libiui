@@ -199,6 +199,34 @@ static void sdl2_configure(iui_port_ctx *ctx)
     iui_sw_surface_bind(&ctx->surface, &ctx->render_ops, &ctx->vector_ops);
 }
 
+/* Decode the code point at the start of @s, of @len > 0 bytes, into @cp.
+ * Returns the bytes it takes, at least one. @cp is 0 for a sequence that is
+ * malformed, cut short, overlong, a surrogate or beyond U+10FFFF, of which only
+ * its first byte is taken.
+ */
+static size_t sdl2_utf8_decode(const char *s, size_t len, uint32_t *cp)
+{
+    const unsigned char *u = (const unsigned char *) s;
+    static const uint32_t min[] = {0, 0, 0x80, 0x800, 0x10000};
+    size_t n = u[0] >= 0xF0 ? 4 : u[0] >= 0xE0 ? 3 : u[0] >= 0xC0 ? 2 : 1;
+    *cp = 0;
+    if (u[0] < 0x80) {
+        *cp = u[0];
+        return 1;
+    }
+    if (n == 1 || u[0] > 0xF4 || len < n)
+        return 1;
+    uint32_t v = u[0] & (0x7F >> n);
+    for (size_t i = 1; i < n; i++) {
+        if ((u[i] & 0xC0) != 0x80)
+            return 1;
+        v = v << 6 | (u[i] & 0x3F);
+    }
+    if (v >= min[n] && v <= 0x10FFFF && (v < 0xD800 || v > 0xDFFF))
+        *cp = v;
+    return *cp ? n : 1;
+}
+
 static bool sdl2_poll_events(iui_port_ctx *ctx)
 {
     if (!ctx)
@@ -298,22 +326,22 @@ static bool sdl2_poll_events(iui_port_ctx *ctx)
             break;
         }
 
-        case SDL_TEXTINPUT:
-            if (event.text.text[0] != '\0') {
-                /* Queue every code point, decoded with SDL's converter. "UCS-4"
-                 * is big-endian by definition, so swap it to host order.
-                 */
-                const char *text = event.text.text;
-                Uint32 *ucs4 = (Uint32 *) SDL_iconv_string(
-                    "UCS-4", "UTF-8", text, SDL_strlen(text) + 1);
-                if (ucs4) {
-                    for (size_t i = 0; ucs4[i] != 0; i++)
-                        iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0,
-                                                SDL_SwapBE32(ucs4[i]));
-                    SDL_free(ucs4);
-                }
+        case SDL_TEXTINPUT: {
+            /* Queue every code point. The text is decoded here rather than by
+             * SDL_iconv_string(), whose result depends on the platform's iconv
+             * and is not always terminated.
+             */
+            const char *text = event.text.text;
+            const char *end = memchr(text, '\0', sizeof(event.text.text));
+            size_t len = end ? (size_t) (end - text) : sizeof(event.text.text);
+            for (size_t i = 0; i < len;) {
+                uint32_t cp;
+                i += sdl2_utf8_decode(text + i, len - i, &cp);
+                if (cp)
+                    iui_port_key_queue_push(&ctx->keys, IUI_KEY_NONE, 0, cp);
             }
             break;
+        }
 
         case SDL_MOUSEWHEEL:
             /* Accumulate scroll deltas in IUI_PORT_WHEEL_STEP units per step; a

@@ -40,6 +40,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -236,8 +237,17 @@ def replay(exe, port, script, out_dir):
     command = [str(exe), port, str(script), str(out_dir)]
     if exe.suffix == ".js":  # a WebAssembly program, run under node
         command = ["node", str(ROOT / "tests" / "replay-wasm.js")] + command
-    done = run(command)
-    return done.returncode, (done.stderr or done.stdout).strip()
+    # A crash prints its backtrace (tests/replay-main.c)
+    done = run(command, env={**os.environ, "IUI_REPLAY_BACKTRACE": "1"})
+    msg = (done.stderr or done.stdout).strip()
+    if done.returncode < 0:  # the name of the signal, with the backtrace
+        num = -done.returncode
+        try:
+            name = signal.Signals(num).name
+        except ValueError:  # a real-time signal
+            name = num
+        msg = f"killed by signal {name}\n{msg}".strip()
+    return done.returncode, msg
 
 
 def instruction_stats(text):
