@@ -110,6 +110,8 @@ static bool push_text(const char *s, size_t len)
         if (!n)
             return false;
         memcpy(e.text.text, s, n);
+        if (getenv("IUI_REPLAY_BACKTRACE"))
+            fprintf(stderr, "replay: pushing SDL text event, %zu bytes\n", n);
         if (SDL_PushEvent(&e) <= 0)
             return false;
         s += n;
@@ -141,7 +143,9 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
         break;
     case REPLAY_KEY:
         e.type = SDL_KEYDOWN;
+        e.key.state = SDL_PRESSED;
         e.key.keysym.sym = sdl_key(ev->key);
+        e.key.keysym.scancode = SDL_GetScancodeFromKey(e.key.keysym.sym);
         if (ev->modifiers & IUI_MOD_CTRL)
             e.key.keysym.mod |= KMOD_LCTRL;
         if (ev->modifiers & IUI_MOD_SHIFT)
@@ -172,6 +176,8 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
     case REPLAY_MOVE_TO: /* the harness resolves it first */
         return false;
     }
+    if (getenv("IUI_REPLAY_BACKTRACE"))
+        fprintf(stderr, "replay: pushing SDL event type 0x%x\n", e.type);
     return SDL_PushEvent(&e) > 0;
 }
 
