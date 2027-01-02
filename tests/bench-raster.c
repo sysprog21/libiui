@@ -1036,9 +1036,9 @@ static void scene_shrinking(iui_context *ctx, unsigned frame)
 
 static const bench_scene_t g_flush_only[] = {
     {"closing", "Closing dialog over a page (flush simulation only)",
-     scene_closing, false},
+     scene_closing, false, 0},
     {"shrinking", "Shrinking list (flush simulation only)", scene_shrinking,
-     false},
+     false, 0},
 };
 #define N_FLUSH_ONLY (sizeof(g_flush_only) / sizeof(g_flush_only[0]))
 

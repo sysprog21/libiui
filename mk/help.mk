@@ -17,7 +17,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               config defconfig oldconfig savedefconfig gen-md3 indent \
               fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-              ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
+              ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
 
 HELP.all := Build the library and the example application
 HELP.libiui.a := Build the static library
@@ -66,6 +66,7 @@ HELP.ci-sanitize := CI job: make check under AddressSanitizer and UBSan
 HELP.ci-modules := CI job: the library with each module off alone
 HELP.ci-demos := CI job: the example with each demo off alone
 HELP.ci-preset := CI job: unit suite on a preset (PRESET=tiny)
+HELP.ci-build-time := CI job: cold, no-op, one-file and header build times (report only)
 HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
 HELP.ci-wasm := CI job: WebAssembly build (needs emcc)

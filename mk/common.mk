@@ -38,7 +38,7 @@ $(1)/$(2).objs := $(patsubst %.c,$(1)/$(2)/%.o,$(4))
 $$($(1)/$(2).objs): $(1)/$(2)/%.o: %.c $(9)
 	@echo "  CC      $$<"
 	@mkdir -p $$(@D)
-	$(Q)$$(CC) $$(CFLAGS) $(5) -I$$(dir $(firstword $(9))) $$(addprefix -I,$(6)) \
+	$(Q)$$(CCACHE) $$(CC) $$(CFLAGS) $(5) -I$$(dir $(firstword $(9))) $$(addprefix -I,$(6)) \
 	    -MMD -MP -MF $$(@:.o=.d) -c -o $$@ $$<
 
 $(3): $$($(1)/$(2).objs) $(8)

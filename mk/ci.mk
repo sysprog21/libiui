@@ -59,6 +59,10 @@ ci-preset:
 	@test -n '$(PRESET)' || { echo "ci-preset: PRESET=<name> required" >&2; exit 1; }
 	sh scripts/check-preset.sh '$(PRESET)'
 
+# Build times of the test profile, for the log (report only)
+ci-build-time:
+	sh scripts/build-time.sh -j$(CI_JOBS)
+
 # The clang static analyzer; it fails on any finding
 ci-scan-build:
 	$(CI_MAKE) check-dead
@@ -90,6 +94,6 @@ ci-fuzz:
 	sh scripts/ci-run.sh $(FUZZ_CC) fuzz $(MAKE) PROFILE=fuzz FUZZ_CC=$(FUZZ_CC) FUZZ_TIME=60 fuzz
 
 CI_GOALS := ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-            ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
+            ci-preset ci-build-time ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
 
 .PHONY: $(CI_GOALS)

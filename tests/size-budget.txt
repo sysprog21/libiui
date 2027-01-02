@@ -3,9 +3,9 @@
 # -Os for Cortex-M4F and the tiny preset (mk/mcu.mk). flash is .text plus the
 # initial values of .data; ram is .data plus .bss, so it includes the static
 # buffers (context 8 KiB, and for the full image the band and the command
-# storage) but not the stack. Each limit is the measured size plus about 2%.
+# storage) but not the stack. Each limit is the measured size plus about 1%.
 # Raise one only with the change that grows the image, and say why in the commit.
-minimal.flash 36500
+minimal.flash 34150
 minimal.ram 8400
-full.flash 45600
-full.ram 34400
+full.flash 43550
+full.ram 34050

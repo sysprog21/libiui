@@ -148,6 +148,9 @@ static void click(iui_context *ctx, float x, float y)
                                    .released = IUI_MOUSE_LEFT});
 }
 
+/* The entry point libFuzzer calls */
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length);
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
 {
     fz_in in = {data, length};

@@ -377,6 +377,9 @@ static void check_closed(const iui_context *ctx)
         fail("a frame left a window, clip, layer, scroll, box or modal open");
 }
 
+/* The entry point libFuzzer calls */
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length);
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t length)
 {
     fz_in in = {data, length};

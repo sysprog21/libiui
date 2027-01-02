@@ -376,6 +376,7 @@ typedef struct {
 
 #define STATE_COST(type) {#type, sizeof(type)}
 #define MEMBER_COST(name, member) {name, sizeof(((iui_context *) 0)->member[0])}
+#if defined(CONTEXT_BUDGET) && CONTEXT_BUDGET == 16384u
 static const cost_row cost_rows[] = {
     {"iui_window", sizeof(iui_window)},
     {"focusable widget", sizeof(((iui_context *) 0)->focus_order[0]) +
@@ -406,7 +407,6 @@ static const cost_row cost_rows[] = {
     STATE_COST(iui_bottom_app_bar_state),
 };
 
-#if defined(CONTEXT_BUDGET) && CONTEXT_BUDGET == 16384u
 /* The rows of the cost table in docs/capacity.md, between its markers: each is
  * "- `name`: bytes" and must match the row of the same name above
  */

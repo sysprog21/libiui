@@ -14,10 +14,6 @@
 #include "common.h"
 #include "replay.h"
 
-#ifdef REPLAY_SDL2
-const replay_adapter *replay_adapter_sdl2(void);
-#endif
-
 static const replay_adapter *find_adapter(const char *name)
 {
     const replay_adapter *list[] = {

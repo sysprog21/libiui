@@ -13,7 +13,7 @@ MCU_INCS := include src ports $(MCU_DIR) tests
 MCU_LIB_SRCS := $(filter src/%.c,$(LIB_SRCS-y))
 
 MCU_LINK = -nostartfiles --specs=nano.specs --specs=nosys.specs \
-           -T $(MCU_DIR)/link.ld -Wl,--gc-sections -Wl,--build-id=none -Wl,-Map=$(1)
+           -T $(MCU_DIR)/link.ld -Wl,--build-id=none -Wl,-Map=$(1)
 
 $(eval $(call build-tree,$(T),lib,$(T)/libiui.a,$(MCU_LIB_SRCS),$(PROFILE_CFLAGS.$(PROFILE)),$(MCU_INCS),,,$(CONFIG_HEADER)))
 $(eval $(call build-tree,$(T),full,$(T)/mcu-m4.elf,$(MCU_DIR)/startup.c $(MCU_DIR)/display.c $(MCU_DIR)/main.c,$(PROFILE_CFLAGS.$(PROFILE)),$(MCU_INCS),$(call MCU_LINK,$(T)/mcu-m4.map),$(T)/libiui.a,$(CONFIG_HEADER) $(MCU_DIR)/link.ld))

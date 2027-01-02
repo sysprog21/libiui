@@ -99,11 +99,21 @@ make defconfig       # SDL2 backend, all features enabled
 make config          # Interactive configuration menu
 ```
 
-Pre-defined configurations:
+Presets are ready-made configurations in `configs/`; `make <name>_defconfig`
+writes one to `.config`, and a preset that needs something the machine lacks
+(SDL2, emcc) is refused with the symbol named:
 
-| Target | Backend | Purpose |
-|--------|---------|---------|
-| defconfig | SDL2 | Desktop development with full features |
+| Preset | Purpose |
+|--------|---------|
+| `desktop` | SDL2 with roomy capacities |
+| `headless` | Memory-only rendering, no display library |
+| `tiny` | Microcontroller capacities, no printf |
+| `core` | Every module, no printf, no demo: for a host with its own renderer |
+| `wasm` | WebAssembly build (needs emcc) |
+| `no_animation`, `no_shadows` | Headless with one feature off |
+
+`make defconfig` chooses for the machine: `wasm` when `CC` is emcc, else the
+SDL2 default when SDL2 is installed, else `headless`.
 
 Available configuration options:
 
@@ -122,6 +132,39 @@ Available configuration options:
 
 A minimal embedded configuration disables optional features, yielding a smaller binary that still provides full MD3-compliant widgets.
 Use `make config` to customize for your target platform.
+
+## Build goals and CI
+
+`make help` prints every goal, profile and preset with one line of text. The
+common ones:
+
+```shell
+make help                  # goals, profiles and presets
+make O=/tmp/out all        # build in another directory
+make V=1 all               # show the compiler command lines
+make PROFILE=asan check    # run a goal on another profile
+```
+
+Each profile builds in its own tree under `O` (default `.build`). Build speed
+and warnings:
+
+- `ccache` is used in front of the compiler when it is installed; `NO_CCACHE=1`
+  turns it off. It is not used with Emscripten or under `scan-build`.
+- Compiles use `-ffunction-sections -fdata-sections` and links `--gc-sections`
+  (`-dead_strip` on macOS), except in the benchmark profile and with
+  Emscripten, which removes dead code itself.
+- The warning set is the single `WARN_FLAGS` in `mk/toolchain.mk`. With `CI=1`
+  (or any value but `0` and `false`) warnings are errors, as in CI, except with
+  Emscripten.
+- `scripts/build-time.sh` prints cold, no-op, one-file and header-touch build
+  times of the test profile.
+
+Each CI job is one goal, so a developer runs what CI runs: `make ci-format`,
+`ci-test`, `ci-headless`, `ci-sanitize`, `ci-modules`, `ci-demos`,
+`ci-preset PRESET=tiny`, `ci-build-time`, `ci-scan-build`,
+`ci-scan-build-alpha`, `ci-wasm`, `ci-mcu` and `ci-fuzz`. A step that needs a tool the
+machine lacks (emcc, the Arm toolchain, QEMU, clang) is skipped with a message
+on a developer machine and fails in CI.
 
 ## Combining Layout and Components
 libiui combines flexible layout with MD3 components in a single immediate-mode API:

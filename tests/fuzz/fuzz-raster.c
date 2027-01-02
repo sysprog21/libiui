@@ -396,6 +396,9 @@ static void run_layout(fz_in *in)
         fail("a rejected band layout changed the context");
 }
 
+/* The entry point libFuzzer calls */
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     fz_in in = {data, size};

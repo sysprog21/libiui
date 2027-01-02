@@ -136,4 +136,7 @@ void replay_scene_frame(iui_context *ui,
 /* The headless port in ARGB8888 or RGB565 */
 const replay_adapter *replay_adapter_headless(iui_pixel_format_t format);
 
+/* The SDL2 port, in the replay client built with REPLAY_SDL2 */
+const replay_adapter *replay_adapter_sdl2(void);
+
 #endif /* TEST_REPLAY_H */

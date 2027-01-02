@@ -12,6 +12,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+/* The definitions below replace library functions, which the C99 headers do
+ * not declare (posix_memalign, aligned_alloc), so they have no prototype. */
+#pragma GCC diagnostic ignored "-Wmissing-prototypes"
+
 static void trap(void)
 {
     static const char msg[] = "engine-host: allocation attempted\n";
