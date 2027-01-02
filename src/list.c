@@ -64,9 +64,9 @@ static void draw_leading_element(iui_context *ctx,
 
     case IUI_LIST_LEADING_AVATAR:
         /* Draw circular avatar placeholder */
-        iui_draw_circle(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
-                        IUI_LIST_AVATAR_SIZE * 0.5f,
-                        ctx->colors.secondary_container, 0, 0);
+        iui_draw_circle_soft(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
+                             IUI_LIST_AVATAR_SIZE * 0.5f,
+                             ctx->colors.secondary_container, 0, 0);
         /* Draw avatar icon if provided */
         if (item->leading_icon)
             iui_draw_icon(ctx, x + IUI_LIST_AVATAR_SIZE * 0.5f, cy,
@@ -100,12 +100,13 @@ static void draw_leading_element(iui_context *ctx,
             /* Draw outer circle */
             uint32_t circle_color =
                 selected ? ctx->colors.primary : ctx->colors.outline;
-            iui_draw_circle(ctx, cx, cy, radio_radius, 0, circle_color, 2.f);
+            iui_draw_circle_soft(ctx, cx, cy, radio_radius, 0, circle_color,
+                                 2.f);
 
             /* Draw inner dot if selected */
             if (selected)
-                iui_draw_circle(ctx, cx, cy, radio_radius * 0.5f,
-                                ctx->colors.primary, 0, 0);
+                iui_draw_circle_soft(ctx, cx, cy, radio_radius * 0.5f,
+                                     ctx->colors.primary, 0, 0);
 
             /* Handle click */
             if (state == IUI_STATE_PRESSED && !item->disabled) {
@@ -193,8 +194,8 @@ static void draw_trailing_element(iui_context *ctx,
             uint32_t thumb_color = *item->checkbox_value
                                        ? ctx->colors.on_primary
                                        : ctx->colors.outline;
-            iui_draw_circle(ctx, thumb_x, cy, thumb_size * 0.5f, thumb_color, 0,
-                            0);
+            iui_draw_circle_soft(ctx, thumb_x, cy, thumb_size * 0.5f,
+                                 thumb_color, 0, 0);
 
             if (state == IUI_STATE_PRESSED && !item->disabled) {
                 *item->checkbox_value = !*item->checkbox_value;

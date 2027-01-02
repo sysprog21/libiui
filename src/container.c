@@ -158,8 +158,7 @@ void iui_progress_circular(iui_context *ctx,
                            float size,
                            bool indeterminate)
 {
-    if (!ctx || !ctx->current_window || max <= 0 ||
-        !iui_has_vector_primitives(ctx))
+    if (!ctx || !ctx->current_window || max <= 0)
         return;
 
     /* Calculate center position */
@@ -174,8 +173,9 @@ void iui_progress_circular(iui_context *ctx,
     }
 
     /* Draw background circle (track) */
-    iui_draw_circle(ctx, center_x, center_y, radius, 0, /* No fill */
-                    iui_state_layer(ctx->colors.surface_container, 0xFF), 1.f);
+    iui_draw_circle_soft(ctx, center_x, center_y, radius, 0, /* No fill */
+                         iui_state_layer(ctx->colors.surface_container, 0xFF),
+                         1.f);
 
     /* Draw progress arc */
     float progress_ratio = clamp_float(0.f, 1.f, value / max);
@@ -192,8 +192,8 @@ void iui_progress_circular(iui_context *ctx,
     }
 
     if (end_angle > start_angle) {
-        iui_draw_arc(ctx, center_x, center_y, radius, start_angle, end_angle,
-                     2.f, ctx->colors.primary);
+        iui_draw_arc_soft(ctx, center_x, center_y, radius, start_angle,
+                          end_angle, 2.f, ctx->colors.primary);
     }
 
     /* Advance layout by the size of the circular indicator */

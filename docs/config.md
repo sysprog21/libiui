@@ -404,7 +404,7 @@ budgets of the Cortex-M4 images (`make size`), below.
 
 | Image metric | Limit (bytes) |
 |--------------|---------------|
-| `minimal.flash` | 34150 |
+| `minimal.flash` | 34480 |
 | `minimal.ram` | 8400 |
-| `full.flash` | 43550 |
+| `full.flash` | 43880 |
 | `full.ram` | 34050 |

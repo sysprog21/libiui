@@ -67,8 +67,8 @@ inference (`IUI_RENDERER_CAP_VECTOR_TEXT` for glyph paths even when raster text
 exists) and `overflowed` is how a buffering renderer reports dropped commands.
 `iui_cmdbuf_renderer_ext()` fills in the second for a command buffer.
 `draw_line`, `draw_circle` and `draw_arc` are optional: a port that leaves them NULL gets
-the fallbacks, and the shapes with no box to stand in are not drawn (see the
-renderer contract in `include/iui.h`).
+box fallbacks for the shapes the widgets draw, coarser than the primitive (see the renderer
+contract in `include/iui.h`).
 
 ## Putting them together
 

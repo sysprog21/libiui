@@ -545,6 +545,37 @@ void iui_draw_round_outline(iui_context *ctx,
     }
 }
 
+/* Boxes standing in for an absent vector primitive: n + 1 squares along a line
+ * or an arc, each as wide as the stroke or as long as the step between two of
+ * them, so the run has no gaps. Capped so that a big shape stays cheap, at the
+ * price of bigger squares; the squares overlap, so a translucent color shows
+ * darker joins.
+ *
+ * Returns -1 for a length that is not sane.
+ */
+#define IUI_FALLBACK_STEPS 48
+
+static int run_steps(float length, float width, float *side)
+{
+    if (!(length <= 65536.f))
+        return -1;
+    float w = fmaxf(width, 1.f), steps = length / w;
+    int n = steps < IUI_FALLBACK_STEPS ? (int) steps + 1 : IUI_FALLBACK_STEPS;
+    *side = fmaxf(w, length / (float) n);
+    return n;
+}
+
+static void emit_square(iui_context *ctx,
+                        float x,
+                        float y,
+                        float side,
+                        uint32_t color)
+{
+    iui_emit_box(ctx,
+                 (iui_rect_t) {x - side * 0.5f, y - side * 0.5f, side, side},
+                 0.f, color);
+}
+
 /* Internal: Draw line with fallback to box */
 void iui_draw_line_soft(iui_context *ctx,
                         float x0,
@@ -554,49 +585,29 @@ void iui_draw_line_soft(iui_context *ctx,
                         float width,
                         uint32_t color)
 {
-    if (!iui_draw_line(ctx, x0, y0, x1, y1, width, color)) {
-        /* Fallback: draw line as rotated-ish box (axis aligned approx) */
-        float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
-        if (len < 0.1f)
-            return;
+    if (iui_draw_line(ctx, x0, y0, x1, y1, width, color))
+        return;
+    float dx = x1 - x0, dy = y1 - y0;
+    if (dx * dx + dy * dy < 0.01f)
+        return;
 
-        /* For simple horizontal/vertical lines, draw_box is perfect */
-        if (fabsf(dy) < 0.1f) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {fminf(x0, x1), y0 - width * 0.5f,
-                                       fabsf(dx), width},
-                         0.f, color);
-        } else if (fabsf(dx) < 0.1f) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {x0 - width * 0.5f, fminf(y0, y1), width,
-                                       fabsf(dy)},
-                         0.f, color);
-        } else {
-            /* For diagonal lines without rotation support, approximate with
-             * bounding box or thin rects. Since rotation is not available in
-             * draw_box, best effort with either horizontal or vertical
-             * approximation or just skipping if strictly diagonal is required
-             * but unsupported. However, for icons like 'X' or checkmark,
-             * axis-aligned boxes are poor approximations. A better fallback for
-             * diagonals in immediate mode without rotation is often just a box
-             * that covers the extent, or multiple small boxes (Bresenham style)
-             * which is too expensive here. Let's stick to the behavior used in
-             * icons.c previously: use a box that approximates the major axis.
-             */
-            if (fabsf(dx) > fabsf(dy)) {
-                float my = (y0 + y1) * 0.5f;
-                iui_emit_box(ctx,
-                             (iui_rect_t) {fminf(x0, x1), my - width * 0.5f,
-                                           fabsf(dx), width},
-                             0.f, color);
-            } else {
-                float mx = (x0 + x1) * 0.5f;
-                iui_emit_box(ctx,
-                             (iui_rect_t) {mx - width * 0.5f, fminf(y0, y1),
-                                           width, fabsf(dy)},
-                             0.f, color);
-            }
-        }
+    /* Horizontal and vertical lines are one box */
+    if (fabsf(dy) < 0.1f) {
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {fminf(x0, x1), y0 - width * 0.5f, fabsf(dx), width},
+            0.f, color);
+    } else if (fabsf(dx) < 0.1f) {
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {x0 - width * 0.5f, fminf(y0, y1), width, fabsf(dy)},
+            0.f, color);
+    } else {
+        /* A diagonal is a run of squares: the box has no rotation */
+        float side;
+        int n = run_steps(fmaxf(fabsf(dx), fabsf(dy)), width, &side);
+        for (int i = 0; i <= n; i++)
+            emit_square(ctx, x0 + dx * i / n, y0 + dy * i / n, side, color);
     }
 }
 
@@ -609,31 +620,19 @@ void iui_draw_circle_soft(iui_context *ctx,
                           uint32_t stroke_color,
                           float stroke_width)
 {
-    if (!iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
-                         stroke_width)) {
-        /* Fallback: draw box (square) approximating circle */
-        if (fill_color) {
-            iui_emit_box(ctx,
-                         (iui_rect_t) {cx - radius, cy - radius, radius * 2.f,
-                                       radius * 2.f},
-                         radius, fill_color);
-        }
-
-        /* If stroked (border), simulate with two boxes or just one filled box
-         * with stroke color if no fill. 'draw_box' does not support borders
-         * natively. Assuming 'draw_box' is filled. To fake a stroke with
-         * 'draw_box', a larger box would need to be drawn behind a smaller box,
-         * but the background color cannot be guaranteed. So, just draw the
-         * filled shape for stroke color if fill is empty.
-         */
-        if (stroke_color && !fill_color) {
-            /* Crude approximation: just draw a filled square for the outline */
-            iui_emit_box(ctx,
-                         (iui_rect_t) {cx - radius, cy - radius, radius * 2.f,
-                                       radius * 2.f},
-                         radius, stroke_color);
-        }
-    }
+    if (iui_draw_circle(ctx, cx, cy, radius, fill_color, stroke_color,
+                        stroke_width))
+        return;
+    /* A filled and stroked circle is the disc with the ring drawn over it */
+    if (fill_color)
+        iui_emit_box(
+            ctx,
+            (iui_rect_t) {cx - radius, cy - radius, radius * 2.f, radius * 2.f},
+            radius, fill_color);
+    if (stroke_color && (!fill_color || stroke_width > 0.f))
+        iui_draw_arc_soft(ctx, cx, cy,
+                          fmaxf(radius - stroke_width * 0.5f, 0.5f), 0.f,
+                          2.f * IUI_PI, stroke_width, stroke_color);
 }
 
 /* Internal: Draw arc with fallback to box */
@@ -646,19 +645,18 @@ void iui_draw_arc_soft(iui_context *ctx,
                        float width,
                        uint32_t color)
 {
-    if (!iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width,
-                      color)) {
-        /* Fallback: very rough approximation using a box. Since arcs are often
-         * used for parts of circles (like eyes), a box might be ugly but
-         * functional. Try to bound the arc.
-         *
-         * Simplified: just draw a small box at the center to indicate something
-         * is there
-         */
-        iui_emit_box(
-            ctx,
-            (iui_rect_t) {cx - radius, cy - radius, radius * 2.f, radius * 2.f},
-            radius, color);
+    if (iui_draw_arc(ctx, cx, cy, radius, start_angle, end_angle, width, color))
+        return;
+    if (!(radius > 0.f) || !(end_angle > start_angle))
+        return;
+
+    /* A run of squares along the arc */
+    float span = end_angle - start_angle, side;
+    int n = run_steps(span * radius, width, &side);
+    for (int i = 0; i <= n; i++) {
+        float a = start_angle + span * i / n;
+        emit_square(ctx, cx + cosf(a) * radius, cy + sinf(a) * radius, side,
+                    color);
     }
 }
 

@@ -523,7 +523,7 @@ static int time_picker_dial(iui_context *ctx,
     /* Selector hand from the center toward the selected number */
     float hand = selected_ring == 1 ? inner_radius : outer_radius;
     iui_vec2 tip = dial_point(cx, cy, hand - selector * 0.3f, selected_pos);
-    iui_draw_line(ctx, cx, cy, tip.x, tip.y, 2.f, ctx->colors.primary);
+    iui_draw_line_soft(ctx, cx, cy, tip.x, tip.y, 2.f, ctx->colors.primary);
     return clicked;
 }
 

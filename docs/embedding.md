@@ -61,8 +61,11 @@ the others: it returns NULL and `iui_init_result()` is `IUI_INIT_ERR_RENDERER`
 | one of the two alone next to a complete vector | accepted: the half pair is dropped, the vector font draws |
 | `draw_box` or `set_clip_rect` missing | refused |
 
-`draw_line`, `draw_circle` and `draw_arc` are optional; `iui.h` lists what is
-not drawn without them. `examples/engine/host.c` runs with none of the three.
+`draw_line`, `draw_circle` and `draw_arc` are optional: a shape whose primitive
+is missing is drawn from boxes (one rounded box for a disc, a run of small
+squares for a ring, an arc or a diagonal), coarser than the primitive and
+never used next to it. `iui.h` lists the widgets. `examples/engine/host.c` runs
+with none of the three.
 Text and colors follow the contract in `iui.h`.
 
 ## Threads
@@ -232,7 +235,7 @@ an engine brings itself:
 | Time source | the engine's tick counter, turned into the `delta_time` of the frame |
 
 It does not use vector primitives, so the widgets that need them (check marks,
-arcs) draw without them; the text callbacks are `draw_text` and `text_width`,
+arcs) draw from boxes; the text callbacks are `draw_text` and `text_width`,
 which must measure what `draw_text` draws. A host without either gives the
 library `iui_vector_t` instead (see the renderer contract in the API map).
 

@@ -5,7 +5,7 @@
 # buffers (context 8 KiB, and for the full image the band and the command
 # storage) but not the stack. Each limit is the measured size plus about 1%.
 # Raise one only with the change that grows the image, and say why in the commit.
-minimal.flash 34150
+minimal.flash 34480
 minimal.ram 8400
-full.flash 43550
+full.flash 43880
 full.ram 34050

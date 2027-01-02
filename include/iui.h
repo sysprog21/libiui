@@ -772,11 +772,14 @@ typedef struct {
  *   With both, the raster pair draws the text, unless iui_set_renderer_ext()
  *   asks for the vector font. A raster callback without the other is no text:
  *   next to a complete vector it is dropped, on its own it is refused.
- * - optional: draw_line, draw_circle and draw_arc. Icons and outlined shapes
- *   fall back to boxes. Where no box stands in, the shape is not drawn: in a
- *   list the avatar disc, the radio ring and dot and the switch thumb (the
- *   items still take input), the time picker's dial hand, and the circular
- *   progress indicator, which also takes no space.
+ * - optional: draw_line, draw_circle and draw_arc. Each one missing, the
+ *   shapes it draws fall back to boxes: a disc is one draw_box with a corner
+ *   radius (a renderer that ignores the radius draws a square), a ring, an arc
+ *   and a diagonal line are runs of small squares (at most 49), so they look
+ *   coarser than the primitive. This covers icons, outlined shapes, the list
+ *   avatar, radio and switch, the time picker's dial hand and the circular
+ *   progress indicator. A renderer that has the primitive is never given the
+ *   boxes.
  *
  * Color contract: every uint32_t color is 0xAARRGGBB with straight
  * (non-premultiplied) alpha, so 0x80ff0000 is red at half opacity. The
@@ -2252,8 +2255,8 @@ void iui_progress_linear(iui_context *ctx,
                          bool indeterminate);
 
 /* Circular progress indicator @size tall, centered in the layout row. Needs
- * vector primitives; a @size too small for the 2dp stroke (4 or less) only
- * advances the layout.
+ * vector primitives, else boxes draw it coarsely; a @size too small for the 2dp
+ * stroke (4 or less) only advances the layout.
  */
 void iui_progress_circular(iui_context *ctx,
                            float value,
