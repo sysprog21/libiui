@@ -132,8 +132,10 @@ so the budgets of the full and minimal images do not move. The differences from
   `script.bin`; `frames.rgba`, `actions.log` and `insns.log` are written
   beside it. The writes are not part of the instruction count.
 
-Sizes (`tests/size-budget.txt`, both toolchains): flash 76,608 B and static RAM
-31,880 B with the distro `arm-none-eabi-gcc` 13.2 (74,704 B of flash with the Arm
-GNU Toolchain 15.3); `scripts/check-parity.py` adds the peak stack of the replay
-run and holds the total to the 60 KiB limit. The 20-row band is 12,800 B, the
-context and its saved copy are 8 KiB each.
+Sizes (`tests/size-budget.txt`): with the distro `arm-none-eabi-gcc` 13.2, which
+builds a bigger image than the Arm GNU Toolchain 15.3, `replay.flash` is
+80,272 B of 80,400 B and `replay.ram` is 32,088 B of 32,200 B (`make check-docs`
+compares these with the budget file); `scripts/check-parity.py` adds the peak
+stack of the replay run and holds the total to the 60 KiB limit. The 20-row band
+is 12,800 B, the context and its
+saved copy are 8 KiB each.

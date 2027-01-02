@@ -94,10 +94,13 @@ check-api:
 
 # Every public function is in docs/api-map.md with an example, and the generated
 # docs are current (the examples and recipes are compiled and run by check-unit);
-# docs/config.md is current, and docs/customization.md names every token
+# docs/config.md is current, docs/customization.md names every token, and the
+# image sizes docs/mcu.md quotes agree with tests/size-budget.txt
 check-docs:
 	@python3 scripts/gen-api-map.py --check
 	@python3 scripts/gen-config-doc.py --check
+	@python3 scripts/test-check-size-doc.py
+	@python3 scripts/check-size-doc.py
 
 # Measure the flash and RAM cost of each module and feature (scripts/size-cost.py)
 # into tests/size-cost.txt, which docs/config.md shows. Not part of check: the
