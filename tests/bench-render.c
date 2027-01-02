@@ -303,7 +303,7 @@ static void analyze_text_cache(iui_context *ctx,
         fn(ctx, (unsigned) i);
     int cached_calls = g_tmeas;
 
-    int hits, misses;
+    int hits = 0, misses = 0;
     iui_text_cache_stats(ctx, &hits, &misses);
     int total = hits + misses;
     float rate = total > 0 ? (float) hits / (float) total * 100.f : 0.f;
