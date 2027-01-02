@@ -497,7 +497,8 @@ static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
  * any number of times, for example once per band; it does not change the
  * buffer. The recorded clip calls are replayed as they are, so a target that
  * draws in bands must intersect them with its band itself (a clip set on the
- * target before the replay is replaced by the first recorded one). A callback
+ * target before the replay is replaced by the first recorded one;
+ * iui_cmdbuf_replay_bands() replays once per band). A callback
  * the target lacks is skipped.
  *
  * Returns false if @vector->path_overflowed reported dropped points (the
@@ -574,6 +575,53 @@ static inline bool iui_cmdbuf_replay(const iui_cmdbuf_t *cb,
         }
     }
     return path_ok;
+}
+
+/* Called around the replay of each band of iui_cmdbuf_replay_bands(): @y0 is
+ * the first screen row of the band and @rows its height (less than the
+ * requested one for the last band). Return false to stop.
+ */
+typedef bool (*iui_cmdbuf_band_fn)(int y0, int rows, void *user);
+
+/* Replay the frame once per band of @band_rows rows over a screen @height rows
+ * high, top to bottom. @begin prepares the target for the band (select it, for
+ * example iui_sw_surface_set_band(), and clear it); @done hands the drawn band
+ * on (send it to the display); either may be NULL. The frame is recorded
+ * once, before the call: running the UI again per band would advance its
+ * animations and consume its input twice.
+ *
+ * Every recorded clip reaches the target unchanged, so the target must cut it
+ * to its band, as iui_raster_set_clip() does; a target that does not draws
+ * outside its band. @begin should also reset the clip, as
+ * iui_raster_ctx_set_band() does, so a band starts without the last band's
+ * clip.
+ *
+ * Returns false when a band was refused by @begin or @done, or when a replay
+ * reported a path overflow (see iui_cmdbuf_replay()); bands after a refused
+ * one are not drawn.
+ */
+static inline bool iui_cmdbuf_replay_bands(const iui_cmdbuf_t *cb,
+                                           const iui_renderer_t *renderer,
+                                           const iui_vector_t *vector,
+                                           int height,
+                                           int band_rows,
+                                           iui_cmdbuf_band_fn begin,
+                                           iui_cmdbuf_band_fn done,
+                                           void *user)
+{
+    if (height <= 0 || band_rows <= 0)
+        return false;
+    bool ok = true;
+    for (int y0 = 0, rows; y0 < height; y0 += rows) {
+        rows = band_rows < height - y0 ? band_rows : height - y0;
+        if (begin && !begin(y0, rows, user))
+            return false;
+        if (!iui_cmdbuf_replay(cb, renderer, vector))
+            ok = false;
+        if (done && !done(y0, rows, user))
+            return false;
+    }
+    return ok;
 }
 
 #ifdef __cplusplus

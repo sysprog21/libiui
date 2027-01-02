@@ -1583,6 +1583,229 @@ static void test_cmdbuf_default_capacities(void)
     PASS();
 }
 
+/* Band rendering (iui_raster_ctx_set_band, iui_cmdbuf_replay_bands) */
+
+/* Band storage rows are addressed by screen row minus the band's first row,
+ * drawing and clips stop at the band, a short last band is cut, and a bad
+ * band is refused.
+ */
+static void test_raster_band_api(void)
+{
+    TEST(raster_band_api);
+    uint32_t store[8 * 4]; /* 4 rows of 8 */
+    iui_raster_ctx_t r;
+    ASSERT_FALSE(iui_raster_setup_band_format(&r, store, 8, 0, 4, 0,
+                                              IUI_PIXEL_ARGB8888));
+    ASSERT_FALSE(iui_raster_setup_band_format(&r, store, 8, 10, 0, 0,
+                                              IUI_PIXEL_ARGB8888));
+    ASSERT_TRUE(iui_raster_setup_band_format(&r, store, 8, 10, 4, 0,
+                                             IUI_PIXEL_ARGB8888));
+    ASSERT_EQ(r.height, 10);
+    ASSERT_EQ(r.band_y0, 0);
+    ASSERT_EQ(r.band_y1, 4);
+
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, -1, 4));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 10, 4));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 0, 0));
+    ASSERT_FALSE(iui_raster_ctx_set_band(&r, 0, 5)); /* more than the storage */
+    ASSERT_EQ(r.band_y1, 4);
+
+    /* The last band is short: rows 8 and 9 */
+    ASSERT_TRUE(iui_raster_ctx_set_band(&r, 8, 4));
+    ASSERT_EQ(r.band_y1, 10);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    memset(store, 0, sizeof(store));
+    iui_raster_clear(&r, 0xFF112233);
+    ASSERT_EQ(store[0], 0xFF112233u);
+    ASSERT_EQ(store[1 * 8 + 7], 0xFF112233u); /* screen row 9 */
+    ASSERT_EQ(store[2 * 8], 0u);              /* storage row 2 is untouched */
+    ASSERT_EQ(iui_raster_get(&r, 3, 9), 0xFF112233u);
+
+    /* A clip from outside the band is cut to it; drawing outside is ignored */
+    iui_raster_set_clip(&r, 0, 0, 8, 100);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    iui_raster_pixel(&r, 1, 7, 0xFFFFFFFF);
+    iui_raster_pixel(&r, 1, 10, 0xFFFFFFFF);
+    iui_raster_pixel(&r, 1, 8, 0xFF000001);
+    ASSERT_EQ(store[1], 0xFF000001u);
+    iui_raster_set_clip(&r, 0, 9, 8, 100);
+    ASSERT_EQ(r.clip_min_y, 9);
+    iui_raster_reset_clip(&r);
+    ASSERT_EQ(r.clip_min_y, 8);
+    ASSERT_EQ(r.clip_max_y, 10);
+    PASS();
+}
+
+/* A surface resized to the size it has goes back to its first band */
+static void test_band_surface_resize_resets(void)
+{
+    TEST(band_surface_resize_resets);
+    iui_sw_surface_t s = {0};
+    ASSERT_FALSE(iui_sw_surface_resize_band_format(&s, 16, 10, 11, 1.f,
+                                                   IUI_PIXEL_RGB565));
+    ASSERT_TRUE(iui_sw_surface_resize_band_format(&s, 16, 10, 4, 1.f,
+                                                  IUI_PIXEL_RGB565));
+    ASSERT_EQ(s.raster.rows, 4);
+    ASSERT_TRUE(iui_sw_surface_set_band(&s, 8, 4));
+    ASSERT_EQ(s.raster.band_y1, 10);
+    ASSERT_FALSE(iui_sw_surface_set_band(&s, 10, 4));
+    ASSERT_TRUE(iui_sw_surface_resize_band_format(&s, 16, 10, 4, 1.f,
+                                                  IUI_PIXEL_RGB565));
+    ASSERT_EQ(s.raster.band_y0, 0);
+    ASSERT_EQ(s.raster.band_y1, 4);
+    iui_sw_surface_free(&s);
+    PASS();
+}
+
+/* Raw pixels of a surface: the band rows, stride_bytes apart */
+typedef struct {
+    iui_sw_surface_t *s;
+    uint8_t *frame; /* assembled screen, the same stride as the surface */
+    size_t stride;
+    uint32_t bg;
+} band_sink_t;
+
+static bool band_begin(int y0, int rows, void *user)
+{
+    band_sink_t *k = (band_sink_t *) user;
+    if (!iui_sw_surface_set_band(k->s, y0, rows))
+        return false;
+    iui_sw_surface_begin(k->s, k->bg);
+    return true;
+}
+
+static bool band_done(int y0, int rows, void *user)
+{
+    band_sink_t *k = (band_sink_t *) user;
+    memcpy(k->frame + (size_t) y0 * k->stride, k->s->pixels,
+           (size_t) rows * k->stride);
+    return true;
+}
+
+#define BAND_FRAMES 2u
+
+/* Every scene in ARGB8888 and RGB565: the frame recorded once and replayed
+ * band by band, for band heights that divide the screen, that leave a short
+ * last band, that are one row and that cover it all, is the same byte for
+ * byte as the frame drawn straight into a full framebuffer. The UI runs once
+ * per frame whatever the band height.
+ */
+static void test_band_raster_equality(void)
+{
+    TEST(band_raster_equality);
+    static const int heights[] = {1, 7, 20, 64, 333, 799, BENCH_SCREEN_H};
+    static const iui_pixel_format_t formats[] = {IUI_PIXEL_ARGB8888,
+                                                 IUI_PIXEL_RGB565};
+    const uint32_t bg = iui_make_color(40, 44, 52, 255);
+    bench_scenes_init();
+    for (size_t f = 0; f < sizeof(formats) / sizeof(formats[0]); f++) {
+        for (size_t i = 0; i < bench_scene_count(); i++) {
+            const bench_scene_t *sc = bench_scene_at(i);
+            iui_sw_surface_t full = {0}, part = {0};
+            ASSERT_TRUE(iui_sw_surface_resize_format(
+                &full, BENCH_SCREEN_W, BENCH_SCREEN_H, 1.f, formats[f]));
+            iui_renderer_t dr = {0}, br = {0};
+            iui_vector_t dv = {0}, bv = {0};
+            iui_sw_surface_bind(&full, &dr, &dv);
+            iui_sw_surface_bind(&part, &br, &bv);
+            size_t bytes = iui_raster_buffer_bytes(BENCH_SCREEN_H,
+                                                   full.raster.stride_bytes);
+            uint8_t *frame = calloc(1, bytes);
+            cb_storage_t st;
+            ASSERT_NOT_NULL(frame);
+            ASSERT_TRUE(cb_storage_open(&st, CB_TEST_COMMANDS, CB_TEST_CLIPS,
+                                        CB_TEST_TEXT));
+            iui_cmdbuf_wrap(&st.buf, &br, &bv);
+            void *b1, *b2;
+            iui_context *u1 = cb_make_ctx(
+                &b1, &(iui_config_t) {.renderer = dr, .vector = &dv});
+            iui_context *u2 =
+                cb_make_ctx(&b2, &(iui_config_t) {.renderer = st.buf.renderer,
+                                                  .vector = st.buf.vector_ops});
+            ASSERT_NOT_NULL(u1);
+            ASSERT_NOT_NULL(u2);
+            iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+            ASSERT_TRUE(iui_set_renderer_ext(u2, &ext));
+
+            bool same = true, status_ok = true, replay_ok = true;
+            int bad_height = 0;
+            for (unsigned frame_no = 0; frame_no < BAND_FRAMES && same;
+                 frame_no++) {
+                iui_sw_surface_begin(&full, bg);
+                sc->fn(u1, frame_no);
+                iui_cmdbuf_reset(&st.buf);
+                sc->fn(u2, frame_no);
+                status_ok = status_ok && iui_get_status(u2) == IUI_OK;
+                for (size_t h = 0;
+                     h < sizeof(heights) / sizeof(heights[0]) && same; h++) {
+                    ASSERT_TRUE(iui_sw_surface_resize_band_format(
+                        &part, BENCH_SCREEN_W, BENCH_SCREEN_H, heights[h], 1.f,
+                        formats[f]));
+                    ASSERT_EQ(part.raster.stride_bytes,
+                              full.raster.stride_bytes);
+                    memset(frame, 0xA5, bytes);
+                    band_sink_t sink = {&part, frame, full.raster.stride_bytes,
+                                        bg};
+                    replay_ok = iui_cmdbuf_replay_bands(
+                                    &st.buf, &br, &bv, BENCH_SCREEN_H,
+                                    heights[h], band_begin, band_done, &sink) &&
+                                replay_ok;
+                    same = memcmp(full.pixels, frame, bytes) == 0;
+                    bad_height = same ? 0 : heights[h];
+                }
+            }
+            free(b1);
+            free(b2);
+            cb_storage_close(&st);
+            free(frame);
+            iui_sw_surface_free(&full);
+            iui_sw_surface_free(&part);
+            if (!same || !status_ok || !replay_ok) {
+                printf(
+                    "  [scene %s format %d] same=%d (band %d) status=%d "
+                    "replay=%d\n",
+                    sc->name, (int) formats[f], same, bad_height, status_ok,
+                    replay_ok);
+                FAIL("banded frame differs from full frame");
+                return;
+            }
+        }
+    }
+    PASS();
+}
+
+/* Bands that cover no rows or a bad target stop the replay */
+static bool band_refuse(int y0, int rows, void *user)
+{
+    (void) rows;
+    (*(int *) user)++;
+    return y0 < 20;
+}
+
+static void test_band_replay_stops(void)
+{
+    TEST(band_replay_stops);
+    cb_storage_t st;
+    ASSERT_TRUE(cb_storage_open(&st, 8, 2, 8));
+    iui_renderer_t rr = {0};
+    iui_cmdbuf_wrap(&st.buf, &rr, NULL);
+    int calls = 0;
+    ASSERT_FALSE(
+        iui_cmdbuf_replay_bands(&st.buf, &rr, NULL, 0, 10, NULL, NULL, NULL));
+    ASSERT_FALSE(
+        iui_cmdbuf_replay_bands(&st.buf, &rr, NULL, 100, 0, NULL, NULL, NULL));
+    ASSERT_TRUE(
+        iui_cmdbuf_replay_bands(&st.buf, &rr, NULL, 25, 10, NULL, NULL, NULL));
+    /* bands at 0, 10, 20: the third is refused, the fourth never asked */
+    ASSERT_FALSE(iui_cmdbuf_replay_bands(&st.buf, &rr, NULL, 100, 10,
+                                         band_refuse, NULL, &calls));
+    ASSERT_EQ(calls, 3);
+    cb_storage_close(&st);
+    PASS();
+}
+
 static void run_cmdbuf_tests(void)
 {
     test_cmdbuf_default_capacities();
@@ -1592,6 +1815,10 @@ static void run_cmdbuf_tests(void)
     test_cmdbuf_table_limits();
     test_cmdbuf_mirrors_capabilities();
     test_cmdbuf_overflow_reaches_status();
+    test_raster_band_api();
+    test_band_surface_resize_resets();
+    test_band_raster_equality();
+    test_band_replay_stops();
 }
 
 void run_port_tests(void)

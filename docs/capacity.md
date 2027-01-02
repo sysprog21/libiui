@@ -300,7 +300,57 @@ records `IUI_ERR_CAPACITY` / `IUI_DETAIL_COMMAND_BUFFER`; without it the
 buffer is the port's own business and nothing is reported. The flag is taken by
 the report, so the next frame starts clean.
 
-Not done here: a pass that merges adjacent boxes, and the bands themselves.
+Not done here: a pass that merges adjacent boxes.
+
+## Band rendering
+
+A port with too little RAM for a framebuffer draws the screen in horizontal
+bands: the frame is built once into the command buffer, then replayed once per
+band into a buffer that holds one band. Do not run the UI once per band:
+`iui_begin_frame()` advances animations and consumes input, so a second pass
+would change pixels and lose events.
+
+```c
+iui_sw_surface_t s = {0};
+iui_sw_surface_resize_band_format(&s, 480, 800, 20, 1.f, IUI_PIXEL_RGB565);
+iui_sw_surface_bind(&s, &render_ops, &vector_ops);  // draws into the band
+// record the frame into a command buffer wrapped around render_ops/vector_ops
+iui_cmdbuf_replay_bands(&buf, &render_ops, &vector_ops, 800, 20,
+                        begin, done, &sink);
+// begin: iui_sw_surface_set_band() + iui_raster_clear(); done: send the rows
+```
+
+Geometry and clips stay in screen coordinates. `iui_raster_ctx_set_band(ctx,
+y0, rows)` selects the screen rows `[y0, y0 + rows)`; only the address of a
+pixel changes (`y - y0`). Every clip, recorded or not, is intersected with the
+band inside `iui_raster_set_clip()` and `iui_raster_reset_clip()`, so a
+replayed clip can never draw outside its band. The last band is cut to the
+screen. `iui_raster_clear()` clears the current band only.
+
+`test_band_raster_equality` compares, for every benchmark scene in ARGB8888 and
+RGB565, the frame assembled from bands of 1, 7, 20, 64, 333, 799 and 800 rows
+(a one-row band, short last bands and a single band) with the frame drawn into
+a full framebuffer: the bytes are equal. `test_raster_band_api` covers the
+band addressing and refusal of bad bands.
+
+RAM at 480x800 (row stride 4-byte aligned; the command buffer is extra):
+
+- Full framebuffer: 1,536,000 B (1,500 KiB) in ARGB8888, 768,000 B (750 KiB)
+  in RGB565.
+- Band of 8 rows: 15,360 B (15 KiB) and 7,680 B (7.5 KiB).
+- Band of 20 rows: 38,400 B (37.5 KiB) and 19,200 B (18.75 KiB).
+- Band of 40 rows: 76,800 B (75 KiB) and 38,400 B (37.5 KiB).
+- Band of 64 rows: 122,880 B (120 KiB) and 61,440 B (60 KiB).
+
+The band buffer shrinks the framebuffer by `800 / rows`, but the command buffer
+is the price of recording the frame once. A vector-text frame records every
+glyph point: the peak in the benchmark scenes is 614 (dialog) to 5,034 (table)
+commands of 36 bytes, 22 KB to 181 KB (`iui_cmdbuf_peak_bytes()`). With a
+20-row RGB565 band the largest scene needs about 200 KB in all, against 750 KiB
+for the framebuffer, so bands fit a 256 KB part with vector text but not
+a 64 KB one; a 64 KB budget needs raster text (a few hundred commands) or a
+frame with fewer widgets. Replay cost grows with the band count: each band
+walks the whole command list, and what lies outside it draws nothing.
 
 ## Presenting ports: framebuffer memory
 

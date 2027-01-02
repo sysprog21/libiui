@@ -262,6 +262,13 @@ typedef struct {
     int clip_min_x, clip_min_y;
     int clip_max_x, clip_max_y;
     uint64_t pixels_drawn; /* Optional counter for profiling */
+    /* Band: the rows [band_y0, band_y1) of the width by height screen that
+     * the storage holds, in rows [0, band_y1 - band_y0); drawing is clipped to
+     * them. A band_y1 of 0 (a context filled in by hand) means the whole
+     * height. @a rows is the storage capacity in rows (set by setup).
+     */
+    int band_y0, band_y1;
+    int rows;
 } iui_raster_ctx_t;
 
 /* Coordinates beyond this many pixels from the origin are clamped or skipped
@@ -320,16 +327,23 @@ static inline size_t iui_raster_buffer_bytes(int h, size_t stride_bytes)
     return stride_bytes * (size_t) h;
 }
 
-/* Start of row @a y; @a y must be inside the framebuffer. A stride of 0 means
- * packed rows, so a context filled in by hand still draws correctly. Rows of
- * an RGB565 framebuffer are only 2-byte aligned, so they are not typed.
+/* End (exclusive) of the band: the height unless a band is set */
+static inline int iui_raster_band_end(const iui_raster_ctx_t *r)
+{
+    return r->band_y1 > 0 ? r->band_y1 : r->height;
+}
+
+/* Start of row @a y, a screen row inside the band (the whole framebuffer when
+ * no band is set). A stride of 0 means packed rows, so a context filled in by
+ * hand still draws correctly. Rows of an RGB565 framebuffer are only 2-byte
+ * aligned, so they are not typed.
  */
 static inline void *iui_raster_row_ptr(const iui_raster_ctx_t *r, int y)
 {
     size_t stride = r->stride_bytes
                         ? r->stride_bytes
                         : (size_t) r->width * iui_pixel_bytes(r->pixel_format);
-    return (uint8_t *) r->framebuffer + (size_t) y * stride;
+    return (uint8_t *) r->framebuffer + (size_t) (y - r->band_y0) * stride;
 }
 
 /* Start of row @a y of an ARGB8888 framebuffer */
@@ -344,8 +358,8 @@ static inline uint16_t *iui_raster_row16(const iui_raster_ctx_t *r, int y)
     return (uint16_t *) iui_raster_row_ptr(r, y);
 }
 
-/* The pixel at (@a x, @a y), inside the framebuffer, as 0xAARRGGBB: an RGB565
- * pixel is decoded and opaque
+/* The pixel at (@a x, @a y), inside the framebuffer or band, as 0xAARRGGBB: an
+ * RGB565 pixel is decoded and opaque
  */
 static inline uint32_t iui_raster_get(const iui_raster_ctx_t *r, int x, int y)
 {
@@ -402,6 +416,9 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->clip_min_y = 0;
     r->clip_max_x = w;
     r->clip_max_y = h;
+    r->band_y0 = 0;
+    r->band_y1 = h;
+    r->rows = h;
     r->pixels_drawn = 0;
 }
 
@@ -442,7 +459,9 @@ static inline bool iui_raster_setup(iui_raster_ctx_t *r,
                                    IUI_PIXEL_ARGB8888);
 }
 
-/* Set clipping rectangle */
+/* Set clipping rectangle, in screen coordinates; the part outside the band
+ * (the framebuffer when none is set) is cut off
+ */
 static inline void iui_raster_set_clip(iui_raster_ctx_t *r,
                                        int min_x,
                                        int min_y,
@@ -450,18 +469,64 @@ static inline void iui_raster_set_clip(iui_raster_ctx_t *r,
                                        int max_y)
 {
     r->clip_min_x = min_x < 0 ? 0 : min_x;
-    r->clip_min_y = min_y < 0 ? 0 : min_y;
+    r->clip_min_y = min_y < r->band_y0 ? r->band_y0 : min_y;
     r->clip_max_x = max_x > r->width ? r->width : max_x;
-    r->clip_max_y = max_y > r->height ? r->height : max_y;
+    r->clip_max_y =
+        max_y > iui_raster_band_end(r) ? iui_raster_band_end(r) : max_y;
 }
 
-/* Reset clipping to full framebuffer */
+/* Reset clipping to the whole band (the framebuffer when none is set) */
 static inline void iui_raster_reset_clip(iui_raster_ctx_t *r)
 {
     r->clip_min_x = 0;
-    r->clip_min_y = 0;
+    r->clip_min_y = r->band_y0;
     r->clip_max_x = r->width;
-    r->clip_max_y = r->height;
+    r->clip_max_y = iui_raster_band_end(r);
+}
+
+/* Draw the screen rows [@a y0, @a y0 + @a rows) next: the storage row 0 becomes
+ * screen row @a y0 and the clip is reset to the band. A band running past the
+ * screen is cut (a short last band). Storage is not cleared.
+ *
+ * Returns false, leaving the band as it was, when @a y0 is outside the screen,
+ * @a rows is not positive or more than the storage holds.
+ */
+static inline bool iui_raster_ctx_set_band(iui_raster_ctx_t *r,
+                                           int y0,
+                                           int rows)
+{
+    int capacity = r->rows > 0 ? r->rows : r->height; /* 0: filled by hand */
+    if (y0 < 0 || y0 >= r->height || rows <= 0 || rows > capacity)
+        return false;
+    r->band_y0 = y0;
+    r->band_y1 = rows > r->height - y0 ? r->height : y0 + rows;
+    iui_raster_reset_clip(r);
+    return true;
+}
+
+/* Like iui_raster_setup_format() for a screen of @a w by @a screen_h pixels
+ * whose storage holds @a band_rows rows only: one band at a time is drawn into
+ * it with iui_raster_ctx_set_band(). Geometry, clips and pixel reads stay in
+ * screen coordinates. The band starts as the first band_rows rows (fewer if
+ * the screen is shorter). The buffer must hold iui_raster_buffer_bytes() of
+ * @a band_rows.
+ *
+ * Returns false, leaving @a r as it was, as iui_raster_setup_format() does, or
+ * when @a screen_h or @a band_rows is not positive.
+ */
+static inline bool iui_raster_setup_band_format(iui_raster_ctx_t *r,
+                                                void *fb,
+                                                int w,
+                                                int screen_h,
+                                                int band_rows,
+                                                size_t stride_bytes,
+                                                iui_pixel_format_t format)
+{
+    if (screen_h <= 0 || band_rows <= 0 ||
+        !iui_raster_setup_format(r, fb, w, band_rows, stride_bytes, format))
+        return false;
+    r->height = screen_h;
+    return iui_raster_ctx_set_band(r, 0, band_rows);
 }
 
 /* Set pixel with clipping and alpha blending */
@@ -1028,14 +1093,14 @@ static inline void iui_raster_clear(iui_raster_ctx_t *r, uint32_t color)
 {
     if (r->pixel_format == IUI_PIXEL_RGB565) {
         uint16_t solid = iui_rgb565_encode(color);
-        for (int y = 0; y < r->height; y++) {
+        for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++) {
             uint16_t *row = iui_raster_row16(r, y);
             for (int x = 0; x < r->width; x++)
                 row[x] = solid;
         }
         return;
     }
-    for (int y = 0; y < r->height; y++) {
+    for (int y = r->band_y0, end = iui_raster_band_end(r); y < end; y++) {
         uint32_t *row = iui_raster_row(r, y);
         for (int x = 0; x < r->width; x++)
             row[x] = color;
@@ -1261,7 +1326,8 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
 #endif
 
 typedef struct {
-    void *pixels;      /* height rows of iui_sw_surface_pitch() bytes */
+    void *pixels;      /* height rows of iui_sw_surface_pitch() bytes (a band
+                        * surface: only the rows of one band) */
     int width, height; /* physical pixels */
     float scale;       /* physical over logical pixels */
     iui_pixel_format_t format;
@@ -1283,27 +1349,34 @@ static inline iui_pixel_format_t iui_sw_surface_format(
 }
 
 /* Give the surface a size in physical pixels, a scale and a pixel format; a new
- * size or format drops the pixels. Returns false, leaving the surface as it
- * was, when @a w or @a h is not positive or the buffer cannot be allocated.
+ * size or format drops the pixels. With @a rows below @a h only @a rows rows of
+ * pixels are kept and the surface draws one band of them at a time, see
+ * iui_sw_surface_set_band(); iui_sw_surface_resize_format() keeps all @a h.
+ * The band is reset to the first one. Returns false, leaving the surface as it
+ * was, when @a w, @a h or @a rows is not positive, @a rows is above @a h or the
+ * buffer cannot be allocated.
  */
-static inline bool iui_sw_surface_resize_format(iui_sw_surface_t *s,
-                                                int w,
-                                                int h,
-                                                float scale,
-                                                iui_pixel_format_t format)
+static inline bool iui_sw_surface_resize_band_format(iui_sw_surface_t *s,
+                                                     int w,
+                                                     int h,
+                                                     int rows,
+                                                     float scale,
+                                                     iui_pixel_format_t format)
 {
     size_t px = iui_pixel_bytes(format);
     size_t align = IUI_PORT_ROW_ALIGN > px ? IUI_PORT_ROW_ALIGN : px;
-    if (w <= 0 || h <= 0 || (size_t) w > (SIZE_MAX - align) / px)
+    if (w <= 0 || h <= 0 || rows <= 0 || rows > h ||
+        (size_t) w > (SIZE_MAX - align) / px)
         return false;
     size_t stride = ((size_t) w * px + align - 1) / align * align;
     if (stride % px) /* an alignment that is no multiple of a pixel */
         stride += px - stride % px;
     if (stride > (size_t) INT_MAX ||
-        !iui_raster_layout_valid_format(w, h, stride, format))
+        !iui_raster_layout_valid_format(w, rows, stride, format))
         return false;
-    if (!s->pixels || w != s->width || h != s->height || format != s->format) {
-        void *pixels = calloc(1, iui_raster_buffer_bytes(h, stride));
+    if (!s->pixels || w != s->width || h != s->height || format != s->format ||
+        rows != s->raster.rows) {
+        void *pixels = calloc(1, iui_raster_buffer_bytes(rows, stride));
         if (!pixels)
             return false;
         free(s->pixels);
@@ -1311,9 +1384,34 @@ static inline bool iui_sw_surface_resize_format(iui_sw_surface_t *s,
         s->width = w;
         s->height = h;
         s->format = format;
-        iui_raster_setup_format(&s->raster, s->pixels, w, h, stride, format);
+        iui_raster_setup_band_format(&s->raster, s->pixels, w, h, rows, stride,
+                                     format);
+    } else {
+        iui_raster_ctx_set_band(&s->raster, 0, rows); /* the first band again */
     }
     s->scale = scale > 0.f ? scale : 1.f;
+    iui_path_reset(&s->path);
+    return true;
+}
+
+static inline bool iui_sw_surface_resize_format(iui_sw_surface_t *s,
+                                                int w,
+                                                int h,
+                                                float scale,
+                                                iui_pixel_format_t format)
+{
+    return iui_sw_surface_resize_band_format(s, w, h, h, scale, format);
+}
+
+/* Draw the physical rows [@a y0, @a y0 + @a rows) next; see
+ * iui_raster_ctx_set_band(). False leaves the band as it was.
+ */
+static inline bool iui_sw_surface_set_band(iui_sw_surface_t *s,
+                                           int y0,
+                                           int rows)
+{
+    if (!s->pixels || !iui_raster_ctx_set_band(&s->raster, y0, rows))
+        return false;
     iui_path_reset(&s->path);
     return true;
 }
