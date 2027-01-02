@@ -751,6 +751,23 @@ typedef struct {
 
 /* Renderer callbacks.
  *
+ * Contract: iui_init() accepts a renderer that has draw_box and set_clip_rect
+ * and a way to draw text, and refuses any other (IUI_INIT_ERR_RENDERER):
+ *
+ * - required: draw_box and set_clip_rect. The library paints in call order,
+ *   clipped by the latest set_clip_rect.
+ * - text, one of: draw_text and text_width together (raster text), or
+ *   config.vector with all four path callbacks (the built-in vector font). A
+ *   vector with a callback missing is refused even next to a raster pair.
+ *   With both, the raster pair draws the text, unless iui_set_renderer_ext()
+ *   asks for the vector font. A raster callback without the other is no text:
+ *   next to a complete vector it is dropped, on its own it is refused.
+ * - optional: draw_line, draw_circle and draw_arc. Icons and outlined shapes
+ *   fall back to boxes. Where no box stands in, the shape is not drawn: in a
+ *   list the avatar disc, the radio ring and dot and the switch thumb (the
+ *   items still take input), the time picker's dial hand, and the circular
+ *   progress indicator, which also takes no space.
+ *
  * Color contract: every uint32_t color is 0xAARRGGBB with straight
  * (non-premultiplied) alpha, so 0x80ff0000 is red at half opacity. The
  * destination surface is not required to be opaque: a renderer composites
@@ -840,7 +857,7 @@ typedef struct {
     size_t buffer_size;      /* at least iui_min_memory_size() bytes */
     iui_renderer_t renderer; /* draw_box and set_clip_rect required */
     float font_height;       /* logical font height in pixels */
-    /* Optional fallback when the raster text callbacks are unavailable */
+    /* Text backend when there is no raster pair (renderer contract above) */
     const iui_vector_t *vector;
 } iui_config_t;
 
@@ -1017,6 +1034,10 @@ typedef enum {
     IUI_INIT_OK = 0,
     IUI_INIT_ERR_CONFIG,   /* NULL/undersized buffer, bad font height, ... */
     IUI_INIT_ERR_MISMATCH, /* client and library capacities differ */
+    /* The renderer cannot draw the library's output (see the renderer
+     * contract above iui_renderer_t)
+     */
+    IUI_INIT_ERR_RENDERER,
 } iui_init_result_t;
 
 /* Fold the layout-affecting capacities into one 32-bit value: each is scaled by

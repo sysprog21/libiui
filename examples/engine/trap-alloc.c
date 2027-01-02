@@ -1,0 +1,61 @@
+/*
+ * Allocation trap for the engine host
+ *
+ * Linked into the host, these definitions replace the C library's allocator
+ * entry points: the first call aborts, so a host that runs to the end never
+ * called them (the library and the host use static storage). It does not
+ * catch an allocation made some other way, such as by mmap. The program must
+ * not use stdio.
+ */
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static void trap(void)
+{
+    static const char msg[] = "engine-host: allocation attempted\n";
+    (void) !write(2, msg, sizeof(msg) - 1);
+    abort();
+}
+
+void *malloc(size_t size)
+{
+    (void) size;
+    trap();
+    return NULL;
+}
+
+void *calloc(size_t count, size_t size)
+{
+    (void) count, (void) size;
+    trap();
+    return NULL;
+}
+
+void *realloc(void *ptr, size_t size)
+{
+    (void) ptr, (void) size;
+    trap();
+    return NULL;
+}
+
+int posix_memalign(void **out, size_t align, size_t size)
+{
+    (void) out, (void) align, (void) size;
+    trap();
+    return 0;
+}
+
+void *aligned_alloc(size_t align, size_t size)
+{
+    (void) align, (void) size;
+    trap();
+    return NULL;
+}
+
+void free(void *ptr)
+{
+    if (ptr)
+        trap();
+}

@@ -1,0 +1,5 @@
+# libiui no_shadows preset
+# Elevation shadows off; every other option keeps its Kconfig default.
+
+CONFIG_PORT_HEADLESS=y
+# CONFIG_FEATURE_SHADOWS is not set

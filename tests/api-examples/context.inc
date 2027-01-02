@@ -75,6 +75,7 @@ static void api_example_context(iui_context *ctx)
     }
     /* end */
 
+#ifdef CONFIG_FEATURE_ANIMATION
     /* example: iui_ease iui_motion_progress */
     float eased = iui_ease(0.5f, IUI_EASING_STANDARD);
     iui_motion_config motion = {.enter_duration = 0.3f,
@@ -84,6 +85,7 @@ static void api_example_context(iui_context *ctx)
     float progress = iui_motion_progress(0.15f, true, &motion);
     (void) eased, (void) progress;
     /* end */
+#endif
 
     /* example: iui_spacing_snap */
     float gap = iui_spacing_snap(13.f); /* to the 4dp grid: 12 */

@@ -45,6 +45,26 @@ reading. `text_width` is called for every text the library measures;
 keep it cheap. Draw into your framebuffer directly from
 `draw_box` and `draw_text`: the order of the calls is the paint order.
 
+## The renderer contract
+
+`iui_init()` accepts a renderer that can draw the library's output and refuses
+the others: it returns NULL and `iui_init_result()` is `IUI_INIT_ERR_RENDERER`
+(a bad buffer or font height is `IUI_INIT_ERR_CONFIG`).
+
+| Renderer | Result |
+|---|---|
+| `draw_box` + `set_clip_rect` + `draw_text` + `text_width` | accepted: the minimum with raster text |
+| `draw_box` + `set_clip_rect` + `iui_vector_t` (four path callbacks) | accepted: the built-in vector font draws the text |
+| both of the above | accepted: the raster pair draws the text unless `iui_set_renderer_ext()` asks for the vector font |
+| a raster pair next to a vector with one callback missing | refused (the vector is incomplete) |
+| raster pair with only one of `draw_text`, `text_width`, and no vector | refused: no way to draw text |
+| one of the two alone next to a complete vector | accepted: the half pair is dropped, the vector font draws |
+| `draw_box` or `set_clip_rect` missing | refused |
+
+`draw_line`, `draw_circle` and `draw_arc` are optional; `iui.h` lists what is
+not drawn without them. `examples/engine/host.c` runs with none of the three.
+Text and colors follow the contract in `iui.h`.
+
 ## Threads
 
 One thread uses a context at a time. Nothing inside the library locks, so
@@ -173,6 +193,50 @@ static iui_rect_t flush_region(iui_context *ctx,
     return region; /* copy this rectangle to the display */
 }
 ```
+
+## A host with no port: the engine example
+
+`examples/engine/host.c` is a complete host that links the core, the C library
+and the math library and nothing else: no window library and no `ports/` code. It has what
+an engine brings itself:
+
+| Part | In the example |
+|---|---|
+| Frame loop | `main()`: drain the input queue, `iui_begin_frame()`, draw, `iui_end_frame()`, check the status |
+| Context storage | a static union, sized and aligned like `malloc`'s result |
+| Render target | the four renderer callbacks, writing a command stream (a real engine queues its own draw calls) |
+| Input queue | a small ring of `iui_input_t`, filled by the engine's events |
+| Time source | the engine's tick counter, turned into the `delta_time` of the frame |
+
+It does not use vector primitives, so the widgets that need them (check marks,
+arcs) draw without them; the text callbacks are `draw_text` and `text_width`,
+which must measure what `draw_text` draws. A host without either gives the
+library `iui_vector_t` instead (see the renderer contract in the API map).
+
+The screen is `examples/engine/scene.h`: one settings form whose state the host
+owns, drawn as a compact form, a desktop panel and a modal overlay, swapped
+while the user types. The body is drawn under one `iui_push_id()` scope in every
+view. The host checks that an edit in progress and the focus of the field
+survive each swap, and that each click fires its action once.
+
+`make check-host` builds it with the `core` preset (`configs/core_defconfig`:
+every module, no printf, no demo) in its own tree, and checks that
+
+- the shared libraries of the link are the C and math libraries, and it has no
+  window or graphics symbol,
+- the program runs to the end with allocator entry points that abort
+  (`examples/engine/trap-alloc.c`: it catches `malloc` and its relatives, not
+  an allocation made by other means),
+- the command stream it writes, drawn with the shared software rasterizer
+  (`tests/host-compare.c`), gives the same pixels after every frame as a direct
+  render of the same script through that rasterizer, and
+- the comparison fails when the color of the first box of the stream is
+  changed.
+
+The pixels are those of the shared rasterizer, the one the headless port uses,
+not of a port's framebuffer: the host is compared with the rasterizer, and the
+rasterizer with the ports that can run on the machine by `make check-parity`.
+The command stream carries no text over 255 bytes (the host fails if it meets one).
 
 ## Limits
 

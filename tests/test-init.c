@@ -499,6 +499,104 @@ static void test_renderer_ext_vector_text(void)
     PASS();
 }
 
+static int text_draws, vector_strokes;
+
+static void count_draw_text(float x,
+                            float y,
+                            const char *text,
+                            uint32_t color,
+                            void *user)
+{
+    (void) x, (void) y, (void) text, (void) color, (void) user;
+    text_draws++;
+}
+
+static void count_stroke(float width, uint32_t color, void *user)
+{
+    (void) width, (void) color, (void) user;
+    vector_strokes++;
+}
+
+/* Every renderer combination: the result code, and for an accepted one a
+ * frame of text and a radio list row that draws without the optional
+ * primitives
+ */
+static void test_renderer_combinations(void)
+{
+    TEST(renderer_combinations);
+    static const iui_vector_t vector = {.path_move = vec_nop_move,
+                                        .path_line = vec_nop_move,
+                                        .path_curve = vec_nop_curve,
+                                        .path_stroke = count_stroke};
+    static const iui_vector_t partial = {.path_move = vec_nop_move,
+                                         .path_line = vec_nop_move,
+                                         .path_curve = vec_nop_curve};
+    const iui_renderer_t box_clip = {.draw_box = mock_draw_box,
+                                     .set_clip_rect = mock_set_clip};
+    iui_renderer_t full = box_clip, only_draw = box_clip, only_width = box_clip;
+    full.draw_text = only_draw.draw_text = count_draw_text;
+    full.text_width = only_width.text_width = mock_text_width;
+
+    struct {
+        const char *name;
+        iui_renderer_t renderer;
+        const iui_vector_t *vector;
+        iui_init_result_t expect;
+        bool raster_text; /* accepted: the raster pair draws the text */
+    } cases[] = {
+        {"box, clip, text pair", full, NULL, IUI_INIT_OK, true},
+        {"box, clip, vector", box_clip, &vector, IUI_INIT_OK, false},
+        {"text pair and vector", full, &vector, IUI_INIT_OK, true},
+        {"box, clip only", box_clip, NULL, IUI_INIT_ERR_RENDERER, false},
+        {"draw_text alone", only_draw, NULL, IUI_INIT_ERR_RENDERER, false},
+        {"text pair, partial vector", full, &partial, IUI_INIT_ERR_RENDERER,
+         false},
+        {"half pair, vector", only_width, &vector, IUI_INIT_OK, false},
+    };
+
+    void *buffer = malloc(iui_min_memory_size());
+    ASSERT_NOT_NULL(buffer);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        iui_config_t config = {
+            .buffer = buffer,
+            .buffer_size = iui_min_memory_size(),
+            .font_height = 16.f,
+            .renderer = cases[i].renderer,
+            .vector = cases[i].vector,
+        };
+        memset(buffer, 0xA5, iui_min_memory_size());
+        iui_context *ctx = iui_init(&config);
+        ASSERT_EQ(iui_init_result(), cases[i].expect);
+        ASSERT_TRUE((ctx != NULL) == (cases[i].expect == IUI_INIT_OK));
+        if (!ctx) {
+            /* A refusal leaves the buffer untouched */
+            for (size_t b = 0; b < iui_min_memory_size(); b++)
+                ASSERT_EQ(((unsigned char *) buffer)[b], 0xA5);
+            continue;
+        }
+        /* A frame with text and a list row runs to its end */
+        int radio = 0;
+        iui_list_item_options item = {.headline = "Row",
+                                      .leading_type = IUI_LIST_LEADING_RADIO,
+                                      .radio_value = &radio,
+                                      .radio_option = 1};
+        text_draws = vector_strokes = 0;
+        iui_begin_frame(ctx, 1.f / 60.f);
+        ASSERT_TRUE(iui_begin_window(ctx, "Test", 0, 0, 200, 200, 0));
+        iui_text(ctx, IUI_ALIGN_LEFT, "Hello");
+        iui_list_item(ctx, &item);
+        iui_end_window(ctx);
+        iui_end_frame(ctx);
+        ASSERT_EQ(iui_get_status(ctx), IUI_OK);
+        /* The text went through the backend the contract names, not both */
+        ASSERT_TRUE(cases[i].raster_text ? (text_draws > 0 && !vector_strokes)
+                                         : (vector_strokes > 0 && !text_draws));
+    }
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 void run_init_tests(void)
@@ -514,6 +612,7 @@ void run_init_tests(void)
     test_renderer_ext_layout();
     test_renderer_ext_contract();
     test_renderer_ext_vector_text();
+    test_renderer_combinations();
     SECTION_END();
 }
 

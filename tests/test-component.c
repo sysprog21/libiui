@@ -1383,7 +1383,11 @@ static void test_top_app_bar_shadow_under_bar(void)
         }
     }
     ASSERT_TRUE(bar >= 0);
+#ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_TRUE(shadows > 0);
+#else
+    ASSERT_EQ(shadows, 0);
+#endif
 
     free(buffer);
     PASS();

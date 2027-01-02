@@ -278,7 +278,11 @@ iui_input(ctx, &(iui_input_t) {.type = IUI_INPUT_CHAR, .codepoint = codepoint});
 [docs/api-map.md](docs/api-map.md) lists every public function with a minimal,
 tested example and the canonical frame skeleton. [docs/embedding.md](docs/embedding.md)
 is the host contract: buffer ownership, call order, callbacks, threads, key
-delivery and partial flushes.
+delivery and partial flushes. [docs/config.md](docs/config.md) is the generated
+reference of every build option and preset, and
+[docs/customization.md](docs/customization.md) covers colors, type, shape and
+motion with tested recipes. [docs/md3-coverage.md](docs/md3-coverage.md) lists
+which Material 3 components and variants exist and which do not.
 
 ## Testing
 
@@ -287,7 +291,7 @@ make check                # C unit tests and headless UI tests
 make check-unit           # C unit tests only
 make check-headless       # Headless UI and MD3 compliance tests only
 make check-api            # Public function count within tests/api-budget.txt
-make check-docs           # docs/api-map.md lists every public function
+make check-docs           # generated docs are current, every public function and token is documented
 make check-md3            # docs/md3-coverage.md agrees with the header, spec, goldens and tests
 ```
 

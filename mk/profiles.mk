@@ -8,7 +8,7 @@
 #
 # Adding a profile takes a defconfig and the lines below:
 #   PROFILES              add its name
-#   PROFILE_KIND.<p>      lib (library and example), test, bench or fuzz
+#   PROFILE_KIND.<p>      lib (library and example), test, bench, mcu, fuzz or host
 #   PROFILE_DEFCONFIG.<p> defconfig that makes its configuration; the default
 #                         profile uses .config instead
 #   PROFILE_CFLAGS.<p>    flags added to its compiler and linker command lines
@@ -16,7 +16,7 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default test bench asan mcu fuzz
+PROFILES := default test bench asan mcu fuzz host
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.test := test
@@ -24,6 +24,7 @@ PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
 PROFILE_KIND.mcu := mcu
 PROFILE_KIND.fuzz := fuzz
+PROFILE_KIND.host := host
 
 # TEST_DEFCONFIG=configs/<preset>_defconfig runs the tests on another
 # configuration (see scripts/check-preset.sh).
@@ -34,6 +35,8 @@ PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
 # The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk)
 PROFILE_DEFCONFIG.mcu := configs/tiny_defconfig
 PROFILE_DEFCONFIG.fuzz := configs/test_defconfig
+# The engine host is built with the core preset (mk/host.mk)
+PROFILE_DEFCONFIG.host := configs/core_defconfig
 
 # The tests track rendered dimensions; the benchmark would time that tracking.
 PROFILE_CFLAGS.default :=
@@ -58,3 +61,4 @@ PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
 PROFILE_GOALS.mcu := check-mcu size
 PROFILE_GOALS.fuzz := fuzz
+PROFILE_GOALS.host := check-host

@@ -147,7 +147,7 @@ indent:
 	@$(CLANG_FORMAT) -i src/*.c src/*.h
 	@$(CLANG_FORMAT) -i ports/*.c ports/*.h
 	@$(CLANG_FORMAT) -i tests/*.c tests/*.h
-	@$(CLANG_FORMAT) -i $(wildcard examples/*.c examples/*.h)
+	@$(CLANG_FORMAT) -i $(wildcard examples/*.c examples/*.h examples/engine/*.c examples/engine/*.h)
 	@echo "Formatting Python scripts..."
 	@case "$$(black --version 2>/dev/null)" in \
 		"black, 26."* | "black 26."*) ;; \

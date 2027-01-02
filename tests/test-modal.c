@@ -486,7 +486,11 @@ static void test_draw_shadow_multi_layer(void)
     iui_rect_t bounds = {100, 100, 100, 50};
     iui_draw_shadow(ctx, bounds, 8.f, IUI_ELEVATION_3);
 
+#ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_EQ(g_draw_box_calls, 5);
+#else
+    ASSERT_EQ(g_draw_box_calls, 0); /* the shadow is a no-op */
+#endif
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -509,7 +513,11 @@ static void test_draw_elevated_box(void)
     iui_rect_t bounds = {50, 50, 80, 40};
     iui_draw_elevated_box(ctx, bounds, 12.f, IUI_ELEVATION_2, 0xFFAABBCC);
 
+#ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_EQ(g_draw_box_calls, 6);
+#else
+    ASSERT_EQ(g_draw_box_calls, 1); /* the box alone */
+#endif
 
     ASSERT_NEAR(g_last_box_x, 50.f, 0.1f);
     ASSERT_NEAR(g_last_box_y, 50.f, 0.1f);
@@ -537,7 +545,11 @@ static void test_IUI_CARD_ELEVATED_has_shadow(void)
     reset_counters();
     iui_card_begin(ctx, 100.f, 100.f, 150.f, 100.f, IUI_CARD_ELEVATED);
 
+#ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_TRUE(g_draw_box_calls >= 6);
+#else
+    ASSERT_TRUE(g_draw_box_calls >= 1);
+#endif
 
     iui_end_window(ctx);
     iui_end_frame(ctx);
@@ -1174,7 +1186,11 @@ static void test_dialog_render(void)
 
     ASSERT_EQ(result, -1);
 
+#ifdef CONFIG_FEATURE_SHADOWS
     ASSERT_TRUE(g_draw_box_calls >= 8);
+#else
+    ASSERT_TRUE(g_draw_box_calls >= 2); /* scrim and container */
+#endif
 
     iui_end_frame(ctx);
     iui_overlay_close(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,

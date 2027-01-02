@@ -32,6 +32,7 @@ ci-test:
 	@$(CI_CONFIG)
 	$(CI_MAKE) all
 	$(CI_MAKE) check
+	$(CI_MAKE) check-host
 	sh scripts/check-profiles.sh -j$(CI_JOBS)
 	sh scripts/check-install.sh
 

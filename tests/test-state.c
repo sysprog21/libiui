@@ -107,11 +107,15 @@ static void test_motion_system(void)
         .enter_easing = IUI_EASING_STANDARD_DECELERATE,
         .exit_easing = IUI_EASING_STANDARD_ACCELERATE,
     };
+#ifdef CONFIG_FEATURE_ANIMATION
     ASSERT_NEAR(iui_motion_progress(0.1f, true, &motion),
                 iui_ease(0.5f, motion.enter_easing), 0.001f);
     ASSERT_NEAR(iui_motion_progress(0.1f, false, &motion), 1.f, 0.001f);
     ASSERT_NEAR(iui_motion_progress(-1.f, true, &motion), 0.f, 0.001f);
     ASSERT_NEAR(iui_motion_progress(NAN, true, &motion), 0.f, 0.001f);
+#else
+    (void) motion;
+#endif
 
     PASS();
 }

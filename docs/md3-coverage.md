@@ -84,7 +84,7 @@ The table records no per-item size cost or accessibility entry.
 | Progress indicator | circular, indeterminate | partial | iui_progress_circular | - | - | test-component.c::progress_indicators | no spec entry; no golden |
 | Divider | full width, list inset | partial | iui_divider, iui_list_divider | - | divider | - | no spec entry; no behavioral test |
 | List | one, two, three line | partial | iui_list_item, iui_list_item_options | list_item_one_line, list_item_two_line, list_item_three_line | - | test-component.c::list_item_heights_clicks_controls | no golden |
-| Data table | header, rows | partial | iui_table_begin, iui_table_header, iui_table_cell | data_table_header, data_table_row | - | test-component.c::table_layout | no golden; not a catalog component |
+| Data table | header, rows | partial | iui_layout_begin, iui_layout_next | data_table_header, data_table_row | - | test-component.c::table_layout | no golden; not a catalog component |
 | Top app bar | small, medium, large | partial | iui_top_app_bar, iui_top_app_bar_action | appbar_small, appbar_medium, appbar_large | - | test-component.c::top_app_bar_layout_and_clicks | no golden |
 | Bottom app bar | actions and FAB | partial | iui_nav_begin, IUI_NAV_BOTTOM_APP_BAR | bottom_app_bar | - | test-component.c::bottom_app_bar_actions_and_fab | no golden; legacy, the catalog replaces it with the toolbar |
 | Navigation bar | | partial | iui_nav_begin, IUI_NAV_BAR | nav_bar | - | test-navigation.c::nav_bar_click_detection | no golden |

@@ -136,6 +136,10 @@ static void test_init_refuses_signature_mismatch(void)
     bad.font_height = 0.f;
     ASSERT_NULL(iui_init(&bad));
     ASSERT_EQ(iui_init_result(), IUI_INIT_ERR_CONFIG);
+    bad = config;
+    bad.renderer.draw_box = NULL;
+    ASSERT_NULL(iui_init(&bad));
+    ASSERT_EQ(iui_init_result(), IUI_INIT_ERR_RENDERER);
 
     /* The header's signature, and the unchecked symbol, both work */
     iui_context *ctx = iui_init(&config);
@@ -467,6 +471,7 @@ static void test_memory_cost_table_matches_doc(void)
 void run_memory_tests(void)
 {
     SECTION_BEGIN("Memory Budget & Configuration Signature");
+    printf("  sizeof(iui_context) = %zu bytes\n", sizeof(iui_context));
     test_context_fits_budget();
     test_signature_covers_every_capacity();
     test_init_refuses_signature_mismatch();

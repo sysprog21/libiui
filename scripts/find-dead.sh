@@ -91,7 +91,7 @@ find src tests examples ports/headless.c -name '*.c' | sort |
 	xargs -P "$jobs" -I{} sh -c '
     if ! out=$("$1" -std=c99 -c -o /dev/null -Wunused-function \
         -Wunused-macros -Wunused-variable -DIUI_MD3_RUNTIME_VALIDATION \
-        -I"$2" -Iinclude -Isrc -Itests -Iexamples -Iports -Iexternals "$3" 2>&1); then
+        -I"$2" -Iinclude -Isrc -Itests -Iexamples -Iexamples/engine -Iports -Iexternals "$3" 2>&1); then
         echo "$3:0:0: error: compile failed"
         printf "%s\n" "$out" | grep -E "error" >&2
     fi

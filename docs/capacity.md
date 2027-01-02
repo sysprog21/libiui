@@ -210,7 +210,8 @@ frame ID slots, text cache entries and key size, and the sizes of
 `iui_init(config)` is a macro over `iui_init_checked(config, IUI_CONFIG_SIGNATURE)`:
 when the client's value differs from the one compiled into the library it
 returns NULL without touching the buffer, and `iui_init_result()` returns
-`IUI_INIT_ERR_MISMATCH` (`IUI_INIT_ERR_CONFIG` for a bad configuration,
+`IUI_INIT_ERR_MISMATCH` (`IUI_INIT_ERR_CONFIG` for a bad buffer or font height,
+`IUI_INIT_ERR_RENDERER` for a renderer that cannot draw,
 `IUI_INIT_OK` after a success). The result is kept per thread where the compiler has thread-local storage
 (define `IUI_NO_THREAD_LOCAL` when the target has none). The
 signature is a 32-bit hash, so it catches mistakes, not deliberate collisions;

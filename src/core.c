@@ -310,22 +310,27 @@ size_t iui_min_memory_size(void)
     return sizeof(iui_context);
 }
 
-static bool config_is_valid(const iui_config_t *config)
+/* IUI_INIT_OK, or why @config is refused (renderer contract: iui.h) */
+static iui_init_result_t config_check(const iui_config_t *config)
 {
     if (!config || !config->buffer ||
         config->buffer_size < sizeof(iui_context) ||
         (uintptr_t) config->buffer % _Alignof(iui_context) != 0 ||
-        !isfinite(config->font_height) || config->font_height <= 0.f ||
-        !config->renderer.draw_box || !config->renderer.set_clip_rect)
-        return false;
+        !isfinite(config->font_height) || config->font_height <= 0.f)
+        return IUI_INIT_ERR_CONFIG;
+
+    if (!config->renderer.draw_box || !config->renderer.set_clip_rect)
+        return IUI_INIT_ERR_RENDERER;
 
     const iui_vector_t *vector = config->vector;
     if (vector && (!vector->path_move || !vector->path_line ||
                    !vector->path_curve || !vector->path_stroke))
-        return false;
+        return IUI_INIT_ERR_RENDERER;
 
-    return vector ||
-           (config->renderer.draw_text && config->renderer.text_width);
+    /* Text needs the raster pair, or the vector font */
+    if (!vector && !(config->renderer.draw_text && config->renderer.text_width))
+        return IUI_INIT_ERR_RENDERER;
+    return IUI_INIT_OK;
 }
 
 /* Outcome of the latest init call of this thread; see iui_init_result() */
@@ -358,11 +363,9 @@ iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature)
 
 iui_context *(iui_init) (const iui_config_t *config)
 {
-    if (!config_is_valid(config)) {
-        g_init_result = IUI_INIT_ERR_CONFIG;
+    g_init_result = config_check(config);
+    if (g_init_result != IUI_INIT_OK)
         return NULL;
-    }
-    g_init_result = IUI_INIT_OK;
 
     iui_context *ctx = config->buffer;
     *ctx = (iui_context) {

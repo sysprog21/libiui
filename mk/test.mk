@@ -70,9 +70,11 @@ check-api:
 	@sh scripts/api-count.sh --check
 
 # Every public function is in docs/api-map.md with an example, and the generated
-# docs are current (the examples are compiled and run by check-unit)
+# docs are current (the examples and recipes are compiled and run by check-unit);
+# docs/config.md is current, and docs/customization.md names every token
 check-docs:
 	@python3 scripts/gen-api-map.py --check
+	@python3 scripts/gen-config-doc.py --check
 
 # docs/md3-coverage.md agrees with the public header, the spec DSL, the goldens
 # and the tests it names

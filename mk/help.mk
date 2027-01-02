@@ -12,7 +12,7 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
               check-api check-docs check-md3 check-modules check-module-matrix \
-              check-parity check-wasm-glue check-claim check-syms check-mcu size check-gen \
+              check-parity check-wasm-glue check-claim check-syms check-mcu size check-host check-gen \
               check-help \
               config defconfig oldconfig savedefconfig gen-md3 indent \
               fuzz libiui_test clean clean-build distclean help \
@@ -34,7 +34,7 @@ HELP.golden-update := Rewrite tests/golden from the current renderer
 HELP.check-dead := Scan for unused code, macros, symbols and variables
 HELP.check-capacity := Check that capacity macros are documented and tested
 HELP.check-api := Check the public function count against its budget
-HELP.check-docs := Check docs/api-map.md against the public API
+HELP.check-docs := Check the generated docs (API map, config) and the customization tokens
 HELP.check-md3 := Check docs/md3-coverage.md against the header, the spec, the goldens and the tests
 HELP.check-modules := Check the module table against the tree
 HELP.check-module-matrix := Build the library with each module off alone
@@ -43,6 +43,7 @@ HELP.check-wasm-glue := Run the WebAssembly glue tests under node (skipped witho
 HELP.check-claim := Check README claims against docs/claim-status.md
 HELP.check-syms := Check the core needs no printf, fmod or double helpers
 HELP.check-mcu := Run the settings fixture on a Cortex-M4 in QEMU and check its budgets
+HELP.check-host := Build and run the core-only engine host, and compare its frames
 HELP.size := Report flash and RAM of the Cortex-M4 images against tests/size-budget.txt
 HELP.check-gen := Check the generated MD3 files are up to date
 HELP.check-help := Check this list against the goals that exist
@@ -77,12 +78,16 @@ PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
 PROFILE_HELP.mcu := Cortex-M4 firmware with the tiny preset (arm-none-eabi-gcc)
 PROFILE_HELP.fuzz := libFuzzer harnesses with AddressSanitizer and UBSan (clang)
+PROFILE_HELP.host := Engine host: the core alone, no port, no allocation
 
-PRESETS := tiny desktop wasm headless
+PRESETS := tiny desktop wasm headless core no_animation no_shadows
 PRESET_HELP.tiny := Microcontroller capacities, no printf
 PRESET_HELP.desktop := SDL2 with roomy capacities
 PRESET_HELP.wasm := WebAssembly build (needs emcc)
 PRESET_HELP.headless := Memory-only rendering, no display library
+PRESET_HELP.core := Every module, no printf, no demo: for a host with its own renderer
+PRESET_HELP.no_animation := Headless, animation system off
+PRESET_HELP.no_shadows := Headless, elevation shadows off
 
 .PHONY: help
 help:

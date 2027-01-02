@@ -10,11 +10,13 @@ frame skeleton. The examples are the blocks marked in tests/api-examples/*.inc:
     /* example: iui_button iui_tooltip */   opens a block for those symbols
     /* skeleton */                          opens the canonical frame
     /* example: embed-keys */               opens a block for docs/embedding.md
+    /* example: recipe-theme */             opens a block for docs/customization.md
     /* end */                               closes the open block
 
 The test suite compiles and runs every block (tests/test-api-examples.c), so an
-example cannot drift from the API. In docs/embedding.md, a fenced block that
-follows <!-- example: NAME --> holds that block's code.
+example cannot drift from the API. In docs/embedding.md and
+docs/customization.md, a fenced block that follows <!-- example: NAME --> holds
+that block's code.
 
 Without options the script rewrites the generated files. With --check it
 rewrites nothing and exits 1 if a public function has no entry or no example,
@@ -31,7 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / "include" / "iui.h"
 EXAMPLES = ROOT / "tests" / "api-examples"
 API_MAP = ROOT / "docs" / "api-map.md"
-EMBEDDING = ROOT / "docs" / "embedding.md"
+# Docs whose <!-- example: NAME --> blocks are refreshed from the examples
+EXAMPLE_DOCS = [ROOT / "docs" / "embedding.md", ROOT / "docs" / "customization.md"]
 
 # Category, then (symbol, one-line purpose) in reading order
 CATEGORIES = [
@@ -398,21 +401,13 @@ def render_map(functions, blocks, by_symbol):
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def embedding_blocks():
-    return re.finditer(
-        r"(<!-- example: (\S+) -->\n```c\n)(.*?)(```)",
-        EMBEDDING.read_text(encoding="utf-8"),
-        re.S,
-    )
-
-
-def render_embedding(blocks):
-    text = EMBEDDING.read_text(encoding="utf-8")
+def render_example_doc(path, blocks):
+    text = path.read_text(encoding="utf-8")
 
     def refresh(m):
         name = m.group(2)
         if name not in blocks:
-            sys.exit(f"{EMBEDDING.name}: no example block named '{name}'")
+            sys.exit(f"{path.name}: no example block named '{name}'")
         return m.group(1) + blocks[name] + "\n" + m.group(4)
 
     return re.sub(
@@ -438,7 +433,7 @@ def main(argv):
         if symbol not in by_symbol:
             errors.append(f"{symbol}: no example in tests/api-examples/")
     for symbol in sorted(set(by_symbol) - set(functions)):
-        if not symbol.startswith("embed-"):
+        if not symbol.startswith(("embed-", "recipe-")):
             errors.append(f"{symbol}: example for a function that is not public")
     if len(set(listed)) != len(listed):
         errors.append("a symbol is listed twice in the API map table")
@@ -449,15 +444,13 @@ def main(argv):
         return 1
 
     new_map = render_map(functions, blocks, by_symbol)
-    new_embedding = render_embedding(blocks) if EMBEDDING.exists() else None
+    new_docs = {p: render_example_doc(p, blocks) for p in EXAMPLE_DOCS if p.exists()}
     stale = []
     if not API_MAP.exists() or API_MAP.read_text(encoding="utf-8") != new_map:
         stale.append(API_MAP)
-    if (
-        new_embedding is not None
-        and EMBEDDING.read_text(encoding="utf-8") != new_embedding
-    ):
-        stale.append(EMBEDDING)
+    stale += [
+        p for p, text in new_docs.items() if p.read_text(encoding="utf-8") != text
+    ]
 
     if check:
         for path in stale:
@@ -472,7 +465,9 @@ def main(argv):
         return 0
 
     for path in stale:
-        path.write_text(new_map if path == API_MAP else new_embedding, encoding="utf-8")
+        path.write_text(
+            new_map if path == API_MAP else new_docs[path], encoding="utf-8"
+        )
         print(f"wrote {path.relative_to(ROOT)}")
     return 0
 
