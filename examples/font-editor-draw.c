@@ -57,7 +57,7 @@ void fe_draw_canvas_bg(iui_context *ui, const fe_state_t *st)
 
     /* Descent line in blue */
     if (st->glyph.descent != 0) {
-        float sy = oy + (float) -st->glyph.descent * z;
+        float sy = oy + (float) st->glyph.descent * z;
         if (sy >= cr.y && sy <= cr_bottom)
             iui_draw_line(ui, fmaxf(sx_left, cr.x), sy,
                           fminf(sx_right, cr_right), sy, 1.0f, 0xFF3366CC);

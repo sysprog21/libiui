@@ -93,8 +93,9 @@ void fe_pop_undo(fe_state_t *st)
 }
 
 /* Compute canvas origin: baseline sits so that the full glyph (ascent above,
- * descent below) is centered vertically in the canvas. Horizontally, center the
- * glyph width (left..right) in the canvas.
+ * descent below, both measured as distances from the baseline) is centered
+ * vertically in the canvas. Horizontally, center the glyph width (left..right)
+ * in the canvas.
  */
 void fe_canvas_origin(const fe_state_t *st, float *ox, float *oy)
 {
@@ -104,7 +105,7 @@ void fe_canvas_origin(const fe_state_t *st, float *ox, float *oy)
     float desc = (float) st->glyph.descent;
     float left = (float) st->glyph.left;
     float right = (float) st->glyph.right;
-    float glyph_h = (asc - desc) * st->zoom; /* total pixel height */
+    float glyph_h = (asc + desc) * st->zoom; /* total pixel height */
     float glyph_w = (right - left) * st->zoom;
     float margin = 20.0f;
 

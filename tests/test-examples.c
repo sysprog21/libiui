@@ -11,6 +11,9 @@
 #include "../examples/demo.h"
 #include "../ports/headless.h"
 
+#ifdef CONFIG_DEMO_FONT_EDITOR
+#include "../examples/font-editor.h"
+#endif
 #ifdef CONFIG_DEMO_FORTHSALON
 #include "../examples/forthsalon.h"
 #endif
@@ -361,6 +364,31 @@ static void run_demo_sheets(void)
     PASS();
 }
 
+#ifdef CONFIG_DEMO_FONT_EDITOR
+/* A glyph with a descender sits inside the canvas: its top, ascent above the
+ * baseline, and its bottom, descent below it, both fall within the canvas
+ */
+static void run_font_editor_origin(void)
+{
+    TEST(font_editor_canvas_holds_descender);
+
+    static fe_state_t st;
+    memset(&st, 0, sizeof(st));
+    st.zoom = 4.f;
+    st.canvas_rect = (iui_rect_t) {10.f, 20.f, 400.f, 200.f};
+    fe_parse_glyph(&st.glyph, 'g');
+    ASSERT_TRUE(st.glyph.ascent > 0 && st.glyph.descent > 0);
+
+    float ox, oy;
+    fe_canvas_origin(&st, &ox, &oy);
+    float top = oy - (float) st.glyph.ascent * st.zoom;
+    float bottom = oy + (float) st.glyph.descent * st.zoom;
+    ASSERT_TRUE(top >= st.canvas_rect.y);
+    ASSERT_TRUE(bottom <= st.canvas_rect.y + st.canvas_rect.height);
+    PASS();
+}
+#endif
+
 #ifdef CONFIG_DEMO_FORTHSALON
 static fs_program_t g_fs_prog;
 
@@ -434,6 +462,9 @@ void run_example_tests(void)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
     run_demo_sheets();
+#ifdef CONFIG_DEMO_FONT_EDITOR
+    run_font_editor_origin();
+#endif
 #ifdef CONFIG_DEMO_FORTHSALON
     run_forthsalon_compile();
     run_forthsalon_memory();
