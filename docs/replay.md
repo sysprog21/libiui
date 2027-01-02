@@ -101,10 +101,10 @@ millions of instructions:
 
 | Script | Frames | Median | p95 | Max |
 |--------|--------|--------|-----|-----|
-| `clicks` | 19 | 7.68 (8.18) | 9.00 (9.52) | 9.00 (9.52) |
-| `modal` | 29 | 10.29 (10.86) | 11.14 (11.74) | 11.14 (11.74) |
-| `scroll` | 17 | 8.99 (9.50) | 9.20 (9.72) | 9.20 (9.72) |
-| `text` | 30 | 8.36 (8.88) | 8.48 (9.01) | 8.48 (9.01) |
+| `clicks` | 20 | 7.30 (7.80) | 8.57 (9.06) | 8.57 (9.06) |
+| `modal` | 28 | 9.94 (10.50) | 10.79 (11.38) | 10.79 (11.38) |
+| `scroll` | 18 | 8.64 (9.14) | 8.86 (9.38) | 8.86 (9.38) |
+| `text` | 31 | 8.00 (8.52) | 8.13 (8.64) | 8.13 (8.65) |
 
 A frame costs more than the settings fixture (4.56 million) because it runs
 the scene once per band. `docs/mcu.md` says how.
@@ -113,11 +113,13 @@ the scene once per band. `docs/mcu.md` says how.
 
 One event per line; `#` starts a comment; blank lines are ignored. Pointer
 coordinates are integers in the scene's 320x360 logical pixels, because SDL
-reports integer positions.
+reports integer positions. A move can name a widget instead of a position, so a
+script keeps working when the layout changes (below).
 
 | Line | Event |
 |------|-------|
 | `move X Y` | move the pointer |
+| `move @NAME DX DY` | move the pointer to the top left corner of the row the scene laid widget NAME out in during the last frame, rounded to a whole pixel, plus DX and DY |
 | `press [left\|right\|middle]` | press a button at the pointer (default left) |
 | `release [left\|right\|middle]` | release a button at the pointer |
 | `key NAME [ctrl] [shift] [alt]` | a key: `backspace tab enter escape delete left right up down home end` |
@@ -136,6 +138,39 @@ enough `step` lines for them. A left press that follows typed input waits until
 the input has landed. A port's queue holds `IUI_PORT_KEY_QUEUE_SIZE` entries; an
 event it drops fails the run.
 
+## Targets
+
+A coordinate in a script goes stale when the layout moves: the checkbox row
+grew by 21 px once, and every click below it missed until the scripts were
+shifted by hand. `move @NAME DX DY` takes the position from the scene instead.
+The scene records, for each name below, the rectangle of the row it laid the
+widget out in (the window, for `modal`), and the move resolves it against the
+frame that ran last. The offsets are from the rectangle's corner; a widget
+narrower than its row (a button, the switch) is aimed at with an offset from the
+left edge (`move @save 25 13` is over the button's label).
+
+| Name | Widget |
+|------|--------|
+| `save`, `open` | the buttons `Save` and `Open` |
+| `agree`, `wifi` | the checkbox and the switch |
+| `slider`, `field` | the slider and the text field |
+| `list` | the scroll area (its row is one item tall; the area runs below it) |
+| `modal`, `no`, `yes` | the modal's window and its buttons, only while it is open |
+
+A target is recorded by a frame, so a script runs one `step` before its first
+`move @NAME`. A name the last frame did not draw (`yes` with the modal closed)
+fails the run with "a target was not drawn in the last frame"; an unknown name
+is a parse error. The move is resolved where the event is sent, by the harness
+for the host ports and by the firmware for the Cortex-M4, and it travels in a
+packed script as a `MOVE_TO` record (`tests/replay-wire.h`), so every port aims
+at the same pixel.
+
+`tests/test-replay.c` moves the scene's windows by a whole number of pixels and
+pushes the widgets below `Open` down a row (`replay_scene_shift()`), runs every
+script, and requires the log to equal the unshifted one. A new script is
+covered by listing it there. Positions the scene does not name stay absolute; use
+one only for a place that is meant to be empty.
+
 ## Scene
 
 `tests/replay-scene.c` draws one pinned window at a fractional position
@@ -148,8 +183,11 @@ click outside it dismisses it.
 Each frame writes one line to the action log: the frame number, then the result
 each widget returned that frame (`save`, `open`, `chk`, `wifi`, `changed`,
 `submitted`, `ok`, `no`), the state it keeps (slider value, text with bytes
-outside printable ASCII as `\xNN`, scroll offset, modal open, focused widget id)
-and running counts. Floats print with three decimals. The line is built once
+outside printable ASCII as `\xNN`, scroll offset, modal open, and the keyboard
+focus as the order in which widgets first had it: 0 for none, 1 for the first
+widget that was focused, and so on; the results around it tell which widget it
+was, because the widget identity itself mixes in its position and would change
+with the layout) and running counts. Floats print with three decimals. The line is built once
 per frame, after the last pass, by the library's formatter, not by `printf`.
 `tests/replay/NAME.log` holds the expected log of `NAME.rpl`; `make
 check-parity` fails when the headless log differs from it.
@@ -167,7 +205,8 @@ Put a `.rpl` file in `tests/replay/`; `check-parity` picks it up. Its expected
 action log goes next to it as `NAME.log`. Render the script once with `--keep`:
 read positions off a converted frame, and check the log the run kept
 (`out/NAME/headless/actions.log`) by hand before copying it. Aim at
-coordinates from the scene's picture. A port's translation of
+widgets by name (`move @save 25 13`), and at coordinates from the scene's
+picture only where no widget is meant. A port's translation of
 an event should be covered by a script line that reaches it: quick clicks, a drag
 released outside, the wheel, UTF-8 and modal focus are in the current scripts.
 

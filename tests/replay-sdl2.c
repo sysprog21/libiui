@@ -169,6 +169,8 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
         break;
     case REPLAY_STEP:
         return true;
+    case REPLAY_MOVE_TO: /* the harness resolves it first */
+        return false;
     }
     return SDL_PushEvent(&e) > 0;
 }

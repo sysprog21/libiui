@@ -47,12 +47,29 @@ typedef enum {
     REPLAY_TEXT,
     REPLAY_WHEEL,
     REPLAY_STEP,
+    REPLAY_MOVE_TO, /* a move to a named widget of the scene */
 } replay_event_type;
+
+/* The widgets of the scene a script can name in a move (`move @save`) */
+typedef enum {
+    REPLAY_TARGET_SAVE,
+    REPLAY_TARGET_OPEN,
+    REPLAY_TARGET_AGREE,
+    REPLAY_TARGET_WIFI,
+    REPLAY_TARGET_SLIDER,
+    REPLAY_TARGET_FIELD,
+    REPLAY_TARGET_LIST,
+    REPLAY_TARGET_MODAL,
+    REPLAY_TARGET_NO,
+    REPLAY_TARGET_YES,
+    REPLAY_TARGET_COUNT,
+} replay_target;
 
 typedef struct {
     replay_event_type type;
-    unsigned line;      /* source line, for messages */
-    float x, y;         /* MOVE: position; WHEEL: steps in x and y */
+    unsigned line; /* source line, for messages */
+    float x, y; /* MOVE: position; WHEEL: steps in x and y; MOVE_TO: offset */
+    int target; /* MOVE_TO: a replay_target */
     uint8_t buttons;    /* PRESS, RELEASE: iui_mouse_button_t bits */
     int key;            /* KEY: iui_key_code_t */
     uint8_t modifiers;  /* KEY: iui_modifier_t bits */
@@ -167,6 +184,24 @@ void *replay_scene_state(size_t *size);
 void replay_scene_reset(void);
 void replay_scene_frame(iui_context *ui);
 void replay_scene_log(unsigned frame, char *line, size_t line_size);
+
+/* The index of the target @name (`save`), or -1 */
+int replay_scene_target(const char *name);
+
+/* Turn a MOVE_TO into the MOVE to the top left corner of its target as the last
+ * frame drew it, rounded to a whole pixel, plus the offset the event carries;
+ * any other event is left alone.
+ *
+ * Returns false if the target was not drawn in the last frame, or no frame has
+ * run yet.
+ */
+bool replay_scene_resolve(replay_event *ev);
+
+/* Shift the scene's windows by (@dx, @dy) and push the widgets below `Open`
+ * down a row when @dy is positive, for a test of the scripts; 0, 0 is the scene
+ * as drawn
+ */
+void replay_scene_shift(float dx, float dy);
 
 /* The headless port in ARGB8888 or RGB565 */
 const replay_adapter *replay_adapter_headless(iui_pixel_format_t format);

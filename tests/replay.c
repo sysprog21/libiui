@@ -226,7 +226,23 @@ static bool parse_line(char *line,
     const char *cmd = tok[0];
     long a, b;
 
-    if (!strcmp(cmd, "move")) {
+    if (!strcmp(cmd, "move") && n >= 2 && tok[1][0] == '@') {
+        int target = replay_scene_target(tok[1] + 1);
+        if (target < 0) {
+            fail(err, err_size, lineno, "unknown target '%s'", tok[1]);
+            return false;
+        }
+        if (n != 4 || !parse_int(tok[2], -32768, 32767, &a) ||
+            !parse_int(tok[3], -32768, 32767, &b)) {
+            fail(err, err_size, lineno,
+                 "move @NAME takes two integer offsets from its corner");
+            return false;
+        }
+        ev->type = REPLAY_MOVE_TO;
+        ev->target = target;
+        ev->x = (float) a;
+        ev->y = (float) b;
+    } else if (!strcmp(cmd, "move")) {
         if (n != 3 || !parse_int(tok[1], -32768, 32767, &a) ||
             !parse_int(tok[2], -32768, 32767, &b)) {
             fail(err, err_size, lineno, "move takes two integer coordinates");
@@ -529,7 +545,12 @@ bool replay_run(const replay_adapter *adapter,
     for (size_t i = 0; i < script->count; i++) {
         const replay_event *ev = &script->events[i];
         if (ev->type != REPLAY_STEP) {
-            if (!adapter->send(port, ev)) {
+            replay_event resolved = *ev;
+            if (!replay_scene_resolve(&resolved)) {
+                *reason = "a target was not drawn in the last frame";
+                goto out;
+            }
+            if (!adapter->send(port, &resolved)) {
                 *reason = "an event could not be queued (input dropped)";
                 goto out;
             }

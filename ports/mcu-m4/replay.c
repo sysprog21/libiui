@@ -81,7 +81,8 @@ static bool send_event(input_t *in, const replay_event *ev)
         return true;
     case REPLAY_STEP:
         return true;
-    case REPLAY_TEXT: /* packed as code points */
+    case REPLAY_MOVE_TO: /* resolved before it gets here */
+    case REPLAY_TEXT:    /* packed as code points */
         break;
     }
     return false;
@@ -255,6 +256,12 @@ int main(void)
         }
         replay_wire_decode(rec, &ev);
         if (ev.type != REPLAY_STEP) {
+            /* A move to a widget aims at the layout of the frame just drawn */
+            if (!replay_scene_resolve(&ev)) {
+                semihost_puts("error: a target was not drawn\n");
+                scene.failed = true;
+                break;
+            }
             if (!send_event(&input, &ev))
                 dropped++;
             continue;

@@ -871,6 +871,20 @@ static inline uint32_t iui_widget_id_from_key(const iui_context *ctx,
     return id ? id : 1;
 }
 
+/* Base identity of a widget the caller named with an explicit ID (@key is its
+ * iui_label_id()): the position is left out everywhere, so it survives layout
+ * changes outside an iui_push_id() scope as it does inside one.
+ */
+static inline uint32_t iui_widget_id_named(const iui_context *ctx, uint32_t key)
+{
+    if (ctx->id_stack_index > 0)
+        return key;
+
+    uint32_t id =
+        iui_hash_u32(key, ctx->current_window ? ctx->current_window->id : 0);
+    return id ? id : 1;
+}
+
 static inline uint32_t iui_widget_id(const iui_context *ctx,
                                      const char *label,
                                      iui_rect_t rect)
@@ -1714,6 +1728,16 @@ void iui_modal_frame_end(iui_context *ctx);
 uint32_t iui_widget_register(iui_context *ctx,
                              const char *label,
                              iui_rect_t rect);
+
+/* The same for a widget whose name key (iui_label_id()) is @key already. With
+ * @by_name its base ID leaves the position out (iui_widget_id_named()), for a
+ * widget the caller named; the same key twice in a frame still gets distinct
+ * IDs in draw order.
+ */
+uint32_t iui_widget_register_key(iui_context *ctx,
+                                 uint32_t key,
+                                 iui_rect_t rect,
+                                 bool by_name);
 void iui_process_focus_navigation(iui_context *ctx);
 bool iui_widget_is_focused(const iui_context *ctx, uint32_t id);
 

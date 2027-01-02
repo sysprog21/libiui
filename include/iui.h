@@ -284,6 +284,7 @@ typedef struct {
     uint32_t handle_color;         /* 0 = use theme primary */
     bool disabled;                 /* grayed out, no interaction */
     bool show_ticks;               /* a dot at each step (needs step > 0) */
+    const char *id;                /* stable name (NULL = by position) */
 } iui_slider_options;
 
 /* MD3 Range Slider state for two-thumb interaction
@@ -1550,7 +1551,13 @@ iui_value_result iui_segmented(iui_context *ctx,
  * @max: maximum allowed value
  * @step: increment step (0 = continuous)
  * @options: configuration options (NULL = use defaults); a field label goes
- *           in options->start_text
+ *           in options->start_text. A slider has no label of its own to keep
+ *           its identity, so it is known by its place in the layout: its drag
+ *           and its animation are lost when a row is inserted above it, and so
+ *           is its keyboard focus unless start_text alone names it in its
+ *           window and iui_push_id() scope. Give options->id (a name, unique
+ *           among the focusable widgets of that window and scope) to keep them;
+ *           it is also the name iui_set_focus() takes, ahead of start_text.
  *
  * Returns an iui_value_result: activated on the frame a press lands on the
  * thumb or the track, changed on each frame the value moves (a track click
@@ -1580,7 +1587,8 @@ iui_value_result iui_slider(iui_context *ctx,
  *
  * Returns an iui_value_result with the meanings of iui_slider(): changed when
  * either value moved, committed when a thumb is let go or a key moved one. Each
- * enabled thumb is a Tab stop, low then high, named by options->start_text.
+ * enabled thumb is a Tab stop, low then high, named by options->id or else
+ * options->start_text; with an id both keep the focus when the layout moves.
  */
 iui_value_result iui_range_slider(iui_context *ctx,
                                   iui_range_slider_state *state,
@@ -2005,10 +2013,10 @@ bool iui_overlay_dismissed(const iui_context *ctx);
  * starts editing it, and Tab away, iui_clear_focus() or a click elsewhere ends
  * it. A focused slider and a text field being edited use the arrow keys
  * themselves: send such a key to iui_input(), or to iui_focus_move(), not both.
- * A widget's focus name is its label (a slider's start_text, a text field's
- * placeholder), looked up in the ID scope (see iui_push_id) that is active
- * where iui_set_focus() or iui_has_focus() is called; call them outside any
- * scope for widgets drawn outside one:
+ * A widget's focus name is its label (a slider's id or start_text, a text
+ * field's placeholder), looked up in the ID scope (see iui_push_id) that is
+ * active where iui_set_focus() or iui_has_focus() is called; call them outside
+ * any scope for widgets drawn outside one:
  *   iui_set_focus(ui, "OK");                 // before or after drawing it
  *   iui_button(ui, &(iui_button_options) {.label = "OK"});  // Enter activates
  *   if (iui_has_focus(ui, "OK")) { ... }

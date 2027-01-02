@@ -2,7 +2,10 @@
 # between its buttons and Enter answers; a click outside dismisses it; a click
 # on a button answers and closes it.
 
-move 45 85
+# A move to a widget aims at the layout of the last frame, so one runs first
+step
+
+move @open 25 13
 step
 press
 release
@@ -10,7 +13,7 @@ step
 step
 
 # Over Save, but under the modal window: this click must not reach Save
-move 45 58
+move @save 25 13
 press
 release
 step
@@ -30,32 +33,29 @@ step
 step
 
 # Open again and dismiss with a click outside the modal
-move 45 85
+move @open 25 13
 step
 press
 release
 step
-move 300 340
+move @modal 280 299
 step
 press
 release
 step
 step
 
-# Open again and answer with the mouse: press on Yes, leave, come back, release
-move 45 85
+# Open again and answer with the mouse: a button answers on the press, so the
+# release that follows finds the modal closed
+move @open 25 13
 step
 press
 release
 step
 step
-move 57 150
+move @yes 21 12
 step
 press
-step
-move 200 20
-step
-move 57 150
 step
 release
 step
@@ -64,7 +64,7 @@ step
 # Escape with nothing open, then Save is reachable again
 key escape
 step
-move 45 58
+move @save 25 13
 press
 release
 step

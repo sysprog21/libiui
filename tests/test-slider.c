@@ -629,6 +629,67 @@ static void test_slider_labelled_click(void)
     PASS();
 }
 
+/* Two sliders and a range slider with ids, with @rows text rows above them */
+static void named_sliders_frame(iui_context *ctx,
+                                int rows,
+                                float *a,
+                                float *b,
+                                iui_range_slider_state *range)
+{
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Named", 0, 0, 400, 300, 0);
+    for (int i = 0; i < rows; i++)
+        iui_text(ctx, IUI_ALIGN_LEFT, "Row");
+    iui_slider(ctx, a, 0.f, 100.f, 1.f, &(iui_slider_options) {.id = "a"});
+    iui_slider(ctx, b, 0.f, 100.f, 1.f, &(iui_slider_options) {.id = "b"});
+    iui_range_slider(ctx, range, 0.f, 100.f, 1.f,
+                     &(iui_slider_options) {.id = "r"});
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* A slider with an id keeps its keyboard focus when a row is inserted above it:
+ * sliders have no label, so without the id only the position names them
+ */
+static void test_slider_id_survives_layout_change(void)
+{
+    TEST(slider_id_survives_layout_change);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    float a = 10.f, b = 20.f;
+    iui_range_slider_state range = {.value_low = 30.f, .value_high = 70.f};
+
+    /* Focus "b", then lay the window out again with a row above */
+    named_sliders_frame(ctx, 0, &a, &b, &range);
+    iui_set_focus(ctx, "b");
+    named_sliders_frame(ctx, 0, &a, &b, &range);
+    named_sliders_frame(ctx, 1, &a, &b, &range);
+    named_sliders_frame(ctx, 2, &a, &b, &range);
+    test_key(ctx, IUI_KEY_RIGHT);
+    named_sliders_frame(ctx, 2, &a, &b, &range);
+    ASSERT_NEAR(b, 21.f, 0.001f);
+    ASSERT_NEAR(a, 10.f, 0.001f);
+
+    /* Each thumb of the range slider is its own stop and keeps it too */
+    iui_set_focus(ctx, "r");
+    named_sliders_frame(ctx, 2, &a, &b, &range);
+    test_key(ctx, IUI_KEY_RIGHT);
+    named_sliders_frame(ctx, 2, &a, &b, &range);
+    ASSERT_NEAR(range.value_low, 31.f, 0.001f);
+    iui_focus_next(ctx);
+    named_sliders_frame(ctx, 2, &a, &b, &range);
+    named_sliders_frame(ctx, 3, &a, &b, &range);
+    named_sliders_frame(ctx, 4, &a, &b, &range);
+    test_key(ctx, IUI_KEY_RIGHT);
+    named_sliders_frame(ctx, 4, &a, &b, &range);
+    ASSERT_NEAR(range.value_high, 71.f, 0.001f);
+    ASSERT_NEAR(range.value_low, 31.f, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
 /* Draw a slider at the same place in window "Back" and window "Front" on top of
  * it, with values @back and @front; @row receives the layout row.
  */
@@ -1114,6 +1175,7 @@ void run_slider_tests(void)
     test_slider_click_at_press_point();
     test_slider_labelled_click();
     test_slider_stacked_windows();
+    test_slider_id_survives_layout_change();
     test_range_slider_tracks_final_thumb();
     /* Value results */
     test_value_result_slider_drag();

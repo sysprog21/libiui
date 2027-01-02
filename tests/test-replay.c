@@ -292,6 +292,103 @@ static void test_replay_repeatable(void)
     PASS();
 }
 
+/* Run the script in @path on the headless port with the scene's layout moved by
+ * (@dx, @dy); @log gets its action log
+ */
+static bool run_file_shifted(const char *path, float dx, float dy, char *log)
+{
+    replay_script script;
+    char err[128];
+    if (!replay_script_load(path, &script, err, sizeof(err))) {
+        printf("  [FAIL] %s: %s\n", path, err);
+        g_tests_failed++;
+        return false;
+    }
+    FILE *f = tmpfile();
+    replay_result res = {.log = f};
+    const char *reason = "";
+    replay_scene_shift(dx, dy);
+    bool ok = replay_run(replay_adapter_headless(IUI_PIXEL_ARGB8888), &script,
+                         &res, &reason);
+    replay_scene_shift(0.f, 0.f);
+    replay_script_free(&script);
+    size_t n = 0;
+    if (f) {
+        rewind(f);
+        n = fread(log, 1, LOG_SIZE - 1, f);
+        fclose(f);
+    }
+    log[n] = '\0';
+    if (n == LOG_SIZE - 1) {
+        printf("  [FAIL] %s: the log does not fit\n", path);
+        g_tests_failed++;
+        ok = false;
+    }
+    if (!ok)
+        printf("  [FAIL] %s shifted by %g,%g: %s\n", path, dx, dy, reason);
+    return ok;
+}
+
+static void test_replay_scripts_follow_layout(void)
+{
+    TEST(replay_scripts_follow_layout);
+    static char plain[LOG_SIZE], moved[LOG_SIZE];
+    static const char *const scripts[] = {
+        "tests/replay/clicks.rpl",
+        "tests/replay/modal.rpl",
+        "tests/replay/scroll.rpl",
+        "tests/replay/text.rpl",
+    };
+    for (size_t i = 0; i < sizeof(scripts) / sizeof(scripts[0]); i++) {
+        ASSERT_TRUE(run_file_shifted(scripts[i], 0.f, 0.f, plain));
+
+        /* The windows move by whole pixels and the widgets down by a row
+         * besides: no coordinate of the script is where it was
+         */
+        ASSERT_TRUE(run_file_shifted(scripts[i], 8.f, 6.f, moved));
+        ASSERT_TRUE(lines_with(plain, "F") > 0);
+        ASSERT_STR_EQ(plain, moved);
+    }
+    PASS();
+}
+
+static void test_replay_target_errors(void)
+{
+    TEST(replay_target_errors);
+    static char log[LOG_SIZE];
+    replay_result res;
+    ASSERT_TRUE(parse_fails("move @nowhere 1 2\nstep\n", "unknown target"));
+    ASSERT_TRUE(parse_fails("move @save\nstep\n", "two integer offsets"));
+    ASSERT_TRUE(parse_fails("move @save 1\nstep\n", "two integer offsets"));
+
+    /* No frame has drawn the layout yet; a modal that is not open has no
+     * buttons to aim at
+     */
+    replay_script s;
+    char err[128];
+    const char *reason = "";
+    ASSERT_TRUE(
+        replay_script_parse("move @save 1 2\nstep\n", &s, err, sizeof(err)));
+    res = (replay_result) {0};
+    ASSERT_TRUE(!replay_run(replay_adapter_headless(IUI_PIXEL_ARGB8888), &s,
+                            &res, &reason));
+    ASSERT_TRUE(strstr(reason, "not drawn") != NULL);
+    replay_script_free(&s);
+    reason = "";
+    ASSERT_TRUE(replay_script_parse("step\nmove @yes 1 2\nstep\n", &s, err,
+                                    sizeof(err)));
+    ASSERT_TRUE(!replay_run(replay_adapter_headless(IUI_PIXEL_ARGB8888), &s,
+                            &res, &reason));
+    ASSERT_TRUE(strstr(reason, "not drawn") != NULL);
+    replay_script_free(&s);
+
+    /* An offset is from the corner of the row the widget took */
+    ASSERT_TRUE(run_text("step\nmove @save 25 13\npress\nrelease\nstep\nstep\n",
+                         IUI_PIXEL_ARGB8888, &res, log));
+    ASSERT_EQ(lines_with(log, " save=1 "), 1);
+    PASS();
+}
+
 static void test_replay_formats_agree(void)
 {
     TEST(replay_formats_agree);
@@ -325,5 +422,7 @@ void run_replay_tests(void)
     test_replay_wheel();
     test_replay_repeatable();
     test_replay_formats_agree();
+    test_replay_scripts_follow_layout();
+    test_replay_target_errors();
     SECTION_END();
 }

@@ -746,9 +746,17 @@ uint32_t iui_widget_register(iui_context *ctx,
                              const char *label,
                              iui_rect_t rect)
 {
-    uint32_t key = iui_label_id(ctx, label);
+    return iui_widget_register_key(ctx, iui_label_id(ctx, label), rect, false);
+}
+
+uint32_t iui_widget_register_key(iui_context *ctx,
+                                 uint32_t key,
+                                 iui_rect_t rect,
+                                 bool by_name)
+{
     /* ID 0 means no widget */
-    uint32_t base = iui_widget_id_from_key(ctx, key, rect);
+    uint32_t base = by_name ? iui_widget_id_named(ctx, key)
+                            : iui_widget_id_from_key(ctx, key, rect);
     uint32_t id = base ? base : 1;
     for (uint32_t n = 1; !frame_id_claim(ctx, id); n++) {
         id = iui_hash_extend(base, &n, sizeof(n));

@@ -425,15 +425,37 @@ static void slider_draw_indicator(iui_context *ctx,
         iui_pop_clip(ctx);
 }
 
-/* Identity of a slider of kind @kind at the layout position, in the window and
- * the iui_push_id() scope drawing now, so sliders at the same place in stacked
- * windows do not share a drag or an animation.
+static inline bool slider_is_named(const iui_slider_options *options)
+{
+    return options && options->id;
+}
+
+/* Identity of a slider of kind @kind, in the window and the iui_push_id() scope
+ * drawing now, so sliders at the same place in stacked windows do not share a
+ * drag or an animation. It is named by @options->id when there is one, and
+ * otherwise by the layout position.
  */
-static uint32_t slider_base_id(const iui_context *ctx, uint32_t kind)
+static uint32_t slider_base_id(const iui_context *ctx,
+                               uint32_t kind,
+                               const iui_slider_options *options)
 {
     uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
     uint32_t scope = iui_hash_u32(iui_hash_u32(iui_id_seed(ctx), kind), window);
+    if (slider_is_named(options))
+        return iui_hash_extend(scope, options->id, strlen(options->id));
     return iui_hash_u32(scope, iui_hash_pos(ctx->layout.x, ctx->layout.y));
+}
+
+/* What names a slider to the keyboard focus: its id when it has one, else its
+ * start text. A focused slider follows the name when the layout moves.
+ */
+static uint32_t slider_focus_key(const iui_context *ctx,
+                                 const iui_slider_options *options)
+{
+    const char *name = NULL;
+    if (options)
+        name = options->id ? options->id : options->start_text;
+    return iui_label_id(ctx, name);
 }
 
 /* Slider with customizable appearance and behavior.
@@ -465,7 +487,7 @@ iui_value_result iui_slider(iui_context *ctx,
      * encoding above (iui_slider_masked_id also avoids a zero ID).
      */
     uint32_t slider_id =
-        iui_slider_masked_id(slider_base_id(ctx, IUI_HASH_SLIDER));
+        iui_slider_masked_id(slider_base_id(ctx, IUI_HASH_SLIDER, options));
     iui_register_slider(ctx, slider_id);
 
     value = clamp_float(min, max, value);
@@ -497,8 +519,9 @@ iui_value_result iui_slider(iui_context *ctx,
     /* An enabled slider is a stop in the Tab order, named by its start text */
     bool focused = false;
     if (!disabled) {
-        uint32_t focus_id = iui_widget_register(
-            ctx, options ? options->start_text : NULL, track_rect);
+        uint32_t focus_id =
+            iui_widget_register_key(ctx, slider_focus_key(ctx, options),
+                                    track_rect, slider_is_named(options));
         focused = iui_widget_is_focused(ctx, focus_id);
     }
 
@@ -651,7 +674,7 @@ iui_value_result iui_range_slider(iui_context *ctx,
     float high_x = slider_x(track_rect, min, max, high);
 
     /* IDs of the two thumbs */
-    uint32_t base_id = slider_base_id(ctx, IUI_HASH_RANGE_SLIDER);
+    uint32_t base_id = slider_base_id(ctx, IUI_HASH_RANGE_SLIDER, options);
     uint32_t id_low = iui_slider_masked_id(base_id);
     uint32_t id_high = iui_slider_masked_id(base_id ^ 0x12345678u);
     iui_register_slider(ctx, id_low);
@@ -679,11 +702,15 @@ iui_value_result iui_range_slider(iui_context *ctx,
      */
     bool focus_low = false, focus_high = false;
     if (!disabled) {
-        const char *name = options ? options->start_text : NULL;
+        /* Both thumbs have the one name; the low one registers first, so an id
+         * keeps them apart when the layout moves
+         */
+        uint32_t key = slider_focus_key(ctx, options);
+        bool by_name = slider_is_named(options);
         focus_low = iui_widget_is_focused(
-            ctx, iui_widget_register(ctx, name, track_rect));
+            ctx, iui_widget_register_key(ctx, key, track_rect, by_name));
         focus_high = iui_widget_is_focused(
-            ctx, iui_widget_register(ctx, name, track_rect));
+            ctx, iui_widget_register_key(ctx, key, track_rect, by_name));
     }
 
     if (!disabled) {

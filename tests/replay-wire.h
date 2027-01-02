@@ -12,10 +12,12 @@
  *   event    type (u8, a replay_event_type), buttons (u8), modifiers (u8),
  *            0 (u8), x (i16), y (i16), arg (u32)
  *
- * MOVE and WHEEL carry x and y, PRESS and RELEASE the buttons, KEY the
- * modifiers and the key in arg, CHAR the code point in arg, STEP its frame time
- * in arg. A TEXT event is packed as one CHAR event per code point, which is how
- * every port queues it, so the firmware needs no UTF-8 decoder.
+ * MOVE and WHEEL carry x and y, MOVE_TO an offset in x and y and the target in
+ * arg (the scene resolves it against the last frame, as a port does), PRESS and
+ * RELEASE the buttons, KEY the modifiers and the key in arg, CHAR the code
+ * point in arg, STEP its frame time in arg. A TEXT event is packed as one CHAR
+ * event per code point, which is how every port queues it, so the firmware
+ * needs no UTF-8 decoder.
  */
 
 #ifndef TEST_REPLAY_WIRE_H
@@ -63,7 +65,9 @@ static inline void replay_wire_encode(uint8_t rec[REPLAY_WIRE_SIZE],
     rec[7] = (uint8_t) ((uint16_t) y >> 8);
     replay_wire_put32(rec + 8, ev->type == REPLAY_STEP  ? ev->step_ms
                                : ev->type == REPLAY_KEY ? (uint32_t) ev->key
-                                                        : ev->codepoint);
+                               : ev->type == REPLAY_MOVE_TO
+                                   ? (uint32_t) ev->target
+                                   : ev->codepoint);
 }
 
 /* The event a packed record holds; text is not set (a TEXT is never packed) */
@@ -81,6 +85,7 @@ static inline void replay_wire_decode(const uint8_t rec[REPLAY_WIRE_SIZE],
     ev->key = (int) arg;
     ev->codepoint = arg;
     ev->step_ms = arg;
+    ev->target = (int) arg;
 }
 
 #endif /* TEST_REPLAY_WIRE_H */

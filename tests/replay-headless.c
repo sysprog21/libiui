@@ -77,6 +77,8 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
         break;
     case REPLAY_STEP:
         break;
+    case REPLAY_MOVE_TO: /* the harness resolves it first */
+        return false;
     }
     return true;
 }

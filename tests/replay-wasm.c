@@ -90,6 +90,8 @@ static bool send(iui_port_ctx *port, const replay_event *ev)
         return replay_send_js(JS_WHEEL, ev->x, ev->y, NULL);
     case REPLAY_STEP:
         break;
+    case REPLAY_MOVE_TO: /* the harness resolves it first */
+        return false;
     }
     return true;
 }
