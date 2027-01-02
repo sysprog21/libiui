@@ -9,13 +9,8 @@
  *   text_width : character map and kerning pair binary searches per glyph
  *   set_clip   : GPU scissor state change
  *
- * Scenes mirror real application screens (480x800 mobile form factor):
- *   Settings : scrollable list with toggles, radios, section headers
- *   Dashboard: metric cards, chip filters, progress bars, action buttons
- *   Form     : sliders, checkboxes, buttons with varied label strings
- *   Dialog   : small confirm overlay (partial-screen update)
- *   Mixed    : the four scenes in turn, one per frame
- *   Table    : 80 right-aligned values, more than the text cache holds
+ * The scenes are shared with bench-raster and defined in bench-scenes.c. The
+ * vector scene is skipped here: the simulated backend has no vector primitives.
  *
  * Build and run with 'make bench'.
  */
@@ -23,6 +18,7 @@
 /* clock_gettime() and struct timespec are POSIX, hidden by -std=c99 */
 #define _POSIX_C_SOURCE 199309L
 
+#include "bench-scenes.h"
 #include "common.h"
 
 #include <time.h>
@@ -36,8 +32,8 @@ static uint64_t now_ns(void)
 }
 
 /* benchmark parameters */
-#define SCREEN_W 480
-#define SCREEN_H 800
+#define SCREEN_W BENCH_SCREEN_W
+#define SCREEN_H BENCH_SCREEN_H
 #define FRAMES 5000
 #define WARMUP 300
 #define RUNS 3
@@ -169,216 +165,6 @@ static float sim_text_width(const char *text, void *user)
     return w;
 }
 
-/* scenes */
-
-typedef void (*scene_fn)(iui_context *);
-
-#define TABLE_ROWS 80
-
-/* Labels that do not change between frames are formatted once, so the timings
- * measure the library rather than snprintf().
- */
-static char g_feature_labels[8][48], g_display_labels[8][48];
-static char g_metric_titles[6][32], g_metric_details[6][64];
-static char g_table_values[TABLE_ROWS][16];
-
-static void init_labels(void)
-{
-    for (int i = 0; i < 8; i++) {
-        snprintf(g_feature_labels[i], sizeof(g_feature_labels[i]),
-                 "Enable feature %d (recommended)", i + 1);
-        snprintf(g_display_labels[i], sizeof(g_display_labels[i]),
-                 "Display option %d", i + 1);
-    }
-    for (int i = 0; i < 6; i++) {
-        float pct = 0.15f * (float) (i + 1);
-        snprintf(g_metric_titles[i], sizeof(g_metric_titles[i]), "Metric %c",
-                 'A' + i);
-        snprintf(g_metric_details[i], sizeof(g_metric_details[i]),
-                 "%.0f%% complete - %d of %d items", pct * 100,
-                 (int) (pct * 120), 120);
-    }
-    for (int i = 0; i < TABLE_ROWS; i++)
-        snprintf(g_table_values[i], sizeof(g_table_values[i]), "%d.%02d MB",
-                 (i * 37) % 900 + 10, (i * 53) % 100);
-}
-
-/* Scene A: Settings - heavy on text labels and toggles */
-static void scene_settings(iui_context *ctx)
-{
-    static bool toggles[16];
-    static int radio_val = 1;
-
-    iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "settings", 0, 0, SCREEN_W, SCREEN_H, 0);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "General Settings");
-    iui_divider(ctx);
-    for (int i = 0; i < 8; i++)
-        iui_checkbox(ctx, g_feature_labels[i], &toggles[i]);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Display");
-    iui_divider(ctx);
-    for (int i = 8; i < 16; i++)
-        iui_checkbox(ctx, g_display_labels[i - 8], &toggles[i]);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Theme");
-    iui_divider(ctx);
-    static const char *themes[] = {"Light", "Dark", "System default",
-                                   "High contrast"};
-    for (int i = 0; i < 4; i++)
-        iui_radio(ctx, themes[i], &radio_val, i);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "About this application");
-    iui_divider(ctx);
-    iui_text(ctx, IUI_ALIGN_LEFT, "Version 1.4.2 (build 2891)");
-    iui_text(ctx, IUI_ALIGN_LEFT,
-             "Copyright 2024-2026 Example Corporation. All rights reserved.");
-
-    iui_button(ctx, "Check for updates", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Reset all settings", IUI_ALIGN_CENTER);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-}
-
-/* Scene B: Dashboard - cards, chips, progress, mixed widgets */
-static void scene_dashboard(iui_context *ctx)
-{
-    static bool filters[6] = {true, false, true, false, true, false};
-
-    iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "dash", 0, 0, SCREEN_W, SCREEN_H, 0);
-
-    /* Filter chip bar */
-    iui_chip(ctx, "All items", IUI_CHIP_FILTER, NULL, &filters[0]);
-    iui_chip(ctx, "Active", IUI_CHIP_FILTER, NULL, &filters[1]);
-    iui_chip(ctx, "Pending review", IUI_CHIP_FILTER, NULL, &filters[2]);
-    iui_chip(ctx, "Archived", IUI_CHIP_FILTER, NULL, &filters[3]);
-    iui_chip(ctx, "Starred", IUI_CHIP_FILTER, NULL, &filters[4]);
-    iui_chip(ctx, "Flagged", IUI_CHIP_FILTER, NULL, &filters[5]);
-
-    /* Metric cards */
-    for (int i = 0; i < 6; i++) {
-        float cx = (float) (i % 2) * (SCREEN_W / 2);
-        float cy = 80.f + (float) (i / 2) * 150.f;
-        iui_card_begin(ctx, cx, cy, SCREEN_W / 2 - 8, 140, IUI_CARD_ELEVATED);
-
-        iui_text(ctx, IUI_ALIGN_LEFT, g_metric_titles[i]);
-        iui_progress_linear(ctx, 0.15f * (float) (i + 1), 1.f, false);
-        iui_text(ctx, IUI_ALIGN_LEFT, g_metric_details[i]);
-    }
-
-    /* Action row */
-    iui_button(ctx, "Export Report", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Refresh Data", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Share Dashboard", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Print Summary", IUI_ALIGN_CENTER);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-}
-
-/* Scene C: Form - sliders, checkboxes, buttons with varied labels */
-static void scene_form(iui_context *ctx)
-{
-    static float sliders[8] = {0.3f, 0.5f, 0.7f, 0.1f, 0.9f, 0.4f, 0.6f, 0.2f};
-    static bool checks[8];
-
-    iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "form", 0, 0, SCREEN_W, SCREEN_H, 0);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Image Processing Configuration");
-    iui_divider(ctx);
-
-    static const char *slider_labels[] = {
-        "Brightness",    "Contrast",    "Saturation", "Sharpness",
-        "Exposure bias", "Gamma curve", "Highlights", "Shadows",
-    };
-    for (int i = 0; i < 8; i++)
-        sliders[i] =
-            iui_slider(ctx, sliders[i], 0.f, 1.f, 0.01f,
-                       &(iui_slider_options) {.start_text = slider_labels[i]});
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Processing Options");
-    iui_divider(ctx);
-
-    static const char *check_labels[] = {
-        "Auto white balance",       "Noise reduction (luminance)",
-        "HDR tone mapping",         "Lens distortion correction",
-        "Chromatic aberration fix", "Vignette removal",
-        "Perspective correction",   "Auto-crop to content",
-    };
-    for (int i = 0; i < 8; i++)
-        iui_checkbox(ctx, check_labels[i], &checks[i]);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Output");
-    iui_divider(ctx);
-    iui_text(ctx, IUI_ALIGN_LEFT,
-             "Processed images will be saved to the output directory.");
-
-    iui_button(ctx, "Apply Changes", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Reset to Defaults", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Preview Result", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Cancel", IUI_ALIGN_CENTER);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-}
-
-/* Scene D: Dialog - small overlay window (partial-screen update). This is the
- * primary use-case for ink-bounds: only the dialog region (roughly 60% x 30% of
- * screen) needs to be blitted to the display, saving ~80% of the framebuffer
- * transfer cost.
- */
-static void scene_dialog(iui_context *ctx)
-{
-    iui_begin_frame(ctx, 0.016f);
-
-    /* Dialog overlay: centered, 280x240 on 480x800 screen */
-    float dw = 280, dh = 240;
-    float dx = (SCREEN_W - dw) * 0.5f;
-    float dy = (SCREEN_H - dh) * 0.5f;
-    iui_begin_window(ctx, "dialog", dx, dy, dw, dh, 0);
-
-    iui_text(ctx, IUI_ALIGN_LEFT, "Confirm Action");
-    iui_divider(ctx);
-    iui_text(ctx, IUI_ALIGN_LEFT, "Are you sure you want to proceed?");
-    iui_text(ctx, IUI_ALIGN_LEFT, "This action cannot be undone.");
-
-    iui_button(ctx, "Confirm", IUI_ALIGN_CENTER);
-    iui_button(ctx, "Cancel", IUI_ALIGN_CENTER);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-}
-
-/* Scene E: Table - a file list whose right-aligned size column has more
- * distinct strings than the text cache holds, as a long list or table screen
- * does.
- */
-static void scene_table(iui_context *ctx)
-{
-    iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "table", 0, 0, SCREEN_W, SCREEN_H, 0);
-    for (int i = 0; i < TABLE_ROWS; i++)
-        iui_text(ctx, IUI_ALIGN_RIGHT, g_table_values[i]);
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
-}
-
-/* Mixed: the four scenes in turn, one per frame, as an application that
- * switches screens does. Their labels together outnumber what a single scene
- * keeps in the text cache.
- */
-static void scene_mixed(iui_context *ctx)
-{
-    static const scene_fn scenes[] = {scene_settings, scene_dashboard,
-                                      scene_form, scene_dialog};
-    static unsigned next;
-    scenes[next++ % 4](ctx);
-}
-
 /* bench harness */
 typedef struct {
     double us_per_frame;
@@ -388,13 +174,13 @@ typedef struct {
 } bench_result_t;
 
 /* Run benchmark, return median of RUNS iterations */
-static bench_result_t bench_run(iui_context *ctx, scene_fn fn)
+static bench_result_t bench_run(iui_context *ctx, bench_scene_fn fn)
 {
     double results[RUNS];
 
     for (int run = 0; run < RUNS; run++) {
         for (int i = 0; i < WARMUP; i++)
-            fn(ctx);
+            fn(ctx, (unsigned) i);
 
         g_pixels = 0;
         g_draws = 0;
@@ -403,7 +189,7 @@ static bench_result_t bench_run(iui_context *ctx, scene_fn fn)
 
         uint64_t start = now_ns();
         for (int i = 0; i < FRAMES; i++)
-            fn(ctx);
+            fn(ctx, (unsigned) (WARMUP + i));
         uint64_t elapsed = now_ns() - start;
         results[run] = (double) elapsed / (double) FRAMES / 1e3;
     }
@@ -447,7 +233,7 @@ static void print_pct(const char *label, double base_us, double test_us)
 }
 
 /* per-scene benchmark */
-static void bench_scene(const char *title, scene_fn fn, iui_context *ctx)
+static void bench_scene(const char *title, bench_scene_fn fn, iui_context *ctx)
 {
     print_header(title);
 
@@ -478,10 +264,12 @@ static void bench_scene(const char *title, scene_fn fn, iui_context *ctx)
 }
 
 /* ink-bounds & text cache analysis */
-static void analyze_ink_bounds(iui_context *ctx, scene_fn fn, const char *name)
+static void analyze_ink_bounds(iui_context *ctx,
+                               bench_scene_fn fn,
+                               const char *name)
 {
     iui_ink_bounds_enable(ctx, true);
-    fn(ctx);
+    fn(ctx, 0);
     iui_rect_t b;
     float total = (float) SCREEN_W * (float) SCREEN_H;
     if (iui_ink_bounds_get(ctx, &b)) {
@@ -496,13 +284,15 @@ static void analyze_ink_bounds(iui_context *ctx, scene_fn fn, const char *name)
     iui_ink_bounds_enable(ctx, false);
 }
 
-static void analyze_text_cache(iui_context *ctx, scene_fn fn, const char *name)
+static void analyze_text_cache(iui_context *ctx,
+                               bench_scene_fn fn,
+                               const char *name)
 {
     /* Measure WITHOUT cache: count raw text_width calls */
     iui_text_cache_enable(ctx, false);
     g_tmeas = 0;
     for (int i = 0; i < 100; i++)
-        fn(ctx);
+        fn(ctx, (unsigned) i);
     int raw_calls = g_tmeas;
 
     /* Measure WITH cache: count backend calls that survive */
@@ -510,7 +300,7 @@ static void analyze_text_cache(iui_context *ctx, scene_fn fn, const char *name)
     iui_text_cache_clear(ctx);
     g_tmeas = 0;
     for (int i = 0; i < 100; i++)
-        fn(ctx);
+        fn(ctx, (unsigned) i);
     int cached_calls = g_tmeas;
 
     int hits, misses;
@@ -532,7 +322,7 @@ static void analyze_text_cache(iui_context *ctx, scene_fn fn, const char *name)
 int main(void)
 {
     init_font_tables();
-    init_labels();
+    bench_scenes_init();
 
     static union {
         uint8_t buf[65536];
@@ -565,29 +355,27 @@ int main(void)
     printf(
         "==================================================================\n");
 
-    bench_scene("Settings (16 toggles, 4 radios, labels)", scene_settings, ctx);
-    bench_scene("Dashboard (6 cards, 6 chips, 4 buttons)", scene_dashboard,
-                ctx);
-    bench_scene("Form (8 sliders, 8 checks, 4 buttons)", scene_form, ctx);
-    bench_scene("Dialog (confirm overlay, partial screen)", scene_dialog, ctx);
-    bench_scene("Mixed (the four scenes in turn)", scene_mixed, ctx);
-    bench_scene("Table (80 right-aligned values)", scene_table, ctx);
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = bench_scene_at(i);
+        if (!sc->needs_vector)
+            bench_scene(sc->title, sc->fn, ctx);
+    }
 
     /* Ink-bounds coverage */
     print_header("Ink-Bounds Coverage");
-    analyze_ink_bounds(ctx, scene_settings, "Settings");
-    analyze_ink_bounds(ctx, scene_dashboard, "Dashboard");
-    analyze_ink_bounds(ctx, scene_form, "Form");
-    analyze_ink_bounds(ctx, scene_dialog, "Dialog");
+    analyze_ink_bounds(ctx, bench_scene_find("settings")->fn, "Settings");
+    analyze_ink_bounds(ctx, bench_scene_find("dashboard")->fn, "Dashboard");
+    analyze_ink_bounds(ctx, bench_scene_find("form")->fn, "Form");
+    analyze_ink_bounds(ctx, bench_scene_find("dialog")->fn, "Dialog");
 
     /* Text cache effectiveness */
     print_header("Text Cache Effectiveness (100 frames)");
-    analyze_text_cache(ctx, scene_settings, "Settings");
-    analyze_text_cache(ctx, scene_dashboard, "Dashboard");
-    analyze_text_cache(ctx, scene_form, "Form");
-    analyze_text_cache(ctx, scene_dialog, "Dialog");
-    analyze_text_cache(ctx, scene_mixed, "Mixed");
-    analyze_text_cache(ctx, scene_table, "Table");
+    analyze_text_cache(ctx, bench_scene_find("settings")->fn, "Settings");
+    analyze_text_cache(ctx, bench_scene_find("dashboard")->fn, "Dashboard");
+    analyze_text_cache(ctx, bench_scene_find("form")->fn, "Form");
+    analyze_text_cache(ctx, bench_scene_find("dialog")->fn, "Dialog");
+    analyze_text_cache(ctx, bench_scene_find("mixed")->fn, "Mixed");
+    analyze_text_cache(ctx, bench_scene_find("table")->fn, "Table");
 
     /* Backend cost model: estimates real-world savings from ink-bounds partial
      * blit + text cache. Based on measured pixel counts and text_width call
@@ -600,8 +388,12 @@ int main(void)
         double full_blit_us =
             (double) SCREEN_W * (double) SCREEN_H * blit_us_per_pixel;
 
-        scene_fn scenes[] = {scene_settings, scene_dashboard, scene_form,
-                             scene_dialog};
+        bench_scene_fn scenes[] = {
+            bench_scene_find("settings")->fn,
+            bench_scene_find("dashboard")->fn,
+            bench_scene_find("form")->fn,
+            bench_scene_find("dialog")->fn,
+        };
         const char *names[] = {"Settings", "Dashboard", "Form", "Dialog"};
 
         for (int s = 0; s < 4; s++) {
@@ -609,7 +401,7 @@ int main(void)
             iui_ink_bounds_enable(ctx, true);
             iui_text_cache_enable(ctx, false);
             g_tmeas = 0;
-            scenes[s](ctx);
+            scenes[s](ctx, 0);
             int raw_tw = g_tmeas;
 
             iui_rect_t bounds;
@@ -627,9 +419,9 @@ int main(void)
             iui_text_cache_enable(ctx, true);
             iui_text_cache_clear(ctx);
             g_tmeas = 0;
-            scenes[s](ctx); /* prime cache */
+            scenes[s](ctx, 0); /* prime cache */
             g_tmeas = 0;
-            scenes[s](ctx); /* steady state */
+            scenes[s](ctx, 0); /* steady state */
             int cached_tw = g_tmeas;
             iui_ink_bounds_enable(ctx, false);
             iui_text_cache_enable(ctx, false);

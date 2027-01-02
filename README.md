@@ -283,6 +283,10 @@ The test targets use their own all-modules configuration under `.build/test`
 and never modify `.config`.
 
 ```shell
+make bench                # rendering benchmarks (see tests/bench-README.md)
+```
+
+```shell
 python3 scripts/headless-test.py --list   # List headless tests
 python3 scripts/headless-test.py -t button -s   # Run one test, save a PNG
 ```

@@ -91,10 +91,11 @@ TEST_SRCS += $(TEST_SRCS-y)
 
 # Benchmark object rule for the sources in directory $(1)
 define BENCH_OBJ_RULE
-$$(BENCH_BUILD_DIR)/%.o: $(1)/%.c $$(TEST_CONFIG_HEADER) | $$(BENCH_BUILD_DIR) $$(MD3_GENERATED)
+$$(BENCH_BUILD_DIR)/%.o: $(1)/%.c $$(TEST_CONFIG_HEADER) $$(BENCH_BUILD_DIR)/cc-flags | $$(BENCH_BUILD_DIR) $$(MD3_GENERATED)
 	@echo "  CC      $$< (bench)"
 	$$(Q)$$(CC) $$(CFLAGS) -MMD -MP -MF $$(BENCH_BUILD_DIR)/$$(notdir $$*).d \
-	    -I$$(TEST_BUILD_DIR) -Iinclude -Isrc -Itests -c -o $$@ $$<
+	    -DBENCH_BUILD_CFLAGS='"$$(CFLAGS)"' \
+	    -I$$(TEST_BUILD_DIR) -Iinclude -Isrc -Itests -Iports -c -o $$@ $$<
 endef
 
 # These rules are evaluated after common.mk sets BUILD_DIR
@@ -214,23 +215,39 @@ check: check-unit check-headless check-dead check-capacity
 	@echo ""
 	@echo "=== All tests passed ==="
 
-# Rendering benchmark (via 'make bench'). It shares the test configuration
+# Benchmarks (via 'make bench'): bench-render on a simulated backend and
+# bench-raster on the software rasterizer. It shares the test configuration
 # but is built without -DIUI_MD3_RUNTIME_VALIDATION, whose per-widget tracking
 # would be timed along with the library.
 $$(BENCH_BUILD_DIR):
 	@mkdir -p $$@
 
+# Rebuild the benchmark objects when the compiler or its flags change, so the
+# flags bench-raster prints are those of the code that is timed
+$$(BENCH_BUILD_DIR)/cc-flags: FORCE | $$(BENCH_BUILD_DIR)
+	@printf '%s\n' '$$(CC) $$(CFLAGS)' | cmp -s - $$@ || \
+	    printf '%s\n' '$$(CC) $$(CFLAGS)' > $$@
+
+FORCE:
+
 BENCH_OBJS := $$(patsubst src/%.c,$$(BENCH_BUILD_DIR)/%.o,$$(filter src/%.c,$$(libiui.a_files-y)))
-BENCH_OBJS += $$(BENCH_BUILD_DIR)/bench-render.o
+BENCH_SCENE_OBJS := $$(BENCH_BUILD_DIR)/bench-scenes.o
+BENCH_RENDER_OBJS := $$(BENCH_OBJS) $$(BENCH_SCENE_OBJS) $$(BENCH_BUILD_DIR)/bench-render.o
+BENCH_RASTER_OBJS := $$(BENCH_OBJS) $$(BENCH_SCENE_OBJS) $$(BENCH_BUILD_DIR)/bench-raster.o
 
 $$(foreach dir,src tests,$$(eval $$(call BENCH_OBJ_RULE,$$(dir))))
 
-$$(BENCH_BUILD_DIR)/bench-render: $$(BENCH_OBJS)
+$$(BENCH_BUILD_DIR)/bench-render: $$(BENCH_RENDER_OBJS)
 	@echo "  LD      $$@"
-	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$(BENCH_OBJS) $$(LDFLAGS)
+	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$^ $$(LDFLAGS)
 
-bench: $$(BENCH_BUILD_DIR)/bench-render
-	@$$<
+$$(BENCH_BUILD_DIR)/bench-raster: $$(BENCH_RASTER_OBJS)
+	@echo "  LD      $$@"
+	$$(Q)$$(CC) $$(CFLAGS) -o $$@ $$^ $$(LDFLAGS)
+
+bench: $$(BENCH_BUILD_DIR)/bench-render $$(BENCH_BUILD_DIR)/bench-raster
+	@$$(BENCH_BUILD_DIR)/bench-render
+	@$$(BENCH_BUILD_DIR)/bench-raster
 
 # Include test and benchmark dependency files
 -include $$(wildcard $$(TEST_BUILD_DIR)/*.d $$(TEST_BUILD_DIR)/examples/*.d)
