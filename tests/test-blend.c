@@ -516,6 +516,29 @@ static void test_rgb565_shadow_quality(void)
 /* The layout rules: 2-byte pixels, a stride that holds a row and a whole number
  * of pixels, and an aligned buffer
  */
+/* Draw calls are counted by kind: clipped pixels, spans (each row of a fill
+ * too) and fills
+ */
+static void test_raster_call_counters(void)
+{
+    TEST(raster_call_counters);
+    uint32_t fb[16 * 16];
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+    iui_raster_pixel(&r, 1, 1, 0xFFFF0000u);
+    iui_raster_pixel(&r, -1, 1, 0xFFFF0000u); /* clipped: not counted */
+    iui_raster_pixel_aa(&r, 2, 2, 0xFFFF0000u, 0.5f);
+    iui_raster_hline(&r, 0, 9, 3, 0xFFFF0000u);
+    iui_raster_fill_rect(&r, 2, 4, 5, 3, 0xFFFF0000u);
+    ASSERT_TRUE(r.pixel_calls == 2);
+    ASSERT_TRUE(r.span_calls == 1 + 3);
+    ASSERT_TRUE(r.fill_calls == 1);
+    ASSERT_TRUE(r.pixels_drawn == 2 + 10 + 15);
+    iui_raster_init(&r, fb, 16, 16);
+    ASSERT_TRUE(r.pixel_calls == 0 && r.span_calls == 0 && r.fill_calls == 0);
+    PASS();
+}
+
 static void test_rgb565_layout(void)
 {
     TEST(rgb565_layout);
@@ -599,6 +622,7 @@ void run_blend_tests(void)
     test_rgb565_spans_equal_oracle();
     test_rgb565_shadow_quality();
     test_rgb565_layout();
+    test_raster_call_counters();
     test_rgb565_headless_port();
     SECTION_END();
 }

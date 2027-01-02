@@ -269,6 +269,13 @@ typedef struct {
      */
     int band_y0, band_y1;
     int rows;
+    /* Draw calls by kind, for profiling: single pixels (iui_raster_pixel and
+     * iui_raster_pixel_aa calls that pass the clip), horizontal spans
+     * (iui_raster_hline, including the rows of a fill) and rectangle fills
+     * (iui_raster_fill_rect). Line strokes write their pixels directly and
+     * only add to pixels_drawn.
+     */
+    uint64_t pixel_calls, span_calls, fill_calls;
 } iui_raster_ctx_t;
 
 /* Coordinates beyond this many pixels from the origin are clamped or skipped
@@ -420,6 +427,7 @@ static inline void iui_raster_init(iui_raster_ctx_t *r,
     r->band_y1 = h;
     r->rows = h;
     r->pixels_drawn = 0;
+    r->pixel_calls = r->span_calls = r->fill_calls = 0;
 }
 
 /* Like iui_raster_init() for pixels of @a format, with rows @a stride_bytes
@@ -541,6 +549,7 @@ static inline void iui_raster_pixel(iui_raster_ctx_t *r,
 
     iui_raster_blend(r, iui_raster_row_ptr(r, y), x, color);
     r->pixels_drawn++;
+    r->pixel_calls++;
 }
 
 /* Set pixel with anti-aliasing brightness factor */
@@ -558,6 +567,7 @@ static inline void iui_raster_pixel_aa(iui_raster_ctx_t *r,
 
     iui_raster_blend_aa(r, iui_raster_row_ptr(r, y), x, color, brightness);
     r->pixels_drawn++;
+    r->pixel_calls++;
 }
 
 /* Draw horizontal line with clipping */
@@ -608,6 +618,7 @@ static inline void iui_raster_hline(iui_raster_ctx_t *r,
         }
     }
     r->pixels_drawn += (uint64_t) count;
+    r->span_calls++;
 }
 
 /* Fill rectangle (no rounding) */
@@ -618,6 +629,7 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
                                         int h,
                                         uint32_t color)
 {
+    r->fill_calls++;
     int first = y < r->clip_min_y ? r->clip_min_y : y;
     int end = y + h > r->clip_max_y ? r->clip_max_y : y + h;
     for (int line_y = first; line_y < end; line_y++)

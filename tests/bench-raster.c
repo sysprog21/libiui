@@ -25,6 +25,12 @@
  *   - changed pixels are found by comparing with the previous frame, outside
  *     the timed region
  *
+ * After the timed runs, a simulated display (one or two pages of pixels and a
+ * count of the bytes copied to it) compares flush policies: the whole frame,
+ * the ink bounds alone, and the ink bounds joined with those of earlier
+ * frames. It reports bytes and stale pixels per scene, including a closing
+ * dialog and a shrinking list. Bytes are modeled; no transport is timed.
+ *
  * Usage: bench-raster [--csv] [--scene NAME] [--frames N] [--list]
  * Build and run with 'make bench'. tests/bench-README.md covers pinning a run
  * and comparing two CSV files.
@@ -34,6 +40,7 @@
 #define _XOPEN_SOURCE 700
 
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +74,11 @@ typedef struct {
 typedef struct {
     uint64_t box, line, circle, arc, stroke;
 } op_pixels_t;
+
+/* Rasterizer calls by kind (real renderer only) */
+typedef struct {
+    uint64_t pixel, span, fill;
+} op_calls_t;
 
 typedef struct {
     op_counts_t n;
@@ -310,6 +322,7 @@ typedef struct {
     double setup_us;        /* iui_init + first frame, cold */
     op_counts_t n;          /* totals over the measured frames */
     op_pixels_t px;         /* same; real runs only */
+    op_calls_t calls;       /* same; rasterizer calls by kind */
     double pixels;          /* written per frame, real runs only */
     double changed_px;      /* differ from the previous frame */
     double damage_bbox_px;  /* bounding box of the changed pixels */
@@ -385,12 +398,15 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
     op_counts_t n0 = {0};
     op_pixels_t px0 = {0};
     uint64_t pixels = 0; /* pixels_drawn restarts every frame */
+    op_calls_t calls = {0};
 
     for (int i = 0; i < WARMUP + g_frames; i++) {
         if (real) {
             iui_raster_clear(&sink.raster, SETUP_BG);
             iui_raster_reset_clip(&sink.raster);
             sink.raster.pixels_drawn = 0;
+            sink.raster.pixel_calls = sink.raster.span_calls =
+                sink.raster.fill_calls = 0;
         }
         bool measured = i >= WARMUP;
         if (i == WARMUP) {
@@ -414,6 +430,9 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
         if (measured) {
             g_samples[i - WARMUP] = dt;
             pixels += sink.raster.pixels_drawn;
+            calls.pixel += sink.raster.pixel_calls;
+            calls.span += sink.raster.span_calls;
+            calls.fill += sink.raster.fill_calls;
         }
         if (real && measured) {
             diff_frames(&changed, &bbox);
@@ -441,6 +460,7 @@ static bool run_once(const bench_scene_t *sc, bool real, run_t *out)
         r.px.circle = sink.px.circle - px0.circle;
         r.px.arc = sink.px.arc - px0.arc;
         r.px.stroke = sink.px.stroke - px0.stroke;
+        r.calls = calls;
         r.pixels = (double) pixels / f;
         r.changed_px = (double) changed / f;
         r.damage_bbox_px = (double) bbox / f;
@@ -615,6 +635,19 @@ static void print_tables(const row_t *rows, size_t n, size_t n_scenes)
     }
 
     printf(
+        "\n  Rasterizer calls per frame (pixel = one clipped pixel call, span "
+        "= one\n  horizontal line, including each drawn row of a fill; fill = "
+        "one "
+        "rectangle fill;\n  line strokes write their pixels directly and count "
+        "in none)\n");
+    printf("  %-10s %9s %9s %9s\n", "scene", "pixel", "span", "fill");
+    for (size_t i = 0; i < n_scenes; i++) {
+        const row_t *r = &rows[i];
+        printf("  %-10s %9.1f %9.1f %9.1f\n", r->scene, PF(r->real.calls.pixel),
+               PF(r->real.calls.span), PF(r->real.calls.fill));
+    }
+
+    printf(
         "\n  Checksum of every measured framebuffer (FNV-1a; depends on "
         "--frames)\n");
     for (size_t i = 0; i < n_scenes; i++)
@@ -674,12 +707,316 @@ static void print_csv(const row_t *rows, size_t n)
         csv_row(r, "px_circle", PF(x->px.circle));
         csv_row(r, "px_arc", PF(x->px.arc));
         csv_row(r, "px_stroke", PF(x->px.stroke));
+        csv_row(r, "calls_pixel", PF(x->calls.pixel));
+        csv_row(r, "calls_span", PF(x->calls.span));
+        csv_row(r, "calls_fill", PF(x->calls.fill));
         csv_row(r, "damage_px", x->changed_px);
         csv_row(r, "damage_frac", x->changed_px / (double) PIXELS);
         csv_row(r, "damage_bbox_px", x->damage_bbox_px);
         csv_row(r, "setup_cpu_us", x->setup_us);
         printf("%s,%s,checksum,%08x\n", r->scene, r->mode, x->checksum);
     }
+}
+
+/* Flush simulation
+ *
+ * A display that is updated by copying rectangles is modeled by one or two
+ * pages of pixels. Each frame is drawn into the framebuffer after the port's
+ * clear, as in the timed runs, and every policy copies the region it chooses
+ * to the page it is given. The page then shown is compared with the
+ * framebuffer: the pixels that differ are stale. Only bytes are modeled; no
+ * transport is timed.
+ *
+ * A page starts out all zero and is filled by a full copy for each of the
+ * first frames, so a policy is judged on its steady behavior.
+ */
+
+#define FLUSH_WARMUP 2 /* frames that fill every page with a full copy */
+#define FLUSH_FRAMES 48
+#define FLUSH_HISTORY_MAX 2
+
+typedef struct {
+    int x0, y0, x1, y1; /* [x0, x1) x [y0, y1); empty when x0 >= x1 */
+} irect_t;
+
+typedef struct {
+    const char *name;
+    int pages;   /* 1 or 2 */
+    bool full;   /* copy the whole frame */
+    int history; /* previous frames whose ink bounds join this frame's */
+} flush_policy_t;
+
+static const flush_policy_t g_policies[] = {
+    {"full", 1, true, 0},           {"ink", 1, false, 0},
+    {"ink+prev", 1, false, 1},      {"2pg ink+prev", 2, false, 1},
+    {"2pg ink+2prev", 2, false, 2},
+};
+#define N_POLICIES (sizeof(g_policies) / sizeof(g_policies[0]))
+
+typedef struct {
+    double bytes;      /* copied per frame */
+    double stale_px;   /* stale pixels per frame after the copy */
+    int stale_frames;  /* frames with any stale pixel */
+    uint32_t *page[2]; /* the display */
+    irect_t hist[FLUSH_HISTORY_MAX];
+} flush_state_t;
+
+typedef struct {
+    const char *scene;
+    double bytes[N_POLICIES], stale_px[N_POLICIES];
+    int stale_frames[N_POLICIES];
+} flush_row_t;
+
+static irect_t irect_union(irect_t a, irect_t b)
+{
+    if (a.x0 >= a.x1 || a.y0 >= a.y1)
+        return b;
+    if (b.x0 >= b.x1 || b.y0 >= b.y1)
+        return a;
+    irect_t u = {a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0,
+                 a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1};
+    return u;
+}
+
+/* The ink bounds rounded outward to pixels and kept on the screen */
+static irect_t ink_pixels(const iui_context *ctx)
+{
+    irect_t none = {0, 0, 0, 0};
+    iui_rect_t r;
+    if (!iui_ink_bounds_get(ctx, &r))
+        return none;
+    float x0 = floorf(r.x), y0 = floorf(r.y);
+    float x1 = ceilf(r.x + r.width), y1 = ceilf(r.y + r.height);
+    x0 = x0 < 0.f ? 0.f : x0;
+    y0 = y0 < 0.f ? 0.f : y0;
+    x1 = x1 > (float) BENCH_SCREEN_W ? (float) BENCH_SCREEN_W : x1;
+    y1 = y1 > (float) BENCH_SCREEN_H ? (float) BENCH_SCREEN_H : y1;
+    if (!(x0 < x1) || !(y0 < y1))
+        return none;
+    irect_t out = {(int) x0, (int) y0, (int) x1, (int) y1};
+    return out;
+}
+
+static uint64_t flush_copy(uint32_t *page, irect_t r)
+{
+    if (r.x0 >= r.x1 || r.y0 >= r.y1)
+        return 0;
+    size_t w = (size_t) (r.x1 - r.x0);
+    for (int y = r.y0; y < r.y1; y++)
+        memcpy(page + (size_t) y * BENCH_SCREEN_W + r.x0,
+               g_fb + (size_t) y * BENCH_SCREEN_W + r.x0, w * sizeof(*g_fb));
+    return (uint64_t) w * (uint64_t) (r.y1 - r.y0) * sizeof(*g_fb);
+}
+
+static uint64_t count_stale(const uint32_t *page)
+{
+    uint64_t n = 0;
+    for (size_t i = 0; i < (size_t) PIXELS; i++)
+        n += page[i] != g_fb[i];
+    return n;
+}
+
+/* One frame for every policy; @ink is this frame's ink bounds */
+static void flush_frame(flush_state_t *st,
+                        unsigned frame,
+                        irect_t ink,
+                        bool measured,
+                        flush_row_t *row)
+{
+    irect_t full = {0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H};
+    for (size_t k = 0; k < N_POLICIES; k++) {
+        const flush_policy_t *pol = &g_policies[k];
+        flush_state_t *s = &st[k];
+        irect_t region = ink;
+        for (int h = 0; h < pol->history; h++)
+            region = irect_union(region, s->hist[h]);
+        if (pol->full || frame < FLUSH_WARMUP)
+            region = full;
+        uint32_t *page = s->page[frame % (unsigned) pol->pages];
+        uint64_t bytes = flush_copy(page, region);
+        for (int h = FLUSH_HISTORY_MAX - 1; h > 0; h--)
+            s->hist[h] = s->hist[h - 1];
+        s->hist[0] = ink;
+        if (!measured)
+            continue;
+        uint64_t stale = count_stale(page);
+        row->bytes[k] += (double) bytes;
+        row->stale_px[k] += (double) stale;
+        row->stale_frames[k] += stale != 0;
+    }
+}
+
+static void flush_free(flush_state_t *st)
+{
+    for (size_t k = 0; k < N_POLICIES; k++) {
+        free(st[k].page[0]);
+        free(st[k].page[1]);
+    }
+}
+
+static bool flush_scene(const bench_scene_t *sc, flush_row_t *row)
+{
+    sink_t sink;
+    memset(&sink, 0, sizeof(sink));
+    iui_raster_init(&sink.raster, g_fb, BENCH_SCREEN_W, BENCH_SCREEN_H);
+    iui_path_reset(&sink.path);
+    memset(g_mem, 0, g_mem_size);
+    memset(row, 0, sizeof(*row));
+    row->scene = sc->name;
+
+    flush_state_t st[N_POLICIES];
+    memset(st, 0, sizeof(st));
+    for (size_t k = 0; k < N_POLICIES; k++)
+        for (int p = 0; p < g_policies[k].pages; p++) {
+            st[k].page[p] = calloc((size_t) PIXELS, sizeof(**st[k].page));
+            if (!st[k].page[p]) {
+                flush_free(st);
+                return false;
+            }
+        }
+
+    iui_config_t cfg = {
+        .buffer = g_mem,
+        .buffer_size = g_mem_size,
+        .renderer = make_renderer(true, &sink),
+        .font_height = 14.f,
+        .vector = &g_real_vector,
+    };
+    iui_context *ctx = iui_init(&cfg);
+    if (!ctx) {
+        fprintf(stderr, "iui_init failed\n");
+        flush_free(st);
+        return false;
+    }
+    iui_ink_bounds_enable(ctx, true);
+
+    for (unsigned i = 0; i < FLUSH_WARMUP + FLUSH_FRAMES; i++) {
+        iui_raster_clear(&sink.raster, SETUP_BG);
+        iui_raster_reset_clip(&sink.raster);
+        sc->fn(ctx, i);
+        flush_frame(st, i, ink_pixels(ctx), i >= FLUSH_WARMUP, row);
+    }
+    for (size_t k = 0; k < N_POLICIES; k++) {
+        row->bytes[k] /= FLUSH_FRAMES;
+        row->stale_px[k] /= FLUSH_FRAMES;
+    }
+    flush_free(st);
+    return true;
+}
+
+/* Scenes for the flush simulation only: what the ink bounds of a frame do not
+ * say is that an earlier frame drew somewhere else
+ */
+
+/* A dialog that appears and closes over a fixed page, four frames each */
+static void scene_closing(iui_context *ctx, unsigned frame)
+{
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "page", 0, 0, BENCH_SCREEN_W, 300, 0);
+    iui_text(ctx, IUI_ALIGN_LEFT, "%s", "A page behind the dialog");
+    iui_newline(ctx);
+    iui_button(ctx, &(iui_button_options) {.label = "Page action",
+                                           .alignment = IUI_ALIGN_LEFT});
+    iui_end_window(ctx);
+    if (frame % 12 >= 4 && frame % 12 < 8) {
+        iui_begin_window(ctx, "dialog", 100, 400, 280, 200, 0);
+        iui_text(ctx, IUI_ALIGN_LEFT, "%s", "Confirm Action");
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Confirm",
+                                               .alignment = IUI_ALIGN_CENTER});
+        iui_button(ctx, &(iui_button_options) {.label = "Cancel",
+                                               .alignment = IUI_ALIGN_CENTER});
+        iui_end_window(ctx);
+    }
+    iui_end_frame(ctx);
+}
+
+/* A list in a window that is one row shorter each frame, then starts over. A
+ * window keeps the size it was created with, so each length has its own.
+ */
+static void scene_shrinking(iui_context *ctx, unsigned frame)
+{
+    enum { ROWS = 16, ROW_H = 44 };
+    int shown = ROWS - (int) (frame % ROWS);
+    iui_begin_frame(ctx, 0.016f);
+    static const char *const names[ROWS] = {
+        "list1",  "list2",  "list3",  "list4",  "list5",  "list6",
+        "list7",  "list8",  "list9",  "list10", "list11", "list12",
+        "list13", "list14", "list15", "list16"};
+    iui_begin_window(ctx, names[shown - 1], 20, 20, BENCH_SCREEN_W - 40,
+                     (float) (shown * ROW_H + 16), 0);
+    for (int i = 0; i < shown; i++) {
+        iui_button(ctx, &(iui_button_options) {.label = "List row",
+                                               .alignment = IUI_ALIGN_LEFT});
+        iui_newline(ctx);
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+static const bench_scene_t g_flush_only[] = {
+    {"closing", "Closing dialog over a page (flush simulation only)",
+     scene_closing, false},
+    {"shrinking", "Shrinking list (flush simulation only)", scene_shrinking,
+     false},
+};
+#define N_FLUSH_ONLY (sizeof(g_flush_only) / sizeof(g_flush_only[0]))
+
+static const bench_scene_t *find_scene(const char *name)
+{
+    const bench_scene_t *sc = bench_scene_find(name);
+    for (size_t i = 0; !sc && i < N_FLUSH_ONLY; i++)
+        if (!strcmp(name, g_flush_only[i].name))
+            sc = &g_flush_only[i];
+    return sc;
+}
+
+static void print_flush(const flush_row_t *rows, size_t n)
+{
+    printf(
+        "\n  Flush simulation: %d frames per scene after %d full-copy "
+        "frames, a display of\n  1 or 2 pages, the framebuffer cleared every "
+        "frame. Bytes are modeled; no\n  transport was timed. Stale = pixels "
+        "of the shown page that differ from the frame.\n",
+        FLUSH_FRAMES, FLUSH_WARMUP);
+    printf("\n  Bytes copied per frame (KiB)\n  %-10s", "scene");
+    for (size_t k = 0; k < N_POLICIES; k++)
+        printf(" %14s", g_policies[k].name);
+    printf("\n");
+    for (size_t i = 0; i < n; i++) {
+        printf("  %-10s", rows[i].scene);
+        for (size_t k = 0; k < N_POLICIES; k++)
+            printf(" %14.1f", rows[i].bytes[k] / 1024.);
+        printf("\n");
+    }
+    printf("\n  Stale pixels per frame (frames with any, of %d)\n  %-10s",
+           FLUSH_FRAMES, "scene");
+    for (size_t k = 0; k < N_POLICIES; k++)
+        printf(" %14s", g_policies[k].name);
+    printf("\n");
+    for (size_t i = 0; i < n; i++) {
+        printf("  %-10s", rows[i].scene);
+        for (size_t k = 0; k < N_POLICIES; k++) {
+            char cell[32];
+            snprintf(cell, sizeof(cell), "%.0f (%d)", rows[i].stale_px[k],
+                     rows[i].stale_frames[k]);
+            printf(" %14s", cell);
+        }
+        printf("\n");
+    }
+}
+
+static void print_flush_csv(const flush_row_t *rows, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        for (size_t k = 0; k < N_POLICIES; k++) {
+            printf("%s,flush,bytes %s,%.6g\n", rows[i].scene,
+                   g_policies[k].name, rows[i].bytes[k]);
+            printf("%s,flush,stale_px %s,%.6g\n", rows[i].scene,
+                   g_policies[k].name, rows[i].stale_px[k]);
+            printf("%s,flush,stale_frames %s,%d\n", rows[i].scene,
+                   g_policies[k].name, rows[i].stale_frames[k]);
+        }
 }
 
 static void usage(const char *argv0)
@@ -707,7 +1044,7 @@ int main(int argc, char **argv)
             csv = true;
         } else if (!strcmp(argv[i], "--scene") && i + 1 < argc) {
             only = argv[++i];
-            if (!bench_scene_find(only)) {
+            if (!find_scene(only)) {
                 fprintf(stderr, "unknown scene '%s'\n", only);
                 return 2;
             }
@@ -723,6 +1060,8 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--list")) {
             for (size_t k = 0; k < bench_scene_count(); k++)
                 puts(bench_scene_at(k)->name);
+            for (size_t k = 0; k < N_FLUSH_ONLY; k++)
+                puts(g_flush_only[k].name);
             return 0;
         } else {
             usage(argv[0]);
@@ -771,6 +1110,24 @@ int main(int argc, char **argv)
         bench_live_set_mode(BENCH_LIVE_SUBSET);
     }
 
+    /* Flush simulation: every scene, then those made for it */
+    size_t n_flush = 0;
+    flush_row_t *flush =
+        calloc(bench_scene_count() + N_FLUSH_ONLY, sizeof(*flush));
+    if (!flush) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    for (size_t i = 0; i < bench_scene_count() + N_FLUSH_ONLY; i++) {
+        const bench_scene_t *sc = i < bench_scene_count()
+                                      ? bench_scene_at(i)
+                                      : &g_flush_only[i - bench_scene_count()];
+        if (only && strcmp(only, sc->name))
+            continue;
+        if (!flush_scene(sc, &flush[n_flush++]))
+            return 1;
+    }
+
     double timer_ns = timer_overhead_ns();
     long rss = peak_rss_kib();
 
@@ -780,6 +1137,7 @@ int main(int argc, char **argv)
         if (rss >= 0)
             printf("# peak_rss_kib: %ld\n", rss);
         print_csv(rows, n);
+        print_flush_csv(flush, n_flush);
     } else {
         printf(
             "==============================================================="
@@ -792,7 +1150,9 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < n_scenes; i++)
             printf("  %-10s %s\n", rows[i].scene,
                    bench_scene_find(rows[i].scene)->title);
-        print_tables(rows, n, n_scenes);
+        if (n)
+            print_tables(rows, n, n_scenes);
+        print_flush(flush, n_flush);
         printf("\n  Peak RSS of this process (ru_maxrss): %ld KiB%s\n", rss,
                only ? "" : " (all scenes; use --scene NAME for one)");
     }
@@ -800,5 +1160,12 @@ int main(int argc, char **argv)
     int bad = 0;
     for (size_t i = 0; i < n; i++)
         bad += !rows[i].counts_match || rows[i].real.checksum_unstable;
+    /* A full copy, and the documented two-page flush (this frame's ink bounds
+     * and those of the two frames before), must equal a full redraw after
+     * every frame, or the model or the documentation is wrong. The other
+     * policies are measured, not gated.
+     */
+    for (size_t i = 0; i < n_flush; i++)
+        bad += flush[i].stale_frames[0] != 0 || flush[i].stale_frames[4] != 0;
     return bad ? 1 : 0;
 }

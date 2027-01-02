@@ -297,7 +297,7 @@ CATEGORIES = [
             ("iui_ink_bounds_enable", "Track the rectangle each frame draws into."),
             (
                 "iui_ink_bounds_get",
-                "The rectangle this frame drew into, for a partial display flush.",
+                "The rectangle this frame drew into: a hint for a partial flush, not a safe region.",
             ),
         ],
     ),

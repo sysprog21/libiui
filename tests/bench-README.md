@@ -34,8 +34,11 @@ reported, so its p95 belongs to its median.
   written.
 - **Callbacks** per frame by kind. A `stroke` is one vector-font path stroke,
   and text is made of them. Pixels written are attributed to the callback that
-  wrote them; the port's own `pixels_drawn` counter gives the total. The
-  counter does not separate single pixels from spans and rectangle fills.
+  wrote them; the port's own `pixels_drawn` counter gives the total.
+- **Rasterizer calls** per frame: `pixel` (clipped single-pixel calls), `span`
+  (horizontal lines, including each row of a fill that is drawn), `fill` (rectangle fills),
+  from counters in the raster context. Line strokes write their pixels
+  directly, so they count in the pixel total only.
 - **chg px%**, `damage_px`: pixels that differ from the previous frame,
   measured by comparing framebuffers, and `bbox_px`, the bounding box of those
   pixels. Neither is assumed.
@@ -62,6 +65,35 @@ reported, so its p95 belongs to its median.
 Every result starts with the build configuration: compiler, flags, whether it
 is optimized, the target SIMD ISA (the rasterizer has no SIMD code of its own)
 and the timer overhead, which is inside every frame sample.
+
+## Flush simulation
+
+After the timed runs, `bench-raster` feeds each scene's frames to a simulated
+display and compares flush policies. The display holds one or two pages of
+pixels and counts the bytes copied to it. Each frame the framebuffer is
+cleared and the scene is drawn, as in the timed runs. Every policy then copies
+a region to the page it is given, and the page that is shown is compared with
+the framebuffer: the pixels that differ are stale.
+
+- `full`: the whole frame (the reference; it must never be stale).
+- `ink`: this frame's `iui_ink_bounds_get()` rectangle, rounded outward.
+- `ink+prev`: the ink bounds of this frame and the previous one, one page.
+- `2pg ink+prev` and `2pg ink+2prev`: the same on a two-page display, where a
+  page holds what was drawn two frames earlier. The second is the union the
+  embedding guide describes; the run exits non-zero if it (or `full`) leaves
+  a stale pixel in any scene.
+
+`closing` (a dialog that appears and closes) and `shrinking` (a list that loses
+a row per frame) exist only for this simulation; `--scene` takes them, and
+they have no timed rows (a run of only these still prints the timed-run
+header). Each scene runs 48 frames after 2 full-copy frames
+that fill every page, so a policy is judged on its steady behavior.
+
+The transfer is reported as bytes only (plus the stale pixels). Nothing here
+times a transport, so any transfer time
+derived from the byte counts would be modeled, not measured. In the CSV the
+rows have mode `flush` and metrics `bytes POLICY`, `stale_px POLICY` (per
+frame) and `stale_frames POLICY`.
 
 ## Comparing two runs
 

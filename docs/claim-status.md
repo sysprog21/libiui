@@ -26,5 +26,8 @@ appears in the README without a row here.
 `iui_ink_bounds_get()` reports where this frame drew. It is not a safe blit
 region: pixels drawn by earlier frames and not covered now (a closed dialog, a
 shorter list) stay stale on a display that is flushed by these bounds, and a
-display with two pages also needs the previous frame's bounds. No benchmark
-measures stale pixels yet.
+display with two pages also needs the previous frame's bounds. `bench-raster`
+simulates a one- and a two-page display and counts stale pixels per flush
+policy (`tests/bench-README.md`); it gates only that a full copy and the union
+of this frame's and the two previous frames' bounds on two pages match a full
+redraw. The bytes are modeled, not a timed transport.

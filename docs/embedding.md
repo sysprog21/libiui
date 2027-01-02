@@ -135,6 +135,9 @@ those of the previous `N` frames, which covers both the frame this page still
 shows and the one drawn just before. When exactness matters, flush the full
 frame.
 
+`bench-raster` simulates one- and two-page displays and reports the bytes and
+stale pixels of each policy (`tests/bench-README.md`).
+
 <!-- example: embed-flush -->
 ```c
 /* A display with @pages framebuffers (1 or 2) shows, when a page is updated,

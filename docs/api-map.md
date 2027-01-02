@@ -1788,7 +1788,7 @@ if (iui_ink_bounds_get(ctx, &drawn))
 
 ### `iui_ink_bounds_get`
 
-The rectangle this frame drew into, for a partial display flush.
+The rectangle this frame drew into: a hint for a partial flush, not a safe region.
 
 ```c
 bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out);
