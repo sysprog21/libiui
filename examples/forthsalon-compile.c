@@ -82,10 +82,12 @@ static const fs_builtin_t fs_builtins[] = {
 
 /* Parse Forth source into bytecode */
 
-/* A user-defined word stores its compiled body in a temp buffer */
+/* A user-defined word names a span of the compiler's shared body pool, so the
+ * workspace costs one code buffer however many words a program defines.
+ */
 typedef struct {
     char name[FS_MAX_WORD_NAME];
-    fs_inst_t body[FS_MAX_CODE / 4];
+    int start; /* first instruction in the pool */
     int body_len;
 } fs_word_t;
 
@@ -93,6 +95,8 @@ typedef struct {
     fs_program_t *prog;
     fs_word_t words[FS_MAX_WORDS];
     int n_words;
+    fs_inst_t pool[FS_MAX_CODE]; /* the bodies of every word, end to end */
+    int pool_len;                /* instructions the finished words use */
 
     /* Current compilation target: either main code or a word body */
     fs_inst_t *code;
@@ -163,25 +167,26 @@ static int fs_find_word(const fs_compiler_t *c, const char *name)
 static bool fs_inline_word(fs_compiler_t *c, int word_idx)
 {
     const fs_word_t *w = &c->words[word_idx];
+    const fs_inst_t *body = &c->pool[w->start];
     int start_offset = *c->code_len;
     for (int i = 0; i < w->body_len; i++) {
-        if (w->body[i].op == FS_OP_JUMP_IF || w->body[i].op == FS_OP_JUMP) {
-            int op = w->body[i].op;
+        if (body[i].op == FS_OP_JUMP_IF || body[i].op == FS_OP_JUMP) {
+            int op = body[i].op;
             if (!fs_emit_op(c, op))
                 return false;
             i++;
             /* Adjust jump target relative to inlined position */
-            int orig_target = w->body[i].target;
+            int orig_target = body[i].target;
             if (!fs_emit(c, (fs_inst_t) {.target = start_offset + orig_target}))
                 return false;
-        } else if (w->body[i].op == FS_OP_NUMBER) {
+        } else if (body[i].op == FS_OP_NUMBER) {
             if (!fs_emit_op(c, FS_OP_NUMBER))
                 return false;
             i++;
-            if (!fs_emit(c, (fs_inst_t) {.num = w->body[i].num}))
+            if (!fs_emit(c, (fs_inst_t) {.num = body[i].num}))
                 return false;
         } else {
-            if (!fs_emit(c, w->body[i]))
+            if (!fs_emit(c, body[i]))
                 return false;
         }
     }
@@ -200,8 +205,8 @@ static bool fs_handle_token(fs_compiler_t *c, const char *token)
 {
     /* Word definition start */
     if (!strcmp(token, ":")) {
-        if (c->defining_word >= 0)
-            return false; /* nested definitions not allowed */
+        if (c->defining_word >= 0 || c->jump_top != 0)
+            return false; /* nested, or inside an open if */
         /* The next token will be the word name — signal by setting
          * defining_word to a sentinel
          */
@@ -218,26 +223,26 @@ static bool fs_handle_token(fs_compiler_t *c, const char *token)
         if (len >= FS_MAX_WORD_NAME)
             return false;
         memcpy(c->words[idx].name, token, len + 1);
+        c->words[idx].start = c->pool_len;
         c->words[idx].body_len = 0;
         c->defining_word = idx;
-        /* Redirect compilation to word body */
-        c->code = c->words[idx].body;
+        /* Redirect compilation to the free end of the pool */
+        c->code = &c->pool[c->pool_len];
         c->code_len = &c->words[idx].body_len;
-        c->code_cap = (int) (sizeof(c->words[idx].body) / sizeof(fs_inst_t));
-        c->jump_top = 0;
+        c->code_cap = FS_MAX_CODE - c->pool_len;
         return true;
     }
 
     /* Word definition end */
     if (!strcmp(token, ";")) {
-        if (c->defining_word < 0)
-            return false;
+        if (c->defining_word < 0 || c->jump_top != 0)
+            return false; /* no definition open, or an if left open */
         /* Switch back to main code */
+        c->pool_len += *c->code_len;
         c->defining_word = -1;
         c->code = c->prog->code;
         c->code_len = &c->prog->code_len;
         c->code_cap = FS_MAX_CODE;
-        c->jump_top = 0;
         return true;
     }
 
@@ -336,10 +341,17 @@ bool fs_compile(fs_program_t *prog, const char *source)
             token[len++] = *p++;
         }
         token[len] = '\0';
+        /* A longer token would be cut and its rest read as another token */
+        if (*p && !isspace((unsigned char) *p))
+            return false;
 
         if (!fs_handle_token(&compiler, token))
             return false;
     }
+
+    /* An open definition or if would leave a jump target unpatched */
+    if (compiler.defining_word != -1 || compiler.jump_top != 0)
+        return false;
 
     /* Emit halt */
     if (!fs_emit_op(&compiler, FS_OP_HALT))

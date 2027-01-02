@@ -9,6 +9,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Memory slot of a stack value: truncated toward zero and wrapped into range.
+ * The value is reduced while still a double, as converting one outside the int
+ * range is undefined; a non-finite value selects slot 0.
+ */
+static int fs_slot(double v)
+{
+    if (!isfinite(v))
+        return 0;
+    int slot = (int) fmod(v, FS_MEMORY_SLOTS);
+    return slot < 0 ? slot + FS_MEMORY_SLOTS : slot;
+}
+
 /* VM execution */
 
 void fs_run(const fs_program_t *prog,
@@ -297,18 +309,14 @@ void fs_run(const fs_program_t *prog,
 
         case FS_OP_FETCH: {
             double sval = DPOP();
-            int slot = isfinite(sval) ? (int) sval : 0;
-            slot =
-                ((slot % FS_MEMORY_SLOTS) + FS_MEMORY_SLOTS) % FS_MEMORY_SLOTS;
+            int slot = fs_slot(sval);
             DPUSH(vars->memory[slot]);
             break;
         }
         case FS_OP_STORE: {
             double v = DPOP();
             double sval = DPOP();
-            int slot = isfinite(sval) ? (int) sval : 0;
-            slot =
-                ((slot % FS_MEMORY_SLOTS) + FS_MEMORY_SLOTS) % FS_MEMORY_SLOTS;
+            int slot = fs_slot(sval);
             vars->memory[slot] = v;
             break;
         }

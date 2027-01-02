@@ -11,6 +11,10 @@
 #include "../examples/demo.h"
 #include "../ports/headless.h"
 
+#ifdef CONFIG_DEMO_FORTHSALON
+#include "../examples/forthsalon.h"
+#endif
+
 extern const demo_t demo_template;
 
 #define SMOKE_FRAMES 3
@@ -357,6 +361,66 @@ static void run_demo_sheets(void)
     PASS();
 }
 
+#ifdef CONFIG_DEMO_FORTHSALON
+static fs_program_t g_fs_prog;
+
+/* Programs whose control flow is left open, or whose token is cut short, are
+ * refused rather than compiled into a loop or into different literals.
+ */
+static void run_forthsalon_compile(void)
+{
+    TEST(forthsalon_compile_rejects_open_and_overlong);
+
+    static const char *const bad[] = {
+        "0 if 1",                                    /* if never closed */
+        "1 then",                                    /* then without if */
+        ": a 1 ; : b 1 if ; 2",                      /* if open at ; */
+        ": a 1",                                     /* definition open */
+        ":",                                         /* no name */
+        "1 if : a 1 ; then",                         /* definition in an if */
+        "12345678901234567890123456789012345678901", /* one literal, too long */
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        if (fs_compile(&g_fs_prog, bad[i])) {
+            printf("  [FAIL] forthsalon accepted '%s'\n", bad[i]);
+            g_tests_failed++;
+            return;
+        }
+    }
+
+    static const char *const good[] = {
+        "0 if 1 else 2 then", ": a 1 if 2 else 3 then ; a a",
+        "1234567890123456789012345678901", /* 31 characters fit */
+    };
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        if (!fs_compile(&g_fs_prog, good[i])) {
+            printf("  [FAIL] forthsalon refused '%s'\n", good[i]);
+            g_tests_failed++;
+            return;
+        }
+    }
+    PASS();
+}
+
+/* The memory words take any finite index, however large, modulo the slots */
+static void run_forthsalon_memory(void)
+{
+    TEST(forthsalon_memory_index_out_of_int_range);
+
+    /* 1e10+3 is exact as a double, and 3 modulo 16; -1e10-3 is 13 */
+    ASSERT_TRUE(fs_compile(
+        &g_fs_prog, "10000000003 7 ! -10000000003 9 ! 3 @ 13 @ 1e300 @"));
+    fs_vars_t vars = {0};
+    double stack[FS_D_STACK_SIZE];
+    int top = 0;
+    fs_run(&g_fs_prog, &vars, stack, &top);
+    ASSERT_EQ(top, 3);
+    ASSERT_TRUE(stack[0] == 7.0);
+    ASSERT_TRUE(stack[1] == 9.0);
+    PASS();
+}
+#endif
+
 void run_example_tests(void)
 {
     printf("\n--- Example Demo Smoke Tests ---\n");
@@ -370,4 +434,8 @@ void run_example_tests(void)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
     run_demo_sheets();
+#ifdef CONFIG_DEMO_FORTHSALON
+    run_forthsalon_compile();
+    run_forthsalon_memory();
+#endif
 }
