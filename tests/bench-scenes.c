@@ -381,3 +381,160 @@ const bench_scene_t *bench_scene_find(const char *name)
             return &g_scenes[i];
     return NULL;
 }
+
+/* Preflight: each scene runs untimed on a private context, and what it did is
+ * compared with what its table row says
+ */
+static void check_draw_box(iui_rect_t r, float radius, uint32_t c, void *u)
+{
+    (void) r, (void) radius, (void) c, (void) u;
+}
+
+static void check_draw_text(float x,
+                            float y,
+                            const char *t,
+                            uint32_t c,
+                            void *u)
+{
+    (void) x, (void) y, (void) t, (void) c, (void) u;
+}
+
+static void check_clip(uint16_t a, uint16_t b, uint16_t c, uint16_t d, void *u)
+{
+    (void) a, (void) b, (void) c, (void) d, (void) u;
+}
+
+static float check_text_width(const char *t, void *u)
+{
+    (void) u;
+    return 8.f * (float) strlen(t);
+}
+
+/* Frames a scene runs: enough for the longest cycle (the flush-only shrinking
+ * list of bench-raster.c repeats every 16 frames)
+ */
+#define PREFLIGHT_FRAMES 32
+
+/* A context for the preflight; the benchmarks share one context across scenes
+ * too, so the scenes of a real run are checked on one
+ */
+static iui_context *preflight_context(void)
+{
+    static union {
+        unsigned char buf[65536];
+        void *align;
+    } mem;
+    iui_config_t cfg = {.buffer = mem.buf,
+                        .buffer_size = sizeof(mem.buf),
+                        .font_height = 14.f,
+                        .renderer = {.draw_box = check_draw_box,
+                                     .draw_text = check_draw_text,
+                                     .set_clip_rect = check_clip,
+                                     .text_width = check_text_width}};
+    iui_context *ctx = iui_init(&cfg);
+    if (!ctx)
+        fprintf(stderr,
+                "bench preflight: iui_init failed (buffer %zu B, "
+                "library needs %zu B)\n",
+                sizeof(mem.buf), iui_min_memory_size());
+    return ctx;
+}
+
+/* Run @sc on @ctx and check that no frame reports an error (a full window table
+ * among them) and, with @count, that the windows it adds to the table are its
+ * windows field (a context that already ran other scenes holds their windows).
+ * A failure is described on @out (NULL: silent).
+ *
+ * Returns true when the scene is as declared.
+ */
+static bool preflight_scene(iui_context *ctx,
+                            const bench_scene_t *sc,
+                            bool count,
+                            FILE *out)
+{
+    iui_memory_stats_t before, after;
+    if (!ctx || !iui_get_memory_stats(ctx, &before, false))
+        return false;
+    for (unsigned frame = 0; frame < PREFLIGHT_FRAMES; frame++) {
+        sc->fn(ctx, frame);
+        iui_status status = iui_get_status(ctx);
+        if (status != IUI_OK) {
+            if (out)
+                fprintf(out,
+                        "bench scene %s, frame %u: status %d, detail %d "
+                        "(IUI_MAX_WINDOWS is %d)\n",
+                        sc->name, frame, (int) status,
+                        (int) iui_get_status_detail(ctx), IUI_MAX_WINDOWS);
+            return false;
+        }
+    }
+    if (!iui_get_memory_stats(ctx, &after, false))
+        return false;
+    uint32_t opened = after.windows_used.peak - before.windows_used.peak;
+    if (count && opened != sc->windows) {
+        if (out)
+            fprintf(out, "bench scene %s opens %u windows, its row says %u\n",
+                    sc->name, (unsigned) opened, sc->windows);
+        return false;
+    }
+    return true;
+}
+
+/* Two scenes that must fail the preflight: one whose row undercounts its
+ * windows, one that needs more windows than the library holds. A preflight that
+ * accepted either would let a benchmark run on wrong data.
+ */
+static void scene_selftest_one_window(iui_context *ctx, unsigned frame)
+{
+    (void) frame;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "only", 0, 0, 100, 100, 0);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+static void scene_selftest_too_many(iui_context *ctx, unsigned frame)
+{
+    static char names[IUI_MAX_WINDOWS + 1][8];
+    (void) frame;
+    iui_begin_frame(ctx, 0.016f);
+    for (int i = 0; i <= IUI_MAX_WINDOWS; i++) {
+        snprintf(names[i], sizeof(names[i]), "w%d", i);
+        iui_begin_window(ctx, names[i], 0, 0, 10, 10, 0);
+        iui_end_window(ctx);
+    }
+    iui_end_frame(ctx);
+}
+
+bool bench_scenes_check(void)
+{
+    const bench_scene_t wrong_count = {"selftest", "",
+                                       scene_selftest_one_window, false, 2};
+    const bench_scene_t over_capacity = {
+        "selftest", "", scene_selftest_too_many, false, IUI_MAX_WINDOWS + 1};
+    const bench_scene_t right = {"selftest", "", scene_selftest_one_window,
+                                 false, 1};
+    if (preflight_scene(preflight_context(), &wrong_count, true, NULL) ||
+        preflight_scene(preflight_context(), &over_capacity, true, NULL) ||
+        !preflight_scene(preflight_context(), &right, true, NULL)) {
+        fprintf(stderr, "bench scene preflight self-test failed\n");
+        return false;
+    }
+
+    /* Each scene on its own context gives its own window count; then all of
+     * them on one, as the benchmarks run them, must still fit the table
+     */
+    bool ok = true;
+    for (size_t i = 0; i < bench_scene_count(); i++)
+        ok = preflight_scene(preflight_context(), &g_scenes[i], true, stderr) &&
+             ok;
+    iui_context *shared = preflight_context();
+    for (size_t i = 0; i < bench_scene_count(); i++)
+        ok = preflight_scene(shared, &g_scenes[i], false, stderr) && ok;
+    return ok;
+}
+
+bool bench_scene_preflight(const bench_scene_t *sc)
+{
+    return preflight_scene(preflight_context(), sc, true, stderr);
+}

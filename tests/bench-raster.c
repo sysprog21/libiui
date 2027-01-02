@@ -1130,9 +1130,9 @@ static void scene_shrinking(iui_context *ctx, unsigned frame)
 
 static const bench_scene_t g_flush_only[] = {
     {"closing", "Closing dialog over a page (flush simulation only)",
-     scene_closing, false, 0},
+     scene_closing, false, 2},
     {"shrinking", "Shrinking list (flush simulation only)", scene_shrinking,
-     false, 0},
+     false, 16},
 };
 #define N_FLUSH_ONLY (sizeof(g_flush_only) / sizeof(g_flush_only[0]))
 
@@ -1537,6 +1537,11 @@ int main(int argc, char **argv)
     }
 
     bench_scenes_init();
+    if (!bench_scenes_check())
+        return 1;
+    for (size_t i = 0; i < N_FLUSH_ONLY; i++)
+        if (!bench_scene_preflight(&g_flush_only[i]))
+            return 1;
 
     g_mem_size = iui_min_memory_size();
     g_mem = malloc(g_mem_size);
@@ -1605,8 +1610,6 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < bench_scene_count(); i++) {
         const bench_scene_t *sc = bench_scene_at(i);
         if (only && strcmp(only, sc->name))
-            continue;
-        if (sc->windows > IUI_MAX_WINDOWS)
             continue;
         if (!buffered_scene(sc, &buffered[n_buf++])) {
             fprintf(stderr, "buffered rendering failed on scene %s\n",

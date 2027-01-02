@@ -323,6 +323,8 @@ int main(void)
 {
     init_font_tables();
     bench_scenes_init();
+    if (!bench_scenes_check())
+        return 1;
 
     static union {
         uint8_t buf[65536];

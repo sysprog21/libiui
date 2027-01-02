@@ -12,6 +12,7 @@
 #ifndef BENCH_SCENES_H
 #define BENCH_SCENES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "iui.h"
@@ -46,6 +47,17 @@ void bench_scenes_init(void);
 
 size_t bench_scene_count(void);
 const bench_scene_t *bench_scene_at(size_t index);
+
+/* Untimed preflight, run by every benchmark before it measures: a self-test
+ * that the checks below do fail, then each scene on a private context. A scene
+ * passes when no frame reports an error (a full window table included) and the
+ * peak number of windows in use is its windows field. Prints scene, frame and
+ * detail for each failure and returns false if any scene failed.
+ */
+bool bench_scenes_check(void);
+
+/* The same check for one scene that is not in the table (on a fresh context) */
+bool bench_scene_preflight(const bench_scene_t *sc);
 
 /* NULL when no scene has that name */
 const bench_scene_t *bench_scene_find(const char *name);
