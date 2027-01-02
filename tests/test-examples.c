@@ -7,6 +7,7 @@
 
 #include "common.h"
 
+#include "../examples/components.h"
 #include "../examples/demo.h"
 #include "../ports/headless.h"
 
@@ -301,6 +302,61 @@ static void run_demo_quality(const demo_t *demo)
     PASS();
 }
 
+/* One frame of the Extras tab of the components demo */
+static void extras_frame(iui_context *ui)
+{
+    iui_begin_frame(ui, 1.f / 60.f);
+    iui_begin_window(ui, "Extras", 10, 10, 420, 900, 0);
+    components_tab_extras(ui, 800.f, 600.f);
+    iui_end_window(ui);
+    iui_end_frame(ui);
+}
+
+/* The Extras tab shows a carousel and a button that opens a side sheet, which
+ * shows once it is opened.
+ */
+static void run_demo_sheets(void)
+{
+    TEST(example_demo_carousel_and_side_sheet);
+
+    void *buffer = NULL;
+    iui_config_t cfg = {.renderer = {.draw_box = test_log_draw_box,
+                                     .draw_text = test_log_draw_text,
+                                     .set_clip_rect = mock_set_clip,
+                                     .text_width = mock_text_width}};
+    iui_context *ui = test_make_ctx(&buffer, &cfg);
+    ASSERT_NOT_NULL(ui);
+
+    g_text_log_count = 0;
+    extras_frame(ui);
+    ASSERT_TRUE(test_frame_status_ok(ui, "extras tab"));
+    ASSERT_NOT_NULL(test_find_logged_text("Photo 1"));
+    ASSERT_NULL(test_find_logged_text("Side sheet")); /* closed */
+    const test_text_entry *open = test_find_logged_text("Open side sheet");
+    ASSERT_NOT_NULL(open);
+
+    test_simulate_click(ui, open->x + 2.f, open->y + 2.f);
+    for (int i = 0; i < 20; i++) {
+        g_text_log_count = 0;
+        extras_frame(ui);
+    }
+    ASSERT_TRUE(test_frame_status_ok(ui, "extras tab with the side sheet"));
+    ASSERT_NOT_NULL(test_find_logged_text("Side sheet"));
+
+    /* Close dismisses it: the demo's state is static, so leave it closed */
+    const test_text_entry *close = test_find_logged_text("Close");
+    ASSERT_NOT_NULL(close);
+    test_simulate_click(ui, close->x + 2.f, close->y + 2.f);
+    for (int i = 0; i < 60; i++) {
+        g_text_log_count = 0;
+        extras_frame(ui);
+    }
+    ASSERT_NULL(test_find_logged_text("Side sheet"));
+
+    free(buffer);
+    PASS();
+}
+
 void run_example_tests(void)
 {
     printf("\n--- Example Demo Smoke Tests ---\n");
@@ -313,4 +369,5 @@ void run_example_tests(void)
     for (size_t i = 0; i < demo_count(); i++)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
+    run_demo_sheets();
 }

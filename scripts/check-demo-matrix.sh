@@ -6,6 +6,8 @@
 # configs/defconfig with only that symbol turned off, so a demo cannot silently
 # depend on another one. The first build keeps every demo on.
 #
+# It first checks that the carousel and the side sheet appear in a demo.
+#
 # Usage: scripts/check-demo-matrix.sh [make-args...] (for example -j8) Each
 # build uses the demo profile (mk/profiles.mk) in a scratch tree, so .config and
 # the build trees of the source tree are left alone.
@@ -17,6 +19,15 @@ cd "$root"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/demo-matrix.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
+
+# The components demo shows the carousel and the side sheet: a call that goes
+# away takes the only demonstration of the widget with it.
+for api in iui_carousel_begin IUI_OVERLAY_SIDE_SHEET; do
+	grep -q "$api" examples/*.c || {
+		echo "check-demo-matrix: no demo uses $api" >&2
+		exit 1
+	}
+done
 
 syms=$(sed -n 's/^#ifdef CONFIG_\(\(DEMO\|MODULE\)_[A-Z_]*\)$/\1/p' examples/demo-list.def)
 

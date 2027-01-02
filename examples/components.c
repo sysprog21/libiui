@@ -254,6 +254,8 @@ void components_tab_widgets(iui_context *ui)
 static void components_draw(const demo_env_t *env)
 {
     iui_context *ui = env->ui;
+    int screen_w = 0, screen_h = 0;
+    g_iui_port.get_window_size(env->port, &screen_w, &screen_h);
 
     demo_window_begin(env, &demo_components);
 
@@ -277,7 +279,7 @@ static void components_draw(const demo_env_t *env)
         components_tab_progress(ui, env->dt);
         break;
     case 4:
-        components_tab_extras(ui);
+        components_tab_extras(ui, (float) screen_w, (float) screen_h);
         break;
     }
 

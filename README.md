@@ -248,7 +248,7 @@ This pattern enables responsive layouts with proper component spacing and alignm
 | Overlay    | Menu, Dialog, Date/Time picker |
 | Data       | Data table with sortable columns |
 
-The library also provides a carousel, a side sheet, a bottom app bar, a search bar and a search view; the demo application calls neither the carousel nor the side sheet.
+The library also provides a carousel, a side sheet, a bottom app bar, a search bar and a search view; the demo application shows the carousel and the side sheet in the Extras tab of its components window.
 MD3 components not named here are not implemented.
 
 The [examples/](examples/) directory holds the demo application, one file per demo; see [docs/adding-a-demo.md](docs/adding-a-demo.md) to add one.

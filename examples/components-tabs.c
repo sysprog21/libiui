@@ -161,9 +161,13 @@ void components_tab_progress(iui_context *ui, float delta_time)
     iui_loading_indicator(ui, &(iui_loading_options) {.contained = true});
 }
 
-void components_tab_extras(iui_context *ui)
+void components_tab_extras(iui_context *ui, float screen_w, float screen_h)
 {
-    /* Extras Tab - Tooltips, Badges, Banner, Data Table */
+#ifndef CONFIG_MODULE_NAVIGATION
+    (void) screen_w, (void) screen_h; /* only the side sheet reads them */
+#endif
+
+    /* Extras Tab - tooltips, badges, banner, table, carousel, side sheet */
     static bool show_banner = true;
 
     /* Tooltip demo */
@@ -295,4 +299,50 @@ void components_tab_extras(iui_context *ui)
     iui_layout_next(ui, "003");
 
     iui_layout_end(ui);
+
+    iui_divider(ui);
+
+    /* Carousel: a row of items that scrolls sideways */
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "CAROUSEL");
+    static iui_carousel_state carousel = {0};
+    static const char *const carousel_titles[] = {"Lake", "Forest", "Desert",
+                                                  "Coast", "Mountain"};
+    iui_carousel_begin(ui, &carousel, 0.f, 90.f);
+    for (int i = 0; i < 5; i++) {
+        char image[16];
+        snprintf(image, sizeof(image), "Photo %d", i + 1);
+        if (iui_carousel_item(ui, &carousel, image, carousel_titles[i]))
+            printf("Carousel item %d clicked\n", i + 1);
+    }
+    iui_carousel_end(ui, &carousel);
+
+#ifdef CONFIG_MODULE_NAVIGATION
+    iui_divider(ui);
+
+    /* Side sheet: a standard one, which leaves the windows usable. It is begun
+     * in this window and drawn over the screen.
+     */
+    iui_text_styled(ui, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_LEFT, "SIDE SHEET");
+    static iui_side_sheet_state side_sheet = {.width = 220.f};
+    const iui_overlay_opts_t side = {.kind = IUI_OVERLAY_SIDE_SHEET,
+                                     .state = &side_sheet,
+                                     .screen_w = screen_w,
+                                     .screen_h = screen_h};
+    if (iui_button(ui, &(iui_button_options) {.label = "Open side sheet",
+                                              .alignment = IUI_ALIGN_CENTER,
+                                              .style = IUI_BUTTON_TONAL}))
+        iui_overlay_open(ui, &side);
+    if (iui_overlay_begin(ui, &side)) {
+        iui_text_styled(ui, IUI_TEXT_TITLE_MEDIUM, IUI_ALIGN_LEFT,
+                        "Side sheet");
+        iui_divider(ui);
+        iui_text(ui, IUI_ALIGN_LEFT, "Supplementary content");
+        iui_divider(ui); /* not iui_newline(): it returns to the window's x */
+        if (iui_button(ui, &(iui_button_options) {.label = "Close",
+                                                  .alignment = IUI_ALIGN_CENTER,
+                                                  .style = IUI_BUTTON_TONAL}))
+            iui_overlay_close(ui, &side);
+        iui_overlay_end(ui, &side);
+    }
+#endif
 }
