@@ -146,8 +146,16 @@ static void pixelwall_init(pixelwall_state_t *pw)
 
 static pixelwall_state_t pw_state;
 
+static void pixelwall_shutdown_demo(void)
+{
+    if (pw_state.design && pw_state.design_data)
+        pw_state.design->Destroy(pw_state.design_data);
+    memset(&pw_state, 0, sizeof(pw_state));
+}
+
 static void pixelwall_init_demo(void)
 {
+    pixelwall_shutdown_demo(); /* a second init must not leak the first */
     pixelwall_init(&pw_state);
 }
 
@@ -200,5 +208,6 @@ const demo_t demo_pixelwall = {
     .width = 420,
     .window_flags = IUI_WINDOW_RESIZABLE,
     .init = pixelwall_init_demo,
+    .shutdown = pixelwall_shutdown_demo,
     .draw = pixelwall_draw,
 };

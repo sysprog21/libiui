@@ -44,6 +44,14 @@ void demos_init(bool visible)
     }
 }
 
+void demos_shutdown(void)
+{
+    for (size_t i = 0; i < DEMO_COUNT; i++) {
+        if (demos[i]->shutdown)
+            demos[i]->shutdown();
+    }
+}
+
 void demos_update(float dt)
 {
     for (size_t i = 0; i < DEMO_COUNT; i++) {

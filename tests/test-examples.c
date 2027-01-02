@@ -60,6 +60,8 @@ static void run_demo(const demo_t *demo)
     iui_headless_get_stats(port, &stats);
     bool drew = stats.total_pixels_drawn > 0;
 
+    if (demo->shutdown)
+        demo->shutdown();
     free(buffer);
     g_iui_port.shutdown(port);
 
@@ -155,6 +157,8 @@ static void run_demo_stride(const demo_t *demo)
             if (b[i] != STRIDE_CANARY)
                 bad_pad++;
     }
+    if (ready && demo->shutdown)
+        demo->shutdown();
     for (int i = 0; i < 3; i++) {
         free(buffer[i]);
         g_iui_port.shutdown(port[i]);

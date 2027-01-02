@@ -42,6 +42,7 @@ nothing else changes when you add a demo.
 | `width`, `height` | default window size; `height` 0 matches the control panel |
 | `window_flags` | `IUI_WINDOW_*` flags |
 | `init` | optional, called once at start |
+| `shutdown` | optional, called once at exit; free whatever `init` allocated |
 | `update` | optional, called every frame for every demo, shown or not |
 | `draw` | draws the window; receives the frame environment (`ui`, `port`, `dt`, `dark`) |
 

@@ -134,6 +134,7 @@ int main(int argc, char *argv[])
     while (app.running)
         app_frame(&app);
 
+    demos_shutdown();
     free(app.iui_buffer);
     g_iui_port.shutdown(app.port);
 #endif

@@ -40,6 +40,7 @@ typedef struct demo {
     float height;      /* default window height; 0 = match the control panel */
     unsigned window_flags;               /* IUI_WINDOW_* flags */
     void (*init)(void);                  /* optional, once */
+    void (*shutdown)(void);              /* optional, frees what init made */
     void (*update)(float dt);            /* optional, animation clock */
     void (*draw)(const demo_env_t *env); /* draws its window */
 } demo_t;
@@ -55,6 +56,7 @@ const demo_t *demo_at(size_t index);
 bool *demo_shown(size_t index);         /* visibility flag of a demo */
 void demo_show_only(size_t index);      /* hide every other demo */
 void demos_init(bool shown);            /* run init(); set initial visibility */
+void demos_shutdown(void);             /* run shutdown() of every demo */
 void demos_update(float dt);            /* run update() of every demo */
 void demos_draw(const demo_env_t *env); /* draw the shown demos */
 
