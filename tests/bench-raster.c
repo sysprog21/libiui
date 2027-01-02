@@ -1537,6 +1537,8 @@ int main(int argc, char **argv)
     }
 
     bench_scenes_init();
+    if (!bench_scenes_check())
+        return 1;
 
     g_mem_size = iui_min_memory_size();
     g_mem = malloc(g_mem_size);
@@ -1659,5 +1661,10 @@ int main(int argc, char **argv)
         for (size_t k = 0; k < N_POLICIES; k++)
             bad += g_policies[k].gated && flush[i].stale_frames[k] != 0;
     free(buffered);
+    if (bench_windows_dropped()) {
+        fprintf(stderr, "%u window(s) dropped: IUI_MAX_WINDOWS is too small\n",
+                bench_windows_dropped());
+        bad = 1;
+    }
     return bad ? 1 : 0;
 }

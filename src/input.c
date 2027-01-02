@@ -42,20 +42,28 @@ static textfield_colors_t textfield_calc_colors(iui_context *ctx,
     return c;
 }
 
+/* Corner radius of @field: the context's corner moved by the small token */
+static float textfield_corner(const iui_context *ctx, iui_rect_t field)
+{
+    return iui_shape_fit(IUI_SHAPE_CORNER(ctx, ctx->corner, small), field);
+}
+
 /* Draw textfield background based on style (filled or outlined) */
 static void textfield_draw_background(iui_context *ctx,
                                       iui_rect_t rect,
+                                      float corner,
                                       iui_textfield_style_t style,
                                       const textfield_colors_t *c)
 {
     if (style == IUI_TEXTFIELD_OUTLINED) {
-        iui_emit_box(ctx, rect, ctx->corner, c->border);
+        iui_emit_box(ctx, rect, corner, c->border);
         iui_emit_box(ctx,
                      (iui_rect_t) {rect.x + 1, rect.y + 1, rect.width - 2,
                                    rect.height - 2},
-                     ctx->corner - 1, ctx->colors.surface_container_high);
+                     fmaxf(corner - 1, 0.f),
+                     ctx->colors.surface_container_high);
     } else {
-        iui_emit_box(ctx, rect, ctx->corner, c->bg);
+        iui_emit_box(ctx, rect, corner, c->bg);
         iui_emit_box(
             ctx,
             (iui_rect_t) {rect.x, rect.y + rect.height - c->indicator_height,
@@ -568,9 +576,10 @@ iui_textfield_result iui_textfield(iui_context *ctx,
         opts.error_text || (opts.counter_max > 0 && count > opts.counter_max);
     textfield_colors_t colors =
         textfield_calc_colors(ctx, has_focus, hovered, opts.disabled, error);
-    textfield_draw_background(ctx, g.field, opts.style, &colors);
+    float corner = textfield_corner(ctx, g.field);
+    textfield_draw_background(ctx, g.field, corner, opts.style, &colors);
     if (has_focus)
-        iui_draw_focus_inner(ctx, g.field, ctx->corner);
+        iui_draw_focus_inner(ctx, g.field, corner);
     textfield_draw_icons(ctx, &opts, g.leading, g.trailing, g.icon_size,
                          colors.icon);
     textfield_draw_content(ctx, buffer, len, state, &opts, &g, has_focus,
@@ -598,7 +607,7 @@ iui_textfield_result iui_textfield(iui_context *ctx,
     }
 
     /* MD3 runtime validation: track rendered textfield dimensions */
-    iui_md3_track(ctx, IUI_MD3_COMP_TEXTFIELD, g.field, ctx->corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_TEXTFIELD, g.field, corner);
 
     return result;
 }

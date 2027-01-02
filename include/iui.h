@@ -1330,8 +1330,11 @@ typedef struct {
 /* Replaces the tokens the descriptor names in @ctx; other contexts and the
  * built-in defaults are untouched. A context starts with the defaults listed in
  * docs/customization.md, and a descriptor that repeats them changes no pixel.
- * The change applies to the next draw call. No widget reads the shape tokens
- * yet; they are stored for the application.
+ * The change applies to the next draw call. Button, card, chip and text field
+ * read the shape tokens: a button's pill takes @full when that is above zero
+ * and below half its height, and the others move their built-in radius by how
+ * far @large (card), @medium (chip) or @small (text field) is from the default
+ * table.
  *
  * Every size and distance must be finite, from 0 to 4096, and the ten roles of
  * iui_text_style_t must be above zero.

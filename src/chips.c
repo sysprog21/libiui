@@ -90,7 +90,7 @@ bool iui_chip(iui_context *ctx,
     if (!ctx || !label || !ctx->current_window)
         return false;
 
-    float corner = IUI_CHIP_CORNER_RADIUS;
+    float corner = IUI_SHAPE_CORNER(ctx, IUI_CHIP_CORNER_RADIUS, medium);
     float icon_size = IUI_CHIP_ICON_SIZE, gap = IUI_CHIP_ICON_LABEL_GAP;
     bool is_selected = selected && *selected;
 
@@ -112,6 +112,7 @@ bool iui_chip(iui_context *ctx,
         content_width += icon_size + gap;
     iui_rect_t chip_rect =
         chip_place(ctx, padding_start + content_width + padding_end);
+    corner = iui_shape_fit(corner, chip_rect);
     float center_y = chip_rect.y + chip_rect.height * 0.5f;
 
     /* Expand touch target for accessibility (48dp minimum) */

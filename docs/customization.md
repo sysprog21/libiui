@@ -132,8 +132,8 @@ be computed from the element's height) and `iui_spacing_tokens` (`none`, `xxs`,
 `xs`, `sm`, `md`, `lg`, `xl`, `xxl`: 0, 4, 8, 12, 16, 24, 32 and 48 px).
 `iui_set_style()` replaces either (see [Style descriptor](#style-descriptor)).
 Widgets read the spacing tokens in a few places (the snackbar padding, and the
-text insets of a dropdown: label, value and helper text); no widget reads the shape tokens today, and corner radii come from the
-dimension macros below (`IUI_SHAPE_FULL` and `IUI_SHAPE_EXTRA_LARGE` among
+text insets of a dropdown: label, value and helper text); corner radii come from the
+dimension macros below, moved by the shape tokens where a widget reads them (`IUI_SHAPE_FULL` and `IUI_SHAPE_EXTRA_LARGE` among
 them). `iui_spacing_snap()` rounds a value to the 4 dp grid. Elevation has the
 levels `IUI_ELEVATION_0` (flat), `IUI_ELEVATION_1`, `IUI_ELEVATION_2`,
 `IUI_ELEVATION_3`, `IUI_ELEVATION_4` and `IUI_ELEVATION_5` in the
@@ -167,7 +167,9 @@ built-in defaults and the widget options keep their values.
 - A type role sets the font height the library lays out and clips with; it is
   the renderer's `draw_text` that decides the glyph size it draws.
 - Without `FEATURE_TYPOGRAPHY` the type scale is stored but no text uses it.
-  The shape tokens are stored too; no widget reads them today.
+- Shape tokens: a button's pill takes `full` when it is above 0 and below half
+  the button height; a card moves its radius by the change of `large` from the
+  default, a chip by `medium` and a text field by `small`.
 
 ### Recipe: a dense style for one context
 

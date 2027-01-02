@@ -1,6 +1,12 @@
 /* The recipes of docs/customization.md. Each returns what its test checks. */
 
-#ifdef CONFIG_FEATURE_ACCESSIBILITY
+#ifndef CONFIG_FEATURE_ACCESSIBILITY
+/* Without the accessibility feature there is no contrast validator: the recipe
+ * still installs its theme, and only the check is skipped
+ */
+#define iui_theme_validate_contrast(theme) ((void) (theme), 0)
+#endif
+
 static int recipe_theme(iui_context *ctx)
 {
     /* example: recipe-theme */
@@ -18,7 +24,6 @@ static int recipe_theme(iui_context *ctx)
     /* end */
     return failures;
 }
-#endif
 
 static void recipe_type(iui_context *ctx)
 {

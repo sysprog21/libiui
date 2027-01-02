@@ -182,6 +182,107 @@ static void test_style_override_is_per_context(void)
     PASS();
 }
 
+/* Radii of the boxes a widget draws, recorded from its renderer call */
+static float g_radii[64];
+static int g_radius_count;
+
+static void log_radius(iui_rect_t rect,
+                       float radius,
+                       uint32_t color,
+                       void *user)
+{
+    (void) rect, (void) color, (void) user;
+    if (g_radius_count < 64)
+        g_radii[g_radius_count++] = radius;
+}
+
+typedef enum { W_BUTTON, W_CARD, W_CHIP, W_TEXTFIELD, W_COUNT } widget_kind;
+
+/* The largest corner radius among the boxes of one widget, drawn alone */
+static float widget_radius(iui_context *ctx, widget_kind kind)
+{
+    char text[16] = "";
+    iui_edit_state edit = {0};
+    iui_textfield_options field = {.style = IUI_TEXTFIELD_OUTLINED};
+    ctx->renderer.draw_box = log_radius;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 320, 400, IUI_WINDOW_PINNED);
+    g_radius_count = 0;
+    switch (kind) {
+    case W_BUTTON:
+        iui_button(ctx, &(iui_button_options) {.label = "Go",
+                                               .style = IUI_BUTTON_FILLED});
+        break;
+    case W_CARD:
+        iui_card_begin(ctx, 10, 10, 120, 80, IUI_CARD_FILLED);
+        break;
+    case W_CHIP:
+        iui_chip(ctx, "Tag", IUI_CHIP_ASSIST, NULL, NULL);
+        break;
+    default:
+        iui_textfield(ctx, text, sizeof(text), &edit, &field);
+        break;
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    float widest = 0.f;
+    for (int i = 0; i < g_radius_count; i++)
+        widest = fmaxf(widest, g_radii[i]);
+    return widest;
+}
+
+/* Button, card, chip and text field read their corner radius from the shape
+ * tokens of their own context; the defaults keep the built-in radius
+ */
+static void test_style_shape_tokens_reach_widgets(void)
+{
+    TEST(style_shape_tokens_reach_widgets);
+    void *buffer_a = malloc(iui_min_memory_size());
+    void *buffer_b = malloc(iui_min_memory_size());
+    iui_context *styled = create_test_context(buffer_a, false);
+    iui_context *plain = create_test_context(buffer_b, false);
+    ASSERT_TRUE(styled && plain);
+
+    float base[W_COUNT];
+    for (int k = 0; k < W_COUNT; k++) {
+        base[k] = widget_radius(styled, (widget_kind) k);
+        ASSERT_TRUE(base[k] > 0.f);
+    }
+    ASSERT_TRUE(base[W_BUTTON] > 6.f); /* a pill taller than the override */
+    ASSERT_NEAR(base[W_CHIP], 8.f, 0.f);
+
+    iui_shape_tokens sharp = iui_shape_tokens_default;
+    sharp.full = 6.f;
+    sharp.large += 4.f;
+    sharp.medium += 2.f;
+    sharp.small = 0.f;
+    iui_style shape_only = style_of(NULL, &sharp, NULL);
+    ASSERT_TRUE(iui_set_style(styled, &shape_only));
+
+    ASSERT_NEAR(widget_radius(styled, W_BUTTON), 6.f, 0.f);
+    ASSERT_NEAR(widget_radius(styled, W_CARD), base[W_CARD] + 4.f, 0.f);
+    ASSERT_NEAR(widget_radius(styled, W_CHIP), 10.f, 0.f);
+    ASSERT_NEAR(widget_radius(styled, W_TEXTFIELD), base[W_TEXTFIELD] - 4.f,
+                0.f);
+
+    /* The other context keeps drawing the defaults */
+    for (int k = 0; k < W_COUNT; k++)
+        ASSERT_NEAR(widget_radius(plain, (widget_kind) k), base[k], 0.f);
+
+    /* A radius never goes negative */
+    iui_shape_tokens flat = iui_shape_tokens_default;
+    flat.small = 0.f;
+    flat.medium = 0.f;
+    flat.large = 0.f;
+    iui_style flat_style = style_of(NULL, &flat, NULL);
+    ASSERT_TRUE(iui_set_style(styled, &flat_style));
+    ASSERT_TRUE(widget_radius(styled, W_CHIP) >= 0.f);
+    ASSERT_NEAR(widget_radius(styled, W_CHIP), 0.f, 0.f);
+
+    free(buffer_a), free(buffer_b);
+    PASS();
+}
+
 /* A NULL table keeps what the context has; shapes are stored as given */
 static void test_style_null_tables_keep(void)
 {
@@ -274,6 +375,7 @@ void run_style_tests(void)
     test_style_defaults_are_documented();
     test_style_defaults_change_nothing();
     test_style_override_is_per_context();
+    test_style_shape_tokens_reach_widgets();
     test_style_null_tables_keep();
     test_style_rejects_bad_input();
     SECTION_END();

@@ -42,14 +42,16 @@ void iui_card_begin(iui_context *ctx,
     }
 
     /* Draw card with elevation (shadow + box) */
-    iui_draw_elevated_box(ctx, card_rect, ctx->corner, elevation, bg_color);
+    float corner =
+        iui_shape_fit(IUI_SHAPE_CORNER(ctx, ctx->corner, large), card_rect);
+    iui_draw_elevated_box(ctx, card_rect, corner, elevation, bg_color);
 
     /* Track component for MD3 validation */
-    iui_md3_track(ctx, IUI_MD3_COMP_CARD, card_rect, ctx->corner);
+    iui_md3_track(ctx, IUI_MD3_COMP_CARD, card_rect, corner);
 
     /* Draw border if specified */
     if (border_width > 0.f)
-        iui_draw_round_outline(ctx, card_rect, ctx->corner, border_width,
+        iui_draw_round_outline(ctx, card_rect, corner, border_width,
                                border_color, bg_color);
 
     /* Lay out the card content inside its padding. Cards are placed absolutely,

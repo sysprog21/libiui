@@ -22,6 +22,31 @@
 
 #define TABLE_ROWS 80
 
+/* Every scene opens its windows through bench_window(), which counts the
+ * distinct names and the calls the library refused (a full window table), so
+ * the windows field of the scene table is checked against what the scenes do.
+ */
+#define BENCH_WINDOW_NAMES 8
+static const char *g_window_names[BENCH_WINDOW_NAMES];
+static unsigned g_window_count, g_windows_dropped;
+
+static void bench_window(iui_context *ctx,
+                         const char *name,
+                         float x,
+                         float y,
+                         float w,
+                         float h,
+                         uint32_t options)
+{
+    unsigned i = 0;
+    while (i < g_window_count && strcmp(g_window_names[i], name))
+        i++;
+    if (i == g_window_count && g_window_count < BENCH_WINDOW_NAMES)
+        g_window_names[g_window_count++] = name;
+    if (!iui_begin_window(ctx, name, x, y, w, h, options))
+        g_windows_dropped++;
+}
+
 /* Labels that do not change between frames are formatted once, so the timings
  * measure the library rather than snprintf().
  */
@@ -62,7 +87,7 @@ static void scene_dashboard(iui_context *ctx, unsigned frame)
     (void) frame;
 
     iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "dash", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    bench_window(ctx, "dash", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
 
     /* Filter chip bar */
     iui_chip(ctx, "All items", IUI_CHIP_FILTER, NULL, &filters[0]);
@@ -108,7 +133,7 @@ static void scene_form(iui_context *ctx, unsigned frame)
     (void) frame;
 
     iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "form", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    bench_window(ctx, "form", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Image Processing Configuration");
     iui_newline(ctx);
@@ -168,7 +193,7 @@ static void scene_dialog(iui_context *ctx, unsigned frame)
     float dw = 280, dh = 240;
     float dx = (BENCH_SCREEN_W - dw) * 0.5f;
     float dy = (BENCH_SCREEN_H - dh) * 0.5f;
-    iui_begin_window(ctx, "dialog", dx, dy, dw, dh, 0);
+    bench_window(ctx, "dialog", dx, dy, dw, dh, 0);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Confirm Action");
     iui_newline(ctx);
@@ -194,7 +219,7 @@ static void scene_table(iui_context *ctx, unsigned frame)
 {
     (void) frame;
     iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "table", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    bench_window(ctx, "table", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
     for (int i = 0; i < TABLE_ROWS; i++) {
         iui_text(ctx, IUI_ALIGN_RIGHT, g_table_values[i]);
         iui_newline(ctx);
@@ -265,7 +290,7 @@ static void scene_live(iui_context *ctx, unsigned frame)
         switches[i] = flip && ((frame + (unsigned) i) & 1u) != 0;
 
     iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "live", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    bench_window(ctx, "live", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
 
     iui_text(ctx, IUI_ALIGN_LEFT, "Live Telemetry");
     iui_newline(ctx);
@@ -302,7 +327,7 @@ static void scene_vector(iui_context *ctx, unsigned frame)
     const float pi = 3.14159265f;
 
     iui_begin_frame(ctx, 0.016f);
-    iui_begin_window(ctx, "vector", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    bench_window(ctx, "vector", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
 
     for (int row = 0; row < 10; row++) {
         for (int col = 0; col < 6; col++) {
@@ -380,4 +405,67 @@ const bench_scene_t *bench_scene_find(const char *name)
         if (!strcmp(g_scenes[i].name, name))
             return &g_scenes[i];
     return NULL;
+}
+
+unsigned bench_windows_dropped(void)
+{
+    return g_windows_dropped;
+}
+
+static void check_draw_box(iui_rect_t r, float radius, uint32_t c, void *u)
+{
+    (void) r, (void) radius, (void) c, (void) u;
+}
+
+static void check_draw_text(float x,
+                            float y,
+                            const char *t,
+                            uint32_t c,
+                            void *u)
+{
+    (void) x, (void) y, (void) t, (void) c, (void) u;
+}
+
+static void check_clip(uint16_t a, uint16_t b, uint16_t c, uint16_t d, void *u)
+{
+    (void) a, (void) b, (void) c, (void) d, (void) u;
+}
+
+static float check_text_width(const char *t, void *u)
+{
+    (void) u;
+    return 8.f * (float) strlen(t);
+}
+
+bool bench_scenes_check(void)
+{
+    static union {
+        unsigned char buf[65536];
+        void *align;
+    } mem;
+    iui_config_t cfg = {.buffer = mem.buf,
+                        .buffer_size = sizeof(mem.buf),
+                        .font_height = 14.f,
+                        .renderer = {.draw_box = check_draw_box,
+                                     .draw_text = check_draw_text,
+                                     .set_clip_rect = check_clip,
+                                     .text_width = check_text_width}};
+    bool ok = true;
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = &g_scenes[i];
+        iui_context *ctx = iui_init(&cfg);
+        if (!ctx)
+            return false;
+        g_window_count = 0;
+        for (unsigned frame = 0; frame < 2 * BENCH_WINDOW_NAMES; frame++)
+            sc->fn(ctx, frame);
+        if (g_window_count != sc->windows) {
+            fprintf(stderr,
+                    "bench scene %s opens %u windows, its table row says %u\n",
+                    sc->name, g_window_count, sc->windows);
+            ok = false;
+        }
+    }
+    g_windows_dropped = 0; /* a tiny window table is reported by the run */
+    return ok;
 }

@@ -1306,6 +1306,37 @@ extern const iui_typography_scale iui_typography_scale_dense;
 extern const iui_shape_tokens iui_shape_tokens_default;
 extern const iui_shape_tokens iui_shape_tokens_compact;
 
+/* Corner radius of a widget: its built-in @radius moved by how far the
+ * context's @token is from the default table, so the default tokens draw the
+ * built-in shape and an override moves it. Never negative.
+ */
+static inline float iui_shape_corner(float radius, float token, float dflt)
+{
+    float r = radius + (token - dflt);
+    return r > 0.f ? r : 0.f;
+}
+#define IUI_SHAPE_CORNER(ctx, radius, token)        \
+    iui_shape_corner((radius), (ctx)->shapes.token, \
+                     iui_shape_tokens_default.token)
+
+/* @radius limited to half the shorter side of @rect, so a large token cannot
+ * overshoot the widget
+ */
+static inline float iui_shape_fit(float radius, iui_rect_t rect)
+{
+    float half = (rect.width < rect.height ? rect.width : rect.height) * 0.5f;
+    return radius < half ? radius : half;
+}
+
+/* Pill radius for a @height tall widget: half of it, or the context's full
+ * token when that is set and smaller
+ */
+static inline float iui_shape_pill(const iui_context *ctx, float height)
+{
+    float half = height * 0.5f, full = ctx->shapes.full;
+    return full > 0.f && full < half ? full : half;
+}
+
 /* Draw internal functions (draw.c) */
 
 /* Draw a rectangle outline */

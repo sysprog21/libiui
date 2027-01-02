@@ -848,7 +848,7 @@ static iui_rect_t button_place(const iui_context *ctx,
                                float *corner)
 {
     if (ctx->in_grid) {
-        *corner = ctx->layout.height * 0.5f;
+        *corner = iui_shape_pill(ctx, ctx->layout.height);
         return ctx->layout;
     }
 
@@ -859,7 +859,7 @@ static iui_rect_t button_place(const iui_context *ctx,
         x = ctx->layout.x + ctx->layout.width * .5f - w * .5f;
     else if (alignment != IUI_ALIGN_LEFT)
         x = ctx->layout.x + ctx->layout.width - w;
-    *corner = h * 0.5f;
+    *corner = iui_shape_pill(ctx, h);
     return (iui_rect_t) {x, ctx->layout.y + (ctx->row_height - h) * 0.5f, w, h};
 }
 
