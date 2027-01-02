@@ -55,11 +55,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/find-dead.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 # Strip C comments, keeping line structure. A comment opener inside a string or
-# a character constant ("http://...") starts nothing, and a string that ends its
-# line with a backslash goes on in the next one.
+# a character constant ("http://...") starts nothing, a string that ends its
+# line with a backslash goes on in the next one, and so does a // comment. A
+# CRLF line end is a line end.
 strip_comments() {
 	awk '
-    FNR == 1 { q = "" }
+    FNR == 1 { q = ""; lc = 0 }
+    { sub(/\r$/, "") }
+    lc { lc = $0 ~ /\\[ \t]*$/; print ""; next }
     !inc && q == "" && $0 !~ /["\047\/]/ { print; next }
     {
         out = ""; n = length($0); i = 1
@@ -75,6 +78,7 @@ strip_comments() {
             } else if (c == "\"" || c == "\047") {
                 q = c; out = out c; i++
             } else if (d == "//") {
+                lc = $0 ~ /\\[ \t]*$/
                 break
             } else if (d == "/*") {
                 inc = 1; out = out " "; i += 2
@@ -90,7 +94,8 @@ strip_comments() {
 # Kconfig with the help text of every symbol removed: prose is not a reference.
 # The text is the lines as deep as its first line, which is deeper than the
 # keyword (a tab is a stop of eight columns); a line between the two depths is a
-# property again.
+# property again. The keyword is help or ---help---, and a CRLF line end is a
+# line end.
 kconfig_code() {
 	awk '
     BEGIN { help = -1 }
@@ -104,13 +109,14 @@ kconfig_code() {
         }
         return col
     }
+    { sub(/\r$/, "") }
     help >= 0 {
         if ($0 ~ /^[ \t]*$/) next
         if (text < 0) text = indent($0)
         if (text > help && indent($0) >= text) next
         help = -1
     }
-    /^[ \t]*help[ \t]*$/ { help = indent($0); text = -1; next }
+    /^[ \t]*(help|---help---)[ \t]*$/ { help = indent($0); text = -1; next }
     { print }' "$@"
 }
 

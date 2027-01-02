@@ -9,6 +9,10 @@
 #   kconfig    a symbol named only in the help text of another is still unused
 #   indented   a property indented deeper than the help keyword, but not as
 #              deep as the help text, is a reference
+#   linecont   a // comment that ends with a backslash goes on in the next line
+#   dashhelp   the text of a ---help--- keyword is prose, like that of help
+#   crlf       CRLF line ends end the help keyword and the comment continuation
+#              like LF ones do
 #   sdl2       an unused static of ports/sdl2.c is found (needs pkg-config sdl2)
 #
 # Usage: scripts/test-find-dead.sh
@@ -117,6 +121,60 @@ echo "$out" | grep -q 'kconfig:QUX' ||
 	fail "indented: the scan did not report the unused symbol"
 echo "$out" | grep -q 'kconfig:BAR' &&
 	fail "indented: a line between the help and its text was skipped"
+
+# linecont: the third line of a // comment that ends with a backslash twice
+# holds the only reference, and the line after it is code again
+fresh linecont
+cat >"$dir/src/a.c" <<'EOT'
+#define IUI_IN_CONTINUED_COMMENT 1
+#define IUI_AFTER_COMMENT 1
+// a comment \
+   still the comment \
+   IUI_IN_CONTINUED_COMMENT
+int v = IUI_AFTER_COMMENT;
+EOT
+out=$(scan "$dir")
+echo "$out" | grep -q 'macro:IUI_IN_CONTINUED_COMMENT' ||
+	fail "linecont: a reference in a continued // comment was counted"
+echo "$out" | grep -q 'macro:IUI_AFTER_COMMENT' &&
+	fail "linecont: the line after a continued // comment was skipped"
+
+# dashhelp: FOO is in the text of a ---help--- keyword and nowhere else
+fresh dashhelp
+cat >"$dir/configs/Kconfig" <<'EOT'
+config FOO
+	bool "Foo"
+
+config BAR
+	bool "Bar"
+	---help---
+	  Works with FOO when both are on.
+	depends on BAZ
+
+config BAZ
+	bool "Baz"
+EOT
+out=$(scan "$dir")
+echo "$out" | grep -q 'kconfig:FOO' ||
+	fail "dashhelp: a name in ---help--- text counted as a reference"
+echo "$out" | grep -q 'kconfig:BAZ' &&
+	fail "dashhelp: a property after ---help--- text was skipped"
+
+# crlf: the same two cases with CRLF line ends
+fresh crlf
+printf 'config FOO\r\n\tbool "Foo"\r\n\r\nconfig BAR\r\n\tbool "Bar"\r\n\thelp\r\n\t  Works with FOO.\r\n\tdepends on BAZ\r\n\r\nconfig BAZ\r\n\tbool "Baz"\r\n' \
+	>"$dir/configs/Kconfig"
+printf '#define IUI_IN_CRLF_COMMENT 1\r\n#define IUI_AFTER_CRLF 1\r\n// a comment \\\r\n   IUI_IN_CRLF_COMMENT\r\nint v = IUI_AFTER_CRLF;\r\n' \
+	>"$dir/src/a.c"
+out=$(scan "$dir")
+echo "$out" | grep -q 'kconfig:FOO' ||
+	fail "crlf: a name in CRLF help text counted as a reference"
+echo "$out" | grep -q 'kconfig:BAZ' &&
+	fail "crlf: a property after CRLF help text was skipped"
+echo "$out" | grep -q 'macro:IUI_IN_CRLF_COMMENT' ||
+	fail "crlf: a reference in a CRLF continued // comment was counted"
+echo "$out" | grep -q 'macro:IUI_AFTER_CRLF' &&
+	fail "crlf: the line after a CRLF continued // comment was skipped"
 
 # sdl2: an unused static in the SDL2 port
 if pkg-config --exists sdl2 2>/dev/null; then
