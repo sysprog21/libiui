@@ -331,6 +331,20 @@ static void headless_path_stroke(float width, uint32_t color, void *user)
 #endif
 }
 
+static void headless_path_fill(uint32_t color, void *user)
+{
+    iui_port_ctx *ctx = (iui_port_ctx *) user;
+
+#if HEADLESS_ENABLE_FRAMEBUFFER
+    if (ctx->framebuffer)
+        iui_raster_path_fill(&ctx->raster, &ctx->path, color);
+    iui_path_reset(&ctx->path);
+#else
+    (void) ctx;
+    (void) color;
+#endif
+}
+
 /* Port Interface Implementation (iui_port_t) */
 
 /* Create a port whose framebuffer has pixels of @a format and rows @a
@@ -428,6 +442,7 @@ static void headless_configure(iui_port_ctx *ctx)
     ctx->vector_ops.path_line = headless_path_line;
     ctx->vector_ops.path_curve = headless_path_curve;
     ctx->vector_ops.path_stroke = headless_path_stroke;
+    ctx->vector_ops.path_fill = headless_path_fill;
     ctx->vector_ops.path_overflowed = headless_path_overflowed;
 }
 

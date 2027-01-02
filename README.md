@@ -259,6 +259,7 @@ The [examples/](examples/) directory holds the demo application, one file per de
 or an `iui_vector_t` in `iui_config_t`; it returns NULL otherwise.
 A supplied `iui_vector_t` must set all four path callbacks (`path_move`, `path_line`, `path_curve`, `path_stroke`),
 even when the text pair is also present.
+`path_fill` is optional: a port that sets it fills the path built by the others (`ports/port-sw.h` does).
 `draw_line`, `draw_circle` and `draw_arc` are optional; without them the vector primitives return false
 (see `iui_has_vector_primitives()`) and icons fall back to simpler shapes.
 

@@ -478,6 +478,63 @@ static void test_raster_far_coords(void)
     PASS();
 }
 
+/* A path fill covers the pixels inside the contour whichever way it turns, the
+ * edge is one pixel of ramp, a contour with less than three points or a NaN
+ * draws nothing, and a fill clears the path
+ */
+static void test_raster_path_fill(void)
+{
+    TEST(raster_path_fill);
+    static uint32_t fb[2][16 * 16];
+    for (int ccw = 0; ccw < 2; ccw++) {
+        memset(fb[ccw], 0, sizeof(fb[ccw]));
+        iui_raster_ctx_t r;
+        iui_raster_init(&r, fb[ccw], 16, 16);
+        iui_path_state_t p;
+        iui_path_init(&p);
+
+        /* The box x 4..10, y 4..8.5; the half row at the bottom is half covered
+         */
+        float xs[4] = {4.f, 10.f, 10.f, 4.f}, ys[4] = {4.f, 4.f, 8.5f, 8.5f};
+        for (int i = 0; i < 4; i++) {
+            int k = ccw ? 3 - i : i;
+            if (i == 0)
+                iui_path_move_to(&p, xs[k], ys[k]);
+            else
+                iui_path_line_to(&p, xs[k], ys[k]);
+        }
+        iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+        ASSERT_EQ(fb[ccw][5 * 16 + 6], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][4 * 16 + 4], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][7 * 16 + 9], 0xFFFFFFFFu);
+        ASSERT_EQ(fb[ccw][3 * 16 + 6], 0u);
+        ASSERT_EQ(fb[ccw][5 * 16 + 10], 0u);
+        ASSERT_EQ(fb[ccw][9 * 16 + 6], 0u);
+        uint32_t half = fb[ccw][8 * 16 + 6] >> 24;
+        ASSERT_TRUE(half > 100 && half < 156);
+    }
+    ASSERT_TRUE(!memcmp(fb[0], fb[1], sizeof(fb[0])));
+
+    memset(fb[0], 0, sizeof(fb[0]));
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb[0], 16, 16);
+    iui_path_state_t p;
+    iui_path_init(&p);
+    iui_path_move_to(&p, 2.f, 2.f);
+    iui_path_line_to(&p, 12.f, 12.f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    iui_path_line_to(&p, NAN, 2.f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    iui_path_reset(&p);
+    iui_path_move_to(&p, 0.f, 0.f);
+    iui_path_line_to(&p, 1e30f, 0.f);
+    iui_path_line_to(&p, 0.f, 1e30f);
+    iui_raster_path_fill(&r, &p, 0xFFFFFFFF);
+    for (size_t i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[0][i], 0u);
+    PASS();
+}
+
 /* Framebuffer layouts: a row holds its pixels, stays 4-byte aligned, and the
  * buffer size fits in size_t
  */
@@ -1244,6 +1301,7 @@ void run_port_tests(void)
     test_shm_click_after_text();
 #endif
     test_raster_far_coords();
+    test_raster_path_fill();
     test_raster_layout_checked();
     test_raster_stride_guarded();
     test_fuzz_raster_fill_rect_extreme_sizes();

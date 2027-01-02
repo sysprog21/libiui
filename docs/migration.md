@@ -93,6 +93,12 @@ so the new hook is NULL, which never reports. A port that buffers path points
 sets it to report dropped points as `IUI_DETAIL_PATH_POINTS`; with
 `ports/port-sw.h`, wrap `iui_path_take_overflow()`.
 
+`iui_vector_t` also has an optional `path_fill` member, which fills the path
+built by `path_move`, `path_line` and `path_curve`. Left NULL it changes
+nothing; the command recorder of `ports/port-cmd.h` records it as
+`IUI_CMD_PATH_FILL`, a kind added after the existing ones, so a stream recorded
+before still plays.
+
 ## One function per family
 
 Functions that differed only in the widget they drew now share one lifecycle

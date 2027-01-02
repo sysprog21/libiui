@@ -121,13 +121,12 @@ static bool accel_consume(const iui_cmdbuf_t *cb,
             clip = cmd->aux;
         }
         uint32_t end = i + 1;
-        if (cmd->kind >= IUI_CMD_PATH_MOVE &&
-            cmd->kind <= IUI_CMD_PATH_STROKE) {
+        if (cmd->kind >= IUI_CMD_PATH_MOVE) {
             /* A path goes to the target whole: its points and its stroke are
              * one call. The recorder keeps a path whole or not at all.
              */
             while (end < cb->cmd_count &&
-                   cb->cmds[end - 1].kind != IUI_CMD_PATH_STROKE)
+                   !iui_cmdbuf_ends_path(cb->cmds[end - 1].kind))
                 end++;
         }
         if (cmd->kind != IUI_CMD_CLIP)

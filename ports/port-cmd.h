@@ -106,12 +106,13 @@ typedef enum {
     IUI_CMD_PATH_LINE,
     IUI_CMD_PATH_CURVE,
     IUI_CMD_PATH_STROKE,
+    IUI_CMD_PATH_FILL,
 } iui_cmd_kind_t;
 
 /* One recorded call. @color is the call's (first) color; @aux is the second
  * color of a circle (stroke), the offset of a text in the text table, or the
  * index of a clip rectangle in the clip table. The kinds from IUI_CMD_PATH_MOVE
- * on are the ones of a path.
+ * on are the ones of a path; a stroke or a fill ends it.
  */
 typedef struct {
     uint32_t kind; /* iui_cmd_kind_t */
@@ -649,7 +650,8 @@ static inline void iui_cmdbuf_rollback_path(iui_cmdbuf_t *cb)
 }
 
 /* One command of a path. When it does not fit, the commands of the path so far
- * are taken back and the rest of the path, up to its stroke, is ignored.
+ * are taken back and the rest of the path, up to its stroke or fill, is
+ * ignored.
  */
 static inline iui_cmd_t *iui_cmdbuf_push_path(iui_cmdbuf_t *cb,
                                               iui_cmd_kind_t kind)
@@ -730,16 +732,26 @@ static inline void iui_cmdbuf_rec_curve(float x1,
     cmd->u.path.y3 = y3;
 }
 
-static inline void iui_cmdbuf_rec_stroke(float width,
-                                         uint32_t color,
-                                         void *user)
+/* Whether @kind ends the path before it: the stroke or the fill that draws it
+ */
+static inline bool iui_cmdbuf_ends_path(uint32_t kind)
 {
-    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
+    return kind == IUI_CMD_PATH_STROKE || kind == IUI_CMD_PATH_FILL;
+}
+
+/* The command that draws the open path, a stroke of @width or (@kind
+ * IUI_CMD_PATH_FILL, @width 0) a fill
+ */
+static inline void iui_cmdbuf_rec_path_end(iui_cmdbuf_t *cb,
+                                           iui_cmd_kind_t kind,
+                                           float width,
+                                           uint32_t color)
+{
     if (cb->path_dropped) {
         cb->path_dropped = cb->path_open = false;
         return;
     }
-    iui_cmd_t *cmd = iui_cmdbuf_push(cb, IUI_CMD_PATH_STROKE);
+    iui_cmd_t *cmd = iui_cmdbuf_push(cb, kind);
     if (!cmd && cb->path_open)
         iui_cmdbuf_rollback_path(cb);
 #if IUI_CMD_BUF_EXTENTS
@@ -763,6 +775,20 @@ static inline void iui_cmdbuf_rec_stroke(float width,
                 iui_cmdbuf_store_rows(cb, i, top, bottom);
     }
 #endif
+}
+
+static inline void iui_cmdbuf_rec_stroke(float width,
+                                         uint32_t color,
+                                         void *user)
+{
+    iui_cmdbuf_rec_path_end((iui_cmdbuf_t *) user, IUI_CMD_PATH_STROKE, width,
+                            color);
+}
+
+static inline void iui_cmdbuf_rec_fill(uint32_t color, void *user)
+{
+    iui_cmdbuf_rec_path_end((iui_cmdbuf_t *) user, IUI_CMD_PATH_FILL, 0.f,
+                            color);
 }
 
 static inline float iui_cmdbuf_text_width(const char *text, void *user)
@@ -817,6 +843,8 @@ static inline void iui_cmdbuf_wrap(iui_cmdbuf_t *cb,
                                           .path_line = iui_cmdbuf_rec_path_line,
                                           .path_curve = iui_cmdbuf_rec_curve,
                                           .path_stroke = iui_cmdbuf_rec_stroke};
+        if (vector->path_fill)
+            cb->vector_data.path_fill = iui_cmdbuf_rec_fill;
         cb->vector_ops = &cb->vector_data;
     }
 }
@@ -974,8 +1002,8 @@ static inline uint32_t iui_cmdbuf_merge_boxes(iui_cmdbuf_t *cb, float scale)
  * being the target's state between them. A path (its points and its stroke)
  * must stay in one range.
  *
- * Returns false if the target reported dropped path points after a stroke of
- * this range.
+ * Returns false if the target reported dropped path points after a stroke or
+ * fill of this range.
  */
 static inline bool iui_cmdbuf_replay_range(const iui_cmdbuf_t *cb,
                                            uint32_t first,
@@ -1055,6 +1083,13 @@ static inline bool iui_cmdbuf_replay_range(const iui_cmdbuf_t *cb,
             if (vector && vector->path_stroke) {
                 vector->path_stroke(cmd->u.stroke.width, cmd->color, user);
                 /* The core asks after every stroke; so does the replay */
+                if (vector->path_overflowed && vector->path_overflowed(user))
+                    path_ok = false;
+            }
+            break;
+        case IUI_CMD_PATH_FILL:
+            if (vector && vector->path_fill) {
+                vector->path_fill(cmd->color, user);
                 if (vector->path_overflowed && vector->path_overflowed(user))
                     path_ok = false;
             }
@@ -1233,24 +1268,25 @@ static inline bool iui_cmdbuf_area(const iui_cmdbuf_t *cb,
     case IUI_CMD_PATH_MOVE:
     case IUI_CMD_PATH_LINE:
     case IUI_CMD_PATH_CURVE:
-    case IUI_CMD_PATH_STROKE: {
-        /* From the stroke before it to the stroke that draws it: other calls
-         * may sit between the points of a path, and the clip it is drawn under
-         * is the one at its stroke, so the clip is not used for it
+    case IUI_CMD_PATH_STROKE:
+    case IUI_CMD_PATH_FILL: {
+        /* From the stroke or fill before it to the one that draws it: other
+         * calls may sit between the points of a path, and the clip it is drawn
+         * under is the one at its stroke, so the clip is not used for it
          */
         uint32_t first = i, last = i;
         clip = NULL;
-        while (first > 0 && cb->cmds[first - 1].kind != IUI_CMD_PATH_STROKE)
+        while (first > 0 && !iui_cmdbuf_ends_path(cb->cmds[first - 1].kind))
             first--;
         while (last + 1 < cb->cmd_count &&
-               cb->cmds[last].kind != IUI_CMD_PATH_STROKE)
+               !iui_cmdbuf_ends_path(cb->cmds[last].kind))
             last++;
         *end = last;
         for (uint32_t k = first; k <= last; k++) {
             const iui_cmd_t *p = &cb->cmds[k];
             if (p->kind < IUI_CMD_PATH_MOVE)
                 continue;
-            if (p->kind == IUI_CMD_PATH_STROKE) {
+            if (iui_cmdbuf_ends_path(p->kind)) {
                 pad = fabsf(p->u.stroke.width) + 1.f;
                 continue;
             }
@@ -1353,7 +1389,7 @@ static inline bool iui_cmdbuf_stateless(const iui_cmd_t *cmd)
  */
 static inline void iui_cmdbuf_track_path(const iui_cmd_t *cmd, bool *open)
 {
-    if (cmd->kind == IUI_CMD_PATH_STROKE)
+    if (iui_cmdbuf_ends_path(cmd->kind))
         *open = false;
     else if (cmd->kind >= IUI_CMD_PATH_MOVE)
         *open = true;

@@ -1714,6 +1714,130 @@ static inline void iui_raster_path_stroke(iui_raster_ctx_t *r,
     }
 }
 
+/* Segments of a path fill taken together (see iui_raster_path_fill()) */
+#define IUI_RASTER_FILL_CHUNK 32
+
+/* Take the @a held segments @a hit of the closed path into the squared distance
+ * @a best and the winding number @a winding of the @a len pixel centers of row
+ * center @a fy from column @a run on
+ */
+static inline void iui_raster_fill_segments(const iui_path_state_t *p,
+                                            const int *hit,
+                                            int held,
+                                            int run,
+                                            float fy,
+                                            int len,
+                                            float *best,
+                                            int *winding)
+{
+    int n = p->count;
+    for (int s = 0; s < held; s++) {
+        int i = hit[s], j = i + 1 < n ? i + 1 : 0;
+        float ax = p->points_x[i], ay = p->points_y[i];
+        float ex = p->points_x[j] - ax, ey = p->points_y[j] - ay;
+        float wy = fy - ay, len2 = ex * ex + ey * ey;
+        float inv = len2 > 0.000001f ? 1.f / len2 : 0.f, row = wy * ey;
+        bool up = ay <= fy, down = p->points_y[j] <= fy;
+        for (int k = 0; k < len; k++) {
+            float wx = (float) (run + k) + 0.5f - ax;
+            float t = (wx * ex + row) * inv;
+            t = t < 0.f ? 0.f : (t > 1.f ? 1.f : t);
+            float dx = wx - t * ex, dy = wy - t * ey, d2 = dx * dx + dy * dy;
+            best[k] = d2 < best[k] ? d2 : best[k];
+
+            /* The crossings of the ray to the right of the center, up (+1) and
+             * down (-1)
+             */
+            float side = ex * wy - ey * wx;
+            if (up && !down && side > 0.f)
+                winding[k]++;
+            else if (!up && down && side < 0.f)
+                winding[k]--;
+        }
+    }
+}
+
+/* Fill the contour of the path, closed by a line from its last point to its
+ * first: a pixel is inside when the winding number of the contour about its
+ * center is not zero, and its coverage comes from the center's signed distance
+ * to the boundary (the anti-aliasing rule of the header comment). The distance
+ * is that of the nearest segment, so a curve that was flattened keeps the same
+ * edge at every angle. A path is one contour: a move starts it again. A contour
+ * that crosses itself is filled where its winding is not zero, but the edges
+ * between its regions of winding 1 and 2 ramp like the outer ones.
+ */
+static inline void iui_raster_path_fill(iui_raster_ctx_t *r,
+                                        const iui_path_state_t *p,
+                                        uint32_t color)
+{
+    int n = p->count;
+    if (n < 3)
+        return;
+
+    float lo_x = p->points_x[0], hi_x = lo_x, lo_y = p->points_y[0],
+          hi_y = lo_y;
+    for (int i = 0; i < n; i++) {
+        float x = p->points_x[i], y = p->points_y[i];
+        if (!(fabsf(x) < IUI_RASTER_COORD_LIMIT) ||
+            !(fabsf(y) < IUI_RASTER_COORD_LIMIT))
+            return; /* a NaN or a point the rasterizer cannot place */
+        lo_x = fminf(lo_x, x), hi_x = fmaxf(hi_x, x);
+        lo_y = fminf(lo_y, y), hi_y = fmaxf(hi_y, y);
+    }
+
+    /* The ramp of an edge reaches half a pixel out of the contour */
+    int min_x, max_x, min_y, max_y;
+    if (!iui_raster_span(lo_x - 0.5f, hi_x + 0.5f, r->clip_min_x, r->clip_max_x,
+                         &min_x, &max_x) ||
+        !iui_raster_span(lo_y - 0.5f, hi_y + 0.5f, r->clip_min_y, r->clip_max_y,
+                         &min_y, &max_y))
+        return;
+
+    for (int py = min_y; py < max_y; py++) {
+        float fy = (float) py + 0.5f;
+        for (int run = min_x; run < max_x;) {
+            int len = max_x - run < IUI_RASTER_SPAN_RUN ? max_x - run
+                                                        : IUI_RASTER_SPAN_RUN;
+            float best[IUI_RASTER_SPAN_RUN];
+            int winding[IUI_RASTER_SPAN_RUN];
+            for (int k = 0; k < len; k++)
+                best[k] = INFINITY, winding[k] = 0;
+
+            /* The segments that reach the row, a few at a time: the stack holds
+             * no more than a chunk, however many points a path can have
+             */
+            int hit[IUI_RASTER_FILL_CHUNK], held = 0;
+            for (int i = 0; i < n; i++) {
+                float ya = p->points_y[i];
+                float yb = p->points_y[i + 1 < n ? i + 1 : 0];
+                if (fminf(ya, yb) - 0.5f <= fy && fy <= fmaxf(ya, yb) + 0.5f)
+                    hit[held++] = i;
+                if (held == IUI_RASTER_FILL_CHUNK || (i + 1 == n && held)) {
+                    iui_raster_fill_segments(p, hit, held, run, fy, len, best,
+                                             winding);
+                    held = 0;
+                }
+            }
+
+            uint8_t cov[IUI_RASTER_SPAN_RUN];
+            uint64_t drawn = 0;
+            for (int k = 0; k < len; k++) {
+                /* Beyond half a pixel of the boundary only the side matters,
+                 * which saves the square root
+                 */
+                float d = best[k] >= 0.25f ? 1.f : sqrtf(best[k]);
+                cov[k] = iui_raster_sdf_cov_u8(winding[k] ? -d : d);
+                drawn += cov[k] != 0;
+            }
+            if (drawn)
+                iui_span_blend_coverage(r, iui_raster_px_ptr(r, run, py), len,
+                                        color, cov);
+            r->pixels_drawn += drawn;
+            run += len;
+        }
+    }
+}
+
 /* Framebuffer Surface for Presenting Ports
  *
  * A surface is a plain framebuffer in physical pixels, ARGB32 by default or
@@ -1966,6 +2090,14 @@ static inline void iui_sw_path_stroke(float width, uint32_t color, void *user)
     iui_path_reset(&s->path);
 }
 
+static inline void iui_sw_path_fill(uint32_t color, void *user)
+{
+    iui_sw_surface_t *s = (iui_sw_surface_t *) user;
+    if (s->pixels)
+        iui_raster_path_fill(&s->raster, &s->path, color);
+    iui_path_reset(&s->path);
+}
+
 static inline bool iui_sw_path_overflowed(void *user)
 {
     return iui_path_take_overflow(&((iui_sw_surface_t *) user)->path);
@@ -1991,6 +2123,7 @@ static inline void iui_sw_surface_bind(iui_sw_surface_t *s,
     vector_ops->path_line = iui_sw_path_line;
     vector_ops->path_curve = iui_sw_path_curve;
     vector_ops->path_stroke = iui_sw_path_stroke;
+    vector_ops->path_fill = iui_sw_path_fill;
     vector_ops->path_overflowed = iui_sw_path_overflowed;
 }
 

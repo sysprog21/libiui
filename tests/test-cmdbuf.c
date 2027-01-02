@@ -698,7 +698,7 @@ static void test_cmdbuf_replay_range(void)
             end = cb->cmd_count;
         while (end < cb->cmd_count &&
                cb->cmds[end - 1].kind >= IUI_CMD_PATH_MOVE &&
-               cb->cmds[end - 1].kind < IUI_CMD_PATH_STROKE)
+               !iui_cmdbuf_ends_path(cb->cmds[end - 1].kind))
             end++;
         ASSERT_TRUE(iui_cmdbuf_replay_range(cb, i, end, &pr, &g_log_vector));
         i = end;
@@ -1765,6 +1765,102 @@ static void test_fixture_settings_command_storage(void)
     PASS();
 }
 
+/* Draw a curved clover, a star with concave notches, a self-crossing contour
+ * and a translucent triangle, each filled, with a clip in force
+ */
+static void fill_shapes(const iui_vector_t *v, void *user)
+{
+    v->path_move(40.f, 10.f, user);
+    v->path_curve(60.f, 0.f, 75.f, 20.f, 70.f, 40.f, user);
+    v->path_curve(90.f, 45.f, 80.f, 70.f, 55.f, 65.f, user);
+    v->path_curve(50.f, 90.f, 20.f, 80.f, 25.f, 55.f, user);
+    v->path_curve(5.f, 45.f, 15.f, 15.f, 40.f, 10.f, user);
+    v->path_fill(0xC0336699u, user);
+
+    v->path_move(120.f, 10.f, user);
+    for (int i = 1; i < 10; i++) {
+        float a = (float) i * IUI_PI / 5.f - IUI_PI / 2.f;
+        float r = i % 2 ? 14.f : 34.f;
+        v->path_line(120.f + r * cosf(a), 45.f + r * sinf(a), user);
+    }
+    v->path_fill(0xFFCC5500u, user);
+
+    /* Self-crossing: the winding of the middle is 2, and it is filled */
+    v->path_move(10.f, 100.f, user);
+    v->path_line(60.f, 100.f, user);
+    v->path_line(60.f, 150.f, user);
+    v->path_line(10.f, 150.f, user);
+    v->path_line(10.f, 100.f, user);
+    v->path_line(40.f, 120.f, user);
+    v->path_line(90.f, 120.f, user);
+    v->path_line(90.f, 170.f, user);
+    v->path_line(40.f, 170.f, user);
+    v->path_fill(0xFF22AA44u, user);
+
+    v->path_move(100.f, 100.f, user);
+    v->path_line(140.f, 104.f, user);
+    v->path_line(120.f, 150.f, user);
+    v->path_fill(0x80FFFFFFu, user); /* translucent, drawn over the rest */
+}
+
+/* A path fill recorded and replayed equals the fill drawn directly, byte for
+ * byte, in both pixel formats
+ */
+static void test_cmdbuf_path_fill_equality(void)
+{
+    TEST(cmdbuf_path_fill_equality);
+    static const iui_pixel_format_t formats[] = {IUI_PIXEL_ARGB8888,
+                                                 IUI_PIXEL_RGB565};
+    for (size_t f = 0; f < 2; f++) {
+        iui_sw_surface_t direct = {0}, replay = {0};
+        ASSERT_TRUE(
+            iui_sw_surface_resize_format(&direct, 160, 180, 1.5f, formats[f]));
+        ASSERT_TRUE(
+            iui_sw_surface_resize_format(&replay, 160, 180, 1.5f, formats[f]));
+        iui_renderer_t dr = {0}, rr = {0};
+        iui_vector_t dv = {0}, rv = {0};
+        iui_sw_surface_bind(&direct, &dr, &dv);
+        iui_sw_surface_bind(&replay, &rr, &rv);
+        iui_sw_surface_begin(&direct, 0xFF101820u);
+        iui_sw_surface_begin(&replay, 0xFF101820u);
+
+        cb_storage_t st;
+        ASSERT_TRUE(cb_storage_open(&st, 4096, 8, 16));
+        iui_cmdbuf_wrap(&st.buf, &rr, &rv);
+        ASSERT_NOT_NULL(st.buf.vector_data.path_fill);
+
+        dr.set_clip_rect(0, 0, 150, 175, dr.user);
+        fill_shapes(&dv, dr.user);
+        st.buf.renderer.set_clip_rect(0, 0, 150, 175, st.buf.renderer.user);
+        fill_shapes(st.buf.vector_ops, st.buf.renderer.user);
+        ASSERT_TRUE(st.buf.cmd_count > 0);
+        ASSERT_EQ(st.buf.dropped_total, 0);
+        ASSERT_TRUE(iui_cmdbuf_replay(&st.buf, &rr, &rv));
+
+        size_t bytes = iui_sw_surface_pitch(&direct) * 180;
+        bool drew = memcmp(direct.pixels, replay.pixels, bytes) == 0;
+        iui_sw_surface_t blank = {0};
+        ASSERT_TRUE(
+            iui_sw_surface_resize_format(&blank, 160, 180, 1.5f, formats[f]));
+        iui_sw_surface_begin(&blank, 0xFF101820u);
+        bool painted = memcmp(direct.pixels, blank.pixels, bytes) != 0;
+        iui_sw_surface_free(&blank);
+        cb_storage_close(&st);
+        iui_sw_surface_free(&direct);
+        iui_sw_surface_free(&replay);
+        ASSERT_TRUE(drew);
+        ASSERT_TRUE(painted);
+    }
+
+    /* A port without a fill is not given one: the recorder mirrors it */
+    iui_cmdbuf_t cb;
+    iui_cmdbuf_init(&cb, NULL, 0, NULL, 0, NULL, 0);
+    iui_renderer_t bare = {.draw_box = log_box, .set_clip_rect = log_clip};
+    iui_cmdbuf_wrap(&cb, &bare, &g_log_vector);
+    ASSERT_TRUE(cb.vector_data.path_fill == NULL);
+    PASS();
+}
+
 void run_cmdbuf_tests(void)
 {
     SECTION_BEGIN("Command Buffer");
@@ -1774,6 +1870,7 @@ void run_cmdbuf_tests(void)
     test_cmdbuf_replay_repeatable();
     test_cmdbuf_table_limits();
     test_cmdbuf_mirrors_capabilities();
+    test_cmdbuf_path_fill_equality();
     test_cmdbuf_overflow_reaches_status();
     test_cmdbuf_memory_stats();
     test_cmdbuf_replay_range();

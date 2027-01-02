@@ -879,6 +879,15 @@ typedef struct {
      * never reports.
      */
     bool (*path_overflowed)(void *user);
+
+    /* Optional: fill the path built by path_move/path_line/path_curve with
+     * @color, closed by a line from its last point to its first, and clear it
+     * (as path_stroke does). The path is one contour; the fill has the same
+     * anti-aliased edge as a stroke. NULL = the port cannot fill a path. A
+     * command recorder only records fills for a port that has one, and the
+     * stream it makes must not be replayed to a target without one.
+     */
+    void (*path_fill)(uint32_t color, void *user);
 } iui_vector_t;
 
 typedef struct {
