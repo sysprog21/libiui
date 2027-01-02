@@ -525,28 +525,41 @@ bool iui_overlay_is_open(const iui_context *ctx, const iui_overlay_opts_t *o)
     if (!o->state)
         return false;
 
-    /* Every state structure keeps its visibility in a member named open */
+    /* Every state structure keeps its visibility in a member named open. A kind
+     * whose module is disabled is never open: open and close do nothing for it,
+     * so a flag set by hand would stay.
+     */
     switch (o->kind) {
+#ifdef CONFIG_MODULE_OVERLAY
     case IUI_OVERLAY_MENU:
         return ((const iui_menu_state *) o->state)->open;
     case IUI_OVERLAY_DIALOG:
         return ((const iui_dialog_state *) o->state)->open;
+    case IUI_OVERLAY_FULLSCREEN_DIALOG:
+        return ((const iui_fullscreen_dialog_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_CONTAINER
     case IUI_OVERLAY_SNACKBAR:
         return ((const iui_snackbar_state *) o->state)->open;
     case IUI_OVERLAY_BOTTOM_SHEET:
         return ((const iui_bottom_sheet_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_NAVIGATION
     case IUI_OVERLAY_SIDE_SHEET:
         return ((const iui_side_sheet_state *) o->state)->open;
     case IUI_OVERLAY_NAV_DRAWER:
         return ((const iui_nav_drawer_state *) o->state)->open;
-    case IUI_OVERLAY_FULLSCREEN_DIALOG:
-        return ((const iui_fullscreen_dialog_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_SEARCH
     case IUI_OVERLAY_SEARCH_VIEW:
         return ((const iui_search_view_state *) o->state)->open;
+#endif
+#ifdef CONFIG_MODULE_PICKER
     case IUI_OVERLAY_DATE_PICKER:
         return ((const iui_date_picker_state *) o->state)->open;
     case IUI_OVERLAY_TIME_PICKER:
         return ((const iui_time_picker_state *) o->state)->open;
+#endif
     default:
         return false;
     }

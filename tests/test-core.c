@@ -663,6 +663,52 @@ static void test_input_event_types(void)
     PASS();
 }
 
+#if !defined(CONFIG_MODULE_CONTAINER) || !defined(CONFIG_MODULE_NAVIGATION) || \
+    !defined(CONFIG_MODULE_OVERLAY) || !defined(CONFIG_MODULE_PICKER) ||       \
+    !defined(CONFIG_MODULE_SEARCH)
+/* A kind whose module is disabled is never open, even with its flag set by
+ * hand: open and close do nothing for it, so the flag would stay.
+ */
+static void test_overlay_disabled_module_not_open(void)
+{
+    TEST(overlay_disabled_module_not_open);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+#ifndef CONFIG_MODULE_OVERLAY
+    iui_menu_state menu = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_MENU, .state = &menu}));
+#endif
+#ifndef CONFIG_MODULE_CONTAINER
+    iui_snackbar_state snackbar = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SNACKBAR,
+                                    .state = &snackbar}));
+#endif
+#ifndef CONFIG_MODULE_NAVIGATION
+    iui_nav_drawer_state drawer = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_NAV_DRAWER,
+                                    .state = &drawer}));
+#endif
+#ifndef CONFIG_MODULE_SEARCH
+    iui_search_view_state search = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SEARCH_VIEW,
+                                    .state = &search}));
+#endif
+#ifndef CONFIG_MODULE_PICKER
+    iui_date_picker_state date = {.open = true};
+    ASSERT_FALSE(iui_overlay_is_open(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DATE_PICKER,
+                                    .state = &date}));
+#endif
+    free(buffer);
+    PASS();
+}
+#endif
+
 #if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
     defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
     defined(CONFIG_MODULE_SEARCH)
@@ -872,6 +918,11 @@ void run_core_input_tests(void)
     test_consume_keeps_earlier_release();
     test_null_context_entry_points();
     test_input_event_types();
+#if !defined(CONFIG_MODULE_CONTAINER) || !defined(CONFIG_MODULE_NAVIGATION) || \
+    !defined(CONFIG_MODULE_OVERLAY) || !defined(CONFIG_MODULE_PICKER) ||       \
+    !defined(CONFIG_MODULE_SEARCH)
+    test_overlay_disabled_module_not_open();
+#endif
 #if defined(CONFIG_MODULE_CONTAINER) && defined(CONFIG_MODULE_NAVIGATION) && \
     defined(CONFIG_MODULE_OVERLAY) && defined(CONFIG_MODULE_PICKER) &&       \
     defined(CONFIG_MODULE_SEARCH)

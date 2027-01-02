@@ -1147,6 +1147,38 @@ static void test_input_update_functions(void)
     PASS();
 }
 
+/* A selected index outside the options is drawn on them; only an enabled
+ * dropdown writes it back and reports it
+ */
+static void test_dropdown_out_of_range_index(void)
+{
+    TEST(dropdown_out_of_range_index);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    const char *items[] = {"First", "Second"};
+    int selected = 9;
+    iui_dropdown_options options = {
+        .options = items,
+        .option_count = 2,
+        .selected_index = &selected,
+        .disabled = true,
+    };
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdown", 0, 0, 400, 300, 0);
+    ASSERT_FALSE(iui_dropdown(ctx, &options).changed);
+    ASSERT_EQ(selected, 9);
+    options.disabled = false;
+    ASSERT_TRUE(iui_dropdown(ctx, &options).changed);
+    ASSERT_EQ(selected, 1);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+
+    free(buffer);
+    PASS();
+}
+
 static void test_dropdown_consumes_field_and_outside_clicks(void)
 {
     TEST(dropdown_consumes_field_and_outside_clicks);
@@ -2505,6 +2537,7 @@ void run_input_tests(void)
     test_dropdown_long_list_scrolls();
     test_dropdown_draws_arrow();
     test_dropdown_label_and_helper_text();
+    test_dropdown_out_of_range_index();
     test_dropdown_menu_draws_on_open();
     test_dropdown_open_menu_takes_layout_height();
 #if defined(CONFIG_MODULE_CONTAINER)

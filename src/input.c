@@ -1147,12 +1147,16 @@ iui_value_result iui_dropdown(iui_context *ctx,
         options->option_count <= 0 || !options->selected_index)
         return result;
 
-    /* An index outside the options is brought onto them, and reported */
+    /* An index outside the options is drawn on them; an enabled dropdown also
+     * writes it back and reports it
+     */
     int selected = *options->selected_index;
     if (selected < 0 || selected >= options->option_count) {
         selected = selected < 0 ? 0 : options->option_count - 1;
-        *options->selected_index = selected;
-        result.changed = !options->disabled;
+        if (!options->disabled) {
+            *options->selected_index = selected;
+            result.changed = true;
+        }
     }
 
     iui_rect_t field_rect = {ctx->layout.x, ctx->layout.y, ctx->layout.width,
