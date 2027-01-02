@@ -28,77 +28,131 @@ static void test_slider_basic(void)
     PASS();
 }
 
+/* Track geometry of a NULL-options slider laid out in @row, mirroring
+ * slider_track_rect() in basic.c: 5% margin on each side, vertically centered.
+ */
+static float slider_track_x(iui_rect_t row, float fraction)
+{
+    float margin = row.width * 0.05f;
+    return row.x + margin + fraction * (row.width - 2.f * margin);
+}
+
+static float slider_track_y(iui_rect_t row)
+{
+    return row.y + row.height * 0.5f;
+}
+
+/* One frame with a single slider at @value; the window body is drawn first */
+static void styled_slider_frame(iui_context *ctx,
+                                float value,
+                                const iui_slider_options *opts)
+{
+    g_box_log_count = 0;
+    g_text_log_count = 0;
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_slider(ctx, &value, 0.f, 100.f, 1.f, opts);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* The caller's track and handle colors are what get drawn, and the theme's when
+ * the options leave them at zero
+ */
 static void test_slider_custom_colors(void)
 {
     TEST(slider_custom_colors);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+    const iui_theme_t *t = iui_get_theme(ctx);
 
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    styled_slider_frame(ctx, 25.f, NULL);
+    ASSERT_TRUE(test_count_boxes_of(t->primary) >=
+                2); /* active track and handle */
+    ASSERT_TRUE(test_count_boxes_of(t->surface_container_highest) >= 1);
 
     iui_slider_options opts = {
-        .active_track_color = 0xFF0000FF,
-        .inactive_track_color = 0x808080FF,
-        .handle_color = 0x00FF00FF,
+        .active_track_color = 0xFFFF0000,
+        .inactive_track_color = 0xFF808080,
+        .handle_color = 0xFF00FF00,
     };
-    float value = 25.f;
-    iui_slider(ctx, &value, 0.f, 100.f, 1.f, &opts);
-    ASSERT_NEAR(value, 25.f, 0.001f);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
+    styled_slider_frame(ctx, 25.f, &opts);
+    ASSERT_TRUE(test_count_boxes_of(opts.active_track_color) >= 1);
+    ASSERT_TRUE(test_count_boxes_of(opts.inactive_track_color) >= 1);
+    ASSERT_TRUE(test_count_boxes_of(opts.handle_color) >= 1);
+    ASSERT_EQ(test_count_boxes_of(t->primary), 0);
 
     free(buffer);
     PASS();
 }
 
+/* The start and end texts are drawn, and only when given */
 static void test_slider_labels(void)
 {
     TEST(slider_labels);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
 
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_slider_options opts = {.start_text = "Min", .end_text = "Max"};
+    styled_slider_frame(ctx, 50.f, &opts);
+    const test_text_entry *lo = test_find_logged_text("Min");
+    const test_text_entry *hi = test_find_logged_text("Max");
+    ASSERT_NOT_NULL(lo);
+    ASSERT_NOT_NULL(hi);
+    ASSERT_TRUE(lo->x < hi->x); /* start at the left, end at the right */
 
-    iui_slider_options opts = {
-        .start_text = "Min",
-        .end_text = "Max",
-    };
-    float value = 50.f;
-    iui_slider(ctx, &value, 0.f, 100.f, 5.f, &opts);
-    ASSERT_NEAR(value, 50.f, 0.001f);
-
-    iui_end_window(ctx);
-    iui_end_frame(ctx);
+    styled_slider_frame(ctx, 50.f, NULL);
+    ASSERT_NULL(test_find_logged_text("Min"));
+    ASSERT_NULL(test_find_logged_text("Max"));
 
     free(buffer);
     PASS();
 }
 
+/* The value bubble shows the formatted value while the thumb is held, and not
+ * at rest or without the option
+ */
 static void test_slider_value_indicator(void)
 {
     TEST(slider_value_indicator);
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
-
-    iui_begin_frame(ctx, 1.0f / 60.0f);
-    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    ctx->renderer.draw_text = test_log_draw_text;
+    ctx->renderer.draw_box = test_log_draw_box;
 
     iui_slider_options opts = {
         .show_value_indicator = true,
         .value_format = "%.1f%%",
     };
+    iui_rect_t row;
+    test_mouse_pos(ctx, 0, 299);
     float value = 75.f;
-    iui_slider(ctx, &value, 0.f, 100.f, 0.1f, &opts);
-    ASSERT_NEAR(value, 75.f, 0.001f);
-
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    row = iui_get_layout_rect(ctx);
     iui_end_window(ctx);
     iui_end_frame(ctx);
+
+    styled_slider_frame(ctx, value, &opts);
+    ASSERT_NULL(test_find_logged_text("75.0%"));
+
+    /* Hold the thumb: the bubble appears over it */
+    test_mouse_pos(ctx, slider_track_x(row, 0.75f), slider_track_y(row));
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    styled_slider_frame(ctx, value, &opts);
+    const test_text_entry *bubble = test_find_logged_text("75.0%");
+    ASSERT_NOT_NULL(bubble);
+    ASSERT_TRUE(bubble->y < slider_track_y(row));
+
+    /* The same drag without the option draws no bubble */
+    styled_slider_frame(ctx, value, NULL);
+    ASSERT_NULL(test_find_logged_text("75.0%"));
+    ASSERT_NULL(test_find_logged_text("75"));
 
     free(buffer);
     PASS();
@@ -301,20 +355,6 @@ static void test_slider_zero_step(void)
 }
 
 /* Slider Interaction Tests */
-
-/* Track geometry of a NULL-options slider laid out in @row, mirroring
- * slider_track_rect() in basic.c: 5% margin on each side, vertically centered.
- */
-static float slider_track_x(iui_rect_t row, float fraction)
-{
-    float margin = row.width * 0.05f;
-    return row.x + margin + fraction * (row.width - 2.f * margin);
-}
-
-static float slider_track_y(iui_rect_t row)
-{
-    return row.y + row.height * 0.5f;
-}
 
 /* Render one frame with a single slider; @row receives its layout row */
 static float slider_frame(iui_context *ctx,

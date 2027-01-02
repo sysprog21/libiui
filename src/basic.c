@@ -138,9 +138,8 @@ iui_value_result iui_segmented(iui_context *ctx,
             iui_internal_draw_text_w(ctx, text_x, text_y, entries[i], text_w,
                                      text_color);
         } else {
-            /* Unselected: just center the text */
-            draw_align_text(ctx, &button_rect, entries[i], text_color,
-                            IUI_ALIGN_CENTER);
+            /* Unselected: center the text in the pill, as the selected one */
+            iui_draw_text_centered(ctx, button_rect, entries[i], text_color);
         }
 
         seg_x += seg_width;
@@ -930,6 +929,12 @@ bool btn_text(iui_context *ctx,
         if (bg_color != 0)
             bg_color = iui_blend_color(bg_color, focus_layer);
     }
+
+    /* An elevated button stands out from its surface by its shadow, drawn under
+     * the focus ring and the container
+     */
+    if (style == IUI_BUTTON_ELEVATED)
+        iui_draw_shadow(ctx, button_rect, corner, IUI_ELEVATION_1);
 
     if (is_focused)
         iui_draw_focus_ring(ctx, button_rect, corner);

@@ -2276,7 +2276,9 @@ static inline bool iui_release_action(iui_context *ctx,
     return iui_released_on(ctx, rect);
 }
 
-/* Scrim behind a modal sheet or drawer, faded in with its @progress (0-1) */
+/* Scrim behind a modal sheet, drawer, dialog or picker, faded in with its
+ * @progress (0-1)
+ */
 static inline void iui_draw_scrim(iui_context *ctx,
                                   iui_rect_t rect,
                                   float progress)
@@ -2302,8 +2304,7 @@ static inline iui_rect_t iui_modal_surface(iui_context *ctx,
     iui_rect_t rect = {(screen_width - width) * 0.5f,
                        (screen_height - height) * 0.5f, width, height};
     iui_register_blocking_region(ctx, rect);
-    iui_emit_box(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 0.f,
-                 ctx->colors.scrim);
+    iui_draw_scrim(ctx, (iui_rect_t) {0, 0, screen_width, screen_height}, 1.f);
     iui_draw_shadow(ctx, rect, corner, IUI_ELEVATION_3);
     iui_emit_box(ctx, rect, corner, ctx->colors.surface_container_high);
     return rect;

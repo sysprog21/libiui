@@ -50,7 +50,7 @@ PIXEL_FORMATS = ("argb8888", "rgb565")
 PIXEL_FORMAT = "argb8888"  # framebuffer of the widget tests, set by --pixel-format
 # Tolerant visual comparison of an RGB565 render with the ARGB goldens: one
 # write is rounded to 5 or 6 bits (at most 4 off), and blends over rounded
-# pixels add more. The twelve widget scenes measure at most 11, so 12 is the
+# pixels add more. The widget scenes measure at most 11, so 12 is the
 # limit; the differing-pixel limit stays the tolerant default.
 RGB565_TOLERANCE = 12
 
@@ -138,6 +138,9 @@ class TestCase:
     inject_code: str = ""  # Input injection (empty = render-only)
     validate_code: str = ""  # State validation
     min_box_calls: int = 1  # Minimum draw calls expected
+    windowless: bool = False  # draw on the screen, in no window (overlays)
+    width: int = 400  # Framebuffer size; a window is 380x280
+    height: int = 300
 
 
 # Consolidated tests: each test is unique and validates both rendering and behavior
@@ -399,6 +402,551 @@ static iui_range_slider_state range = {.value_low = 25.f, .value_high = 75.f};""
         validate_code="test_passed = 1;",
         min_box_calls=2,
     ),
+    # === Buttons and chips: one scene per family, each variant drawn ===
+    "button_styles": TestCase(
+        name="button_styles",
+        description="Filled, outlined, text and elevated buttons",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Filled", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_FILLED});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Outlined", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_OUTLINED});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Text", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_TEXT});
+        iui_newline(ctx);
+        iui_button(ctx, &(iui_button_options) {.label = "Elevated", .alignment = IUI_ALIGN_CENTER, .style = IUI_BUTTON_ELEVATED});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "icon_buttons": TestCase(
+        name="icon_buttons",
+        description="Icon buttons in four styles, plain and toggled",
+        state_vars="static bool off = false, on = true;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_GRID, .cols = 4, .cell_w = 60, .cell_h = 48, .pad = 4});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "settings", .icon_style = IUI_ICON_BUTTON_STANDARD});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "favorite", .icon_style = IUI_ICON_BUTTON_FILLED});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "share", .icon_style = IUI_ICON_BUTTON_TONAL});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "add", .icon_style = IUI_ICON_BUTTON_OUTLINED});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_STANDARD, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_FILLED, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_TONAL, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_OUTLINED, .selected = &on});
+        iui_layout_next(ctx, NULL);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "bookmark", .icon_style = IUI_ICON_BUTTON_FILLED, .selected = &off});
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "fab": TestCase(
+        name="fab",
+        description="Small, standard and large FABs and an extended FAB",
+        code="""iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 30, .y = 70, .icon = "add", .fab_size = IUI_FAB_SMALL});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 90, .y = 70, .icon = "edit", .fab_size = IUI_FAB_STANDARD});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_FAB, .x = 170, .y = 70, .icon = "add", .fab_size = IUI_FAB_LARGE});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB, .x = 30, .y = 190, .icon = "compose", .label = "New message"});
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_EXTENDED_FAB, .x = 200, .y = 190, .label = "Label only"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    "segmented": TestCase(
+        name="segmented",
+        description="Segmented button with the middle segment chosen",
+        state_vars="""static uint32_t sel = 1;
+static const char *opts[] = {"Day", "Week", "Month"};""",
+        code="iui_segmented(ctx, opts, 3, &sel);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "chips": TestCase(
+        name="chips",
+        description="Assist, filter, input and suggestion chips",
+        state_vars="static bool f_off = false, f_on = true, removed = false;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Add event", IUI_CHIP_ASSIST, "add", NULL);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Plain", IUI_CHIP_ASSIST, NULL, NULL);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Off", IUI_CHIP_FILTER, NULL, &f_off);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "On", IUI_CHIP_FILTER, NULL, &f_on);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 1, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "user@mail.com", IUI_CHIP_INPUT, NULL, &removed);
+        iui_layout_end(ctx);
+        iui_layout_begin(ctx, &(iui_layout_opts_t) {.child_count = 2, .cross = IUI_CHIP_HEIGHT + 8, .gap = 8});
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Try this", IUI_CHIP_SUGGESTION, NULL, NULL);
+        iui_layout_next(ctx, NULL);
+        iui_chip(ctx, "Popular", IUI_CHIP_SUGGESTION, "search", NULL);
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=4,
+    ),
+    # === Selection controls, text fields, sliders, progress, tabs, search ===
+    "selection_controls": TestCase(
+        name="selection_controls",
+        description="Checkboxes, radio buttons and switches, off and on",
+        state_vars="""static bool c_off = false, c_on = true, s_off = false, s_on = true, s_icon_on = true, s_icon_off = false;
+static int sel = 1;""",
+        code="""iui_checkbox(ctx, "Unchecked", &c_off);
+        iui_checkbox(ctx, "Checked", &c_on);
+        iui_radio(ctx, "Option A", &sel, 0);
+        iui_radio(ctx, "Option B", &sel, 1);
+        iui_switch(ctx, "Off", &s_off, NULL, NULL);
+        iui_switch(ctx, "On", &s_on, NULL, NULL);
+        iui_switch(ctx, "Icon on", &s_icon_on, "+", "-");
+        iui_switch(ctx, "Icon off", &s_icon_off, "+", "-");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+    ),
+    "textfields": TestCase(
+        name="textfields",
+        description="Filled, outlined and icon text fields",
+        state_vars="""static char b1[64] = "Filled", b2[64] = "Outlined", b3[64] = "";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_FILLED});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .placeholder = "Search", .leading_icon = IUI_TEXTFIELD_ICON_SEARCH, .trailing_icon = IUI_TEXTFIELD_ICON_CLEAR});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "textfield_states": TestCase(
+        name="textfield_states",
+        description="Password, read-only and disabled text fields",
+        state_vars="""static char b1[64] = "secret", b2[64] = "Read only", b3[64] = "Disabled";
+static iui_edit_state e1 = {0}, e2 = {0}, e3 = {0};""",
+        code="""iui_textfield(ctx, b1, sizeof(b1), &e1, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .password_mode = true, .trailing_icon = IUI_TEXTFIELD_ICON_VISIBILITY});
+        iui_textfield(ctx, b2, sizeof(b2), &e2, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .read_only = true});
+        iui_textfield(ctx, b3, sizeof(b3), &e3, &(iui_textfield_options) {.style = IUI_TEXTFIELD_OUTLINED, .disabled = true});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "sliders": TestCase(
+        name="sliders",
+        description="Slider with a value indicator, end labels and custom colors, and a range slider",
+        state_vars="""static float v1 = 30.0f, v2 = 60.0f;
+static iui_range_slider_state rs = {20.0f, 70.0f};""",
+        code="""iui_slider(ctx, &v1, 0, 100, 1, &(iui_slider_options) {.start_text = "0", .end_text = "100", .show_value_indicator = true, .value_format = "%.0f"});
+        iui_slider(ctx, &v2, 0, 100, 1, &(iui_slider_options) {.active_track_color = 0xFFB3261E, .inactive_track_color = 0xFFF9DEDC, .handle_color = 0xFF601410});
+        iui_range_slider(ctx, &rs, 0, 100, 1, NULL);""",
+        inject_code="""
+        /* Hold the first slider's thumb, found by the layout: (137, 78) in the window */
+        if (frame >= 1) {
+            iui_port_input in = {0};
+            in.mouse_x = 137.0f; in.mouse_y = 78.0f;
+            if (frame == 1) in.mouse_pressed = IUI_MOUSE_LEFT;
+            iui_headless_inject_input(port, &in);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=6,
+    ),
+    "progress": TestCase(
+        name="progress",
+        description="Linear and circular progress, determinate and indeterminate",
+        code="""iui_progress_linear(ctx, 60, 100, false);
+        iui_progress_linear(ctx, 0, 100, true);
+        iui_progress_circular(ctx, 75, 100, 48, false);
+        iui_progress_circular(ctx, 0, 100, 48, true);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "tabs_secondary": TestCase(
+        name="tabs_secondary",
+        description="Secondary tabs with the second selected",
+        state_vars="""static const char *labels[] = {"One", "Two", "Three"};""",
+        code="iui_tabs(ctx, 1, 3, labels, NULL, IUI_TAB_SECONDARY);",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "search_bar": TestCase(
+        name="search_bar",
+        description="Search bars with a placeholder and with a query",
+        state_vars="""static char q1[64] = "", q2[64] = "material";
+static size_t c1 = 0, c2 = 8;""",
+        code="""iui_search_bar(ctx, q1, sizeof(q1), &c1, &(iui_search_bar_options) {.placeholder = "Search"});
+        iui_search_bar(ctx, q2, sizeof(q2), &c2, NULL);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "dropdown": TestCase(
+        name="dropdown",
+        description="Exposed dropdowns: one closed with helper text, one open",
+        state_vars="""static int sel1 = 0, sel2 = 1;
+static const char *const items[] = {"Apple", "Banana"};""",
+        code="""iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel1, .label = "Fruit", .helper_text = "Pick one"});
+        iui_dropdown(ctx, &(iui_dropdown_options) {.options = items, .option_count = 2, .selected_index = &sel2, .label = "Other"});""",
+        inject_code="if (frame == 1) iui_headless_inject_click(port, 100.0f, 130.0f);",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "dividers": TestCase(
+        name="dividers",
+        description="Full width and list inset dividers",
+        code="""iui_text(ctx, IUI_ALIGN_LEFT, "Above");
+        iui_newline(ctx);
+        iui_divider(ctx);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Between");
+        iui_newline(ctx);
+        iui_list_divider(ctx);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Below");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    # === Cards, lists, menus, tables and small surfaces ===
+    "card_styles": TestCase(
+        name="card_styles",
+        description="Filled and outlined cards",
+        code="""iui_card_begin(ctx, 20, 50, 170, 90, IUI_CARD_FILLED);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Filled");
+        iui_card_begin(ctx, 200, 50, 170, 90, IUI_CARD_OUTLINED);
+        iui_text(ctx, IUI_ALIGN_LEFT, "Outlined");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "carousel": TestCase(
+        name="carousel",
+        description="Carousel of scrolling items",
+        state_vars="static iui_carousel_state car = {0};",
+        code="""iui_carousel_begin(ctx, &car, 340, 120);
+        iui_carousel_item(ctx, &car, "One", "First");
+        iui_carousel_item(ctx, &car, "Two", "Second");
+        iui_carousel_item(ctx, &car, "Three", "Third");
+        iui_carousel_end(ctx, &car);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "lists": TestCase(
+        name="lists",
+        description="One, two and three line list items",
+        code="""iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_ONE_LINE, .headline = "One line", .leading_type = IUI_LIST_LEADING_ICON, .leading_icon = "settings", .show_divider = true});
+        iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_TWO_LINE, .headline = "Two lines", .supporting = "Supporting text", .trailing_type = IUI_LIST_TRAILING_TEXT, .trailing_text = "Mon", .show_divider = true});
+        iui_list_item(ctx, &(iui_list_item_options) {.type = IUI_LIST_THREE_LINE, .headline = "Three lines", .supporting = "Supporting text that runs over a second line of the item", .overline = "Overline"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "data_table": TestCase(
+        name="data_table",
+        description="Data table with a header and striped rows",
+        state_vars="static iui_table_state tbl;",
+        code="""iui_layout_begin(ctx, &(iui_layout_opts_t) {.kind = IUI_LAYOUT_TABLE, .table = &tbl, .cols = 3, .widths = (const float[]) {-1.f, 80.f, -2.f}, .header = true});
+        iui_layout_next(ctx, "Name");
+        iui_layout_next(ctx, "Age");
+        iui_layout_next(ctx, "Mail");
+        for (int i = 0; i < 3; i++) {
+            iui_layout_next(ctx, "row%d", i);
+            iui_layout_next(ctx, "%d", 40 + i);
+            iui_layout_next(ctx, "user%d@x", i);
+        }
+        iui_layout_end(ctx);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "menu": TestCase(
+        name="menu",
+        description="Open menu with icons, shortcut text, a divider and a disabled item",
+        state_vars="static iui_menu_state menu = {0};\nstatic bool opened = false;",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_MENU, .state = &menu, .x = 40, .y = 60, .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "New", .leading_icon = "add", .trailing_text = "Ctrl+N"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Edit", .leading_icon = "edit"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.is_divider = true});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Delete", .disabled = true});
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "tooltip_plain": TestCase(
+        name="tooltip_plain",
+        description="Plain tooltip over a hovered button",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Save", .alignment = IUI_ALIGN_LEFT});
+        iui_tooltip(ctx, "Save document");""",
+        inject_code="""
+        { iui_port_input in = {0}; in.mouse_x = 60.0f; in.mouse_y = 50.0f; iui_headless_inject_input(port, &in); }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "tooltip_rich": TestCase(
+        name="tooltip_rich",
+        description="Rich tooltip with a title and an action over a hovered button",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Save", .alignment = IUI_ALIGN_LEFT});
+        iui_tooltip_rich(ctx, "Saving", "Writes the document to disk.", "Learn more");""",
+        inject_code="""
+        { iui_port_input in = {0}; in.mouse_x = 60.0f; in.mouse_y = 50.0f; iui_headless_inject_input(port, &in); }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "banner": TestCase(
+        name="banner",
+        description="Banner with an icon and two actions",
+        code="""iui_banner(ctx, &(iui_banner_options) {.message = "Connection lost", .action1 = "Retry", .action2 = "Dismiss", .icon = "close"});""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "badges": TestCase(
+        name="badges",
+        description="Dot badge and number badges over icon buttons",
+        code="""iui_rect_t r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "favorite"});
+        iui_badge_dot(ctx, r.x + 40.0f, r.y + 4.0f);
+        iui_newline(ctx);
+        r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "share"});
+        iui_badge_number(ctx, r.x + 40.0f, r.y + 4.0f, 5, 99);
+        iui_newline(ctx);
+        r = iui_get_layout_rect(ctx);
+        iui_button(ctx, &(iui_button_options) {.kind = IUI_BUTTON_KIND_ICON, .icon = "add"});
+        iui_badge_number(ctx, r.x + 40.0f, r.y + 4.0f, 120, 99);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=3,
+    ),
+    "snackbar": TestCase(
+        name="snackbar",
+        description="Snackbar with an action",
+        state_vars="static iui_snackbar_state sb = {0};\nstatic bool opened = false;",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SNACKBAR, .state = &sb, .message = "Item deleted", .duration = 60.f, .buttons = "Undo", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    # === Navigation, sheets, dialogs and pickers ===
+    "top_app_bars": TestCase(
+        name="top_app_bars",
+        description="Small top app bar with actions, and a medium one",
+        state_vars="""""",
+        code="""iui_top_app_bar(ctx, "Small", IUI_APPBAR_SMALL, 0.f);
+        iui_top_app_bar_action(ctx, "search");
+        iui_top_app_bar_action(ctx, "more_vert");
+        iui_top_app_bar(ctx, "Medium", IUI_APPBAR_MEDIUM, 0.f);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "top_app_bar_large": TestCase(
+        name="top_app_bar_large",
+        description="Large top app bar",
+        state_vars="""""",
+        code="""iui_top_app_bar(ctx, "Large", IUI_APPBAR_LARGE, 0.f);
+        iui_top_app_bar_action(ctx, "search");""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "bottom_app_bar": TestCase(
+        name="bottom_app_bar",
+        description="Bottom app bar with actions and a FAB",
+        state_vars="""static iui_bottom_app_bar_state bab = {0};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_BOTTOM_APP_BAR, .state = &bab, .x = 10, .y = 216, .size = 380};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "menu"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search"});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_FAB, .icon = "add"});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_bar": TestCase(
+        name="nav_bar",
+        description="Navigation bar with the second destination selected",
+        state_vars="""static iui_nav_bar_state bar = {.selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_BAR, .state = &bar, .x = 10, .y = 206, .size = 380, .total_items = 3};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_rail": TestCase(
+        name="nav_rail",
+        description="Collapsed navigation rail",
+        state_vars="""static iui_nav_rail_state rail = {.expanded = false, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .x = 10, .y = 40, .size = 200};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_rail_expanded": TestCase(
+        name="nav_rail_expanded",
+        description="Expanded navigation rail",
+        state_vars="""static iui_nav_rail_state rail = {.expanded = true, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .x = 10, .y = 40, .size = 200};
+        iui_nav_begin(ctx, &nav);
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "search", .label = "Search", .index = 1});
+        iui_nav_end(ctx, &nav);""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_drawer_modal": TestCase(
+        name="nav_drawer_modal",
+        description="Modal navigation drawer",
+        state_vars="""static iui_nav_drawer_state dr = {.open = true, .modal = true, .anim_progress = 1.f, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_DRAWER, .state = &dr, .x = 0, .y = 0, .size = 300};
+        if (iui_nav_begin(ctx, &nav)) {
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "bookmark", .label = "Inbox", .index = 1});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+            iui_nav_end(ctx, &nav);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "nav_drawer_standard": TestCase(
+        name="nav_drawer_standard",
+        description="Standard navigation drawer",
+        state_vars="""static iui_nav_drawer_state dr = {.open = true, .modal = false, .anim_progress = 1.f, .selected = 1};""",
+        code="""iui_nav_opts_t nav = {.kind = IUI_NAV_DRAWER, .state = &dr, .x = 0, .y = 0, .size = 300};
+        if (iui_nav_begin(ctx, &nav)) {
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "bookmark", .label = "Inbox", .index = 1});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.type = IUI_NAV_ITEM_DIVIDER});
+            iui_nav_item(ctx, &nav, &(iui_nav_item_t) {.icon = "settings", .label = "Settings", .index = 2});
+            iui_nav_end(ctx, &nav);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "dialog": TestCase(
+        name="dialog",
+        description="Basic dialog with two buttons",
+        state_vars="""static iui_dialog_state dlg = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DIALOG, .state = &dlg, .title = "Discard draft?", .message = "Your changes will be lost.", .buttons = "Cancel;Discard", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "fullscreen_dialog": TestCase(
+        name="fullscreen_dialog",
+        description="Full-screen dialog with a header action",
+        state_vars="""static iui_fullscreen_dialog_state fdlg = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_FULLSCREEN_DIALOG, .state = &fdlg, .title = "New event", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Save"});
+            iui_text(ctx, IUI_ALIGN_LEFT, "Content area");
+            iui_overlay_end(ctx, &o);
+        }""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "date_picker": TestCase(
+        name="date_picker",
+        description="Date picker showing a month",
+        state_vars="""static iui_date_picker_state dp = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_DATE_PICKER, .state = &dp, .year = 2026, .month = 6, .day = 15, .screen_w = 400, .screen_h = 560};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+        height=560,
+    ),
+    "time_picker": TestCase(
+        name="time_picker",
+        description="Time picker dial, 12-hour",
+        state_vars="""static iui_time_picker_state tp = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_TIME_PICKER, .state = &tp, .hour = 10, .minute = 30, .use_24h = false, .screen_w = 400, .screen_h = 560};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        iui_overlay_begin(ctx, &o);""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+        height=560,
+    ),
+    "bottom_sheet_standard": TestCase(
+        name="bottom_sheet_standard",
+        description="Standard bottom sheet",
+        state_vars="""static iui_bottom_sheet_state sh = {.open = true, .modal = false, .height = 140.f, .anim_progress = 1.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_BOTTOM_SHEET, .state = &sh, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            /* A sheet does not move the layout: place the content on the sheet by hand */
+            iui_card_begin(ctx, 20, 200, 200, 50, IUI_CARD_OUTLINED);
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "bottom_sheet_modal": TestCase(
+        name="bottom_sheet_modal",
+        description="Modal bottom sheet",
+        state_vars="""static iui_bottom_sheet_state sh = {.open = true, .modal = true, .height = 140.f, .anim_progress = 1.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Below", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_BOTTOM_SHEET, .state = &sh, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            /* A sheet does not move the layout: place the content on the sheet by hand */
+            iui_card_begin(ctx, 20, 200, 200, 50, IUI_CARD_OUTLINED);
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "side_sheet_standard": TestCase(
+        name="side_sheet_standard",
+        description="Standard side sheet",
+        state_vars="""static iui_side_sheet_state ss = {.open = true, .modal = false, .anim_progress = 1.f, .width = 220.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Beside", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &ss, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "side_sheet_modal": TestCase(
+        name="side_sheet_modal",
+        description="Modal side sheet",
+        state_vars="""static iui_side_sheet_state ss = {.open = true, .modal = true, .anim_progress = 1.f, .width = 220.f};""",
+        code="""iui_button(ctx, &(iui_button_options) {.label = "Beside", .alignment = IUI_ALIGN_LEFT});
+        iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SIDE_SHEET, .state = &ss, .screen_w = 400, .screen_h = 300};
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_text(ctx, IUI_ALIGN_LEFT, "Sheet content");
+            iui_overlay_end(ctx, &o);
+        }""",
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
+    "search_view": TestCase(
+        name="search_view",
+        description="Search view with a query and suggestions",
+        state_vars="""static iui_search_view_state sv = {0};
+static bool opened = false;""",
+        code="""iui_overlay_opts_t o = {.kind = IUI_OVERLAY_SEARCH_VIEW, .state = &sv, .placeholder = "Search", .screen_w = 400, .screen_h = 300};
+        if (!opened) { iui_overlay_open(ctx, &o); opened = true; }
+        if (iui_overlay_begin(ctx, &o)) {
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.leading_icon = "search", .text = "material design"});
+            iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.leading_icon = "search", .text = "material icons"});
+            iui_overlay_end(ctx, &o);
+        }""",
+        windowless=True,
+        validate_code="test_passed = 1;",
+        min_box_calls=2,
+    ),
 }
 
 # Unified test template - handles both render-only and interactive tests
@@ -420,7 +968,7 @@ static int test_passed = 0;
 int main(int argc, char **argv) {
     const char *png = argc > 1 ? argv[1] : NULL;
 
-    iui_port_ctx *port = iui_headless_init_format(400, 300, 0, IUI_TEST_PIXEL_FORMAT);
+    iui_port_ctx *port = iui_headless_init_format({WIDTH}, {HEIGHT}, 0, IUI_TEST_PIXEL_FORMAT);
     if (!port) { fprintf(stderr, "port init failed\\n"); return 1; }
 
     g_iui_port.configure(port);
@@ -449,11 +997,11 @@ int main(int argc, char **argv) {
 
         g_iui_port.begin_frame(port);
         iui_begin_frame(ctx, g_iui_port.get_delta_time(port));
-        iui_begin_window(ctx, "Test", 10, 10, 380, 280, 0);
+        {WINDOW_BEGIN}
 
         {WIDGET_CODE}
 
-        iui_end_window(ctx);
+        {WINDOW_END}
         iui_end_frame(ctx);
         g_iui_port.end_frame(port);
 
@@ -559,6 +1107,16 @@ def run_test(name, screenshot=False, verbose=False, png=None):
 
     # Generate test source from unified template
     source = TEST_TEMPLATE
+    source = source.replace("{WIDTH}", str(tc.width)).replace(
+        "{HEIGHT}", str(tc.height)
+    )
+    begin = (
+        "" if tc.windowless else 'iui_begin_window(ctx, "Test", 10, 10, 380, 280, 0);'
+    )
+    source = source.replace("{WINDOW_BEGIN}", begin)
+    source = source.replace(
+        "{WINDOW_END}", "" if tc.windowless else "iui_end_window(ctx);"
+    )
     source = source.replace("{STATE_VARS}", tc.state_vars)
     source = source.replace("{INJECT_CODE}", tc.inject_code or "(void)frame;")
     source = source.replace("{WIDGET_CODE}", tc.code)
@@ -899,7 +1457,7 @@ int main(int argc, char **argv) {
 
         static iui_nav_rail_state rail = {.expanded = false};
         iui_nav_begin(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail, .x = 0, .y = 0, .size = 580});
-        iui_nav_item(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail}, &(iui_nav_item_t) {.icon = "home", .label = "Home", .index = 0});
+        iui_nav_item(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail}, &(iui_nav_item_t) {.icon = "favorite", .label = "Home", .index = 0});
         iui_nav_end(ctx, &(iui_nav_opts_t) {.kind = IUI_NAV_RAIL, .state = &rail});
 
         iui_end_window(ctx);

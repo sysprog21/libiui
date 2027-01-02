@@ -415,6 +415,59 @@ static void test_carousel_keeps_layout_height(void)
     PASS();
 }
 
+/* x of the first carousel item drawn in one frame of six items in a 340dp
+ * viewport
+ */
+static float carousel_first_x(iui_context *ctx, iui_carousel_state *car)
+{
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 1.f / 60.f);
+    iui_begin_window(ctx, "W", 0, 0, 400, 300, 0);
+    iui_carousel_begin(ctx, car, 340.f, 120.f);
+    for (int i = 0; i < 6; i++)
+        iui_carousel_item(ctx, car, "img", "Title");
+    iui_carousel_end(ctx, car);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    for (int i = 0; i < g_box_log_count; i++) {
+        if (g_box_log[i].rect.width == IUI_CAROUSEL_ITEM_WIDTH &&
+            g_box_log[i].rect.height == 120.f)
+            return g_box_log[i].rect.x;
+    }
+    return -1.f;
+}
+
+/* Items run past the viewport, and scrolling moves them sideways without
+ * changing their count or size
+ */
+static void test_carousel_items_scroll(void)
+{
+    TEST(carousel_items_scroll);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    iui_carousel_state car = {0};
+    float x0 = carousel_first_x(ctx, &car); /* measures the content */
+    ASSERT_TRUE(x0 >= 0.f);
+    ASSERT_EQ(car.item_count, 6);
+    ASSERT_NEAR(car.item_width, IUI_CAROUSEL_ITEM_WIDTH, 0.001f);
+    ASSERT_NEAR(car.item_height, 120.f, 0.001f);
+
+    /* The offset is clamped against the content size measured a frame ago, so
+     * it settles one frame after the scroll
+     */
+    iui_scroll_by(&car.scroll, 100.f, 0.f);
+    carousel_first_x(ctx, &car);
+    float x1 = carousel_first_x(ctx, &car);
+    ASSERT_NEAR(x0 - x1, 100.f, 0.5f);
+    ASSERT_EQ(car.item_count, 6);
+
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 
 /* One frame of a 200x100 scroll region holding @rows rows; returns its viewport
@@ -603,6 +656,7 @@ void run_scroll_tests(void)
     test_scroll_negative_clamping();
     test_scroll_horizontal();
     test_carousel_keeps_layout_height();
+    test_carousel_items_scroll();
     test_scroll_drag_ends_without_scrollbar();
     test_scroll_thumb_fits_short_track();
     test_scroll_wheel_at_pointer_not_press();

@@ -312,6 +312,13 @@ extern int g_box_log_count;
 void test_log_draw_box(iui_rect_t rect, float r, uint32_t color, void *user);
 /* Last logged box of @color, or a zero rect */
 iui_rect_t test_last_box_of(uint32_t color);
+/* Number of logged boxes of @color */
+int test_count_boxes_of(uint32_t color);
+
+/* True if a logged box at the origin covers at least @w x @h with a translucent
+ * black fill: a scrim that dims what is behind it without hiding it
+ */
+bool test_scrim_logged(float w, float h);
 
 /* Text clip capture
  *

@@ -562,6 +562,95 @@ static void test_nav_rail_expanded(void)
     PASS();
 }
 
+/* Width the rail tracked for MD3 validation in one frame, expanded or not */
+static float rail_width(iui_context *ctx, bool expanded)
+{
+    iui_nav_rail_state rail = {.expanded = expanded};
+    iui_nav_opts_t nav = {.kind = IUI_NAV_RAIL, .state = &rail, .size = 240};
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+    iui_begin_window(ctx, "Test", 0, 0, 400, 300, 0);
+    iui_nav_begin(ctx, &nav);
+    iui_nav_item(ctx, &nav,
+                 &(iui_nav_item_t) {.icon = "search", .label = "Search"});
+    iui_nav_end(ctx, &nav);
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+    for (int i = 0; i < ctx->md3.count; i++) {
+        if (ctx->md3.components[i].type == IUI_MD3_COMP_NAV_RAIL)
+            return ctx->md3.components[i].bounds.width;
+    }
+    return -1.f;
+}
+
+/* A collapsed rail is the narrow icon column and an expanded one the wide rail
+ * with labels beside the icons
+ */
+static void test_nav_rail_collapsed_and_expanded_widths(void)
+{
+    TEST(nav_rail_collapsed_and_expanded_widths);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    ASSERT_NEAR(rail_width(ctx, false), IUI_NAV_RAIL_WIDTH, 0.001f);
+    ASSERT_NEAR(rail_width(ctx, true), IUI_NAV_RAIL_EXPANDED_WIDTH, 0.001f);
+
+    free(buffer);
+    PASS();
+}
+
+/* One frame of the sheet or drawer @kind, open and fully shown, modal or not */
+static void shown_frame(iui_context *ctx, iui_overlay_kind_t kind, bool modal)
+{
+    iui_bottom_sheet_state bottom = {
+        .open = true, .modal = modal, .height = 140.f, .anim_progress = 1.f};
+    iui_side_sheet_state side = {
+        .open = true, .modal = modal, .width = 200.f, .anim_progress = 1.f};
+    iui_nav_drawer_state drawer = {
+        .open = true, .modal = modal, .height = 300.f, .anim_progress = 1.f};
+    iui_overlay_opts_t o = {.kind = kind, .screen_w = 400.f, .screen_h = 300.f};
+    o.state = kind == IUI_OVERLAY_BOTTOM_SHEET ? (void *) &bottom
+              : kind == IUI_OVERLAY_SIDE_SHEET ? (void *) &side
+                                               : (void *) &drawer;
+    g_box_log_count = 0;
+    iui_begin_frame(ctx, 0.016f);
+    if (kind == IUI_OVERLAY_NAV_DRAWER) {
+        iui_nav_opts_t nav = {
+            .kind = IUI_NAV_DRAWER, .state = &drawer, .size = 300.f};
+        if (iui_nav_begin(ctx, &nav))
+            iui_nav_end(ctx, &nav);
+    } else if (iui_overlay_begin(ctx, &o)) {
+        iui_overlay_end(ctx, &o);
+    }
+    /* Release the modal a modal one took, for the next frame's fresh state */
+    iui_overlay_close(ctx, &o);
+    iui_end_frame(ctx);
+}
+
+/* Only a modal bottom sheet, side sheet or drawer dims the screen behind it */
+static void test_sheets_and_drawer_scrim_only_when_modal(void)
+{
+    TEST(sheets_and_drawer_scrim_only_when_modal);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    const iui_overlay_kind_t kinds[] = {IUI_OVERLAY_BOTTOM_SHEET,
+                                        IUI_OVERLAY_SIDE_SHEET,
+                                        IUI_OVERLAY_NAV_DRAWER};
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        shown_frame(ctx, kinds[i], false);
+        ASSERT_FALSE(test_scrim_logged(400.f, 300.f));
+        ASSERT_TRUE(g_box_log_count > 0); /* the surface itself is drawn */
+        shown_frame(ctx, kinds[i], true);
+        ASSERT_TRUE(test_scrim_logged(400.f, 300.f));
+    }
+
+    free(buffer);
+    PASS();
+}
+
 /* Combined Navigation Tests */
 
 static void test_nav_components_coexist(void)
@@ -1180,6 +1269,8 @@ void run_navigation_tests(void)
     test_nav_rail_basic();
     test_nav_rail_fab();
     test_nav_rail_expanded();
+    test_nav_rail_collapsed_and_expanded_widths();
+    test_sheets_and_drawer_scrim_only_when_modal();
 
     /* Combined tests */
     test_nav_components_coexist();

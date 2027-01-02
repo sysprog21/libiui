@@ -4499,11 +4499,60 @@ void run_modal_tests(void)
     SECTION_END();
 }
 
+/* One frame of a snackbar with an action; returns what its begin reports */
+static int snackbar_action_frame(iui_context *ctx, iui_snackbar_state *sb)
+{
+    iui_begin_frame(ctx, 0.016f);
+    int r = iui_overlay_begin(
+        ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SNACKBAR,
+                                    .state = sb,
+                                    .screen_w = 400.f,
+                                    .screen_h = 300.f});
+    iui_end_frame(ctx);
+    return r;
+}
+
+/* A snackbar draws its message and its action, and reports the action when it
+ * is pressed, not before
+ */
+static void test_snackbar_action_click(void)
+{
+    TEST(snackbar_action_click);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_snackbar_state sb = {0};
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_SNACKBAR,
+                                                 .state = &sb,
+                                                 .message = "Item deleted",
+                                                 .duration = 60.f,
+                                                 .buttons = "Undo"});
+    test_mouse_pos(ctx, 5.f, 5.f);
+    g_text_log_count = 0;
+    ASSERT_EQ(snackbar_action_frame(ctx, &sb), 0);
+    ASSERT_NOT_NULL(test_find_logged_text("Item deleted"));
+    const test_text_entry *undo = test_find_logged_text("Undo");
+    ASSERT_NOT_NULL(undo);
+    ASSERT_TRUE(sb.open);
+
+    test_mouse_pos(ctx, undo->x + 4.f, undo->y + ctx->font_height * 0.5f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    ASSERT_EQ(snackbar_action_frame(ctx, &sb), 0); /* it fires on release */
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    ASSERT_EQ(snackbar_action_frame(ctx, &sb), 1);
+
+    free(buffer);
+    PASS();
+}
+
 void run_snackbar_tests(void)
 {
     SECTION_BEGIN("Snackbar");
     test_snackbar_show_close();
     test_snackbar_with_action();
+    test_snackbar_action_click();
     test_snackbar_auto_dismiss();
     test_snackbar_persistent();
     test_snackbar_null_safety();
@@ -4749,6 +4798,77 @@ static void test_menu_long_label_and_shortcut(void)
     PASS();
 }
 
+/* One frame of a menu of an enabled item, a divider and a disabled item; the
+ * menu is opened by the caller, and *@h receives its height
+ */
+static void menu_kinds_frame(iui_context *ctx,
+                             iui_menu_state *menu,
+                             bool *edit,
+                             bool *del,
+                             float *h)
+{
+    iui_overlay_opts_t o = {.kind = IUI_OVERLAY_MENU, .state = menu};
+    iui_begin_frame(ctx, 0.016f);
+    iui_overlay_begin(ctx, &o);
+    *edit = iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.text = "Edit"});
+    iui_overlay_item(ctx, &o, &(iui_overlay_item_t) {.is_divider = true});
+    *del = iui_overlay_item(
+        ctx, &o, &(iui_overlay_item_t) {.text = "Delete", .disabled = true});
+    *h = menu->height;
+    iui_overlay_end(ctx, &o);
+    iui_end_frame(ctx);
+}
+
+/* A menu lists its items top to bottom with a divider between, adds each one's
+ * height, and reports a press on an enabled item but not on a disabled one
+ */
+static void test_menu_item_kinds(void)
+{
+    TEST(menu_item_kinds);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_menu_state menu = {0};
+    iui_overlay_open(
+        ctx,
+        &(iui_overlay_opts_t) {
+            .kind = IUI_OVERLAY_MENU, .state = &menu, .x = 10.f, .y = 20.f});
+    bool edit, del;
+    float h;
+    test_mouse_pos(ctx, 300.f, 250.f);
+    g_text_log_count = 0;
+    menu_kinds_frame(ctx, &menu, &edit, &del, &h);
+    const test_text_entry *e = test_find_logged_text("Edit");
+    const test_text_entry *d = test_find_logged_text("Delete");
+    ASSERT_NOT_NULL(e);
+    ASSERT_NOT_NULL(d);
+    ASSERT_NEAR(d->y - e->y, IUI_MENU_ITEM_HEIGHT + IUI_MENU_DIVIDER_HEIGHT,
+                0.5f);
+    ASSERT_TRUE(h >= 2.f * IUI_MENU_ITEM_HEIGHT + IUI_MENU_DIVIDER_HEIGHT);
+
+    /* A press on the disabled item reports nothing, on press or release */
+    float ey = e->y + ctx->font_height * 0.5f,
+          dy = d->y + ctx->font_height * 0.5f;
+    test_mouse_pos(ctx, menu.x + 20.f, dy);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    menu_kinds_frame(ctx, &menu, &edit, &del, &h);
+    ASSERT_FALSE(del);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+    menu_kinds_frame(ctx, &menu, &edit, &del, &h);
+    ASSERT_FALSE(del); /* nor on release */
+
+    test_mouse_pos(ctx, menu.x + 20.f, ey);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    menu_kinds_frame(ctx, &menu, &edit, &del, &h);
+    ASSERT_TRUE(edit);
+    ASSERT_FALSE(del);
+
+    free(buffer);
+    PASS();
+}
+
 void run_menu_tests(void)
 {
     SECTION_BEGIN("Menu Component");
@@ -4756,6 +4876,7 @@ void run_menu_tests(void)
     test_menu_null_safety();
     test_menu_begin_end();
     test_menu_item_basic();
+    test_menu_item_kinds();
     test_menu_close_releases_modal();
     test_menu_replacement_owns_modal();
     test_menu_consumes_dismissal_click();
@@ -4765,6 +4886,98 @@ void run_menu_tests(void)
     SECTION_END();
 }
 
+/* One frame of an open dialog; returns what its begin reports */
+static int dialog_frame(iui_context *ctx, iui_dialog_state *dialog)
+{
+    iui_begin_frame(ctx, 0.016f);
+    int r = iui_overlay_begin(ctx,
+                              &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                     .state = dialog,
+                                                     .screen_w = 400.f,
+                                                     .screen_h = 300.f});
+    iui_end_frame(ctx);
+    return r;
+}
+
+static void test_modal_surfaces_dim_the_screen(void)
+{
+    TEST(modal_surfaces_dim_the_screen);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_box = test_log_draw_box;
+
+    iui_dialog_state dialog = {0};
+    iui_date_picker_state date = {0};
+    iui_time_picker_state time = {0};
+    const iui_overlay_opts_t opts[] = {
+        {.kind = IUI_OVERLAY_DIALOG,
+         .state = &dialog,
+         .title = "T",
+         .message = "M",
+         .buttons = "OK"},
+        {.kind = IUI_OVERLAY_DATE_PICKER,
+         .state = &date,
+         .year = 2026,
+         .month = 6,
+         .day = 15},
+        {.kind = IUI_OVERLAY_TIME_PICKER,
+         .state = &time,
+         .hour = 10,
+         .minute = 30},
+    };
+    for (size_t i = 0; i < sizeof(opts) / sizeof(opts[0]); i++) {
+        iui_overlay_opts_t o = opts[i];
+        o.screen_w = 400.f;
+        o.screen_h = 600.f;
+        iui_overlay_open(ctx, &o);
+        g_box_log_count = 0;
+        iui_begin_frame(ctx, 0.016f);
+        iui_overlay_begin(ctx, &o);
+        iui_end_frame(ctx);
+        ASSERT_TRUE(test_scrim_logged(o.screen_w, o.screen_h));
+        iui_overlay_close(ctx, &o);
+    }
+
+    free(buffer);
+    PASS();
+}
+
+/* A dialog reports the index of the button pressed, and -1 until then */
+static void test_dialog_button_click_index(void)
+{
+    TEST(dialog_button_click_index);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    iui_dialog_state dialog = {0};
+    iui_overlay_open(ctx, &(iui_overlay_opts_t) {.kind = IUI_OVERLAY_DIALOG,
+                                                 .state = &dialog,
+                                                 .title = "Discard?",
+                                                 .message = "Lost.",
+                                                 .buttons = "Cancel;Discard"});
+    test_mouse_pos(ctx, 5.f, 5.f);
+    g_text_log_count = 0;
+    ASSERT_EQ(dialog_frame(ctx, &dialog), -1);
+    ASSERT_NOT_NULL(test_find_logged_text("Discard?"));
+    ASSERT_NOT_NULL(test_find_logged_text("Lost."));
+    const test_text_entry *cancel = test_find_logged_text("Cancel");
+    const test_text_entry *discard = test_find_logged_text("Discard");
+    ASSERT_NOT_NULL(cancel);
+    ASSERT_NOT_NULL(discard);
+    ASSERT_TRUE(cancel->x < discard->x); /* the primary action is rightmost */
+
+    test_mouse_pos(ctx, discard->x + 4.f, discard->y + ctx->font_height * 0.5f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    ASSERT_EQ(dialog_frame(ctx, &dialog), 1);
+    test_mouse_buttons(ctx, 0, IUI_MOUSE_LEFT);
+
+    free(buffer);
+    PASS();
+}
+
 void run_dialog_tests(void)
 {
     SECTION_BEGIN("Dialog Component");
@@ -4772,6 +4985,8 @@ void run_dialog_tests(void)
     test_dialog_button_count();
     test_dialog_null_safety();
     test_dialog_render();
+    test_dialog_button_click_index();
+    test_modal_surfaces_dim_the_screen();
     test_dialog_close_releases_modal();
     test_dialog_long_utf8_button_label();
     test_dialog_clips_long_message();

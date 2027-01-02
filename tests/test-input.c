@@ -1241,6 +1241,71 @@ static void test_dropdown_draws_arrow(void)
     PASS();
 }
 
+/* One frame of a labelled dropdown with helper text; *@field receives its row
+ */
+static void labelled_dropdown_frame(iui_context *ctx,
+                                    int *selected,
+                                    bool disabled,
+                                    iui_rect_t *field)
+{
+    g_text_log_count = 0;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "Dropdowns", 0, 0, 400, 400, 0);
+    *field = iui_get_layout_rect(ctx);
+    iui_dropdown(ctx, &(iui_dropdown_options) {
+                          .options = g_dropdown_items,
+                          .option_count = 10,
+                          .selected_index = selected,
+                          .label = "Digit",
+                          .helper_text = "Choose one",
+                          .disabled = disabled,
+                      });
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* The label, the selected option and the helper text are drawn; the same press
+ * opens an enabled field and leaves a disabled one closed
+ */
+static void test_dropdown_label_and_helper_text(void)
+{
+    TEST(dropdown_label_and_helper_text);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+    ctx->renderer.draw_text = test_log_draw_text;
+
+    int selected = 2;
+    iui_rect_t field;
+    labelled_dropdown_frame(ctx, &selected, false, &field);
+    ASSERT_NOT_NULL(test_find_logged_text("Digit"));
+    ASSERT_NOT_NULL(test_find_logged_text("2"));
+    const test_text_entry *helper = test_find_logged_text("Choose one");
+    ASSERT_NOT_NULL(helper);
+    ASSERT_TRUE(helper->y > field.y + 40.f); /* below the field */
+    ASSERT_NULL(test_find_logged_text("3")); /* closed: no menu items */
+
+    test_mouse_pos(ctx, field.x + 20.f, field.y + 20.f);
+    test_mouse_buttons(ctx, IUI_MOUSE_LEFT, 0);
+    labelled_dropdown_frame(ctx, &selected, false, &field);
+    ASSERT_NOT_NULL(test_find_logged_text("3"));
+
+    void *buffer2 = malloc(iui_min_memory_size());
+    iui_context *ctx2 = create_test_context(buffer2, false);
+    ASSERT_NOT_NULL(ctx2);
+    ctx2->renderer.draw_text = test_log_draw_text;
+    labelled_dropdown_frame(ctx2, &selected, true, &field);
+    test_mouse_pos(ctx2, field.x + 20.f, field.y + 20.f);
+    test_mouse_buttons(ctx2, IUI_MOUSE_LEFT, 0);
+    labelled_dropdown_frame(ctx2, &selected, true, &field);
+    ASSERT_NULL(test_find_logged_text("3"));
+    ASSERT_EQ(selected, 2);
+
+    free(buffer2);
+    free(buffer);
+    PASS();
+}
+
 /* The menu shows on the frame its field is pressed, not one frame later, and
  * the opening press does not pick the option under it
  */
@@ -2170,6 +2235,7 @@ void run_input_tests(void)
     test_modal_blocks_background_textfield();
     test_dropdown_long_list_scrolls();
     test_dropdown_draws_arrow();
+    test_dropdown_label_and_helper_text();
     test_dropdown_menu_draws_on_open();
     test_two_dropdowns_are_independent();
     test_dropdown_hidden_field_closes();
