@@ -19,11 +19,11 @@ static void box_resolve_sizes(float container_main,
             sizes ? sizes[i] : (iui_sizing_t) {IUI_SIZE_GROW, 1, 0, 0};
         switch (s.type) {
         case IUI_SIZE_FIXED:
-            out[i] = s.value;
+            out[i] = fmaxf(0.f, s.value); /* also NaN */
             used += out[i];
             break;
         case IUI_SIZE_PERCENT:
-            out[i] = available * s.value;
+            out[i] = fmaxf(0.f, available * s.value);
             used += out[i];
             break;
         case IUI_SIZE_GROW:
@@ -985,7 +985,7 @@ float iui_get_remaining_height(const iui_context *ctx)
 
 void iui_require_content_width(iui_context *ctx, float width)
 {
-    if (!ctx->current_window)
+    if (!ctx || !ctx->current_window)
         return;
     if (width > ctx->window_content_min_width)
         ctx->window_content_min_width = width;
@@ -1094,6 +1094,9 @@ void iui_end_frame(iui_context *ctx)
         ctx->clip.depth = 0;
         iui_apply_clip(ctx);
     }
+
+    /* A surface left open would refuse every later one */
+    ctx->surface.active = false;
 
     /* Every surface must remove the input layer it pushed. A leaked layer would
      * make its stale ID current for all later content.

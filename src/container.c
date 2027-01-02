@@ -353,7 +353,8 @@ bool iui_scroll_begin(iui_context *ctx,
         iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_NESTED_SCROLL);
         return false;
     }
-    if (!(view_w <= ctx->layout.width + 0.5f)) { /* also rejects NaN */
+    if (!(view_w <= ctx->layout.width + 0.5f) ||
+        !isfinite(view_h)) { /* also rejects NaN */
         iui_status_report(ctx, IUI_ERR_MISUSE, IUI_DETAIL_SCROLL_WIDTH);
         return false;
     }

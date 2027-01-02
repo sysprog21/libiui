@@ -408,8 +408,11 @@ static void slider_draw_indicator(iui_context *ctx,
                                   uint32_t color)
 {
 #ifdef CONFIG_FEATURE_PRINTF
-    int written =
-        snprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, value);
+    /* A failed snprintf (negative) wraps to a capacity overrun, so the buffer
+     * is terminated below
+     */
+    size_t written = (size_t) snprintf(ctx->string_buffer,
+                                       IUI_STRING_BUFFER_SIZE, fmt, value);
 #else
     size_t written = iui_format_float(ctx->string_buffer,
                                       IUI_STRING_BUFFER_SIZE, fmt, value);
@@ -503,7 +506,8 @@ iui_value_result iui_slider(iui_context *ctx,
                             const iui_slider_options *options)
 {
     iui_value_result result = {0};
-    if (!ctx || !ctx->current_window || !value_ptr || max <= min)
+    if (!ctx || !ctx->current_window || !value_ptr || !(max > min) ||
+        !isfinite(max - min))
         return result;
     const float orig = *value_ptr;
     float value = orig;
@@ -676,7 +680,8 @@ iui_value_result iui_range_slider(iui_context *ctx,
                                   const iui_slider_options *options)
 {
     iui_value_result result = {0};
-    if (!ctx || !ctx->current_window || !state || max <= min)
+    if (!ctx || !ctx->current_window || !state || !(max > min) ||
+        !isfinite(max - min))
         return result;
     const float in_low = state->value_low, in_high = state->value_high;
 

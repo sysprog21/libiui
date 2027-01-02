@@ -5,7 +5,7 @@
 /* Mouse position update */
 static void input_mouse_pos(iui_context *ctx, float x, float y)
 {
-    if (!ctx)
+    if (!ctx || !isfinite(x) || !isfinite(y))
         return;
     ctx->mouse_pos = (iui_vec2) {x, y};
 }

@@ -1100,6 +1100,8 @@ static int dropdown_menu(iui_context *ctx,
      */
     int clicked = -1;
     float menu_bottom = menu.y + menu.height;
+    if (!isfinite(ctx->dropdown_scroll))
+        ctx->dropdown_scroll = 0.f;
     int first = (int) (ctx->dropdown_scroll / item_h) - 1;
     for (int i = first > 0 ? first : 0; i < options->option_count; i++) {
         float item_y = menu.y + i * item_h - ctx->dropdown_scroll;

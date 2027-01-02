@@ -387,6 +387,8 @@ static const char *text_vformat(iui_context *ctx, const char *fmt, va_list ap)
 #ifdef CONFIG_FEATURE_PRINTF
     int written =
         vsnprintf(ctx->string_buffer, IUI_STRING_BUFFER_SIZE, fmt, ap);
+    if (written < 0)
+        ctx->string_buffer[0] = '\0';
     if (written >= IUI_STRING_BUFFER_SIZE)
 #else
     size_t written =
@@ -778,6 +780,8 @@ iui_state_t iui_get_component_state(iui_context *ctx,
                                     iui_rect_t bounds,
                                     bool disabled)
 {
+    if (!ctx)
+        return IUI_STATE_DEFAULT;
     if (disabled)
         return IUI_STATE_DISABLED;
 
@@ -858,6 +862,14 @@ static const float iui_shadow_params[][3] = {
 /* Alpha falloff weights for multi-layer rendering (outer to inner) */
 static const float iui_shadow_key_weights[] = {0.45f, 0.35f, 0.20f};
 static const float iui_shadow_ambient_weights[] = {0.6f, 0.4f};
+
+/* The layer loops read one weight per layer */
+IUI_CAPACITY_CHECK_(shadow_key_layers,
+                    (IUI_SHADOW_KEY_LAYERS) >= 0 &&
+                        (IUI_SHADOW_KEY_LAYERS) <= 3);
+IUI_CAPACITY_CHECK_(shadow_ambient_layers,
+                    (IUI_SHADOW_AMBIENT_LAYERS) >= 0 &&
+                        (IUI_SHADOW_AMBIENT_LAYERS) <= 2);
 
 void iui_draw_shadow(iui_context *ctx,
                      iui_rect_t bounds,

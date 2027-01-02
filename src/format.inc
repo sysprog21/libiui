@@ -475,6 +475,8 @@ static size_t format_run(char *buf,
                 }
             }
         }
+        if (s.precision > IUI_FORMAT_MAX_FIELD * 100)
+            s.precision = IUI_FORMAT_MAX_FIELD * 100;
         if (s.width > IUI_FORMAT_MAX_FIELD * 100)
             s.width = IUI_FORMAT_MAX_FIELD * 100;
         if (*fmt == 'h') {

@@ -257,6 +257,7 @@ bool ov_search_begin(iui_context *ctx,
 {
     if (!ctx || !search)
         return false;
+    search->query[sizeof(search->query) - 1] = '\0';
 
     /* If search view was closed externally (e.g., via suggestion click), clean
      * up the orphaned modal state to prevent blocking other modals; otherwise
@@ -424,7 +425,7 @@ void ov_search_end(iui_context *ctx, iui_search_view_state *search)
     /* Drop the screen clip, then end modal content, releasing it if a
      * suggestion handler closed the view during this frame
      */
-    if (depth == 0 || ctx->clip.depth == depth)
+    if (depth > 0 && ctx->clip.depth == depth)
         iui_pop_clip(ctx);
     iui_overlay_modal_end(ctx, search, search->open);
 }

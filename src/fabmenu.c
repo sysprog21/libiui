@@ -54,9 +54,15 @@ bool btn_fab_menu(iui_context *ctx, const iui_button_options *o)
         return false;
     }
 
-    for (uint32_t i = 0; i < o->count; i++)
-        if (!o->items[i])
+    /* A menu that cannot be drawn closes, so the caller is not left with an
+     * open, invisible one
+     */
+    for (uint32_t i = 0; i < o->count; i++) {
+        if (!o->items[i]) {
+            *o->open = false;
             return false;
+        }
+    }
 
     /* Escape and a press elsewhere dismiss the menu, unless a modal is up */
     bool free_input = ctx->modal.depth == 0;

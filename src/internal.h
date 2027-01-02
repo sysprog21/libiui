@@ -896,7 +896,7 @@ static inline uint32_t iui_widget_id(const iui_context *ctx,
 static inline uint32_t lerp_color(uint32_t a, uint32_t b, float t)
 {
     /* Clamp t to valid range to prevent overflow in integer math */
-    if (t <= 0.f)
+    if (!(t > 0.f)) /* also NaN */
         return a;
     if (t >= 1.f)
         return b;
