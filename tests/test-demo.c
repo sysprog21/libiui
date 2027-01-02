@@ -274,12 +274,21 @@ static void demo_theme_switching(iui_context *ctx)
 void run_demo_tests(iui_context *ctx)
 {
     SECTION_BEGIN("Demonstration");
+    /* Each demo opens its own window; start each on an empty windows table so
+     * the demos do not add up to more than IUI_MAX_WINDOWS
+     */
     demo_basic_widgets(ctx);
+    ctx->num_windows = 0;
     demo_new_widgets(ctx);
+    ctx->num_windows = 0;
     demo_grid_layout(ctx);
+    ctx->num_windows = 0;
     demo_row_layout(ctx);
+    ctx->num_windows = 0;
     demo_box_layout(ctx);
+    ctx->num_windows = 0;
     demo_id_stack(ctx);
+    ctx->num_windows = 0;
     demo_theme_switching(ctx);
     SECTION_END();
 }

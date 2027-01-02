@@ -999,6 +999,7 @@ static void test_md3_tracking_limit_is_not_an_error(void)
 }
 #endif
 
+#if IUI_TEXT_CACHE_SIZE > 0
 /* The text cache evicts when full: normal operation, never a status */
 static void test_text_cache_eviction_is_not_an_error(void)
 {
@@ -1028,6 +1029,7 @@ static void test_text_cache_eviction_is_not_an_error(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Typing into a full search query stops at the buffer end: a user input limit,
  * not an application error
@@ -1204,7 +1206,9 @@ void run_overflow_tests(void)
     test_md3_tracking_limit_is_not_an_error();
 #endif
     test_capacity_path_points();
+#if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache_eviction_is_not_an_error();
+#endif
     test_search_query_limit_is_not_an_error();
     test_misuse_scroll_and_grid();
     test_misuse_unbalanced_at_window_and_frame_end();

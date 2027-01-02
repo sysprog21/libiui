@@ -421,6 +421,7 @@ static void test_ink_bounds(void)
     PASS();
 }
 
+#if IUI_TEXT_CACHE_SIZE > 0
 static float wide_text_width(const char *text, void *user)
 {
     (void) user;
@@ -500,6 +501,7 @@ static void test_text_cache(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Ink tracking measures a left-aligned text only when its width could grow the
  * bounds: text inside a window that is already ink is drawn without asking the
@@ -650,6 +652,7 @@ static void test_ink_bounds_vector_text(void)
     PASS();
 }
 
+#if IUI_TEXT_CACHE_SIZE > 0
 /* Width that depends on every character, so a wrong entry shows */
 static float content_text_width(const char *text, void *user)
 {
@@ -750,6 +753,7 @@ static void test_text_cache_capacity(void)
     free(buffer);
     PASS();
 }
+#endif
 
 /* Test Suite Runners */
 
@@ -864,9 +868,13 @@ void run_render_cache_tests(void)
 {
     SECTION_BEGIN("Ink Bounds & Text Cache");
     test_ink_bounds();
+#if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache();
+#endif
     test_ink_bounds_text_measure();
     test_ink_bounds_vector_text();
+#if IUI_TEXT_CACHE_SIZE > 0
     test_text_cache_capacity();
+#endif
     SECTION_END();
 }

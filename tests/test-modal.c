@@ -2277,6 +2277,10 @@ static overlay_click overlay_click_at(iui_context *ctx,
                                       bool deferred)
 {
     overlay_click c;
+    /* Each click is on its own "under" window: forget the earlier ones, so the
+     * windows table (IUI_MAX_WINDOWS may be 2) never fills
+     */
+    ctx->num_windows = 0;
     iui_update_mouse_pos(ctx, x, y);
     iui_update_mouse_buttons(ctx, IUI_MOUSE_LEFT,
                              deferred ? 0 : IUI_MOUSE_LEFT);
@@ -2638,6 +2642,8 @@ static void test_consume_left_click_ends_drags(void)
     const float x = 400.f, y = 300.f;
     for (int part = DRAG_TITLE; part <= DRAG_THUMB; part++) {
         iui_scroll_state scroll = {0};
+        ctx->num_windows =
+            0; /* one window per part, IUI_MAX_WINDOWS may be 2 */
         iui_vec2 pos = drag_window_pos(ctx, part, x, y);
 
         /* Settle: the scroll region learns its content height */
@@ -2732,6 +2738,8 @@ static void test_dialog_click_ends_window_drag(void)
     for (int part = DRAG_TITLE; part <= DRAG_THUMB; part++) {
         static const char *names[] = {"DlgTitle", "DlgResize", "DlgThumb"};
         iui_scroll_state scroll = {0};
+        ctx->num_windows =
+            0; /* one window per part, IUI_MAX_WINDOWS may be 2 */
         iui_vec2 pos = drag_window_pos(ctx, part, x, y);
         if (part > DRAG_TITLE)
             iui_dialog_show(&dialog, "Title", "Message", "OK");

@@ -76,6 +76,88 @@ endchoice
 comment "WebAssembly builds use the native WASM backend (no SDL dependency)"
     depends on CC_IS_EMCC
 
+# Capacities
+#
+# Each one sizes a fixed table inside iui_context or a caller-owned state
+# struct, so it changes the library's memory footprint and its ABI. A client
+# must build with the same values as the library; iui_init() rejects a client
+# whose IUI_CONFIG_SIGNATURE differs (see docs/capacity.md).
+
+menu "Capacity"
+
+config IUI_MAX_WINDOWS
+    int "Windows per context"
+    range 1 64
+    default 16
+    help
+      Windows one context can hold; each costs sizeof(iui_window) bytes.
+
+config IUI_MAX_FOCUSABLE_WIDGETS
+    int "Focusable widgets per frame"
+    range 1 1024
+    default 256
+    help
+      Labeled widgets per frame that Tab can reach. Each costs 10 bytes
+      (ID, name key and 16-bit window tag).
+
+config IUI_FRAME_ID_SLOTS
+    int "Widget ID slots per frame"
+    range 2 2048
+    default 512
+    help
+      Slots of the per-frame widget ID set, 4 bytes each, kept at most three
+      quarters full. Use at least twice the focusable widgets.
+
+config IUI_STRING_BUFFER_SIZE
+    int "Formatted text buffer (bytes)"
+    range 16 8192
+    default 2048
+    help
+      Buffer that printf-style text functions format into. Longer text is
+      truncated and reported as a capacity error.
+
+config IUI_SEARCH_QUERY_SIZE
+    int "Search query buffer (bytes)"
+    range 8 1024
+    default 256
+    help
+      Query text of iui_search_view_state, including the terminator.
+
+config IUI_MAX_BLOCKING_REGIONS
+    int "Input blocking regions per frame"
+    range 1 128
+    default 32
+    help
+      Surfaces that shield what is drawn under them: every window, and every
+      standard sheet or drawer. Two buffers are kept, so the cost doubles.
+
+config IUI_MAX_INPUT_LAYERS
+    int "Input layers"
+    range 1 32
+    default 8
+    help
+      Nesting depth of input layers (windows, menus, dialogs).
+
+config IUI_TEXT_CACHE_SIZE
+    int "Text width cache entries (0, or a power of two)"
+    range 0 128
+    default 64
+    help
+      Entries of the text width cache. Must be 0 or a power of two. Each costs
+      the key size plus 16 bytes, and a 4-byte-per-entry hash index is added.
+      0 removes the cache and its code.
+
+config IUI_TEXT_CACHE_KEY_SIZE
+    int "Text width cache key size (bytes)"
+    range 8 128
+    default 32
+    depends on IUI_TEXT_CACHE_SIZE != 0
+    help
+      Longest text, terminator included, whose width is cached. Longer text
+      is measured every time.
+
+endmenu
+
 # Core Module Selection
 
 menu "Core Modules"

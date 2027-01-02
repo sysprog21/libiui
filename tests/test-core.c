@@ -297,7 +297,8 @@ static void core_many_buttons(iui_context *ctx, int count, uint32_t same[2])
     iui_end_frame(ctx);
 }
 
-/* A frame with 100 labeled widgets: Tab reaches the last one, and a label
+/* A frame with 100 labeled widgets (fewer where the focus table is smaller, but
+ * two slots are left for "Same"): Tab reaches the last one, and a label
  * repeated after them is still a distinct widget.
  */
 static void test_focus_past_64_widgets(void)
@@ -306,15 +307,20 @@ static void test_focus_past_64_widgets(void)
     void *buffer = malloc(iui_min_memory_size());
     iui_context *ctx = create_test_context(buffer, false);
     ASSERT_NOT_NULL(ctx);
+    const int count = IUI_MAX_FOCUSABLE_WIDGETS - 2 < 100
+                          ? IUI_MAX_FOCUSABLE_WIDGETS - 2
+                          : 100;
     uint32_t same[2];
-    core_many_buttons(ctx, 100, same);
+    core_many_buttons(ctx, count, same);
     ASSERT_TRUE(same[0] != same[1]);
 
-    for (int i = 0; i < 100; i++) {
+    for (int i = 0; i < count; i++) {
         iui_focus_next(ctx);
-        core_many_buttons(ctx, 100, same);
+        core_many_buttons(ctx, count, same);
     }
-    ASSERT_TRUE(iui_has_focus(ctx, "B99"));
+    char last[16];
+    snprintf(last, sizeof(last), "B%d", count - 1);
+    ASSERT_TRUE(iui_has_focus(ctx, last));
 
     free(buffer);
     PASS();

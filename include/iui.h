@@ -15,12 +15,27 @@
 /* MD3 component specifications (dimensions, durations, accessibility) */
 #include "iui-spec.h"
 
-/* System Configuration - Override before including this header */
+/* System Configuration - Override before including this header
+ *
+ * Capacities that are Kconfig symbols (CONFIG_IUI_*, from iui_config.h) take
+ * their value from there when the macro is not defined yet. Include
+ * iui_config.h before this header, or define the same values with -D: a client
+ * built with other values than the library is refused by iui_init() (see
+ * IUI_CONFIG_SIGNATURE).
+ */
 #ifndef IUI_MAX_WINDOWS
+#ifdef CONFIG_IUI_MAX_WINDOWS
+#define IUI_MAX_WINDOWS CONFIG_IUI_MAX_WINDOWS
+#else
 #define IUI_MAX_WINDOWS 16
 #endif
+#endif
 #ifndef IUI_STRING_BUFFER_SIZE
+#ifdef CONFIG_IUI_STRING_BUFFER_SIZE
+#define IUI_STRING_BUFFER_SIZE CONFIG_IUI_STRING_BUFFER_SIZE
+#else
 #define IUI_STRING_BUFFER_SIZE 2048
+#endif
 #endif
 #ifndef IUI_MAX_BOX_DEPTH
 #define IUI_MAX_BOX_DEPTH 8
@@ -32,31 +47,104 @@
 #define IUI_MAX_TABLE_COLS 16
 #endif
 #ifndef IUI_SEARCH_QUERY_SIZE
+#ifdef CONFIG_IUI_SEARCH_QUERY_SIZE
+#define IUI_SEARCH_QUERY_SIZE CONFIG_IUI_SEARCH_QUERY_SIZE
+#else
 #define IUI_SEARCH_QUERY_SIZE 256
+#endif
 #endif
 #ifndef IUI_ID_STACK_SIZE
 #define IUI_ID_STACK_SIZE 8
 #endif
 #ifndef IUI_MAX_INPUT_LAYERS
+#ifdef CONFIG_IUI_MAX_INPUT_LAYERS
+#define IUI_MAX_INPUT_LAYERS CONFIG_IUI_MAX_INPUT_LAYERS
+#else
 #define IUI_MAX_INPUT_LAYERS 8
+#endif
 #endif
 
 /* Surfaces that shield what is drawn under them per frame: every window, and
  * every standard sheet or drawer, takes one
  */
 #ifndef IUI_MAX_BLOCKING_REGIONS
+#ifdef CONFIG_IUI_MAX_BLOCKING_REGIONS
+#define IUI_MAX_BLOCKING_REGIONS CONFIG_IUI_MAX_BLOCKING_REGIONS
+#else
 #define IUI_MAX_BLOCKING_REGIONS (IUI_MAX_WINDOWS + 16)
+#endif
 #endif
 
 /* Labeled widgets per frame that Tab can reach; up to 1.5 times as many get
  * distinct IDs when their label repeats in one scope
  */
 #ifndef IUI_MAX_FOCUSABLE_WIDGETS
+#ifdef CONFIG_IUI_MAX_FOCUSABLE_WIDGETS
+#define IUI_MAX_FOCUSABLE_WIDGETS CONFIG_IUI_MAX_FOCUSABLE_WIDGETS
+#else
 #define IUI_MAX_FOCUSABLE_WIDGETS 256
+#endif
 #endif
 #ifndef IUI_CLIP_STACK_SIZE
 #define IUI_CLIP_STACK_SIZE 8
 #endif
+
+/* Slots of the per-frame widget ID set, kept at most three quarters full */
+#ifndef IUI_FRAME_ID_SLOTS
+#ifdef CONFIG_IUI_FRAME_ID_SLOTS
+#define IUI_FRAME_ID_SLOTS CONFIG_IUI_FRAME_ID_SLOTS
+#else
+#define IUI_FRAME_ID_SLOTS (2 * IUI_MAX_FOCUSABLE_WIDGETS)
+#endif
+#endif
+
+/* Text width cache: entries (0 compiles the cache out) and the longest text,
+ * terminator included, that is cached
+ */
+#ifndef IUI_TEXT_CACHE_SIZE
+#ifdef CONFIG_IUI_TEXT_CACHE_SIZE
+#define IUI_TEXT_CACHE_SIZE CONFIG_IUI_TEXT_CACHE_SIZE
+#else
+#define IUI_TEXT_CACHE_SIZE 64
+#endif
+#endif
+#ifndef IUI_TEXT_CACHE_KEY_SIZE
+#ifdef CONFIG_IUI_TEXT_CACHE_KEY_SIZE
+#define IUI_TEXT_CACHE_KEY_SIZE CONFIG_IUI_TEXT_CACHE_KEY_SIZE
+#else
+#define IUI_TEXT_CACHE_KEY_SIZE 32
+#endif
+#endif
+
+/* Hash index slots of the cache: four per entry keeps the probe sequences
+ * short
+ */
+#define IUI_TEXT_CACHE_INDEX_SIZE (4 * (IUI_TEXT_CACHE_SIZE))
+
+/* Capacity checks that compile as C99 and C++: a negative array size fails */
+#define IUI_CAPACITY_CHECK_(name, cond) \
+    typedef char iui_capacity_check_##name[(cond) ? 1 : -1]
+
+/* The index masks with (slots - 1) and stores entry + 1 in a uint8_t */
+IUI_CAPACITY_CHECK_(text_cache_size,
+                    (IUI_TEXT_CACHE_SIZE) >= 0 &&
+                        (IUI_TEXT_CACHE_SIZE) <= 128 &&
+                        ((IUI_TEXT_CACHE_SIZE) & ((IUI_TEXT_CACHE_SIZE) -1)) ==
+                            0);
+/* The key size only matters while the cache exists */
+IUI_CAPACITY_CHECK_(text_cache_key,
+                    (IUI_TEXT_CACHE_SIZE) == 0 ||
+                        (IUI_TEXT_CACHE_KEY_SIZE) >= 2);
+IUI_CAPACITY_CHECK_(capacities,
+                    (IUI_MAX_WINDOWS) >= 1 && (IUI_MAX_WINDOWS) < 0xFFFF &&
+                        (IUI_MAX_FOCUSABLE_WIDGETS) >= 1 &&
+                        (IUI_MAX_BLOCKING_REGIONS) >= 1 &&
+                        (IUI_MAX_INPUT_LAYERS) >= 1 &&
+                        (IUI_FRAME_ID_SLOTS) >=
+                            2 * (IUI_MAX_FOCUSABLE_WIDGETS) &&
+                        (IUI_MAX_BLOCKING_REGIONS) >= (IUI_MAX_WINDOWS) &&
+                        (IUI_STRING_BUFFER_SIZE) >= 2 &&
+                        (IUI_SEARCH_QUERY_SIZE) >= 2);
 
 /* Public Structures */
 
@@ -823,7 +911,65 @@ size_t iui_min_memory_size(void);
  *
  * Returns pointer to the initialized context
  */
-iui_context *iui_init(const iui_config_t *config);
+iui_context *(iui_init) (const iui_config_t *config);
+
+/* Result of an iui_init() call */
+typedef enum {
+    IUI_INIT_OK = 0,
+    IUI_INIT_ERR_CONFIG,   /* NULL/undersized buffer, bad font height, ... */
+    IUI_INIT_ERR_MISMATCH, /* client and library capacities differ */
+} iui_init_result_t;
+
+/* Fold the layout-affecting capacities into one 32-bit value: each is scaled by
+ * its own odd constant and the terms are summed, so two values that differ in
+ * any one argument, or swapped, differ. Arguments: windows, string buffer, box
+ * depth, box children, table columns, search query, ID stack, clip stack, input
+ * layers, blocking regions, focusable widgets, frame ID slots, text cache
+ * entries, text cache key, and the sizes of the caller-owned states whose
+ * layout follows them (table, search view, edit).
+ */
+#define IUI_CONFIG_TERM_(v, k) ((uint32_t) (v) * k##u)
+#define IUI_CONFIG_SIGNATURE_OF(w, sb, bd, bc, tc, sq, is, cs, il, br, fw, fs, \
+                                ce, ck, st, ss, se)                            \
+    (2166136261u + IUI_CONFIG_TERM_(w, 2654435761) +                           \
+     IUI_CONFIG_TERM_(sb, 2246822519) + IUI_CONFIG_TERM_(bd, 3266489917) +     \
+     IUI_CONFIG_TERM_(bc, 668265263) + IUI_CONFIG_TERM_(tc, 374761393) +       \
+     IUI_CONFIG_TERM_(sq, 2654435769) + IUI_CONFIG_TERM_(is, 1597334677) +     \
+     IUI_CONFIG_TERM_(cs, 3812015801) + IUI_CONFIG_TERM_(il, 2869860233) +     \
+     IUI_CONFIG_TERM_(br, 1103515245) + IUI_CONFIG_TERM_(fw, 2891336453) +     \
+     IUI_CONFIG_TERM_(fs, 1540483477) + IUI_CONFIG_TERM_(ce, 3432918353) +     \
+     IUI_CONFIG_TERM_(ck, 461845907) + IUI_CONFIG_TERM_(st, 2711424181) +      \
+     IUI_CONFIG_TERM_(ss, 3039570289) + IUI_CONFIG_TERM_(se, 1911100243))
+
+/* The signature of this header's capacities. The library compiles in its own;
+ * iui_init() compares the two.
+ */
+#define IUI_CONFIG_SIGNATURE                                             \
+    IUI_CONFIG_SIGNATURE_OF(                                             \
+        IUI_MAX_WINDOWS, IUI_STRING_BUFFER_SIZE, IUI_MAX_BOX_DEPTH,      \
+        IUI_MAX_BOX_CHILDREN, IUI_MAX_TABLE_COLS, IUI_SEARCH_QUERY_SIZE, \
+        IUI_ID_STACK_SIZE, IUI_CLIP_STACK_SIZE, IUI_MAX_INPUT_LAYERS,    \
+        IUI_MAX_BLOCKING_REGIONS, IUI_MAX_FOCUSABLE_WIDGETS,             \
+        IUI_FRAME_ID_SLOTS, IUI_TEXT_CACHE_SIZE,                         \
+        (IUI_TEXT_CACHE_SIZE) ? (IUI_TEXT_CACHE_KEY_SIZE) : 0,           \
+        sizeof(iui_table_state), sizeof(iui_search_view_state),          \
+        sizeof(iui_edit_state))
+
+/* Initialize with a capacity check: returns NULL, and iui_init_result() reports
+ * IUI_INIT_ERR_MISMATCH, when @signature differs from the library's own.
+ */
+iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature);
+
+/* Result of the latest iui_init() or iui_init_checked() call of the calling
+ * thread (a NULL return has no context to keep it in)
+ */
+iui_init_result_t iui_init_result(void);
+
+/* iui_init(config) is iui_init_checked() with this header's signature, so a
+ * client built with other capacities than the library fails cleanly. The
+ * function itself stays exported and does not check: (iui_init)(config).
+ */
+#define iui_init(...) iui_init_checked(__VA_ARGS__, IUI_CONFIG_SIGNATURE)
 
 /* Returns the first error recorded since iui_begin_frame(), or IUI_OK. Read it
  * after iui_end_frame(): the next iui_begin_frame() clears it.

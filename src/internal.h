@@ -33,20 +33,6 @@
 #define IUI_SCROLLBAR_W 8.f /* vertical scrollbar width in pixels */
 #endif
 
-/* Performance optimization constants */
-#ifndef IUI_TEXT_CACHE_SIZE
-#define IUI_TEXT_CACHE_SIZE 64 /* text width cache entries */
-#endif
-/* Hash index slots: four per entry keeps the probe sequences short */
-#define IUI_TEXT_CACHE_INDEX_SIZE (4 * IUI_TEXT_CACHE_SIZE)
-
-#define IUI_TEXT_CACHE_KEY_SIZE 64
-
-/* The index masks with (slots - 1) and stores entry + 1 in a uint8_t */
-_Static_assert(IUI_TEXT_CACHE_SIZE > 0 && IUI_TEXT_CACHE_SIZE <= 128 &&
-                   (IUI_TEXT_CACHE_SIZE & (IUI_TEXT_CACHE_SIZE - 1)) == 0,
-               "IUI_TEXT_CACHE_SIZE must be a power of two up to 128");
-
 /* Slider state encoding constants (shared by basic.c and core.c). Bit 31
  * distinguishes drag (0) from animation (1) states. Bits 0-30 store the masked
  * slider_id for identity comparison.
@@ -280,6 +266,7 @@ typedef struct {
     bool enabled;
 } iui_ink_bounds_t;
 
+#if IUI_TEXT_CACHE_SIZE > 0
 /* Text width cache entry */
 typedef struct {
     uint32_t hash; /* never 0 */
@@ -301,6 +288,7 @@ typedef struct {
     bool full; /* every entry is in use by this frame */
     bool enabled;
 } iui_text_cache_state;
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Per-frame tracking of the focused text field and the active slider - prevents
  * stale state for conditionally hidden widgets (see core.c).
@@ -378,9 +366,6 @@ typedef struct {
  * Padding minimized by ordering: pointers -> size_t -> int -> float -> bool.
  */
 
-/* Slots of the per-frame widget ID set, kept at most three quarters full */
-#define IUI_FRAME_ID_SLOTS (2 * IUI_MAX_FOCUSABLE_WIDGETS)
-
 struct iui_context {
     /* HOT PATH - Rendering (accessed every widget) */
     iui_renderer_t renderer;
@@ -445,7 +430,7 @@ struct iui_context {
      * the layout moved it
      */
     uint32_t focus_key_match;
-    uint32_t focus_window; /* window ID of the focused widget, if known */
+    uint16_t focus_window; /* window tag of the focused widget, if known */
     int focus_count, focus_index, focus_navigation_direction;
     int frame_id_count; /* IDs stored in frame_ids */
     /* Primitives drawn so far (wrapping), so a grid tells whether its current
@@ -528,8 +513,9 @@ struct iui_context {
 
     /* COLD PATH - Large Arrays (focus navigation and widget IDs) */
     uint32_t focus_order[IUI_MAX_FOCUSABLE_WIDGETS];
-    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS];    /* name key per entry */
-    uint32_t focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window ID per entry */
+    uint32_t focus_keys[IUI_MAX_FOCUSABLE_WIDGETS]; /* name key per entry */
+    uint16_t
+        focus_windows[IUI_MAX_FOCUSABLE_WIDGETS]; /* window tag per entry */
     /* Widget IDs drawn this frame: an open-addressed set (0 = empty slot), so
      * telling a repeated ID apart costs the same however many widgets came
      * before it
@@ -547,7 +533,9 @@ struct iui_context {
 
     /* PERFORMANCE SYSTEMS - Optimization Caches */
     iui_ink_bounds_t ink_bounds;
+#if IUI_TEXT_CACHE_SIZE > 0
     iui_text_cache_state text_cache;
+#endif
     iui_field_tracking field_tracking;
 
 #ifdef IUI_MD3_RUNTIME_VALIDATION
@@ -1482,14 +1470,73 @@ static inline void iui_emit_box(iui_context *ctx,
     ctx->renderer.draw_box(rect, radius, color, ctx->renderer.user);
 }
 
-/* Text width cache (draw.c). Off by default; not part of the public API.
- * Call iui_text_cache_clear() after changing the renderer font; it also resets
- * the hit and miss counts.
+/* Text width cache (draw.c). Off by default; not part of the public API, and
+ * not linkable: the hooks are inline, so libiui.a exports no cache symbol. Call
+ * iui_text_cache_clear() after changing the renderer font; it also resets the
+ * hit and miss counts. With IUI_TEXT_CACHE_SIZE of 0 they do nothing.
  */
-void iui_text_cache_enable(iui_context *ctx, bool enable);
-void iui_text_cache_clear(iui_context *ctx);
-void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses);
-void iui_text_cache_frame_end(iui_context *ctx);
+#if IUI_TEXT_CACHE_SIZE > 0
+static inline void iui_text_cache_enable(iui_context *ctx, bool enable)
+{
+    if (ctx)
+        ctx->text_cache.enabled = enable;
+}
+
+static inline void iui_text_cache_clear(iui_context *ctx)
+{
+    if (!ctx)
+        return;
+    bool enabled = ctx->text_cache.enabled;
+    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
+    ctx->text_cache.enabled = enabled;
+}
+
+static inline void iui_text_cache_stats(const iui_context *ctx,
+                                        int *hits,
+                                        int *misses)
+{
+    if (!ctx)
+        return;
+    if (hits)
+        *hits = ctx->text_cache.hits;
+    if (misses)
+        *misses = ctx->text_cache.misses;
+}
+
+static inline void iui_text_cache_frame_end(iui_context *ctx)
+{
+    if (!ctx)
+        return;
+    ctx->text_cache.frame++;
+    ctx->text_cache.full = false;
+}
+#else
+static inline void iui_text_cache_enable(iui_context *ctx, bool enable)
+{
+    (void) ctx, (void) enable;
+}
+
+static inline void iui_text_cache_clear(iui_context *ctx)
+{
+    (void) ctx;
+}
+
+static inline void iui_text_cache_stats(const iui_context *ctx,
+                                        int *hits,
+                                        int *misses)
+{
+    (void) ctx;
+    if (hits)
+        *hits = 0;
+    if (misses)
+        *misses = 0;
+}
+
+static inline void iui_text_cache_frame_end(iui_context *ctx)
+{
+    (void) ctx;
+}
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Per-frame field tracking functions (core.c) */
 

@@ -2,7 +2,9 @@
 """Check docs/capacity.md against the sources.
 
 Every capacity macro defined in the sources must be named in the first column of
-a table row, and every row must name tests that exist and are called.
+a table row, and every row must name tests that exist and are called. Every
+capacity symbol of configs/Kconfig must be read by include/iui.h and set by each
+preset in configs/*_defconfig.
 """
 
 import re
@@ -11,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "capacity.md"
+KCONFIG = ROOT / "configs" / "Kconfig"
 SOURCES = [
     ROOT / "include" / "iui.h",
     ROOT / "include" / "iui-spec.h",
@@ -32,6 +35,26 @@ LIMIT = re.compile(
     r")\b",
     re.M,
 )
+
+
+def check_kconfig(errors):
+    """Capacity symbols: read by the header, and set by every preset that sets
+    any (a preset such as wasm_defconfig that only overrides the port keeps the
+    Kconfig defaults).
+    """
+    symbols = re.findall(r"^config (IUI_\w+)$", KCONFIG.read_text(), re.M)
+    header = (ROOT / "include" / "iui.h").read_text()
+    for symbol in symbols:
+        if not re.search(rf"^#\s*ifdef CONFIG_{symbol}\b", header, re.M):
+            errors.append(f"include/iui.h does not read CONFIG_{symbol}")
+    for preset in sorted((ROOT / "configs").glob("*defconfig")):
+        text = preset.read_text()
+        set_here = set(re.findall(r"^CONFIG_(IUI_\w+)=\d+$", text, re.M))
+        if set_here:
+            for symbol in symbols:
+                if symbol not in set_here:
+                    errors.append(f"{preset.name} does not set CONFIG_{symbol}")
+    return len(symbols)
 
 
 def main():
@@ -64,11 +87,16 @@ def main():
             elif len(re.findall(rf"\b{name}\(", tests)) < 2:
                 errors.append(f"{name} is never run")
 
+    symbols = check_kconfig(errors)
+
     for error in errors:
         print(f"check-capacity: {error}", file=sys.stderr)
     if errors:
         return 1
-    print(f"check-capacity: {len(macros)} limits documented, {len(rows)} rows")
+    print(
+        f"check-capacity: {len(macros)} limits documented, {len(rows)} rows, "
+        f"{symbols} Kconfig capacities"
+    )
     return 0
 
 

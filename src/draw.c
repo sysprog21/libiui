@@ -37,21 +37,7 @@ bool iui_ink_bounds_get(const iui_context *ctx, iui_rect_t *out)
     return true;
 }
 
-void iui_text_cache_enable(iui_context *ctx, bool enable)
-{
-    if (!ctx)
-        return;
-    ctx->text_cache.enabled = enable;
-}
-
-void iui_text_cache_clear(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    bool enabled = ctx->text_cache.enabled;
-    memset(&ctx->text_cache, 0, sizeof(ctx->text_cache));
-    ctx->text_cache.enabled = enabled;
-}
+#if IUI_TEXT_CACHE_SIZE > 0
 
 /* Hash @text and measure its length in one pass.
  *
@@ -158,23 +144,7 @@ static int text_cache_victim(iui_text_cache_state *cache)
     return -1;
 }
 
-void iui_text_cache_stats(const iui_context *ctx, int *hits, int *misses)
-{
-    if (!ctx)
-        return;
-    if (hits)
-        *hits = ctx->text_cache.hits;
-    if (misses)
-        *misses = ctx->text_cache.misses;
-}
-
-void iui_text_cache_frame_end(iui_context *ctx)
-{
-    if (!ctx)
-        return;
-    ctx->text_cache.frame++;
-    ctx->text_cache.full = false;
-}
+#endif /* IUI_TEXT_CACHE_SIZE > 0 */
 
 /* Text Width and Drawing */
 float iui_get_text_width(iui_context *ctx, const char *text)
@@ -182,6 +152,11 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     if (!ctx || !text)
         return 0.f;
 
+#if IUI_TEXT_CACHE_SIZE == 0
+    return ctx->renderer.text_width
+               ? ctx->renderer.text_width(text, ctx->renderer.user)
+               : iui_text_width_vec(text, ctx->font_height);
+#else
     iui_text_cache_state *cache = &ctx->text_cache;
     /* A renderer measures without a size, so its widths match at any height */
     float key_height = ctx->renderer.text_width ? 0.f : ctx->font_height;
@@ -232,6 +207,7 @@ float iui_get_text_width(iui_context *ctx, const char *text)
     entry->frame = cache->frame;
     memcpy(entry->text, text, len + 1);
     return width;
+#endif /* IUI_TEXT_CACHE_SIZE == 0 */
 }
 
 /* Get width of a Unicode codepoint. Uses renderer callback if available,

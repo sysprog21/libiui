@@ -325,10 +325,40 @@ static bool config_is_valid(const iui_config_t *config)
            (config->renderer.draw_text && config->renderer.text_width);
 }
 
-iui_context *iui_init(const iui_config_t *config)
+/* Outcome of the latest init call of this thread; see iui_init_result() */
+#if defined(IUI_NO_THREAD_LOCAL)
+#define IUI_THREAD_LOCAL /* freestanding target without TLS: shared */
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && \
+    !defined(__STDC_NO_THREADS__)
+#define IUI_THREAD_LOCAL _Thread_local
+#elif defined(__GNUC__)
+#define IUI_THREAD_LOCAL __thread
+#else
+#define IUI_THREAD_LOCAL /* no thread-local storage: shared */
+#endif
+static IUI_THREAD_LOCAL iui_init_result_t g_init_result = IUI_INIT_OK;
+
+iui_init_result_t iui_init_result(void)
 {
-    if (!config_is_valid(config))
+    return g_init_result;
+}
+
+iui_context *iui_init_checked(const iui_config_t *config, uint32_t signature)
+{
+    if (signature != IUI_CONFIG_SIGNATURE) {
+        g_init_result = IUI_INIT_ERR_MISMATCH;
         return NULL;
+    }
+    return (iui_init) (config);
+}
+
+iui_context *(iui_init) (const iui_config_t *config)
+{
+    if (!config_is_valid(config)) {
+        g_init_result = IUI_INIT_ERR_CONFIG;
+        return NULL;
+    }
+    g_init_result = IUI_INIT_OK;
 
     iui_context *ctx = config->buffer;
     *ctx = (iui_context) {
@@ -438,19 +468,20 @@ void iui_pop_id(iui_context *ctx)
  */
 static bool frame_id_claim(iui_context *ctx, uint32_t id)
 {
-    size_t slot = id % IUI_FRAME_ID_SLOTS;
+    enum { SLOTS = IUI_FRAME_ID_SLOTS }; /* whole, whatever its spelling */
+    size_t slot = id % SLOTS;
     while (ctx->frame_ids[slot] != 0) {
         if (ctx->frame_ids[slot] == id)
             return false;
-        slot = (slot + 1) % IUI_FRAME_ID_SLOTS;
+        slot = (slot + 1) % SLOTS;
     }
 
     /* At least one slot stays empty, so the probe above always ends, even for
      * IUI_MAX_FOCUSABLE_WIDGETS of 1 (two slots, of which a quarter is none)
      */
-    int limit = IUI_FRAME_ID_SLOTS - IUI_FRAME_ID_SLOTS / 4;
-    if (limit >= IUI_FRAME_ID_SLOTS)
-        limit = IUI_FRAME_ID_SLOTS - 1;
+    int limit = SLOTS - SLOTS / 4;
+    if (limit >= SLOTS)
+        limit = SLOTS - 1;
     if (ctx->frame_id_count < limit) {
         ctx->frame_ids[slot] = id;
         ctx->frame_id_count++;
@@ -460,9 +491,23 @@ static bool frame_id_claim(iui_context *ctx, uint32_t id)
     return true;
 }
 
+/* Window of a focusable widget as a 16-bit tag: its slot in the windows table
+ * plus one, 0 for none, 0xFFFF for a full-screen surface (which is not in the
+ * table). Windows are never moved or removed, so a tag stays valid.
+ */
+static uint16_t window_tag(const iui_context *ctx)
+{
+    const iui_window *w = ctx->current_window;
+    if (!w)
+        return 0;
+    if (w >= ctx->windows && w < ctx->windows + IUI_MAX_WINDOWS)
+        return (uint16_t) (w - ctx->windows + 1);
+    return UINT16_MAX;
+}
+
 static void register_focusable(iui_context *ctx, uint32_t id, uint32_t key)
 {
-    uint32_t window = ctx->current_window ? ctx->current_window->id : 0;
+    uint16_t window = window_tag(ctx);
 
     /* Focus set by name before its widget was drawn lands on the first one */
     if (ctx->focus_by_name_pending && key == ctx->focused_key) {

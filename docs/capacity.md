@@ -22,7 +22,8 @@ iui_status_detail_t iui_get_status_detail(const iui_context *ctx);
 
 All reports go through one internal function, `iui_status_report()`
 (`src/core.c`). Raise a limit by defining the macro before including `iui.h`
-(or with `-D`).
+(or with `-D`), or by setting its Kconfig symbol (see
+[Presets](#presets-and-kconfig-capacities)).
 
 ## Capacity table
 
@@ -40,7 +41,7 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | `IUI_MAX_INPUT_LAYERS` | `src/core.c` `iui_push_layer` | returns false | also `IUI_DETAIL_INPUT_LAYERS` | error | `test_capacity_input_layers` |
 | `IUI_MAX_BLOCKING_REGIONS` | `src/core.c` `iui_register_region` | returns false, region not stored | also `IUI_DETAIL_BLOCKING_REGIONS` | error | `test_capacity_blocking_regions` |
 | `IUI_MAX_FOCUSABLE_WIDGETS` | `src/core.c` `register_focusable` | widget skipped by Tab navigation | also `IUI_DETAIL_FOCUSABLE_WIDGETS` (not when a modal blocks input: nothing is stored then by design) | error | `test_capacity_focus_and_frame_ids` |
-| `IUI_FRAME_ID_SLOTS` (`2 * IUI_MAX_FOCUSABLE_WIDGETS`, kept 3/4 full) | `src/core.c` `frame_id_claim` | IDs past the limit are not stored, so a repeated one is not told apart | also `IUI_DETAIL_FRAME_IDS` | error | `test_capacity_focus_and_frame_ids` |
+| `IUI_FRAME_ID_SLOTS` (default `2 * IUI_MAX_FOCUSABLE_WIDGETS`, kept 3/4 full) | `src/core.c` `frame_id_claim` | IDs past the limit are not stored, so a repeated one is not told apart | also `IUI_DETAIL_FRAME_IDS` | error | `test_capacity_focus_and_frame_ids` |
 | `IUI_CLIP_STACK_SIZE` | `src/draw.c` `iui_push_clip_unbounded` | returns false | also `IUI_DETAIL_CLIP_STACK` | error | `test_capacity_clip_and_id_stacks` |
 | `IUI_ID_STACK_SIZE` | `src/core.c` `iui_push_id` | returns false | also `IUI_DETAIL_ID_STACK` | error | `test_capacity_clip_and_id_stacks` |
 | `IUI_MODAL_STACK_DEPTH` | `src/modal.c` `modal_renew` | modal not opened | also `IUI_DETAIL_MODAL_DEPTH` | error | `test_capacity_modal_depth` |
@@ -50,12 +51,74 @@ past (status set, no out-of-bounds access) and recovery in the next frame.
 | `IUI_FULLSCREEN_DIALOG_MAX_ACTIONS` | `src/dialog.c` `iui_fullscreen_dialog_action` | returns false, action not drawn | also `IUI_DETAIL_DIALOG_ACTIONS` | error | `test_capacity_dialog_actions` |
 | `IUI_SEGMENTED_MAX_SEGMENTS` | `src/basic.c` `iui_segmented` | control not drawn (fewer than `IUI_SEGMENTED_MIN_SEGMENTS` is a bad argument, not reported) | also `IUI_DETAIL_SEGMENTS` | error | `test_capacity_segments` |
 | 64-byte dialog button label (`char btn_text[64]`, no macro) | `src/dialog.c` `dialog_next_label` | label cut to 63 bytes | also `IUI_DETAIL_DIALOG_LABEL` | error | `test_capacity_dialog_label` |
-| `IUI_TEXT_CACHE_SIZE` (and the derived `IUI_TEXT_CACHE_INDEX_SIZE`) | `src/draw.c` text width cache | an entry not used this frame is replaced; when every entry was used this frame the text is measured and not cached | unchanged: no work is lost | eviction | `test_text_cache_capacity`, `test_text_cache_eviction_is_not_an_error` |
+| `IUI_TEXT_CACHE_SIZE` (and the derived `IUI_TEXT_CACHE_INDEX_SIZE`; 0 compiles the cache out) | `src/draw.c` text width cache | an entry not used this frame is replaced; when every entry was used this frame the text is measured and not cached | unchanged: no work is lost | eviction | `test_text_cache_capacity`, `test_text_cache_eviction_is_not_an_error` |
 | `IUI_TEXT_CACHE_KEY_SIZE` | `src/draw.c` text width cache | a longer text is measured, not cached | unchanged | eviction | `test_text_cache_eviction_is_not_an_error` |
 | `DIALOG_CACHED_WIDTHS` | `src/dialog.c` `iui_dialog` | labels past the eighth are measured again | unchanged | eviction | `test_capacity_dialog_label` |
 | `IUI_SEARCH_QUERY_SIZE` | `iui_search_view_state.query` | typing stops at the buffer end | unchanged: a user input limit, not an application error | eviction | `test_search_query_limit_is_not_an_error` |
 | `IUI_MD3_MAX_TRACKED` | `src/internal.h` MD3 runtime validation (`IUI_MD3_RUNTIME_VALIDATION` builds only) | past it a component is still checked and counted, but its record is not kept | unchanged: a diagnostic table, no UI work is lost | eviction | `test_md3_tracking_limit_is_not_an_error` |
 | `IUI_PORT_KEY_QUEUE_SIZE` | `ports/port.h` key queue (port side, no context) | `iui_port_key_queue_push()` returns false, the key is dropped | unchanged: the port sees the return value; the core has no hook for it | error | `test_port_key_queue` |
+
+## Presets and Kconfig capacities
+
+These capacities are Kconfig symbols in `configs/Kconfig` (`CONFIG_IUI_*`):
+`IUI_MAX_WINDOWS`, `IUI_MAX_FOCUSABLE_WIDGETS`, `IUI_FRAME_ID_SLOTS`,
+`IUI_STRING_BUFFER_SIZE`, `IUI_SEARCH_QUERY_SIZE`, `IUI_MAX_BLOCKING_REGIONS`,
+`IUI_MAX_INPUT_LAYERS`, `IUI_TEXT_CACHE_SIZE` and `IUI_TEXT_CACHE_KEY_SIZE`.
+`include/iui.h` takes the value from the generated `iui_config.h` when the macro
+is not defined yet, so include `iui_config.h` before `iui.h` (or pass the same
+`-D` values). `make check-capacity` fails when a symbol is not read by the
+header, is missing from a preset that sets capacities, or a macro has no row.
+
+Presets are `configs/*_defconfig` files. The context size is measured for the
+shipped layout (`sizeof(iui_context)`, runtime validation off):
+
+- `defconfig` (default): 16 windows, 256 focusable widgets, 2048-byte string
+  buffer, 64 cache entries with 32-byte keys: 15016 bytes (budget 16 KiB).
+- `tiny_defconfig`: 2 windows, 32 focusable widgets, 64 ID slots, 256-byte string
+  buffer, 8 cache entries: 4960 bytes (budget 8 KiB).
+- `desktop_defconfig`: 32 windows, 512 focusable widgets, 4096-byte string
+  buffer, 128 cache entries with 64-byte keys: 30568 bytes (no budget).
+
+`tests/test-memory.c` asserts the budget for the default and tiny capacities.
+Load a preset with
+`python3 tools/kconfig/defconfig.py --kconfig configs/Kconfig configs/tiny_defconfig`
+followed by `tools/kconfig/genconfig.py`, and run the unit suite against one
+with `scripts/check-preset.sh tiny` (`make check` itself runs the default).
+
+Savings against the previous layout, in bytes of the default context:
+
+- Text cache key 64 to 32 bytes: each entry 80 to 48 bytes, 2048 in total.
+- `focus_windows` kept as a 16-bit tag (the window's slot in the windows table
+  plus one) instead of the 32-bit ID: 2 bytes per focusable widget, 512 in
+  total. The tag is exact for windows; the full-screen surface, which is not in
+  the table, has one shared tag.
+- `IUI_TEXT_CACHE_SIZE` of 0 removes the cache (3344 bytes by default) and the
+  hooks turn into no-ops.
+
+The text cache hooks (`iui_text_cache_enable`, `_clear`, `_stats`, `_frame_end`)
+are `static inline` in `src/internal.h`, so `libiui.a` exports no text cache
+symbol.
+
+## Configuration signature
+
+The capacities change struct layout, so a client built with other values than
+the library is a bug that would be silent. `IUI_CONFIG_SIGNATURE` in `iui.h`
+folds the windows, string buffer, box depth and children, table columns, search
+query, ID and clip stacks, input layers, blocking regions, focusable widgets,
+frame ID slots, text cache entries and key size, and the sizes of
+`iui_table_state`, `iui_search_view_state` and `iui_edit_state` into 32 bits.
+`iui_init(config)` is a macro over `iui_init_checked(config, IUI_CONFIG_SIGNATURE)`:
+when the client's value differs from the one compiled into the library it
+returns NULL without touching the buffer, and `iui_init_result()` returns
+`IUI_INIT_ERR_MISMATCH` (`IUI_INIT_ERR_CONFIG` for a bad configuration,
+`IUI_INIT_OK` after a success). The result is kept per thread where the compiler has thread-local storage
+(define `IUI_NO_THREAD_LOCAL` when the target has none). The
+signature is a 32-bit hash, so it catches mistakes, not deliberate collisions;
+every translation unit must also see the same capacities (include `iui_config.h`
+before `iui.h`, or pass the same `-D` values).
+The exported `iui_init` function still works and does no check: call it as
+`(iui_init)(config)`. Tests: `test_signature_covers_every_capacity` and
+`test_init_refuses_signature_mismatch`.
 
 ## Caller errors
 

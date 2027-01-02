@@ -55,6 +55,7 @@ endif
 TEST_SRCS := \
     tests/common.c \
     tests/test-init.c \
+    tests/test-memory.c \
     tests/test-layout.c \
     tests/test-box.c \
     tests/test-theme.c \
