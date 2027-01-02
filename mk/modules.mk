@@ -9,7 +9,8 @@
 #
 #   CORE_SRCS, CORE_TESTS   always built
 #   STANDALONE_TESTS        test programs that another goal builds (the replay
-#                           clients of check-parity), outside the unit binary
+#                           clients of check-parity and the SDL2 texture test),
+#                           outside the unit binary
 #   MODULES                 names; CONFIG_MODULE_<NAME> selects each
 #   MODULE_SRCS.<NAME>      library sources of the module
 #   MODULE_TESTS.<NAME>     unit tests that exercise the module
@@ -73,7 +74,8 @@ CORE_TESTS := \
     tests/replay-headless.c \
     tests/main.c
 
-STANDALONE_TESTS := tests/replay-main.c tests/replay-sdl2.c tests/replay-wasm.c
+STANDALONE_TESTS := tests/replay-main.c tests/replay-sdl2.c tests/replay-wasm.c \
+    tests/test-sdl2-texture.c
 
 MODULES := BASIC INPUT CONTAINER LIST NAVIGATION OVERLAY SELECTION PICKER \
            SEARCH ACTION

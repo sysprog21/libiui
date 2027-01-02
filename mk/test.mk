@@ -111,6 +111,9 @@ check-parity: $(T)/libiui.a
 	@python3 scripts/check-parity.py --build-dir $(T) --cc '$(CC)' \
 	    --cflags '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))' --require '$(PARITY_REQUIRE)' \
 	    --wasm-dir $(O)/wasm --m4-dir $(O)/mcu --qemu '$(QEMU)' --m4-cc $(MCU_CROSS)gcc --size-tool $(MCU_CROSS)size
+	@echo ""
+	@echo "=== Failing an SDL2 texture ==="
+	@SDL2_REQUIRE='$(findstring sdl2,$(PARITY_REQUIRE))' sh scripts/check-sdl2-texture.sh $(T) '$(CC)' '$(CFLAGS) $(PROFILE_CFLAGS.$(PROFILE))'
 
 # The WebAssembly port in a headless Chromium (Playwright, see docs/replay.md):
 # the replay scene presented on a canvas and compared with the headless port,
