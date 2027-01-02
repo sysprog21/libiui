@@ -365,6 +365,35 @@ def public_functions():
     return found
 
 
+def init_alias_errors():
+    """iui_init is not a map entry: the header declares the exported function
+    with parentheses, so that the macro of the same name can stand over
+    iui_init_checked(). Check both are still there, and the pair is documented
+    in the entry of iui_init_checked.
+    """
+    text = HEADER.read_text(encoding="utf-8")
+    errors = []
+    if not re.search(
+        r"^iui_context\s*\*\s*\(iui_init\)\s*\(const iui_config_t\s*\*\s*\w*\)\s*;",
+        text,
+        flags=re.M,
+    ):
+        errors.append("iui_init: the parenthesized declaration is gone from the header")
+    if not re.search(
+        r"^#\s*define\s+iui_init\s*\(\.\.\.\)\s+iui_init_checked\(", text, flags=re.M
+    ):
+        errors.append("iui_init: no macro over iui_init_checked() in the header")
+    entry = next(
+        (d for s, d in sum((c for _, c in CATEGORIES), []) if s == "iui_init_checked"),
+        "",
+    )
+    if "iui_init()" not in entry:
+        errors.append(
+            "iui_init_checked: its map entry does not name the iui_init alias"
+        )
+    return errors
+
+
 def examples():
     """Return ({name: code} for each block, {symbol: [block names]})."""
     blocks, by_symbol = {}, {}
@@ -457,7 +486,7 @@ def main(argv):
     functions = public_functions()
     blocks, by_symbol = examples()
     listed = [s for _, symbols in CATEGORIES for s, _ in symbols]
-    errors = []
+    errors = init_alias_errors()
     for symbol in sorted(set(functions) - set(listed)):
         errors.append(f"{symbol}: public, but missing from the API map table")
     for symbol in sorted(set(listed) - set(functions)):
