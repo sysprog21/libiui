@@ -70,11 +70,45 @@ in a 48dp container (the tree's `IUI_LOADING_INDICATOR_SIZE` and
 `IUI_LOADING_CONTAINER_SIZE`), scaled so that no contour of the sequence leaves
 the box as it turns.
 
-The seeds above are what the tree pins. The contour itself is not: the library
-builds each rounded polygon into cubic segments and morphs between neighbors by
-pairing their features (corners and edges) and splitting segments until both
-sides have the same count. The frames between two shapes are that pairing, not
-an interpolation of the vertices above. The tree has no cubic path fill (its
-renderer draws boxes, circles, lines and arcs), and a port of the pairing does
-not fit the flash headroom of the Cortex-M4 images. The indicator therefore keeps
-its lobed discs (`src/loading.c`) and the coverage row stays `partial`.
+The seeds above are what the tree pins; the contour itself is built from them
+by `scripts/gen-loading-contours.py`, which writes `src/loading-contours.inc`:
+
+- Each seed list becomes a rounded polygon: a vertex of rounding `r` is cut back
+  along both edges by `r * cot(angle / 2)` and replaced by one cubic arc (a vertex
+  without rounding stays sharp), an edge is a straight cubic, and where the cuts
+  of two neighbors do not fit on their edge each is cut down in proportion, a
+  corner taking the smaller allowance of its two edges. Repeats turn the seeds
+  about the middle; a mirrored list continues with its seeds reflected across the
+  line through the middle half a repeat on. Shapes the library builds about the origin (the stars
+  and the oval) are scaled into the unit square by their box.
+- Each step of the sequence (the last shape back to the first included) pairs
+  the outlines as the library does in spirit, by feature: the corners of the two
+  shapes are matched in order around the middle, convex with convex and concave
+  with concave, at the least total distance in angle, a corner left over costing
+  a fixed amount; a shape with no corners (the oval) is carried over by a plain
+  turn. Each outline is then cut at the boundaries of the other's
+  cubics, carried over through the matched corners (linearly in angle between
+  them), until both sides have the same number of cubics: cubic `k` of one goes
+  to cubic `k` of the other. The generator's output is a table of these pairs
+  in 1/4096 of the radius that holds every outline (6.4 KB of flash).
+- A frame blends the control points of the pair for the current step, turns the
+  result and fills it with `iui_vector_t.path_fill`. The shape is held for the
+  first 40 percent of a step, then eased (smoothstep) into the next one, so every
+  frame of a morph is a blend of paired cubics, not of the seed vertices.
+
+The pairing is this tree's own: the library's feature mapper and spring timing
+are not reproduced, so a frame between two shapes is not the library's frame.
+The seven contours are generated from the pinned seeds. The radius that holds
+them is the largest distance from the middle over sampled points of every
+outline, taken as the 19dp radius, and a blend of two points inside a disc is
+inside it, so the curve of a frame stays within the indicator's shape up to the
+sampling (control points may lie outside it).
+
+The renderer needs `path_fill` (the software rasterizer fills a path by winding
+number with the same signed-distance edge as a stroke; the command recorder
+stores it as one more command, so a stream recorded before still plays). Where
+it is missing, or with `CONFIG_FEATURE_LOADING_CONTOURS` off, the indicator
+keeps its lobed discs (`src/loading.c`). The symbol is off in the `tiny` preset,
+whose Cortex-M4 replay image does not fit its flash budget with it on; its
+measured cost is in `docs/config.md` and in the coverage row of the loading
+indicator.
