@@ -449,7 +449,7 @@ static void headless_begin_frame(iui_port_ctx *ctx)
         return;
 
 #if HEADLESS_ENABLE_FRAMEBUFFER
-    /* Clear framebuffer with dark background (matches SDL2 backend) */
+    /* Clear framebuffer with dark background */
     if (ctx->framebuffer) {
         uint32_t bg_color = iui_make_color(40, 44, 52, 255);
         iui_raster_clear(&ctx->raster, bg_color);

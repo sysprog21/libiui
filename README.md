@@ -1,28 +1,30 @@
 # libiui
 
 A complete [Material Design 3](https://m3.material.io/) (MD3) implementation in pure C.
-Around 10K lines of C99. No dependencies beyond libc, not even for fonts.
+Around 16K lines of C. No dependencies beyond libc, not even for fonts.
 
 Until now, Material Design 3 existed only within the walled gardens of Android (Jetpack Compose),
 iOS (via Flutter), and web browsers—platforms where megabytes of runtime overhead are acceptable.
 Microcontrollers, real-time systems, and resource-constrained environments had no path to modern UI design.
 
 libiui opens that path.
-The same visual language powering billions of Android devices now runs on a Cortex-M4 with 64KB RAM,
-compiles to WebAssembly for browser deployment, and integrates into game engines without framework dependencies.
-One codebase, one API, identical pixels everywhere.
+The library has no platform dependencies beyond libc, so it targets small microcontrollers,
+builds to WebAssembly for browser deployment, and can sit behind a game engine's renderer.
+No Cortex-M4 build, RAM figure or code size has been measured yet; see [docs/claim-status.md](docs/claim-status.md).
+The bundled ports (SDL2, WebAssembly, headless) share one software rasterizer; the same logical layout gives the same pixels only at the same physical size and display scale.
 
 What makes this possible: zero heap allocations (the application provides a fixed buffer),
 no widget trees or retained state (pure immediate-mode), native vector graphics (lines, circles, arcs),
 a built-in single-line vector font (no FreeType, no external font files),
-and complete renderer abstraction (four callbacks—the library never touches graphics APIs).
+and a small renderer interface (the library never touches graphics APIs; see [Renderer contract](#renderer-contract)).
 The result is predictable memory usage, deterministic performance, and trivial porting.
 
-## Full MD3 Compliance with Configurable Features
-libiui implements the complete Material Design 3 specification, not an approximation.
-Every dimension, color token, state layer opacity,
-and motion curve follows the official guidelines published at [m3.material.io](https://m3.material.io/).
-The unit and headless test suites check these values against the reference implementation in [material-components-android](https://github.com/material-components/material-components-android).
+## MD3 Dimensions and Tokens, with Configurable Features
+libiui implements a large subset of Material Design 3 (see [Components](#components)).
+The dimensions, color tokens, state layer opacities,
+and motion curves it uses follow the guidelines published at [m3.material.io](https://m3.material.io/).
+The unit and headless test suites check the values they cover against constants taken from [material-components-android](https://github.com/material-components/material-components-android);
+the suites do not cover every MD3 component or variant (for example, there is no selectable font weight).
 
 For embedded systems where every byte counts, libiui uses [Kconfig](https://github.com/sysprog21/Kconfiglib) to let you include only what you need.
 Disable widget modules you do not use, or features such as the easing API, accessibility helpers, or elevation shadows, to shrink the footprint.
@@ -33,7 +35,7 @@ The same codebase scales from a microcontroller to a full-featured desktop appli
 |------------|---------------|--------------|
 | Color system | 32 semantic tokens, light/dark themes | Always included |
 | Typography | MD3 type scale (`iui_text_styled()` roles) | `CONFIG_FEATURE_TYPOGRAPHY` |
-| Font | Built-in single-line vector font | Always included |
+| Font | Built-in single-line vector font; follows the MD3 type scale sizes only (see [Fonts](#fonts)) | Always included |
 | Motion | Duration tokens | Always included |
 | Easing | 7 MD3 easing curves (`iui_ease`, `iui_motion_progress`) | `CONFIG_FEATURE_ANIMATION` |
 | Elevation | Levels 0-5, dual shadows | `CONFIG_FEATURE_SHADOWS` |
@@ -50,36 +52,35 @@ Kconfig lets you disable widget modules and features like easing, accessibility,
 
 Game engine integration: The callback-based renderer slots directly into existing rendering pipelines.
 No OpenGL, Vulkan, or DirectX assumptions.
-You provide four functions; the library handles the rest.
+You provide a few callbacks (see [Renderer contract](#renderer-contract)); the library handles the rest.
 
 Lightweight desktop tools: Modern Material Design aesthetics without Qt, GTK, or Electron overhead.
-Enable all features for a complete MD3 experience in under 100KB.
+Code size depends on the compiler, flags and configuration; no size has been measured or committed yet, so no figure is claimed.
 
 Kiosk and industrial HMI: Deterministic memory usage and minimal footprint suit resource-constrained deployments.
 The immediate-mode architecture guarantees consistent frame times.
 
 ## Platform Support
-libiui runs anywhere C runs.
+libiui has no platform dependencies beyond libc; only the ports listed below (plus a headless port for tests) are built in this repository.
 The callback-based renderer abstracts away platform specifics:
 
 | Platform | Backend | Description |
 |----------|---------|-------------|
-| Desktop (Linux/macOS/Windows) | SDL2 | Software rendering with full input handling |
-| Web browsers | WebAssembly | Compile with Emscripten, render to Canvas |
-| Embedded | Custom | Implement four callbacks for your display driver |
+| Desktop (Linux/macOS/Windows) | SDL2 | Window, input and pixel presentation; pixels come from the shared software rasterizer in `ports/port-sw.h` |
+| Web browsers | WebAssembly | Compile with Emscripten; the same rasterizer fills a framebuffer that the page presents on a Canvas. The build requests 32 MiB of initial linear memory (`-sINITIAL_MEMORY=33554432`) and allows growth |
+| Embedded | Custom | Implement the renderer callbacks for your display driver |
 | Game engines | Native | Slot into existing OpenGL/Vulkan/DirectX pipelines |
 
-A single codebase produces native desktop applications, browser-based tools,
-and embedded firmware—all with identical MD3 visuals and behavior.
+The same library drives the desktop and browser ports; the embedded row is a porting target, not a shipped port.
 
 ## Design
 Immediate-mode architecture: call `iui_button()`, get a boolean, done.
 No widget objects, no tree traversal, no state synchronization.
 The widget exists only for the duration of the function call.
 
-Strict MD3 compliance, not "inspired by" Material Design.
-Button height 40dp, touch targets 48dp, state layers at exactly 8%/12%/12%/16%/38%.
-The test suite verifies these values against the official specification.
+MD3 values, not "inspired by" numbers.
+Button height 40dp, touch targets 48dp, state layers at 8%/12%/12%/16%/38%.
+The test suite checks these values against constants taken from the specification.
 
 ## Quick Start
 ```shell
@@ -186,7 +187,25 @@ This pattern enables responsive layouts with proper component spacing and alignm
 | Overlay    | Menu, Dialog, Date/Time picker |
 | Data       | Data table with sortable columns |
 
+The library also provides a carousel, a side sheet, a bottom app bar, a search bar and a search view; the demo application calls neither the carousel nor the side sheet.
+MD3 components not named here are not implemented.
+
 The [examples/](examples/) directory holds the demo application, one file per demo; see [docs/adding-a-demo.md](docs/adding-a-demo.md) to add one.
+
+## Renderer contract
+`iui_renderer_t` has four basic callbacks: `draw_box`, `draw_text`, `set_clip_rect` and `text_width`.
+`iui_init()` requires `draw_box` and `set_clip_rect`, plus either the complete `draw_text` and `text_width` pair
+or an `iui_vector_t` in `iui_config_t`; it returns NULL otherwise.
+A supplied `iui_vector_t` must set all four path callbacks (`path_move`, `path_line`, `path_curve`, `path_stroke`),
+even when the text pair is also present.
+`draw_line`, `draw_circle` and `draw_arc` are optional; without them the vector primitives return false
+(see `iui_has_vector_primitives()`) and icons fall back to simpler shapes.
+
+## Fonts
+The built-in vector font is a single-line stroke font.
+Styled text follows only the MD3 type scale: with `CONFIG_FEATURE_TYPOGRAPHY`, each role changes the text height.
+There are no selectable weights or italics, and Roboto metrics are not claimed.
+Applications that need real typography provide `draw_text` and `text_width` backed by their own font.
 
 ## Layout
 
@@ -267,6 +286,10 @@ and never modify `.config`.
 python3 scripts/headless-test.py --list   # List headless tests
 python3 scripts/headless-test.py -t button -s   # Run one test, save a PNG
 ```
+
+## Claim status
+[docs/claim-status.md](docs/claim-status.md) lists the main claims made here, what holds today and which test (if any) proves it.
+`scripts/check-claim.sh` fails if a phrase from `scripts/claims.txt` appears in this README but not in that file; it does not check that the row is accurate.
 
 ## License
 libiui is available under a permissive MIT-style license.

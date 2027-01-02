@@ -3118,9 +3118,13 @@ int iui_a11y_describe(const iui_a11y_hint *hint, char *buf, size_t buf_size);
 /* Ink-Bounds Tracking
  *
  * Tracks the union bounding box of all draw calls within a frame, each limited
- * to the clip rect active when it was issued (so never negative). When enabled,
- * backends can query the drawn region to blit only the ink-bounds area instead
- * of the full framebuffer.
+ * to the clip rect active when it was issued (so never negative). The box is
+ * an estimate of where this frame drew, not a safe region to blit: it does not
+ * include pixels that an earlier frame drew and this frame no longer covers
+ * (a closed dialog, a shorter list), nor anything the port clears outside it.
+ * Flushing only this box can leave stale pixels on the display. A display with
+ * two pages also needs the previous frame's box. Use it as a hint, and keep
+ * the union with earlier regions or flush the full frame when exactness matters.
  */
 void iui_ink_bounds_enable(iui_context *ctx, bool enable);
 
