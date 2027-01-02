@@ -50,7 +50,12 @@ full framebuffer), runs the firmware under QEMU and fails when:
 - the command storage (commands, clips and text bytes) exceeds 12 KiB;
 - the frame overflowed a fixed table (`iui_get_status()` is not OK) or the
   display saw a band out of order;
-- a size in `tests/size-budget.txt` grew.
+- a size in `tests/size-budget.txt` grew;
+- the formatting probe fails: one program linked with the library's formatter
+  and with newlib-nano's integer and floating-point `snprintf()` (a linker
+  script with a heap, `ports/mcu-m4/link-probe.ld`, for the two that need one)
+  must link, hold only its own formatter's symbols and print the same lines
+  (`scripts/check-format-probe.py`, figures in [capacity.md](capacity.md)).
 
 `make size` prints the section sizes of the full image, of a framebuffer-free
 image (the core and the fixture with a renderer that draws nothing, 8 KiB

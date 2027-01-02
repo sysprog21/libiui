@@ -211,20 +211,29 @@ The per-symbol table in [config.md](config.md) counts only the library's own
 objects, so `FEATURE_PRINTF` shows 12 bytes. The real cost is the C library code
 it links in.
 
-Measured once by hand, not gated by any check: a Cortex-M4F image (the tiny
-preset and the flags of [mcu.md](mcu.md), with the distro arm-none-eabi-gcc
-13.2.1 that CI installs; newlib-nano, `--gc-sections`) that calls
-`iui_text(ctx, IUI_ALIGN_LEFT, "%d items %.1f", n, f)` in one window and
-nothing else. Text plus data:
+`make check-mcu` measures it with a probe (`ports/mcu-m4/format-probe.c`,
+checked by `scripts/check-format-probe.py`). One program prints integers,
+characters, strings and `%f` in QEMU and is linked three times for the tiny
+preset and the flags of [mcu.md](mcu.md) (newlib-nano, `--gc-sections`): with the
+library's formatter, with newlib-nano's `snprintf()`, and with it and
+`-u _printf_float`. The C library versions need a heap, which the production
+`ports/mcu-m4/link.ld` does not define (`mcu-m4.elf` and `mcu-minimal.elf` link
+no C library formatter: newlib's `_sbrk` would find no `end`), so the probes use
+`ports/mcu-m4/link-probe.ld`, the same map with a heap after `.bss`. The check
+fails unless all three link, each holds the symbols of its own formatter and
+none of another's (`iui_format`; `snprintf`, `_svfprintf_r`, `_printf_i`;
+`_dtoa_r`, `_printf_float`), and they print the same lines: the integer,
+character and string lines among all three, the `%f` lines between the library's
+and the floating-point one. The sizes are not gated. Text plus data, with the
+distro arm-none-eabi-gcc 13.2.1 that CI installs (the Arm GNU Toolchain 15.3,
+whose newlib differs, in parentheses):
 
-- 21,224 B with the built-in formatter (`FEATURE_PRINTF` off);
-- 20,928 B with newlib-nano's `vsnprintf()` (296 B smaller), which prints
-  nothing for `%f`, so this is not a like-for-like trade;
-- 36,316 B with `vsnprintf()` and `-u _printf_float`, the same conversions as
-  the built-in formatter (15,092 B, 71%, more).
-
-`mcu-m4.elf` and `mcu-minimal.elf` do not link the C library's formatter: their
-linker script defines no heap, so newlib's `_sbrk` has no `end`.
+- 5,564 B (5,296 B) with the library's built-in formatter (`FEATURE_PRINTF`
+  off);
+- 4,580 B (3,244 B) with newlib-nano's `snprintf()`, 984 B (2,052 B) smaller,
+  which prints nothing for `%f`, so this is not a like-for-like trade;
+- 21,892 B (16,196 B) with `snprintf()` and `-u _printf_float`, the same
+  conversions as the built-in formatter: 16,328 B (10,900 B) more.
 
 Keep the default on: on a hosted build the C library's formatter is already
 there and every conversion and any double works. A target that counts flash

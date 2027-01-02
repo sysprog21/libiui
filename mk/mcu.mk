@@ -8,6 +8,7 @@
 # scripts/check-mcu.py runs them in QEMU.
 #
 #   check-mcu  run the full image, compare the frame, gate the budgets
+#              and the formatting probe (scripts/check-format-probe.py)
 #   size       section sizes of the images against tests/size-budget.txt, then
 #              the library per module combination (scripts/size-cost.py)
 #   mcu-replay build the replay image (scripts/check-parity.py runs it)
@@ -26,6 +27,18 @@ $(eval $(call build-tree,$(T),full,$(T)/mcu-m4.elf,$(MCU_DIR)/startup.c $(MCU_DI
 MCU_REPLAY_SRCS := $(MCU_DIR)/startup.c $(MCU_DIR)/replay.c tests/replay-scene.c
 $(eval $(call build-tree,$(T),replay,$(T)/mcu-replay.elf,$(MCU_REPLAY_SRCS),$(PROFILE_CFLAGS.$(PROFILE)),$(MCU_INCS),$(call MCU_LINK,$(T)/mcu-replay.map),$(T)/libiui.a,$(CONFIG_HEADER) $(MCU_DIR)/link.ld))
 $(eval $(call build-tree,$(T),minimal,$(T)/mcu-minimal.elf,$(MCU_DIR)/startup.c $(MCU_DIR)/minimal.c,$(PROFILE_CFLAGS.$(PROFILE)),$(MCU_INCS),$(call MCU_LINK,$(T)/mcu-minimal.map),$(T)/libiui.a,$(CONFIG_HEADER) $(MCU_DIR)/link.ld))
+
+# The formatting probe (scripts/check-format-probe.py): one program printed with
+# the library's formatter, newlib-nano's integer one and its floating-point one.
+# The images above link no C library formatter, so the probes use a linker
+# script with a heap (ports/mcu-m4/link-probe.ld); link.ld stays as it is.
+MCU_PROBE_SRCS := $(MCU_DIR)/startup.c $(MCU_DIR)/format-probe.c
+MCU_PROBE_LINK = $(subst $(MCU_DIR)/link.ld,$(MCU_DIR)/link-probe.ld,$(MCU_LINK))
+MCU_PROBE_DEPS := $(CONFIG_HEADER) $(MCU_DIR)/link-probe.ld
+$(eval $(call build-tree,$(T),probe-builtin,$(T)/probe-builtin.elf,$(MCU_PROBE_SRCS),$(PROFILE_CFLAGS.$(PROFILE)) -DPROBE_FLOAT,$(MCU_INCS),$(call MCU_PROBE_LINK,$(T)/probe-builtin.map),$(T)/libiui.a,$(MCU_PROBE_DEPS)))
+$(eval $(call build-tree,$(T),probe-newlib,$(T)/probe-newlib.elf,$(MCU_PROBE_SRCS),$(PROFILE_CFLAGS.$(PROFILE)) -DPROBE_C_LIBRARY,$(MCU_INCS),$(call MCU_PROBE_LINK,$(T)/probe-newlib.map),$(T)/libiui.a,$(MCU_PROBE_DEPS)))
+$(eval $(call build-tree,$(T),probe-newlib-float,$(T)/probe-newlib-float.elf,$(MCU_PROBE_SRCS),$(PROFILE_CFLAGS.$(PROFILE)) -DPROBE_C_LIBRARY -DPROBE_FLOAT,$(MCU_INCS),$(call MCU_PROBE_LINK,$(T)/probe-newlib-float.map) -Wl$(comma)-u$(comma)_printf_float,$(T)/libiui.a,$(MCU_PROBE_DEPS)))
+MCU_PROBES := $(T)/probe-builtin.elf $(T)/probe-newlib.elf $(T)/probe-newlib-float.elf
 
 # The host render: same sources and configuration, the host compiler
 HOSTCC ?= cc
@@ -52,10 +65,12 @@ MCU_SIZE_TABLES = { echo "=== Cortex-M4 image sizes ===" && $(MCU_CHECK) size &&
     echo "=== Library size per module combination ===" && \
     MCU_CROSS=$(MCU_CROSS) python3 scripts/size-cost.py --combinations --toolchain arm; }
 
-check-mcu: $(MCU_IMAGES) $(MCU_REF)
+check-mcu: $(MCU_IMAGES) $(MCU_PROBES) $(MCU_REF)
 	@echo "=== Running the Cortex-M4 image in QEMU ==="
 	@$(MCU_CHECK) run
 	@python3 scripts/test-check-mcu.py
+	@echo "=== Formatting probe ==="
+	@python3 scripts/check-format-probe.py --build-dir $(T) --tool-prefix $(MCU_CROSS) --qemu $(QEMU)
 	@$(MCU_SIZE_TABLES) > $(T)/size-tables.txt || { cat $(T)/size-tables.txt; exit 1; }
 	@cat $(T)/size-tables.txt
 	@python3 scripts/test-check-mcu.py $(T)/size-tables.txt
