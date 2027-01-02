@@ -93,8 +93,9 @@ The table records no per-item size cost or accessibility entry.
 | Navigation bar | | done | iui_nav_begin, IUI_NAV_BAR | nav_bar | nav_bar | test-navigation.c::nav_bar_click_detection | |
 | Navigation rail | collapsed, expanded | done | iui_nav_begin, IUI_NAV_RAIL | nav_rail | nav_rail, nav_rail_expanded | test-navigation.c::nav_rail_collapsed_and_expanded_widths, test-navigation.c::nav_rail_expanded | |
 | Navigation drawer | modal, standard | done | iui_nav_begin, IUI_NAV_DRAWER | nav_drawer | nav_drawer_modal, nav_drawer_standard | test-navigation.c::nav_drawer_basic, test-navigation.c::sheets_and_drawer_scrim_only_when_modal | |
-| Text | glyphs beyond ASCII | planned | - | - | - | - | the built-in font covers ASCII; no flash cost recorded, no decision |
-| Text | right-to-left | planned | - | - | - | - | no shaping or bidirectional layout; no decision |
+| Text | UTF-8 input, editing by code point, fallback glyph | partial | iui_textfield | - | - | test-text.c::text_edits_by_code_point, test-text.c::text_fallback_glyph, test-text.c::text_vector_fallback_draws_box, test-text.c::text_bitmap_fallback_per_byte, test-text.c::text_truncated_sequences_stay_inside | no golden; see docs/text-support.md |
+| Text | glyphs beyond ASCII | out-of-scope | - | - | - | - | the built-in fonts cover ASCII and a larger table does not fit the M4 images; other code points draw the fallback (docs/text-support.md) |
+| Text | right-to-left, shaping | out-of-scope | - | - | - | - | needs a bidirectional and shaping engine and font data, a larger change than the library takes on; text is left to right (docs/text-support.md) |
 
 ## Counts
 

@@ -386,6 +386,7 @@ void run_input_tests(void);
 void run_animation_tests(void);
 void run_theme_tests(void);
 void run_style_tests(void);
+void run_text_tests(void);
 void run_vector_tests(void);
 void run_blend_tests(void);
 void run_span_tests(void);

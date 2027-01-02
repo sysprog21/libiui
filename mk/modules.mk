@@ -51,6 +51,7 @@ CORE_TESTS := \
     tests/test-box.c \
     tests/test-theme.c \
     tests/test-style.c \
+    tests/test-text.c \
     tests/test-spec.c \
     tests/test-state.c \
     tests/test-demo.c \

@@ -52,6 +52,7 @@ int main(int argc, char **argv)
     run_animation_tests();
     run_theme_tests();
     run_style_tests();
+    run_text_tests();
     run_vector_tests();
     run_blend_tests();
     run_span_tests();
