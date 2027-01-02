@@ -8,6 +8,9 @@
 # - every ci-* goal of mk/ci.mk is run by a job of the workflow, and the browser
 #   job requires the browser (BROWSER_REQUIRE=1) and the installed Playwright
 #   program, which the installer runs directly
+# - every checkout drops the token from .git/config (persist-credentials: false)
+# - .ci/wait-pages.sh waits for the build of the commit: an empty run list and a
+#   failed query are polled again, a workflow-built Pages site is not waited for
 # - actionlint finds nothing in the workflow (skipped with a message when it is
 #   not installed)
 #
@@ -74,6 +77,61 @@ grep -E '^[[:space:]-]*uses:' "$workflow" | grep -v 'uses: actions/' |
 	grep -Ev '@[0-9a-f]{40}( |$)' >"$tmp/unpinned" || true
 [ ! -s "$tmp/unpinned" ] ||
 	fail "$workflow uses an action that is not pinned to a commit: $(tr -s ' \t' ' ' <"$tmp/unpinned")"
+
+# No checkout leaves the token in .git/config for the steps that follow
+awk '/uses: actions\/checkout@/ { on = 1; n = 0; next }
+	on { n++ }
+	on && /persist-credentials: false/ { on = 0 }
+	on && n > 3 { print "checkout without persist-credentials: false"; on = 0 }' \
+	"$workflow" >"$tmp/creds"
+[ ! -s "$tmp/creds" ] ||
+	fail "$workflow has a checkout that keeps the token: $(tr '\n' ' ' <"$tmp/creds")"
+
+# wait_pages <exit status wanted> <Pages build type> <run-list answers...>: run
+# the script against a gh that answers the Pages query with the type and each
+# run-list query with the next answer ('fail' is a failed query; the last answer
+# repeats)
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'EOM'
+#!/bin/sh
+if [ "$1" = api ]; then
+	[ "$FAKE_PAGES" != fail ] || exit 1
+	echo "$FAKE_PAGES"
+	exit 0
+fi
+n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$FAKE_DIR/n"
+a=$(sed -n "${n}p" "$FAKE_DIR/answers")
+[ -n "$a" ] || a=$(tail -n 1 "$FAKE_DIR/answers")
+[ "$a" != fail ] || exit 1
+echo "$a"
+EOM
+chmod +x "$tmp/bin/gh"
+wait_pages() {
+	want=$1
+	pages=$2
+	shift 2
+	: >"$tmp/answers"
+	for a in "$@"; do echo "$a" >>"$tmp/answers"; done
+	rm -f "$tmp/n"
+	if PATH="$tmp/bin:$PATH" FAKE_PAGES=$pages FAKE_DIR=$tmp POLL_SECONDS=0 \
+		REPOSITORY=o/r COMMIT=c .ci/wait-pages.sh >"$tmp/wp.log" 2>&1; then
+		got=0
+	else
+		got=1
+	fi
+	[ "$got" = "$want" ] ||
+		fail "wait-pages.sh exits $got for pages=$pages answers='$*', want $want"
+}
+wait_pages 0 workflow fail
+wait_pages 0 legacy "1 0"
+wait_pages 0 legacy "0 0" "0 0" "1 1" "1 0"
+wait_pages 0 legacy fail fail "1 0"
+wait_pages 1 legacy "0 0"
+wait_pages 1 legacy fail
+wait_pages 1 legacy "1 1"
+wait_pages 1 fail "1 0"
 
 cat >"$tmp/dump.mk" <<'EOM'
 dump:
