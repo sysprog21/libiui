@@ -689,6 +689,14 @@ static inline int iui_angle_in_arc_norm(float angle, float start, float end)
     return angle >= start || angle <= end;
 }
 
+/* Radians: a sweep this close under a full turn is drawn as a full ring. About
+ * 0.05 px of arc length at a 500 px radius. The test also allows two float ulps
+ * of the end angle, the rounding error of "start + 2*PI" for large angles.
+ */
+#ifndef IUI_RASTER_ARC_FULL_EPS
+#define IUI_RASTER_ARC_FULL_EPS 1e-4f
+#endif
+
 /* Draw arc using SDF for perfect AA. Combines radial distance check with
  * angular bounds check.
  */
@@ -705,8 +713,13 @@ static inline void iui_raster_arc(iui_raster_ctx_t *r,
         !isfinite(end_angle))
         return;
 
-    /* A sweep of a full turn or more is a complete ring; it has no caps. */
-    if (end_angle - start_angle >= (float) IUI_PORT_PI * 2.0f) {
+    /* A sweep of a full turn or more is a complete ring; it has no caps. A
+     * sweep short by under IUI_RASTER_ARC_FULL_EPS counts too: "start + 2*PI"
+     * rounds in float and must not leave a sliver-wide gap.
+     */
+    if (end_angle - start_angle >= (float) IUI_PORT_PI * 2.0f -
+                                       IUI_RASTER_ARC_FULL_EPS -
+                                       fabsf(end_angle) * 2.4e-7f) {
         iui_raster_circle_stroke(r, cx, cy, radius, width, color);
         return;
     }

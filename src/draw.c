@@ -665,7 +665,14 @@ bool iui_draw_arc(iui_context *ctx,
                   float width,
                   uint32_t color)
 {
-    if (!ctx || !ctx->renderer.draw_arc)
+    if (!ctx)
+        return false;
+    /* An angle with no direction draws nothing, whatever the renderer does. The
+     * primitive counts as handled, so callers do not fall back to a box.
+     */
+    if (!isfinite(start_angle) || !isfinite(end_angle))
+        return true;
+    if (!ctx->renderer.draw_arc)
         return false;
     float outer = radius + width * 0.5f;
     iui_ink_bounds_extend(ctx, cx - outer, cy - outer, outer * 2.f,

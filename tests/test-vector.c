@@ -252,6 +252,11 @@ static void test_arc_angle_bounds(void)
         {0.f, two_pi, ARC_RING},
         {-two_pi, 0.f, ARC_RING},
         {0.f, 2.f * two_pi + 0.01f, ARC_RING},
+        /* Float rounding of start + 2*PI stays a full ring */
+        {1.f, 1.f + two_pi * 1.0f, ARC_RING},
+        {100.f, 100.f + two_pi, ARC_RING},
+        {65536.f, 65536.f + two_pi, ARC_RING},
+        {0.f, two_pi - 5e-5f, ARC_RING},
         {0.f, 1e30f, ARC_RING},
         {-1e30f, 0.f, ARC_RING},
         /* Huge or wrapping angles only need to terminate in bounds */
@@ -274,6 +279,49 @@ static void test_arc_angle_bounds(void)
     PASS();
 }
 
+/* Non-finite angles never reach the renderer, and a finite arc still does */
+static void test_draw_arc_non_finite(void)
+{
+    TEST(draw_arc_non_finite);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, true);
+    ASSERT_NOT_NULL(ctx);
+
+    reset_counters();
+    iui_begin_frame(ctx, 1.0f / 60.0f);
+
+    const float nan = nanf(""), inf = INFINITY;
+    ASSERT_TRUE(iui_draw_arc(ctx, 50, 50, 25, nan, 1.f, 2.f, 0xFFFFFFFF));
+    ASSERT_TRUE(iui_draw_arc(ctx, 50, 50, 25, 0.f, nan, 2.f, 0xFFFFFFFF));
+    ASSERT_TRUE(iui_draw_arc(ctx, 50, 50, 25, 0.f, inf, 2.f, 0xFFFFFFFF));
+    ASSERT_TRUE(iui_draw_arc(ctx, 50, 50, 25, -inf, 1.f, 2.f, 0xFFFFFFFF));
+    ASSERT_EQ(g_draw_arc_calls, 0);
+
+    /* The soft variant does not fall back to a box for them */
+    int boxes = g_draw_box_calls;
+    iui_draw_arc_soft(ctx, 50, 50, 25, nan, 1.f, 2.f, 0xFFFFFFFF);
+    ASSERT_EQ(g_draw_box_calls, boxes);
+
+    /* Not even when the renderer has no arc callback */
+    void *buffer2 = malloc(iui_min_memory_size());
+    iui_context *plain = create_test_context(buffer2, false);
+    ASSERT_NOT_NULL(plain);
+    iui_begin_frame(plain, 1.0f / 60.0f);
+    boxes = g_draw_box_calls;
+    iui_draw_arc_soft(plain, 50, 50, 25, nan, 1.f, 2.f, 0xFFFFFFFF);
+    ASSERT_EQ(g_draw_box_calls, boxes);
+    ASSERT_FALSE(iui_draw_arc(plain, 50, 50, 25, 0.f, 1.f, 2.f, 0xFFFFFFFF));
+    iui_end_frame(plain);
+    free(buffer2);
+
+    ASSERT_TRUE(iui_draw_arc(ctx, 50, 50, 25, 0.f, 1.f, 2.f, 0xFFFFFFFF));
+    ASSERT_EQ(g_draw_arc_calls, 1);
+
+    iui_end_frame(ctx);
+    free(buffer);
+    PASS();
+}
+
 /* Test Suite Runner */
 void run_vector_tests(void)
 {
@@ -285,5 +333,6 @@ void run_vector_tests(void)
     test_draw_arc();
     test_vector_primitives_edge_values();
     test_arc_angle_bounds();
+    test_draw_arc_non_finite();
     SECTION_END();
 }

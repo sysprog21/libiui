@@ -1193,7 +1193,15 @@ bool iui_draw_circle(iui_context *ctx,
  * @width: arc line width in pixels
  * @color: ARGB color value
  *
- * Returns true if the primitive was drawn
+ * A NaN or infinite angle draws nothing (the renderer is not called) and
+ * returns true, even when the renderer has no draw_arc. The bundled software
+ * port draws a sweep of a full turn or more as a closed ring with no caps; a
+ * sweep short of 2*PI by less than 1e-4 rad (plus two float ulps of the end
+ * angle) also counts as a full turn, so float rounding of "start + 2*PI" does
+ * not leave a gap.
+ *
+ * Returns true if the primitive was handled, false if the renderer has no
+ * draw_arc callback
  */
 bool iui_draw_arc(iui_context *ctx,
                   float cx,
@@ -2007,7 +2015,9 @@ void iui_table_end(iui_context *ctx, const iui_table_state *state);
  * Returns the content bounds rect (for drawing scrollbar or other purposes). A
  * nested begin, or a view_w wider than the layout, begins nothing: it returns
  * an empty rect and sets IUI_ERR_MISUSE. Call iui_scroll_end() only after a
- * begin that returned a non-empty rect.
+ * begin that returned a non-empty rect: after a rejected nested begin on the
+ * same state, iui_scroll_end() ends the outer region (a different state is
+ * ignored and returns false).
  */
 iui_rect_t iui_scroll_begin(iui_context *ctx,
                             iui_scroll_state *state,
