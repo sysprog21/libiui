@@ -284,6 +284,14 @@ typedef struct {
  */
 #define IUI_RASTER_COORD_LIMIT 1048576.f
 
+/* @a v limited to [@a lo, @a hi], for a difference of coordinates taken in 64
+ * bits so that it cannot overflow int
+ */
+static inline int iui_raster_clamp_i64(int64_t v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : (int) v);
+}
+
 /* The pixel span [*lo, *hi) covering @a to @b, clipped to [@min, @max) before
  * it is converted to int.
  *
@@ -468,7 +476,10 @@ static inline bool iui_raster_setup(iui_raster_ctx_t *r,
 }
 
 /* Set clipping rectangle, in screen coordinates; the part outside the band
- * (the framebuffer when none is set) is cut off
+ * (the framebuffer when none is set) is cut off. An empty or inverted rectangle
+ * becomes an empty one on its minimum edge, so the clip always lies inside the
+ * band with min <= max, and the distances drawing takes to its edges cannot
+ * overflow.
  */
 static inline void iui_raster_set_clip(iui_raster_ctx_t *r,
                                        int min_x,
@@ -476,11 +487,16 @@ static inline void iui_raster_set_clip(iui_raster_ctx_t *r,
                                        int max_x,
                                        int max_y)
 {
-    r->clip_min_x = min_x < 0 ? 0 : min_x;
-    r->clip_min_y = min_y < r->band_y0 ? r->band_y0 : min_y;
-    r->clip_max_x = max_x > r->width ? r->width : max_x;
+    int band_end = iui_raster_band_end(r);
+    min_x = min_x < 0 ? 0 : (min_x > r->width ? r->width : min_x);
+    min_y =
+        min_y < r->band_y0 ? r->band_y0 : (min_y > band_end ? band_end : min_y);
+    r->clip_min_x = min_x;
+    r->clip_min_y = min_y;
+    r->clip_max_x =
+        max_x > r->width ? r->width : (max_x < min_x ? min_x : max_x);
     r->clip_max_y =
-        max_y > iui_raster_band_end(r) ? iui_raster_band_end(r) : max_y;
+        max_y > band_end ? band_end : (max_y < min_y ? min_y : max_y);
 }
 
 /* Reset clipping to the whole band (the framebuffer when none is set) */
@@ -630,10 +646,16 @@ static inline void iui_raster_fill_rect(iui_raster_ctx_t *r,
                                         uint32_t color)
 {
     r->fill_calls++;
+    if (w <= 0 || h <= 0)
+        return;
+    /* The far edges are summed in 64 bits: the int sums overflow for extreme
+     * sizes
+     */
     int first = y < r->clip_min_y ? r->clip_min_y : y;
-    int end = y + h > r->clip_max_y ? r->clip_max_y : y + h;
+    int end = iui_raster_clamp_i64((int64_t) y + h, first, r->clip_max_y);
+    int x1 = iui_raster_clamp_i64((int64_t) x + w - 1, INT_MIN, INT_MAX);
     for (int line_y = first; line_y < end; line_y++)
-        iui_raster_hline(r, x, x + w - 1, line_y, color);
+        iui_raster_hline(r, x, x1, line_y, color);
 }
 
 /* Fill rounded rectangle with anti-aliased corners */
@@ -676,8 +698,8 @@ static inline void iui_raster_rounded_rect(iui_raster_ctx_t *r,
     int ir = (int) ceilf(radius);
 
     /* Only the rows inside the clip are walked */
-    int first = r->clip_min_y > y ? r->clip_min_y - y : 0;
-    int end = r->clip_max_y < y + h ? r->clip_max_y - y : h;
+    int first = iui_raster_clamp_i64((int64_t) r->clip_min_y - y, 0, h);
+    int end = iui_raster_clamp_i64((int64_t) r->clip_max_y - y, 0, h);
     for (int row = first; row < end; row++) {
         int line_y = y + row;
         int x_start = x;
@@ -883,8 +905,11 @@ static inline void iui_raster_circle_fill(iui_raster_ctx_t *r,
     int ir = (int) ceilf(radius);
 
     /* Only the rows inside the clip are walked */
-    int first = r->clip_min_y - (int) cy, last = r->clip_max_y - 1 - (int) cy;
-    for (int y = first > -ir ? first : -ir; y <= ir && y <= last; y++) {
+    int first =
+        iui_raster_clamp_i64((int64_t) r->clip_min_y - (int) cy, -ir, ir + 1);
+    int last = iui_raster_clamp_i64((int64_t) r->clip_max_y - 1 - (int) cy,
+                                    -ir - 1, ir);
+    for (int y = first; y <= last; y++) {
         float fy = (float) y;
         float dy2 = fy * fy;
 

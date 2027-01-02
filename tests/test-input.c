@@ -404,6 +404,55 @@ static void edit_key(iui_context *ctx,
     iui_edit_normalize(state);
 }
 
+/* Found by fuzz-text: a delete that leaves a lead byte beside continuation
+ * bytes that were cut off from it joins them into one code point. The caret
+ * that sat between them must not stay inside the new one.
+ */
+static void test_fuzz_text_delete_joins_sequence(void)
+{
+    TEST(fuzz_text_delete_joins_sequence);
+    void *buffer = malloc(iui_min_memory_size());
+    iui_context *ctx = create_test_context(buffer, false);
+    ASSERT_NOT_NULL(ctx);
+
+    /* F0 88 is a lead cut short by 'A', and 87 a stray continuation byte: the
+     * units are [F0 88] [A] [87]. Without the 'A' they are one.
+     */
+    char text[64] =
+        "\xF0\x88"
+        "A\x87";
+    iui_edit_state s = {.cursor = 2, .selection_start = 2, .selection_end = 2};
+    edit_key(ctx, text, &s, IUI_KEY_DELETE, 0);
+    ASSERT_EQ(strlen(text), 3u);
+    ASSERT_EQ(s.cursor, 0u);
+    ASSERT_EQ(s.selection_start, 0u);
+    ASSERT_EQ(s.selection_end, 0u);
+
+    char back[64] =
+        "\xF0\x88"
+        "A\x87";
+    iui_edit_state b = {.cursor = 3, .selection_start = 3, .selection_end = 3};
+    edit_key(ctx, back, &b, IUI_KEY_BACKSPACE, 0);
+    ASSERT_EQ(strlen(back), 3u);
+    ASSERT_EQ(b.cursor, 0u);
+    ASSERT_EQ(b.selection_start, 0u);
+    ASSERT_EQ(b.selection_end, 0u);
+
+    /* A selection that is deleted joins them the same way */
+    char sel[64] =
+        "\xF0\x88"
+        "AB\x87";
+    iui_edit_state d = {.cursor = 4, .selection_start = 2, .selection_end = 4};
+    edit_key(ctx, sel, &d, IUI_KEY_DELETE, 0);
+    ASSERT_EQ(strlen(sel), 3u);
+    ASSERT_EQ(d.cursor, 0u);
+    ASSERT_EQ(d.selection_start, 0u);
+    ASSERT_EQ(d.selection_end, 0u);
+
+    free(buffer);
+    PASS();
+}
+
 /* Shift selection keeps its anchor: moving the cursor across it selects from
  * the anchor to the cursor, not from the old far edge
  */
@@ -2158,6 +2207,7 @@ void run_input_tests(void)
     test_utf8_continuation_detection();
     test_utf8_navigation();
     test_utf8_next_truncated_sequence();
+    test_fuzz_text_delete_joins_sequence();
     test_password_mask_per_codepoint();
     test_password_click_maps_to_mask();
     test_textfield_caret_past_string_buffer();

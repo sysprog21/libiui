@@ -8,7 +8,7 @@
 #
 # Adding a profile takes a defconfig and the lines below:
 #   PROFILES              add its name
-#   PROFILE_KIND.<p>      lib (library and example), test or bench
+#   PROFILE_KIND.<p>      lib (library and example), test, bench or fuzz
 #   PROFILE_DEFCONFIG.<p> defconfig that makes its configuration; the default
 #                         profile uses .config instead
 #   PROFILE_CFLAGS.<p>    flags added to its compiler and linker command lines
@@ -16,13 +16,14 @@
 #
 # PROFILE=<name> on the command line selects a profile for every goal.
 
-PROFILES := default test bench asan mcu
+PROFILES := default test bench asan mcu fuzz
 
 PROFILE_KIND.default := lib
 PROFILE_KIND.test := test
 PROFILE_KIND.bench := bench
 PROFILE_KIND.asan := test
 PROFILE_KIND.mcu := mcu
+PROFILE_KIND.fuzz := fuzz
 
 # TEST_DEFCONFIG=configs/<preset>_defconfig runs the tests on another
 # configuration (see scripts/check-preset.sh).
@@ -32,6 +33,7 @@ PROFILE_DEFCONFIG.bench := configs/test_defconfig
 PROFILE_DEFCONFIG.asan := $(TEST_DEFCONFIG)
 # The Cortex-M4 image is built with the tiny capacities (mk/mcu.mk)
 PROFILE_DEFCONFIG.mcu := configs/tiny_defconfig
+PROFILE_DEFCONFIG.fuzz := configs/test_defconfig
 
 # The tests track rendered dimensions; the benchmark would time that tracking.
 PROFILE_CFLAGS.default :=
@@ -42,6 +44,9 @@ PROFILE_CFLAGS.asan := -DIUI_MD3_RUNTIME_VALIDATION \
 # Cortex-M4 with the single-precision FPU; the mcu toolchain is arm-none-eabi-
 PROFILE_CFLAGS.mcu := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 \
                       -ffunction-sections -fdata-sections
+# The fuzz flags are built in mk/fuzz.mk: it builds each library twice, with and
+# without the validation define.
+PROFILE_CFLAGS.fuzz :=
 
 PROFILE_GOALS.default :=
 PROFILE_GOALS.test := check check-unit check-headless check-visual \
@@ -52,3 +57,4 @@ PROFILE_GOALS.test := check check-unit check-headless check-visual \
 PROFILE_GOALS.bench := bench
 PROFILE_GOALS.asan :=
 PROFILE_GOALS.mcu := check-mcu size
+PROFILE_GOALS.fuzz := fuzz

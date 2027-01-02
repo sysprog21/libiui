@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Install build dependencies for CI
-# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis|mcu]
+# Usage: .ci/install-deps.sh [sdl2|headless|format|analysis|mcu|fuzz]
 
 set -euo pipefail
 
@@ -79,9 +79,17 @@ mcu)
 	sudo apt-get update -q=2
 	sudo apt-get install -y -q=2 --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm python3
 	;;
+fuzz)
+	if [ "$OS_TYPE" != "Linux" ]; then
+		print_error "The fuzz job only runs on Linux"
+		exit 1
+	fi
+	sudo apt-get update -q=2
+	sudo apt-get install -y -q=2 --no-install-recommends clang libclang-rt-dev python3
+	;;
 *)
 	print_error "Unknown mode: $MODE"
-	echo "Usage: $0 [sdl2|headless|format|analysis|mcu]"
+	echo "Usage: $0 [sdl2|headless|format|analysis|mcu|fuzz]"
 	exit 1
 	;;
 esac

@@ -190,6 +190,18 @@ jobs:
       - name: Check the core links without printf, fmod or double helpers
         run: make ci-mcu
 
+  fuzz:
+    needs: [detect-code-related-file-changes, unit-tests]
+    if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        run: .ci/install-deps.sh fuzz
+      - name: Fuzz the rasterizer, text editing and frame API
+        run: make ci-fuzz
+
   wasm-build:
     needs: [detect-code-related-file-changes]
     if: needs.detect-code-related-file-changes.outputs.has_code_related_changes == 'true'

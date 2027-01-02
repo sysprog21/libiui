@@ -241,8 +241,14 @@ bool iui_edit_process(iui_context *ctx,
     default:
         break;
     }
-    if (modified)
+    if (modified) {
         *text_len = strlen(buffer);
+        /* Removing bytes can join a lead byte and the bytes after it into one
+         * code point: the caret must not stay inside it
+         */
+        state->cursor = iui_utf8_clamp_pos(buffer, state->cursor, *text_len);
+        edit_collapse(state);
+    }
     return modified;
 }
 

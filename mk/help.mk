@@ -15,9 +15,9 @@ HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check-parity check-wasm-glue check-claim check-syms check-mcu size check-gen \
               check-help \
               config defconfig oldconfig savedefconfig gen-md3 indent \
-              libiui_test clean clean-build distclean help \
+              fuzz libiui_test clean clean-build distclean help \
               ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-              ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu
+              ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
 
 HELP.all := Build the library and the example application
 HELP.libiui.a := Build the static library
@@ -51,6 +51,7 @@ HELP.oldconfig := Update .config after Kconfig changed
 HELP.savedefconfig := Save .config as configs/defconfig
 HELP.gen-md3 := Regenerate the MD3 validation code from the DSL
 HELP.indent := Format the C and Python sources
+HELP.fuzz := Fuzz the rasterizer, text editing and frame API with libFuzzer (clang)
 HELP.libiui_test := Build the unit test binary
 HELP.clean := Remove every build tree
 HELP.clean-build := Remove the default build tree
@@ -67,12 +68,14 @@ HELP.ci-scan-build := CI job: clang static analyzer, fails on findings
 HELP.ci-scan-build-alpha := CI job: analyzer with alpha checkers, report only
 HELP.ci-wasm := CI job: WebAssembly build (needs emcc)
 HELP.ci-mcu := CI job: core symbol check, Cortex-M4 run in QEMU and size gate
+HELP.ci-fuzz := CI job: each fuzz harness for 60 seconds (needs clang)
 
 PROFILE_HELP.default := Library and example, from .config
 PROFILE_HELP.test := Unit tests, with every module on
 PROFILE_HELP.bench := Benchmarks, without validation tracking
 PROFILE_HELP.asan := The test profile with AddressSanitizer and UBSan
 PROFILE_HELP.mcu := Cortex-M4 firmware with the tiny preset (arm-none-eabi-gcc)
+PROFILE_HELP.fuzz := libFuzzer harnesses with AddressSanitizer and UBSan (clang)
 
 PRESETS := tiny desktop wasm headless
 PRESET_HELP.tiny := Microcontroller capacities, no printf

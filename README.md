@@ -292,10 +292,18 @@ make check-docs           # docs/api-map.md lists every public function
 
 To run the tests under AddressSanitizer and UBSan, run
 `make PROFILE=asan check`.
-Each profile (`default`, `test`, `bench`, `asan`) builds in its own tree,
+Each profile (`default`, `test`, `bench`, `asan`, `fuzz`) builds in its own tree,
 `.build/<profile>`, with its own generated `iui_config.h`. The test profiles use
 an all-modules configuration (`configs/test_defconfig`) and never read or modify
 `.config`; `make check bench` builds both without one affecting the other.
+
+`make fuzz` runs the libFuzzer harnesses of `tests/fuzz` (rasterizer, text
+editing, frame API) for `FUZZ_TIME` seconds each, 10 by default, under
+AddressSanitizer and UBSan; it needs clang with libFuzzer and is not part of
+`make check`. Each harness starts from the seeds in `tests/fuzz/corpus/<name>`
+and keeps what it finds under `.build/fuzz`. A crash input is saved in
+`.build/fuzz/crash`: fix the bug and add a named regression test; do not commit
+the input.
 
 ```shell
 make bench                # rendering benchmarks (see tests/bench-README.md)

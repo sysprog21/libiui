@@ -8,6 +8,7 @@
 
 CI_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 CI_MAKE = $(MAKE) -j$(CI_JOBS)
+FUZZ_CC ?= clang
 SCAN_BUILD ?= scan-build-20
 SCAN_BUILD_OUT ?= /tmp/scan-build-report
 SCAN_BUILD_ALPHA_OUT ?= /tmp/scan-build-alpha-report
@@ -83,7 +84,11 @@ ci-mcu: | $(KCONFIG_DIR)/defconfig.py
 	sh scripts/ci-run.sh arm-none-eabi-gcc mcu sh scripts/ci-run.sh qemu-system-arm mcu \
 	    $(MAKE) -j$(CI_JOBS) check-mcu size
 
+# Each fuzz harness for 60 seconds; the acceptance run before a release is 600
+ci-fuzz:
+	sh scripts/ci-run.sh $(FUZZ_CC) fuzz $(MAKE) PROFILE=fuzz FUZZ_CC=$(FUZZ_CC) FUZZ_TIME=60 fuzz
+
 CI_GOALS := ci-format ci-test ci-headless ci-sanitize ci-modules ci-demos \
-            ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu
+            ci-preset ci-scan-build ci-scan-build-alpha ci-wasm ci-mcu ci-fuzz
 
 .PHONY: $(CI_GOALS)

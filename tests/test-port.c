@@ -1927,6 +1927,93 @@ static void run_cmdbuf_tests(void)
     test_fixture_settings_command_storage();
 }
 
+/* Found by fuzz-raster: a rectangle sized to overflow int. The far edges were
+ * summed in int, so an edge past INT_MAX wrapped (undefined behavior): a span
+ * that should have been clipped away filled the whole row.
+ */
+static void test_fuzz_raster_fill_rect_extreme_sizes(void)
+{
+    TEST(fuzz_raster_fill_rect_extreme_sizes);
+    uint32_t fb[16 * 16] = {0};
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+
+    /* Past the right edge, its far edge beyond INT_MAX: nothing is visible */
+    iui_raster_fill_rect(&r, INT_MAX - 3, 0, 8, 4, 0xFFFFFFFFu);
+    /* Below the bottom, ending past INT_MAX */
+    iui_raster_fill_rect(&r, 0, INT_MAX - 3, 16, 8, 0xFFFFFFFFu);
+    /* No width or height is empty, whatever the other edge is */
+    iui_raster_fill_rect(&r, 0, INT_MIN, 16, -1, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, INT_MIN, 0, -1, 16, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, 0, 0, INT_MIN, 1, 0xFFFFFFFFu);
+    iui_raster_fill_rect(&r, 4, 4, 0, 4, 0xFFFFFFFFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0u);
+
+    /* A height past INT_MAX from a visible row fills the rows below it */
+    iui_raster_fill_rect(&r, 0, 4, 16, INT_MAX, 0xFF0000FFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], i < 4 * 16 ? 0u : 0xFF0000FFu);
+    memset(fb, 0, sizeof(fb));
+
+    /* A size that reaches far past both edges covers the framebuffer */
+    iui_raster_fill_rect(&r, -5, -5, INT_MAX, INT_MAX, 0xFF00FF00u);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0xFF00FF00u);
+    PASS();
+}
+
+/* Found by fuzz-raster: a clip with a maximum below its minimum, or outside
+ * the band, was stored as given; a drawing distance to it then overflowed
+ */
+static void test_fuzz_raster_inverted_clip(void)
+{
+    TEST(fuzz_raster_inverted_clip);
+    uint32_t fb[16 * 16] = {0};
+    iui_raster_ctx_t r;
+    iui_raster_init(&r, fb, 16, 16);
+
+    iui_raster_set_clip(&r, 10, 10, 2, 2);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+    iui_raster_set_clip(&r, -5, -5, INT_MIN, INT_MIN);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+    ASSERT_TRUE(r.clip_max_x >= 0 && r.clip_max_y >= 0);
+    iui_raster_set_clip(&r, INT_MAX, INT_MAX, INT_MAX, INT_MAX);
+    ASSERT_TRUE(r.clip_min_x <= 16 && r.clip_min_y <= 16);
+    ASSERT_TRUE(r.clip_min_x <= r.clip_max_x && r.clip_min_y <= r.clip_max_y);
+
+    /* Each of them is an empty clip: nothing is drawn, and the rounded corners
+     * take their row distances without overflow
+     */
+    iui_raster_set_clip(&r, 0, 0, INT_MIN, INT_MIN);
+    iui_raster_rounded_rect(&r, 0.f, 0.f, 16.f, 16.f, 4.f, 0xFFFFFFFFu);
+    iui_raster_circle_fill(&r, 8.f, 8.f, 6.f, 0xFFFFFFFFu);
+    for (int i = 0; i < 16 * 16; i++)
+        ASSERT_EQ(fb[i], 0u);
+
+    /* A band far down a very tall screen: nothing is drawn, and the distances
+     * from a shape above it to the band are taken without overflow (which
+     * UBSan reports; the result itself is the same either way)
+     */
+    uint32_t row[16] = {0};
+    iui_raster_ctx_t tall;
+    ASSERT_TRUE(iui_raster_setup_band_format(&tall, row, 16, INT_MAX, 1, 0,
+                                             IUI_PIXEL_ARGB8888));
+    ASSERT_TRUE(iui_raster_ctx_set_band(&tall, INT_MAX - 2, 1));
+    iui_raster_rounded_rect(&tall, 0.f, -4.f, 16.f, 16.f, 4.f, 0xFFFFFFFFu);
+    iui_raster_circle_fill(&tall, 8.f, -4.f, 6.f, 0xFFFFFFFFu);
+    for (int i = 0; i < 16; i++)
+        ASSERT_EQ(row[i], 0u);
+
+    /* An ordinary clip is kept as it was */
+    iui_raster_set_clip(&r, 2, 3, 9, 11);
+    ASSERT_EQ(r.clip_min_x, 2);
+    ASSERT_EQ(r.clip_min_y, 3);
+    ASSERT_EQ(r.clip_max_x, 9);
+    ASSERT_EQ(r.clip_max_y, 11);
+    PASS();
+}
+
 void run_port_tests(void)
 {
     SECTION_BEGIN("Ports");
@@ -1943,6 +2030,8 @@ void run_port_tests(void)
     test_raster_far_coords();
     test_raster_layout_checked();
     test_raster_stride_guarded();
+    test_fuzz_raster_fill_rect_extreme_sizes();
+    test_fuzz_raster_inverted_clip();
     test_headless_stride_export();
     test_path_overflow_flag();
     test_path_overflow_reaches_status();
