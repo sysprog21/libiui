@@ -1069,6 +1069,7 @@ static size_t diff_flush(uint8_t *dst,
 
 #define DIFF_FRAMES 16u
 #define DIFF_CMDS (1u << 13)
+#define DIFF_TEXT (1u << 15) /* bytes of strings a frame records */
 #define DIFF_RECTS IUI_MAX_DAMAGE_RECTS
 
 /* Every benchmark scene, every frame, in both formats: a display updated only
@@ -1099,12 +1100,12 @@ static void test_cmdbuf_diff_scenes(void)
             uint8_t *disp = calloc(3, size); /* one page, then two pages */
             iui_cmd_t *cmds = calloc(2 * DIFF_CMDS, sizeof(*cmds));
             iui_cmd_clip_t *clips = calloc(2 * 64u, sizeof(*clips));
-            char *text = calloc(2, 16);
+            char *text = calloc(2, DIFF_TEXT);
             ASSERT_TRUE(disp && cmds && clips && text);
             iui_cmdbuf_t rec, shown; /* recording, and the last frame */
-            iui_cmdbuf_init(&rec, cmds, DIFF_CMDS, clips, 64, text, 16);
+            iui_cmdbuf_init(&rec, cmds, DIFF_CMDS, clips, 64, text, DIFF_TEXT);
             iui_cmdbuf_init(&shown, cmds + DIFF_CMDS, DIFF_CMDS, clips + 64u,
-                            64, text + 16, 16);
+                            64, text + DIFF_TEXT, DIFF_TEXT);
             iui_cmdbuf_wrap(&rec, &rr, &rv);
             void *mem;
             iui_context *ui =

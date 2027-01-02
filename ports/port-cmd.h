@@ -42,9 +42,12 @@
  * gets every command that was kept.
  *
  * Text: text_width is forwarded to the wrapped renderer (layout needs the
- * answer while recording). A vector-text frame records the glyph path
- * operations, so a replay does not need the font; a raster-text frame records
- * the string and copies it into the text table.
+ * answer while recording). A raster-text frame records the string and copies it
+ * into the text table. So does a vector-text frame of a context given
+ * iui_cmdbuf_renderer_ext(): it records the string with its size and replays it
+ * through the library's glyph emitter into the target's vector callbacks, a few
+ * commands a text rather than a path of them per glyph stroke. Without the
+ * extension the frame records the glyph path operations, as for any renderer.
  */
 
 #ifndef IUI_PORT_CMD_H
@@ -82,6 +85,15 @@ extern "C" {
 #define IUI_CMD_BUF_EXTENTS 1
 #endif
 
+/* 0 leaves out the recording and the replay of vector text as strings: the
+ * extension then carries no vector-text hook, a frame records glyph paths as
+ * before, and a replay skips a string command. A port whose text is always
+ * raster saves their code, about 0.25 KiB on a Cortex-M4.
+ */
+#ifndef IUI_CMD_BUF_VECTOR_TEXT
+#define IUI_CMD_BUF_VECTOR_TEXT 1
+#endif
+
 typedef enum {
     IUI_CMD_BOX = 1,
     IUI_CMD_TEXT,
@@ -89,6 +101,7 @@ typedef enum {
     IUI_CMD_LINE,
     IUI_CMD_CIRCLE,
     IUI_CMD_ARC,
+    IUI_CMD_TEXT_VEC,
     IUI_CMD_PATH_MOVE,
     IUI_CMD_PATH_LINE,
     IUI_CMD_PATH_CURVE,
@@ -97,7 +110,8 @@ typedef enum {
 
 /* One recorded call. @color is the call's (first) color; @aux is the second
  * color of a circle (stroke), the offset of a text in the text table, or the
- * index of a clip rectangle in the clip table.
+ * index of a clip rectangle in the clip table. The kinds from IUI_CMD_PATH_MOVE
+ * on are the ones of a path.
  */
 typedef struct {
     uint32_t kind; /* iui_cmd_kind_t */
@@ -111,6 +125,10 @@ typedef struct {
         struct {
             float x, y;
         } text;
+        struct {
+            float x, y, height, width; /* the box: width measured in the font */
+            int ascent;
+        } vtext;
         struct {
             float x0, y0, x1, y1, width;
         } line;
@@ -307,13 +325,6 @@ static inline bool iui_cmdbuf_take_overflow(void *user)
     return dropped;
 }
 
-static inline iui_renderer_ext_t iui_cmdbuf_renderer_ext(void)
-{
-    return (iui_renderer_ext_t) {.size = sizeof(iui_renderer_ext_t),
-                                 .version = IUI_RENDERER_EXT_VERSION,
-                                 .overflowed = iui_cmdbuf_take_overflow};
-}
-
 /* Write the extent of command @index: the rows from @top to @bottom (units of
  * the commands), widened by a row each way for the edge pixels, cut to the clip
  * in force. NaN or infinity widens to the clip. A row of UINT16_MAX as the end
@@ -427,6 +438,56 @@ static inline void iui_cmdbuf_rec_box(iui_rect_t rect,
     iui_cmdbuf_extent((iui_cmdbuf_t *) user, cmd, rect.y, rect.y + rect.height);
 }
 
+/* The library's vector font (src/font.c), which the recorder measures with and
+ * a replay draws with
+ */
+#ifndef IUI_INTERNAL_H /* the library's own build declares them */
+float iui_text_width_vec(const char *text, float font_height);
+float iui_text_pen_width_vec(float font_height);
+float iui_text_height_vec(float font_height);
+bool iui_vector_text_emit(const iui_vector_t *vector,
+                          void *user,
+                          float x,
+                          float y,
+                          const char *text,
+                          float font_height,
+                          int ascent,
+                          uint32_t color);
+#endif
+
+/* Reserve a command of @kind and copy @text into the text table for it (its
+ * offset is @aux), or count a drop and return NULL when either does not fit
+ */
+static inline iui_cmd_t *iui_cmdbuf_push_text(iui_cmdbuf_t *cb,
+                                              iui_cmd_kind_t kind,
+                                              const char *text)
+{
+    size_t size = strlen(text) + 1;
+    if (size > cb->text_cap - cb->text_len) {
+        iui_cmdbuf_drop(cb);
+        return NULL;
+    }
+    iui_cmd_t *cmd = iui_cmdbuf_push(cb, kind);
+    if (!cmd)
+        return NULL;
+    memcpy(cb->text + cb->text_len, text, size);
+    cmd->aux = cb->text_len;
+    cb->text_len += (uint32_t) size;
+    if (cb->text_len > cb->text_peak)
+        cb->text_peak = cb->text_len;
+    return cmd;
+}
+
+/* The rows and columns past the box of a vector text that its strokes reach:
+ * half the pen width, and a pixel where the baseline and glyph points snap. The
+ * box is as tall as the glyphs, which is the font height only at the default
+ * scale.
+ */
+static inline float iui_cmdbuf_vtext_pad(float font_height)
+{
+    return iui_text_pen_width_vec(font_height) * .5f + 1.f;
+}
+
 static inline void iui_cmdbuf_rec_text(float x,
                                        float y,
                                        const char *text,
@@ -434,25 +495,43 @@ static inline void iui_cmdbuf_rec_text(float x,
                                        void *user)
 {
     iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
-    size_t size = strlen(text) + 1;
-    if (size > cb->text_cap - cb->text_len) {
-        iui_cmdbuf_drop(cb);
-        return;
-    }
-    iui_cmd_t *cmd = iui_cmdbuf_push(cb, IUI_CMD_TEXT);
+    iui_cmd_t *cmd = iui_cmdbuf_push_text(cb, IUI_CMD_TEXT, text);
     if (!cmd)
         return;
-    memcpy(cb->text + cb->text_len, text, size);
     cmd->color = color;
-    cmd->aux = cb->text_len;
     cmd->u.text.x = x;
     cmd->u.text.y = y;
-    cb->text_len += (uint32_t) size;
-    if (cb->text_len > cb->text_peak)
-        cb->text_peak = cb->text_len;
     /* The size of the text is the renderer's: it reaches the whole clip */
     iui_cmdbuf_extent(cb, cmd, -INFINITY, INFINITY);
 }
+
+#if IUI_CMD_BUF_VECTOR_TEXT
+/* The iui_renderer_ext_t.draw_text_vec hook: record the string with the size it
+ * is drawn at. A replay draws it with the same strokes the core makes.
+ */
+static inline void iui_cmdbuf_rec_text_vec(float x,
+                                           float y,
+                                           const char *text,
+                                           float font_height,
+                                           int ascent,
+                                           uint32_t color,
+                                           void *user)
+{
+    iui_cmdbuf_t *cb = (iui_cmdbuf_t *) user;
+    iui_cmd_t *cmd = iui_cmdbuf_push_text(cb, IUI_CMD_TEXT_VEC, text);
+    if (!cmd)
+        return;
+    cmd->color = color;
+    cmd->u.vtext.x = x;
+    cmd->u.vtext.y = y;
+    cmd->u.vtext.height = font_height;
+    cmd->u.vtext.width = iui_text_width_vec(text, font_height);
+    cmd->u.vtext.ascent = ascent;
+    float pad = iui_cmdbuf_vtext_pad(font_height);
+    iui_cmdbuf_extent(cb, cmd, y - pad,
+                      y + iui_text_height_vec(font_height) + pad);
+}
+#endif
 
 static inline void iui_cmdbuf_rec_clip(uint16_t min_x,
                                        uint16_t min_y,
@@ -690,6 +769,20 @@ static inline float iui_cmdbuf_text_width(const char *text, void *user)
 {
     const iui_cmdbuf_t *cb = (const iui_cmdbuf_t *) user;
     return cb->inner.text_width(text, cb->inner.user);
+}
+
+/* The extension to give iui_set_renderer_ext() for a context drawn into the
+ * recorder: the drop report, and the vector text of a string (see the top of
+ * this file)
+ */
+static inline iui_renderer_ext_t iui_cmdbuf_renderer_ext(void)
+{
+    return (iui_renderer_ext_t) {.size = sizeof(iui_renderer_ext_t),
+                                 .version = IUI_RENDERER_EXT_VERSION,
+#if IUI_CMD_BUF_VECTOR_TEXT
+                                 .draw_text_vec = iui_cmdbuf_rec_text_vec,
+#endif
+                                 .overflowed = iui_cmdbuf_take_overflow};
 }
 
 /* Make buf->renderer and buf->vector_ops record. @renderer is the renderer a
@@ -933,6 +1026,17 @@ static inline bool iui_cmdbuf_replay_range(const iui_cmdbuf_t *cb,
                                    cmd->u.arc.end, cmd->u.arc.width, cmd->color,
                                    user);
             break;
+        case IUI_CMD_TEXT_VEC:
+#if IUI_CMD_BUF_VECTOR_TEXT
+            if (vector && vector->path_move && vector->path_line &&
+                vector->path_curve && vector->path_stroke &&
+                !iui_vector_text_emit(vector, user, cmd->u.vtext.x,
+                                      cmd->u.vtext.y, cb->text + cmd->aux,
+                                      cmd->u.vtext.height, cmd->u.vtext.ascent,
+                                      cmd->color))
+                path_ok = false;
+#endif
+            break;
         case IUI_CMD_PATH_MOVE:
             if (vector && vector->path_move)
                 vector->path_move(cmd->u.path.x1, cmd->u.path.y1, user);
@@ -1024,6 +1128,11 @@ static inline bool iui_cmdbuf_same_command(const iui_cmdbuf_t *a,
                ca->u.text.y == cb->u.text.y &&
                !strcmp(a->text + ca->aux, b->text + cb->aux);
 
+    if (ca->kind == IUI_CMD_TEXT_VEC)
+        return ca->color == cb->color &&
+               !memcmp(&ca->u.vtext, &cb->u.vtext, sizeof(ca->u.vtext)) &&
+               !strcmp(a->text + ca->aux, b->text + cb->aux);
+
     /* Unused bytes of the union are zero (iui_cmdbuf_push()), so the bytes say
      * whether the arguments are the same, a NaN included
      */
@@ -1106,6 +1215,20 @@ static inline bool iui_cmdbuf_area(const iui_cmdbuf_t *cb,
         break;
     case IUI_CMD_TEXT:
         wide = true;
+        break;
+    case IUI_CMD_TEXT_VEC:
+        /* The box of the text, and what its strokes reach past it (see
+         * iui_cmdbuf_rec_text_vec()); a NaN in it fails the range test below
+         */
+        lo_x = cmd->u.vtext.x, hi_x = lo_x + cmd->u.vtext.width;
+
+        /* The pen advances from the snapped x, a sum the width alone does not
+         * round the same way far from the origin
+         */
+        hi_x += fabsf(hi_x) * 1e-5f;
+        lo_y = cmd->u.vtext.y;
+        hi_y = lo_y + iui_text_height_vec(cmd->u.vtext.height);
+        pad = iui_cmdbuf_vtext_pad(cmd->u.vtext.height);
         break;
     case IUI_CMD_PATH_MOVE:
     case IUI_CMD_PATH_LINE:

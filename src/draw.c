@@ -297,15 +297,18 @@ void iui_internal_draw_text_w(iui_context *ctx,
         return;
     ctx->draw_count++; /* see iui_ink_bounds_extend() */
 
-    /* The text box is (x, y) to (x + width, y + font height). Vector font
+    /* The text box is (x, y) to (x + width, y + font height) for raster text,
+     * and as tall as the glyphs (iui_text_height_vec()) for vector text, whose
      * strokes reach past it by half the pen width, plus up to a pixel where the
      * baseline and the glyph points snap to whole pixels.
      */
     if (*text) {
-        float pad = iui_text_is_raster(ctx)
-                        ? 0.f
-                        : iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
-        float top = y - pad, bottom = y + ctx->font_height + pad;
+        float pad = 0.f, rows = ctx->font_height;
+        if (!iui_text_is_raster(ctx)) {
+            pad = iui_text_pen_width_vec(ctx->font_height) * .5f + 1.f;
+            rows = iui_text_height_vec(ctx->font_height);
+        }
+        float top = y - pad, bottom = y + rows + pad;
 
         /* Text runs right from x when the width is not known, so only its left
          * edge counts then

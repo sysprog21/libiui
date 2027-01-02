@@ -80,10 +80,13 @@ band because the fake display keeps nothing.
 
 ## Command storage and text
 
-With the vector font the fixture records 3,844 commands at 320x240 (36 bytes
-each, 138 KB), ten times the 12 KiB cap, because every glyph stroke is a path
-command. A port that draws text itself records one command per string instead:
-60 commands, 2 clips and 613 bytes of text for the same frame. So the firmware
+With the vector font and a recorder without the vector-text hook the fixture
+records 3,844 commands at 320x240 (36 bytes each, 138 KB), ten times the 12 KiB
+cap, because every glyph stroke is a path command. A port that draws text itself
+records one command per string instead: 60 commands, 2 clips and 613 bytes of
+text for the same frame. The hook of `iui_cmdbuf_renderer_ext()` records vector
+text the same way, but a replay then needs the library's glyph emitter and the
+image grows by a little flash. The firmware keeps raster text: it
 draws text with `ports/port-font.h`. The cost is the look of the text (a fixed
 5x7 bitmap font, ASCII only) and the text width the layout sees; the host
 reference uses the same font, so the comparison is exact.

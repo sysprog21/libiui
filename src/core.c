@@ -401,14 +401,14 @@ iui_context *(iui_init) (const iui_config_t *config)
 /* The extension's layout is fixed: new fields go at the end, so these offsets
  * never change (the array size is negative, a compile error, when one does)
  */
-typedef char
-    iui_renderer_ext_layout_check[(offsetof(iui_renderer_ext_t, size) == 0 &&
-                                   offsetof(iui_renderer_ext_t, version) == 4 &&
-                                   offsetof(iui_renderer_ext_t, caps) == 8 &&
-                                   offsetof(iui_renderer_ext_t, overflowed) ==
-                                       16)
-                                      ? 1
-                                      : -1];
+typedef char iui_renderer_ext_layout_check
+    [(offsetof(iui_renderer_ext_t, size) == 0 &&
+      offsetof(iui_renderer_ext_t, version) == 4 &&
+      offsetof(iui_renderer_ext_t, caps) == 8 &&
+      offsetof(iui_renderer_ext_t, overflowed) == 16 &&
+      offsetof(iui_renderer_ext_t, draw_text_vec) == 16 + sizeof(void *))
+         ? 1
+         : -1];
 
 bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
 {
@@ -417,6 +417,8 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
 
     uint64_t caps = 0;
     bool (*overflowed)(void *) = NULL;
+    void (*text_vec)(float, float, const char *, float, int, uint32_t, void *) =
+        NULL;
     if (ext) {
         if (ext->size < offsetof(iui_renderer_ext_t, caps))
             return false;
@@ -430,13 +432,18 @@ bool iui_set_renderer_ext(iui_context *ctx, const iui_renderer_ext_t *ext)
             ext->size >= offsetof(iui_renderer_ext_t, overflowed) +
                              sizeof(ext->overflowed))
             overflowed = ext->overflowed;
+        if (ext->version >= 3u &&
+            ext->size >= offsetof(iui_renderer_ext_t, draw_text_vec) +
+                             sizeof(ext->draw_text_vec))
+            text_vec = ext->draw_text_vec;
     }
 
     /* The text width cache keys on the measuring source (see
      * iui_text_is_raster()), so it needs no flush when the source changes.
      */
-    ctx->renderer_caps = caps;
+    ctx->renderer_caps = (uint32_t) caps;
     ctx->renderer_overflowed = overflowed;
+    ctx->renderer_text_vec = text_vec;
     return true;
 }
 

@@ -321,13 +321,15 @@ static void test_text_width_vec_edge_cases(void)
 static void test_renderer_ext_layout(void)
 {
     TEST(renderer_ext_layout);
-    ASSERT_TRUE(sizeof(iui_renderer_ext_t) >= 16u + sizeof(void *));
+    ASSERT_TRUE(sizeof(iui_renderer_ext_t) >= 16u + 2 * sizeof(void *));
     ASSERT_EQ(_Alignof(iui_renderer_ext_t), _Alignof(uint64_t));
     ASSERT_EQ(offsetof(iui_renderer_ext_t, size), 0u);
     ASSERT_EQ(offsetof(iui_renderer_ext_t, version), 4u);
     ASSERT_EQ(offsetof(iui_renderer_ext_t, caps), 8u);
     ASSERT_EQ(offsetof(iui_renderer_ext_t, overflowed), 16u);
-    ASSERT_EQ(IUI_RENDERER_EXT_VERSION, 2u);
+    ASSERT_EQ(offsetof(iui_renderer_ext_t, draw_text_vec),
+              16u + sizeof(void *));
+    ASSERT_EQ(IUI_RENDERER_EXT_VERSION, 3u);
     PASS();
 }
 
@@ -351,6 +353,18 @@ static bool vec_nop_hook(void *user)
 {
     (void) user;
     return false;
+}
+
+static void vec_nop_text(float x,
+                         float y,
+                         const char *text,
+                         float font_height,
+                         int ascent,
+                         uint32_t color,
+                         void *user)
+{
+    (void) x, (void) y, (void) text, (void) font_height, (void) ascent;
+    (void) color, (void) user;
 }
 
 /* NULL context or extension, a size below the header, unknown bits and a newer
@@ -430,6 +444,26 @@ static void test_renderer_ext_contract(void)
     ASSERT_TRUE(iui_set_renderer_ext(ctx, &hook));
     ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
     ASSERT_TRUE(ctx->renderer_overflowed == NULL);
+
+    /* The vector text hook needs version 3 and a size that covers it, and is
+     * cleared by NULL
+     */
+    iui_renderer_ext_t text = {.size = sizeof(text),
+                               .version = IUI_RENDERER_EXT_VERSION,
+                               .draw_text_vec = vec_nop_text};
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &text));
+    ASSERT_TRUE(ctx->renderer_text_vec == vec_nop_text);
+    text.version = 2u;
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &text));
+    ASSERT_TRUE(ctx->renderer_text_vec == NULL);
+    text.version = IUI_RENDERER_EXT_VERSION;
+    text.size = offsetof(iui_renderer_ext_t, draw_text_vec) + 1;
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &text));
+    ASSERT_TRUE(ctx->renderer_text_vec == NULL);
+    text.size = sizeof(text);
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, &text));
+    ASSERT_TRUE(iui_set_renderer_ext(ctx, NULL));
+    ASSERT_TRUE(ctx->renderer_text_vec == NULL);
 
     /* The library keeps a copy, not the pointer */
     iui_renderer_ext_t temp = ext;

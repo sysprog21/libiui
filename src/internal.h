@@ -65,6 +65,12 @@ static inline uint32_t iui_slider_masked_id(uint32_t slider_id)
 #ifndef IUI_FONT_UNITS_PER_EM
 #define IUI_FONT_UNITS_PER_EM 64.f
 #endif
+
+/* Rows the glyph bodies span in glyph units: the tallest ascent (50) and the
+ * deepest descent (14) of the built-in font. tests/vtext-bound.h checks that no
+ * glyph point lies outside, so a change of the glyph data cannot pass unseen.
+ */
+#define IUI_FONT_EXTENT_UNITS 64.f
 #ifndef IUI_FONT_PEN_WIDTH_DIVISOR
 /* pen = font_height / 32 (finer strokes) */
 #define IUI_FONT_PEN_WIDTH_DIVISOR 32.f
@@ -447,6 +453,11 @@ struct iui_context {
     iui_renderer_t renderer;
     iui_theme_t colors;
     iui_rect_t layout;
+
+    /* IUI_RENDERER_CAP_* bits (low 32) set by iui_set_renderer_ext; it sits
+     * here to fill the padding before the pointer, so the context does not grow
+     */
+    uint32_t renderer_caps;
     iui_window *current_window;
     float font_height, padding, row_height, corner, delta_time;
 
@@ -578,8 +589,14 @@ struct iui_context {
 
     /* COLD PATH - Typography and Token Systems */
     const iui_vector_t *vector;
-    uint64_t renderer_caps; /* IUI_RENDERER_CAP_* set by iui_set_renderer_ext */
     bool (*renderer_overflowed)(void *user); /* ext drop report, or NULL */
+    void (*renderer_text_vec)(float x,
+                              float y,
+                              const char *text,
+                              float font_height,
+                              int ascent,
+                              uint32_t color,
+                              void *user); /* ext vector text, or NULL */
     iui_typography_scale typography;
     iui_shape_tokens shapes;
     iui_spacing_tokens spacing;
@@ -1252,6 +1269,24 @@ void iui_draw_text_vec(iui_context *ctx,
                        uint32_t color);
 float iui_codepoint_width_vec(uint32_t cp, float font_height);
 
+/* Draw @text in the built-in vector font through the path callbacks of @vector,
+ * with no context: the glyph paths iui_draw_text_vec() emits, the same ones for
+ * the same arguments. (@x, @y) is the top left of the text box, @font_height
+ * the size and @ascent the built-in font's ascent (ctx->font_ascent). A
+ * renderer extension that records text replays it through this.
+ *
+ * Returns false if @vector->path_overflowed reported dropped points after a
+ * stroke. @vector needs all four path callbacks.
+ */
+bool iui_vector_text_emit(const iui_vector_t *vector,
+                          void *user,
+                          float x,
+                          float y,
+                          const char *text,
+                          float font_height,
+                          int ascent,
+                          uint32_t color);
+
 /* Width of @text in the built-in vector font at @font_height. Widgets measure
  * through iui_get_text_width(), which uses the renderer and the text cache.
  */
@@ -1259,6 +1294,11 @@ float iui_text_width_vec(const char *text, float font_height);
 
 /* Stroke width of the built-in vector font at @font_height */
 float iui_text_pen_width_vec(float font_height);
+
+/* Rows the glyph bodies of the built-in vector font span, from the top of the
+ * text box to the lowest point of any glyph, at @font_height
+ */
+float iui_text_height_vec(float font_height);
 
 /* Typography, shape, and spacing token presets (defined in core.c) */
 extern const iui_typography_scale iui_typography_scale_default;

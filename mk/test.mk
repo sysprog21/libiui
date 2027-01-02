@@ -26,9 +26,20 @@ libiui_test: $(T)/libiui_test
 	@:
 
 # Run C unit tests
-check-unit: $(T)/libiui_test
+check-unit: $(T)/libiui_test $(T)/vtext-scale
 	@echo "=== Running C unit tests ==="
 	@$(T)/libiui_test
+	@$(T)/vtext-scale
+
+# The extent of a recorded vector text with a font scale other than the default
+# (libiui_test checks the default one)
+$(T)/vtext-scale: tests/vtext-scale.c tests/vtext-bound.h ports/port-cmd.h \
+                  src/font.c src/font.h src/glyphs-data.inc src/internal.h \
+                  $(CONFIG_HEADER)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS_BASE) $(PROFILE_CFLAGS.$(PROFILE)) \
+	    -DIUI_FONT_UNITS_PER_EM=32.f $(addprefix -I,$(TEST_INCS) $(T)) \
+	    -o $@ tests/vtext-scale.c src/font.c -lm
 
 # Run Python headless tests (widget, interaction, MD3)
 check-headless: $(T)/libiui.a

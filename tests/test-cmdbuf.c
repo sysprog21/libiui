@@ -13,6 +13,7 @@
 #include "port-font.h"
 #include "port-sw.h"
 #include "port.h"
+#include "vtext-bound.h"
 
 /* The benchmark scenes, as deterministic frames for the equality tests */
 #include "bench-scenes.c"
@@ -1331,6 +1332,208 @@ static void test_band_extents_random(void)
     PASS();
 }
 
+/* A frame with text at two styled sizes (the type scale sets the font height
+ * per call), in a window that scrolls nothing
+ */
+static void scene_two_sizes(iui_context *ctx, unsigned frame)
+{
+    (void) frame;
+    iui_begin_frame(ctx, 0.016f);
+    iui_begin_window(ctx, "sizes", 0, 0, BENCH_SCREEN_W, BENCH_SCREEN_H, 0);
+    for (int i = 0; i < 6; i++) {
+        iui_text_styled(ctx, IUI_TEXT_TITLE_LARGE, IUI_ALIGN_LEFT,
+                        "Headline %d (g, j, y) ~ \xc3\xa9", i);
+        iui_text_styled(ctx, IUI_TEXT_LABEL_SMALL, IUI_ALIGN_RIGHT,
+                        "Small print %d.5 %% of 100", i);
+        iui_text_styled(ctx, IUI_TEXT_BODY_MEDIUM, IUI_ALIGN_LEFT, "");
+    }
+    iui_end_window(ctx);
+    iui_end_frame(ctx);
+}
+
+/* The commands and bytes one scene records per frame, in the peak of three
+ * frames, with or without the vector text extension
+ */
+typedef struct {
+    uint32_t commands, text_bytes, dropped;
+    size_t bytes;
+    bool clean;
+} text_stats_t;
+
+static bool text_scene_stats(const bench_scene_t *sc,
+                             bool hook,
+                             uint32_t commands,
+                             uint32_t clips,
+                             uint32_t text,
+                             text_stats_t *out)
+{
+    iui_sw_surface_t surf = {0}; /* no pixels: recording only */
+    iui_renderer_t real;
+    iui_vector_t vec;
+    iui_sw_surface_bind(&surf, &real, &vec);
+    cb_storage_t st;
+    if (!cb_storage_open(&st, commands, clips, text))
+        return false;
+    iui_cmdbuf_wrap(&st.buf, &real, &vec);
+    void *mem;
+    iui_context *ui =
+        test_make_ctx(&mem, &(iui_config_t) {.renderer = st.buf.renderer,
+                                             .vector = st.buf.vector_ops});
+    bool ok = ui != NULL;
+    if (ok && hook) {
+        iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+        ok = iui_set_renderer_ext(ui, &ext);
+    }
+    for (unsigned frame = 0; ok && frame < CB_FRAMES; frame++) {
+        iui_cmdbuf_reset(&st.buf);
+        sc->fn(ui, frame);
+    }
+    if (ok) {
+        out->commands = st.buf.cmd_peak;
+        out->text_bytes = st.buf.text_peak;
+        out->dropped = st.buf.dropped_total;
+        out->bytes = iui_cmdbuf_peak_bytes(&st.buf);
+        out->clean = st.buf.dropped_total == 0 &&
+                     (!hook || iui_get_status(ui) == IUI_OK);
+    }
+    free(mem);
+    cb_storage_close(&st);
+    return ok;
+}
+
+/* One scene, drawn directly, replayed whole and replayed band by band from a
+ * frame that recorded its vector text as strings: the three framebuffers are
+ * the same byte for byte
+ */
+static bool text_scene_equal(bench_scene_fn fn,
+                             iui_pixel_format_t format,
+                             int band_rows,
+                             bool extents)
+{
+    const uint32_t bg = iui_make_color(40, 44, 52, 255);
+    iui_sw_surface_t direct = {0}, full = {0}, part = {0};
+    iui_renderer_t dr, fr, pr;
+    iui_vector_t dv, fv, pv;
+    bool ok =
+        iui_sw_surface_resize_format(&direct, BENCH_SCREEN_W, BENCH_SCREEN_H,
+                                     1.f, format) &&
+        iui_sw_surface_resize_format(&full, BENCH_SCREEN_W, BENCH_SCREEN_H, 1.f,
+                                     format) &&
+        iui_sw_surface_resize_band_format(&part, BENCH_SCREEN_W, BENCH_SCREEN_H,
+                                          band_rows, 1.f, format);
+    if (!ok)
+        return false;
+    iui_sw_surface_bind(&direct, &dr, &dv);
+    iui_sw_surface_bind(&full, &fr, &fv);
+    iui_sw_surface_bind(&part, &pr, &pv);
+    size_t bytes =
+        iui_raster_buffer_bytes(BENCH_SCREEN_H, direct.raster.stride_bytes);
+    uint8_t *frame = calloc(1, bytes);
+    cb_storage_t st;
+    ok = frame &&
+         cb_storage_open(&st, CB_TEST_COMMANDS, CB_TEST_CLIPS, CB_TEST_TEXT);
+    void *b1 = NULL, *b2 = NULL;
+    if (ok) {
+        iui_cmdbuf_wrap(&st.buf, &pr, &pv);
+        if (extents)
+            iui_cmdbuf_set_extents(&st.buf, st.rows, 1.f);
+        iui_context *u1 =
+            test_make_ctx(&b1, &(iui_config_t) {.renderer = dr, .vector = &dv});
+        iui_context *u2 =
+            test_make_ctx(&b2, &(iui_config_t) {.renderer = st.buf.renderer,
+                                                .vector = st.buf.vector_ops});
+        iui_renderer_ext_t ext = iui_cmdbuf_renderer_ext();
+        ok = u1 && u2 && iui_set_renderer_ext(u2, &ext);
+        for (unsigned k = 0; ok && k < 2; k++) {
+            iui_sw_surface_begin(&direct, bg);
+            fn(u1, k);
+            iui_cmdbuf_reset(&st.buf);
+            fn(u2, k);
+            iui_sw_surface_begin(&full, bg);
+            band_sink_t sink = {&part, frame, direct.raster.stride_bytes, bg};
+            memset(frame, 0xA5, bytes);
+            ok = st.buf.dropped_total == 0 && iui_get_status(u2) == IUI_OK &&
+                 iui_cmdbuf_replay(&st.buf, &fr, &fv) &&
+                 iui_cmdbuf_replay_bands(&st.buf, &pr, &pv, BENCH_SCREEN_H,
+                                         band_rows, band_begin, band_done,
+                                         &sink) &&
+                 !memcmp(direct.pixels, full.pixels, bytes) &&
+                 !memcmp(direct.pixels, frame, bytes);
+        }
+        cb_storage_close(&st);
+    }
+    free(b1);
+    free(b2);
+    free(frame);
+    iui_sw_surface_free(&direct);
+    iui_sw_surface_free(&full);
+    iui_sw_surface_free(&part);
+    return ok;
+}
+
+/* Vector text recorded as strings: a scene needs about a command a text, not
+ * one a glyph stroke, so the table scene (80 values) fits the default command
+ * table without a drop; and it draws what the direct frame does, whole or band
+ * by band, at two styled sizes and in both pixel formats
+ */
+static void test_cmdbuf_text_scenes(void)
+{
+    TEST(cmdbuf_text_scenes);
+    bench_scenes_init();
+    const bench_scene_t *table = NULL;
+    for (size_t i = 0; i < bench_scene_count(); i++) {
+        const bench_scene_t *sc = bench_scene_at(i);
+        static const char *const shown[] = {"dialog", "dashboard", "table"};
+        text_stats_t before, after;
+        bool listed = false;
+        for (size_t n = 0; n < sizeof(shown) / sizeof(shown[0]); n++)
+            listed = listed || !strcmp(sc->name, shown[n]);
+        if (!strcmp(sc->name, "table"))
+            table = sc;
+        if (!listed)
+            continue;
+        ASSERT_TRUE(text_scene_stats(sc, false, CB_TEST_COMMANDS, CB_TEST_CLIPS,
+                                     CB_TEST_TEXT, &before));
+        ASSERT_TRUE(text_scene_stats(sc, true, CB_TEST_COMMANDS, CB_TEST_CLIPS,
+                                     CB_TEST_TEXT, &after));
+        ASSERT_TRUE(before.clean && after.clean);
+        ASSERT_TRUE(after.commands < before.commands);
+        if (g_verbose)
+            printf(
+                "\n    %-9s %5u -> %4u commands, %7zu -> %6zu B (%u text "
+                "bytes)",
+                sc->name, before.commands, after.commands, before.bytes,
+                after.bytes, after.text_bytes);
+    }
+    ASSERT_NOT_NULL(table);
+
+    /* The table scene with the default tables: no drop, in the command table */
+    text_stats_t def, plain;
+    ASSERT_TRUE(text_scene_stats(table, true, IUI_CMD_BUF_COMMANDS,
+                                 IUI_CMD_BUF_CLIPS, IUI_CMD_BUF_TEXT_BYTES,
+                                 &def));
+    ASSERT_TRUE(def.clean);
+    ASSERT_EQ(def.dropped, 0u);
+    ASSERT_TRUE(def.commands <= IUI_CMD_BUF_COMMANDS);
+    /* ... which glyph paths would not have fitted */
+    ASSERT_TRUE(text_scene_stats(table, false, IUI_CMD_BUF_COMMANDS,
+                                 IUI_CMD_BUF_CLIPS, IUI_CMD_BUF_TEXT_BYTES,
+                                 &plain));
+    ASSERT_TRUE(plain.dropped > 0);
+
+    static const iui_pixel_format_t formats[] = {IUI_PIXEL_ARGB8888,
+                                                 IUI_PIXEL_RGB565};
+    static const int bands[] = {20, 333};
+    for (size_t f = 0; f < 2; f++)
+        for (size_t b = 0; b < 2; b++) {
+            ASSERT_TRUE(
+                text_scene_equal(scene_two_sizes, formats[f], bands[b], true));
+            ASSERT_TRUE(
+                text_scene_equal(table->fn, formats[f], bands[b], b == 0));
+        }
+    PASS();
+}
+
 /* What the extents say for the awkward recordings: a box inside a path keeps
  * its own rows, a path left open reaches every row, a path that did not fit
  * takes back the clip it set, and a coordinate too large for single precision
@@ -1387,6 +1590,16 @@ static void test_cmdbuf_extent_edges(void)
                        0xFF000000u, &buf);
     ASSERT_EQ(rows[0][0], 0u);
     ASSERT_EQ(rows[0][1], (unsigned) UINT16_MAX);
+    PASS();
+}
+
+/* A recorded vector text reaches every row its glyphs do. tests/vtext-scale.c
+ * makes the same check with another font scale.
+ */
+static void test_cmdbuf_vtext_bound(void)
+{
+    TEST(cmdbuf_vtext_bound);
+    ASSERT_TRUE(vtext_bound_holds());
     PASS();
 }
 
@@ -1510,13 +1723,28 @@ static void test_fixture_settings_command_storage(void)
     void *buffer;
     iui_context *ui;
 
-    /* Vector text: one command per glyph stroke */
+    /* Vector text without the extension: one command per glyph stroke */
     iui_cmdbuf_wrap(&st.buf, &real, &vec);
     ui = test_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer,
                                                  .vector = st.buf.vector_ops});
     ASSERT_NOT_NULL(ui);
     fixture_settings_frame(ui, 320.f, 240.f);
     ASSERT_TRUE(st.buf.cmd_count * sizeof(iui_cmd_t) > 12288);
+    free(buffer);
+
+    /* Vector text with it: one command per string, so the frame fits */
+    iui_cmdbuf_init(&st.buf, st.cmds, 8192, st.clips, 64, st.text, 8192);
+    iui_cmdbuf_wrap(&st.buf, &real, &vec);
+    ui = test_make_ctx(&buffer, &(iui_config_t) {.renderer = st.buf.renderer,
+                                                 .vector = st.buf.vector_ops});
+    ASSERT_NOT_NULL(ui);
+    iui_renderer_ext_t vext = iui_cmdbuf_renderer_ext();
+    ASSERT_TRUE(iui_set_renderer_ext(ui, &vext));
+    fixture_settings_frame(ui, 320.f, 240.f);
+    ASSERT_EQ(iui_get_status(ui), IUI_OK);
+    ASSERT_TRUE(st.buf.cmd_count > 0);
+    ASSERT_TRUE(iui_cmdbuf_bytes(st.buf.cmd_count, st.buf.clip_count,
+                                 st.buf.text_len) < 12288);
     free(buffer);
 
     /* Bitmap text: one command per string */
@@ -1556,7 +1784,9 @@ void run_cmdbuf_tests(void)
     test_band_raster_equality();
     test_band_extents_equality();
     test_band_extents_random();
+    test_cmdbuf_text_scenes();
     test_cmdbuf_extent_edges();
+    test_cmdbuf_vtext_bound();
     test_cmdbuf_extent_limits();
     test_band_replay_stops();
     test_fixture_settings_command_storage();

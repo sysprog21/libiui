@@ -910,6 +910,7 @@ typedef struct iui_context iui_context;
  *   above IUI_RENDERER_EXT_VERSION is accepted: only the known fields are read.
  * - @overflowed (version 2) is the drop report of a buffering renderer, see
  *   the field.
+ * - @draw_text_vec (version 3) takes over vector text, see the field.
  * - @caps are IUI_RENDERER_CAP_* bits. By default the library infers what the
  *   renderer supports from its callbacks; a capability bit that is set
  *   overrides that inference, a bit that is clear leaves it alone. Bits the
@@ -927,9 +928,27 @@ typedef struct iui_renderer_ext {
      * (see iui_get_status()). NULL = never reports.
      */
     bool (*overflowed)(void *user);
+
+    /* Optional: draw text in the built-in vector font (iui_config_t.vector) as
+     * a whole string, in place of the glyph path callbacks. The core calls it
+     * for every vector text, with the origin (@x, @y) of the text box as
+     * draw_text takes it, the effective @font_height (typography styles change
+     * it between calls), the @ascent of the built-in font in its glyph units,
+     * and the text's @color. The callback draws nothing itself: a renderer that
+     * records calls keeps the string, and can draw it later, with the same
+     * strokes the core would have made, through a glyph emitter of its own
+     * (ports/port-cmd.h does). NULL = the core emits glyph paths as before.
+     */
+    void (*draw_text_vec)(float x,
+                          float y,
+                          const char *text,
+                          float font_height,
+                          int ascent,
+                          uint32_t color,
+                          void *user);
 } iui_renderer_ext_t;
 
-#define IUI_RENDERER_EXT_VERSION 2u
+#define IUI_RENDERER_EXT_VERSION 3u
 
 /* Measure and draw text with the vector font of iui_config_t.vector even though
  * the renderer has raster text callbacks. Without iui_config_t.vector the bit

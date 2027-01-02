@@ -73,8 +73,12 @@ renderer. The guarantees:
   (`test_band_extents_equality`, `test_band_extents_random`). A port that never
   sets them can define `IUI_CMD_BUF_EXTENTS` as 0 before including the header
   to leave their code out; the Cortex-M4 image does (0.8 KiB of flash).
-- Text is either a recorded string (raster text) or the path operations of
-  the glyphs (vector text), so a replay target needs no font for the latter.
+- Text is a recorded string: raster text for the target's `draw_text`, and
+  vector text, with its size, when the context has `iui_cmdbuf_renderer_ext()`
+  (a replay draws it with the library's glyph emitter into the target's path
+  callbacks). Without that extension vector text is recorded as the path
+  operations of its glyphs, a command per point, and a replay target needs no
+  font. `IUI_CMD_BUF_VECTOR_TEXT` as 0 leaves the string recording out.
 
 A GPU port would batch what its hardware treats as state. The three it can
 see in the stream are:
@@ -95,8 +99,10 @@ see in the stream are:
 `iui_set_renderer_ext()` takes an `iui_renderer_ext_t`. By default the core
 infers what a renderer can do from the callbacks it has; `caps` overrides the
 inference (`IUI_RENDERER_CAP_VECTOR_TEXT` for glyph paths even when raster text
-exists) and `overflowed` is how a buffering renderer reports dropped commands.
-`iui_cmdbuf_renderer_ext()` fills in the second for a command buffer.
+exists), `overflowed` is how a buffering renderer reports dropped commands, and
+`draw_text_vec` (version 3) receives each vector-text string with its origin,
+font height, ascent and colour instead of the core emitting glyph paths.
+`iui_cmdbuf_renderer_ext()` fills in the last two for a command buffer.
 `draw_line`, `draw_circle` and `draw_arc` are optional: a port that leaves them NULL gets
 box fallbacks for the shapes the widgets draw, coarser than the primitive (see the renderer
 contract in `include/iui.h`).

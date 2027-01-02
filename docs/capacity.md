@@ -320,16 +320,19 @@ command) when the buffer has one. There are three capacities, each with its
 own behavior when full (the call is dropped, recording goes on, and nothing is
 flushed early, so every replay sees every kept command):
 
-- `IUI_CMD_BUF_COMMANDS` (default 1024), 36 bytes each. A frame with vector
-  text records every glyph point: measured at 480x800 a frame needs 600 to
-  5,000 commands (dialog 614, dashboard 2,280, table 5,034), so give a
-  vector-text port more than the default. A frame of boxes, lines and raster
-  text needs far fewer.
+- `IUI_CMD_BUF_COMMANDS` (default 1024), 36 bytes each. A context given
+  `iui_cmdbuf_renderer_ext()` records vector text as strings, one command per
+  text. Measured at 480x800 with `make bench` (`bench-raster`), a frame needs 13
+  to 112 commands (dialog 13, dashboard 112, table 42), against 614, 2,280 and
+  2,345 when the recorder has no vector-text hook and records every glyph point.
+  Without the hook give a vector-text port more than the default.
 - `IUI_CMD_BUF_CLIPS` (default 32): distinct clip rectangles; a repeated one
   costs a command but no entry. Dropping a clip call leaves the earlier clip in
   force for the calls after it.
-- `IUI_CMD_BUF_TEXT_BYTES` (default 4096): copies of raster-text strings with
-  their terminator. Vector text does not use it.
+- `IUI_CMD_BUF_TEXT_BYTES` (default 4096): copies of text strings with their
+  terminator, raster text and vector text recorded as strings (dialog 101 bytes,
+  dashboard 360, table 371). Vector text recorded as glyph paths does not use
+  it.
 
 A port registers the drop report with `iui_set_renderer_ext()` (version 2 of
 `iui_renderer_ext_t`, field `overflowed`, ready made by
@@ -400,14 +403,20 @@ RAM at 480x800 (row stride 4-byte aligned; the command buffer is extra):
 - Band of 64 rows: 122,880 B (120 KiB) and 61,440 B (60 KiB).
 
 The band buffer shrinks the framebuffer by `800 / rows`, but the command buffer
-is the price of recording the frame once. A vector-text frame records every
-glyph point: the peak in the benchmark scenes is 614 (dialog) to 5,034 (table)
-commands of 36 bytes, 22 KB to 181 KB (`iui_cmdbuf_peak_bytes()`). With a
-20-row RGB565 band the largest scene needs about 200 KB in all, against 750 KiB
-for the framebuffer, so bands fit a 256 KB part with vector text but not
-a 64 KB one; a 64 KB budget needs raster text (a few hundred commands) or a
-frame with fewer widgets. Replay cost grows with the band count: each band
-walks the whole command list, and what lies outside it draws nothing.
+is the price of recording the frame once. Commands and bytes of one frame
+(the peak of a benchmark run, `iui_cmdbuf_peak_bytes()`, 480x800), recorded as
+glyph points, as a recorder without the hook does, and as strings with the hook
+of `iui_cmdbuf_renderer_ext()`:
+
+- dialog: 614 commands, 21.6 KiB as paths; 13 commands, 0.6 KiB as strings.
+- dashboard: 2,280 commands, 80.2 KiB as paths; 112 commands, 4.3 KiB as
+  strings.
+- table: 2,345 commands, 82.5 KiB as paths; 42 commands, 1.9 KiB as strings.
+
+The largest benchmark scene (settings, 3,844 commands, 135.2 KiB as paths) and a
+20-row RGB565 band (18.75 KiB) are about 154 KiB together, against 750 KiB for
+the framebuffer; as strings the scene is 60 commands, 2.7 KiB. Replay cost grows with the band count: each
+band walks the whole command list, and what lies outside it draws nothing.
 
 ## Presenting ports: framebuffer memory
 
