@@ -20,6 +20,7 @@ typedef struct {
     double accumulator, operand; /* calculation values */
     char operation;
     bool new_input;
+    bool neg_pending; /* +/- pressed before the digits of the next operand */
 } calculator_state_t;
 
 static calculator_state_t calc_state;
@@ -35,11 +36,19 @@ static void calc_init(calculator_state_t *calc)
 
 static void calc_input_digit(calculator_state_t *calc, char digit)
 {
-    if (calc->new_input || !strcmp(calc->display, "0")) {
-        calc->display[0] = digit;
-        calc->display[1] = '\0';
-        calc->cursor = 1;
+    bool zero = !strcmp(calc->display, "0") || !strcmp(calc->display, "-0");
+    if (calc->new_input || zero) {
+        /* A sign the user pressed for this operand stays; the sign of a result
+         * does not carry over to the next operand
+         */
+        bool neg =
+            calc->display[0] == '-' && (calc->neg_pending || !calc->new_input);
+        calc->display[0] = neg ? '-' : digit;
+        calc->display[1] = neg ? digit : '\0';
+        calc->display[2] = '\0';
+        calc->cursor = neg ? 2 : 1;
         calc->new_input = false;
+        calc->neg_pending = false;
         return;
     }
     size_t len = strlen(calc->display);
@@ -74,6 +83,9 @@ static void calc_negate(calculator_state_t *calc)
             calc->display[0] = '-';
         }
     }
+    if (calc->new_input)
+        calc->neg_pending = calc->display[0] == '-';
+    calc->cursor = strlen(calc->display);
 }
 
 static void calc_clear(calculator_state_t *calc)
@@ -82,6 +94,7 @@ static void calc_clear(calculator_state_t *calc)
     calc->display[1] = '\0';
     calc->cursor = 1;
     calc->new_input = true;
+    calc->neg_pending = false;
 }
 
 static void calc_clear_all(calculator_state_t *calc)
@@ -89,37 +102,56 @@ static void calc_clear_all(calculator_state_t *calc)
     calc_init(calc);
 }
 
+/* The pending operation applied to the accumulator and the operand */
+static double calc_apply(const calculator_state_t *calc, double operand)
+{
+    double result = calc->accumulator;
+    switch (calc->operation) {
+    case '+':
+        result += operand;
+        break;
+    case '-':
+        result -= operand;
+        break;
+    case '*':
+        result *= operand;
+        break;
+    case '/':
+        result = (operand != 0.0) ? result / operand : 0.0;
+        break;
+    default:
+        result = operand;
+        break;
+    }
+    return result;
+}
+
+static void calc_show(calculator_state_t *calc, double value)
+{
+    snprintf(calc->display, sizeof(calc->display), "%.10g", value);
+    calc->cursor = strlen(calc->display);
+    calc->new_input = true;
+    calc->neg_pending = false;
+}
+
 static void calc_operation(calculator_state_t *calc, char op)
 {
+    /* An operator pressed after an operand completes the pending operation, so
+     * 2 + 3 + 4 shows 5 before the second plus and ends at 9
+     */
+    if (calc->operation && !calc->new_input)
+        calc_show(calc, calc_apply(calc, atof(calc->display)));
     calc->accumulator = atof(calc->display);
     calc->operation = op;
     calc->new_input = true;
+    calc->neg_pending = false;
 }
 
 static void calc_equals(calculator_state_t *calc)
 {
     calc->operand = atof(calc->display);
-    double result = calc->accumulator;
-    switch (calc->operation) {
-    case '+':
-        result += calc->operand;
-        break;
-    case '-':
-        result -= calc->operand;
-        break;
-    case '*':
-        result *= calc->operand;
-        break;
-    case '/':
-        result = (calc->operand != 0.0) ? result / calc->operand : 0.0;
-        break;
-    default:
-        result = calc->operand;
-        break;
-    }
-    snprintf(calc->display, sizeof(calc->display), "%.10g", result);
-    calc->cursor = strlen(calc->display);
-    calc->new_input = true;
+    calc_show(calc, calc_apply(calc, calc->operand));
+    calc->operation = 0; /* the next operator starts from this result */
 }
 
 static void calculator_draw(const demo_env_t *env)

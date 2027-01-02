@@ -364,6 +364,80 @@ static void run_demo_sheets(void)
     PASS();
 }
 
+#ifdef CONFIG_DEMO_CALCULATOR
+/* One frame of the calculator, logging its text */
+static void calc_frame(iui_context *ui)
+{
+    demo_env_t env = {.ui = ui};
+    g_text_log_count = 0;
+    iui_begin_frame(ui, 1.f / 60.f);
+    demo_calculator.draw(&env);
+    iui_end_frame(ui);
+}
+
+/* Click the button named @a label */
+static void calc_press(iui_context *ui, const char *label)
+{
+    calc_frame(ui);
+    const test_text_entry *e = test_find_logged_text(label);
+    if (e)
+        test_simulate_click(ui, e->x + 2.f, e->y + 2.f);
+    calc_frame(ui);
+}
+
+/* The display is the text drawn right after the window title */
+static const char *calc_display(iui_context *ui)
+{
+    calc_frame(ui);
+    for (int i = 0; i + 1 < g_text_log_count; i++)
+        if (!strcmp(g_text_log[i].text, demo_calculator.title))
+            return g_text_log[i + 1].text;
+    return "";
+}
+
+/* Keys are single characters; "n" is the +/- button, "C" clear all */
+static const char *calc_keys(iui_context *ui, const char *keys)
+{
+    for (const char *k = keys; *k; k++) {
+        char label[4] = {*k, 0, 0, 0};
+        if (*k == 'n')
+            strcpy(label, "+/-");
+        else if (*k == 'C')
+            strcpy(label, "AC");
+        calc_press(ui, label);
+    }
+    return calc_display(ui);
+}
+
+/* A second operator completes the first operation, and +/- before the digits of
+ * an operand gives that operand its sign
+ */
+static void run_calculator_keys(void)
+{
+    TEST(calculator_chains_operators_and_keeps_sign);
+
+    void *buffer = NULL;
+    iui_config_t cfg = {.renderer = {.draw_box = test_log_draw_box,
+                                     .draw_text = test_log_draw_text,
+                                     .set_clip_rect = mock_set_clip,
+                                     .text_width = mock_text_width}};
+    iui_context *ui = test_make_ctx(&buffer, &cfg);
+    ASSERT_NOT_NULL(ui);
+    demo_calculator.init();
+
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "2+3+"), "5"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "4="), "9"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "C"), "0"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "2+n3="), "-1")); /* 2 + (-3) */
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "C"), "0"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "2*3=+1="), "7")); /* 6 + 1 */
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "C"), "0"));
+    ASSERT_TRUE(!strcmp(calc_keys(ui, "n5"), "-5"));
+    free(buffer);
+    PASS();
+}
+#endif
+
 #ifdef CONFIG_DEMO_THEME
 static void theme_frame(iui_context *ui)
 {
@@ -508,6 +582,9 @@ void run_example_tests(void)
         run_demo_quality(demo_at(i));
     run_demo_quality(&demo_template);
     run_demo_sheets();
+#ifdef CONFIG_DEMO_CALCULATOR
+    run_calculator_keys();
+#endif
 #ifdef CONFIG_DEMO_THEME
     run_theme_narrow();
 #endif
