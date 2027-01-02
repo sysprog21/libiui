@@ -3,13 +3,14 @@
  *
  * Linked into the host, these definitions replace the C library's allocator
  * entry points: the first call aborts, so a host that runs to the end never
- * called them (the library and the host use static storage). It does not catch
- * an allocation made some other way, such as by mmap. The program must not use
- * stdio.
+ * called them (the library and the host use static storage). Memory from mmap
+ * is caught too; a call made inside the C library itself, which does not go
+ * through these symbols, is not. The program must not use stdio.
  */
 
 #include <stddef.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 /* The definitions below replace library functions, which the C99 headers do not
@@ -57,6 +58,13 @@ void *aligned_alloc(size_t align, size_t size)
     (void) align, (void) size;
     trap();
     return NULL;
+}
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
+{
+    (void) addr, (void) len, (void) prot, (void) flags, (void) fd, (void) off;
+    trap();
+    return MAP_FAILED;
 }
 
 void free(void *ptr)

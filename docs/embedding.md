@@ -251,8 +251,9 @@ every module, no printf, no demo) in its own tree, and checks that
 - the shared libraries of the link are the C and math libraries, and it has no
   window or graphics symbol,
 - the program runs to the end with allocator entry points that abort
-  (`examples/engine/trap-alloc.c`: it catches `malloc` and its relatives, not
-  an allocation made by other means),
+  (`examples/engine/trap-alloc.c`: `malloc`, `calloc`, `realloc`,
+  `posix_memalign`, `aligned_alloc` and `mmap`, not a call made inside the C
+  library), and a probe aborts on each of them,
 - the command stream it writes, drawn with the shared software rasterizer
   (`tests/host-compare.c`), gives the same pixels after every frame as a direct
   render of the same script through that rasterizer, and
