@@ -11,7 +11,7 @@
 HELP_GOALS := all libiui.a libiui_example install wasm-install bench \
               check check-unit check-headless check-visual \
               check-visual-tolerant golden-update check-dead check-capacity \
-              check-api check-docs check-modules check-module-matrix \
+              check-api check-docs check-md3 check-modules check-module-matrix \
               check-parity check-wasm-glue check-claim check-syms check-mcu size check-gen \
               check-help \
               config defconfig oldconfig savedefconfig gen-md3 indent \
@@ -35,6 +35,7 @@ HELP.check-dead := Scan for unused code, macros, symbols and variables
 HELP.check-capacity := Check that capacity macros are documented and tested
 HELP.check-api := Check the public function count against its budget
 HELP.check-docs := Check docs/api-map.md against the public API
+HELP.check-md3 := Check docs/md3-coverage.md against the header, the spec, the goldens and the tests
 HELP.check-modules := Check the module table against the tree
 HELP.check-module-matrix := Build the library with each module off alone
 HELP.check-parity := Replay scripted input on each port and compare frames and logs

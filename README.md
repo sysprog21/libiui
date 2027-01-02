@@ -288,6 +288,7 @@ make check-unit           # C unit tests only
 make check-headless       # Headless UI and MD3 compliance tests only
 make check-api            # Public function count within tests/api-budget.txt
 make check-docs           # docs/api-map.md lists every public function
+make check-md3            # docs/md3-coverage.md agrees with the header, spec, goldens and tests
 ```
 
 To run the tests under AddressSanitizer and UBSan, run
